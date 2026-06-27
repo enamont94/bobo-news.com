@@ -3,6 +3,7 @@
 import { motion } from "framer-motion";
 import Link from "next/link";
 import { ArrowUpRight, BookOpen, Clock } from "lucide-react";
+import { useState } from "react";
 import type { Article } from "@/types/article";
 
 function formatDate(value: string) {
@@ -29,9 +30,21 @@ const CATEGORY_COLORS: Record<string, { bg: string; text: string; accent: string
   Culture:       { bg: "#FDF2F8", text: "#BE185D", accent: "#BE185D" },
 };
 
+const CATEGORY_GRADIENTS: Record<string, string> = {
+  France:        "linear-gradient(135deg,#1e3a8a 0%,#2563eb 100%)",
+  International: "linear-gradient(135deg,#0f172a 0%,#334155 100%)",
+  Tech:          "linear-gradient(135deg,#4c1d95 0%,#7c3aed 100%)",
+  Sport:         "linear-gradient(135deg,#064e3b 0%,#059669 100%)",
+  Politique:     "linear-gradient(135deg,#7f1d1d 0%,#dc2626 100%)",
+  Science:       "linear-gradient(135deg,#0c4a6e 0%,#0891b2 100%)",
+  Culture:       "linear-gradient(135deg,#831843 0%,#be185d 100%)",
+};
+
 export function NewsCard({ article, priority = false }: { article: Article; priority?: boolean }) {
   const tone = CATEGORY_COLORS[article.category] ?? { bg: "#EFF6FF", text: "#2563EB", accent: "#2563EB" };
+  const gradient = CATEGORY_GRADIENTS[article.category] ?? CATEGORY_GRADIENTS.France;
   const mins = readingTime(article.description);
+  const [imgError, setImgError] = useState(false);
 
   return (
     <motion.article
@@ -46,13 +59,21 @@ export function NewsCard({ article, priority = false }: { article: Article; prio
         className="block min-h-[44px] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2563EB]"
       >
         {/* Image */}
-        <div className="relative aspect-[16/10] overflow-hidden bg-[#F1F5F9]">
-          <img
-            src={article.image}
-            alt={article.title}
-            loading={priority ? "eager" : "lazy"}
-            className="h-full w-full object-cover transition-transform duration-500 ease-out group-hover:scale-[1.04]"
-          />
+        <div className="relative aspect-[16/10] overflow-hidden" style={{ background: imgError ? gradient : "#F1F5F9" }}>
+          {!imgError && (
+            <img
+              src={article.image}
+              alt={article.title}
+              loading={priority ? "eager" : "lazy"}
+              className="h-full w-full object-cover transition-transform duration-500 ease-out group-hover:scale-[1.04]"
+              onError={() => setImgError(true)}
+            />
+          )}
+          {imgError && (
+            <div className="flex h-full items-center justify-center">
+              <span className="text-[13px] font-[800] uppercase tracking-[0.2em] text-white/60">{article.category}</span>
+            </div>
+          )}
           {/* Category accent bar */}
           <div
             className="absolute bottom-0 left-0 h-[3px] w-0 transition-all duration-500 group-hover:w-full"
@@ -140,7 +161,7 @@ export function NewsCardCompact({ article, rank }: { article: Article; rank?: nu
           {article.title}
         </p>
         <p className="mt-1 text-[11px] text-[#94A3B8]">
-          {article.source} · {formatDate(article.publishedAt)}
+          {formatDate(article.publishedAt)}
         </p>
       </div>
     </Link>

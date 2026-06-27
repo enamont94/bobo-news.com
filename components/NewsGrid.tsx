@@ -3,6 +3,7 @@
 import { motion } from "framer-motion";
 import Link from "next/link";
 import { Clock } from "lucide-react";
+import { useState } from "react";
 import { NewsCardSkeleton } from "@/components/NewsCard";
 import type { Article } from "@/types/article";
 
@@ -14,6 +15,16 @@ const CATEGORY_COLORS: Record<string, string> = {
   Politique:     "#DC2626",
   Science:       "#0891B2",
   Culture:       "#BE185D",
+};
+
+const CATEGORY_GRADIENTS: Record<string, string> = {
+  France:        "linear-gradient(135deg,#1e3a8a 0%,#2563eb 100%)",
+  International: "linear-gradient(135deg,#0f172a 0%,#334155 100%)",
+  Tech:          "linear-gradient(135deg,#4c1d95 0%,#7c3aed 100%)",
+  Sport:         "linear-gradient(135deg,#064e3b 0%,#059669 100%)",
+  Politique:     "linear-gradient(135deg,#7f1d1d 0%,#dc2626 100%)",
+  Science:       "linear-gradient(135deg,#0c4a6e 0%,#0891b2 100%)",
+  Culture:       "linear-gradient(135deg,#831843 0%,#be185d 100%)",
 };
 
 function relativeTime(iso: string) {
@@ -28,6 +39,8 @@ function relativeTime(iso: string) {
 /* ── Featured card: full-width, image left 60%, text right ── */
 function FeaturedCard({ article }: { article: Article }) {
   const color = CATEGORY_COLORS[article.category] ?? "#2563EB";
+  const gradient = CATEGORY_GRADIENTS[article.category] ?? CATEGORY_GRADIENTS.France;
+  const [imgError, setImgError] = useState(false);
   return (
     <motion.div
       initial={{ opacity: 0, y: 12 }}
@@ -40,13 +53,17 @@ function FeaturedCard({ article }: { article: Article }) {
         className="group grid overflow-hidden rounded-2xl border border-[#E5E7EB] bg-white transition-shadow hover:shadow-[0_12px_32px_rgba(15,23,42,.1)] md:grid-cols-[3fr_2fr]"
       >
         {/* Image */}
-        <div className="relative aspect-[16/9] overflow-hidden bg-[#F1F5F9] md:aspect-auto">
-          <img
-            src={article.image}
-            alt=""
-            loading="eager"
-            className="h-full w-full object-cover transition-transform duration-700 group-hover:scale-[1.03]"
-          />
+        <div className="relative aspect-[16/9] overflow-hidden md:aspect-auto" style={{ background: imgError ? gradient : "#F1F5F9" }}>
+          {!imgError && (
+            <img
+              src={article.image}
+              alt=""
+              loading="eager"
+              className="h-full w-full object-cover transition-transform duration-700 group-hover:scale-[1.03]"
+              onError={() => setImgError(true)}
+            />
+          )}
+          {imgError && <div className="flex h-full min-h-[200px] items-center justify-center"><span className="text-[11px] font-[800] uppercase tracking-[0.2em] text-white/50">{article.category}</span></div>}
           <div className="absolute inset-0 bg-gradient-to-t from-black/30 to-transparent md:hidden" />
           <div
             className="absolute bottom-0 left-0 right-0 h-[3px]"
@@ -81,6 +98,8 @@ function FeaturedCard({ article }: { article: Article }) {
 /* ── Standard card: compact, 16:9 image, 2-line title ── */
 function StandardCard({ article, index = 0 }: { article: Article; index?: number }) {
   const color = CATEGORY_COLORS[article.category] ?? "#2563EB";
+  const gradient = CATEGORY_GRADIENTS[article.category] ?? CATEGORY_GRADIENTS.France;
+  const [imgError, setImgError] = useState(false);
   return (
     <motion.div
       initial={{ opacity: 0, y: 12 }}
@@ -92,13 +111,17 @@ function StandardCard({ article, index = 0 }: { article: Article; index?: number
         href={`/articles/${article.slug}`}
         className="group block overflow-hidden rounded-2xl border border-[#E5E7EB] bg-white transition-shadow hover:shadow-[0_8px_24px_rgba(15,23,42,.08)]"
       >
-        <div className="relative aspect-[16/9] overflow-hidden bg-[#F1F5F9]">
-          <img
-            src={article.image}
-            alt=""
-            loading="lazy"
-            className="h-full w-full object-cover transition-transform duration-600 group-hover:scale-[1.03]"
-          />
+        <div className="relative aspect-[16/9] overflow-hidden" style={{ background: imgError ? gradient : "#F1F5F9" }}>
+          {!imgError && (
+            <img
+              src={article.image}
+              alt=""
+              loading="lazy"
+              className="h-full w-full object-cover transition-transform duration-600 group-hover:scale-[1.03]"
+              onError={() => setImgError(true)}
+            />
+          )}
+          {imgError && <div className="flex h-full items-center justify-center"><span className="text-[10px] font-[800] uppercase tracking-[0.2em] text-white/50">{article.category}</span></div>}
           <div className="absolute bottom-0 left-0 right-0 h-[2px]" style={{ background: color }} />
         </div>
         <div className="p-5">
@@ -121,6 +144,8 @@ function StandardCard({ article, index = 0 }: { article: Article; index?: number
 /* ── Horizontal card: image left, text right ── */
 function HorizontalCard({ article, index = 0 }: { article: Article; index?: number }) {
   const color = CATEGORY_COLORS[article.category] ?? "#2563EB";
+  const gradient = CATEGORY_GRADIENTS[article.category] ?? CATEGORY_GRADIENTS.France;
+  const [imgError, setImgError] = useState(false);
   return (
     <motion.div
       initial={{ opacity: 0, y: 10 }}
@@ -132,13 +157,16 @@ function HorizontalCard({ article, index = 0 }: { article: Article; index?: numb
         href={`/articles/${article.slug}`}
         className="group flex gap-4 overflow-hidden rounded-xl border border-[#E5E7EB] bg-white p-4 transition-shadow hover:shadow-[0_6px_20px_rgba(15,23,42,.07)]"
       >
-        <div className="relative h-[80px] w-[110px] shrink-0 overflow-hidden rounded-lg bg-[#F1F5F9]">
-          <img
-            src={article.image}
-            alt=""
-            loading="lazy"
-            className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-[1.04]"
-          />
+        <div className="relative h-[80px] w-[110px] shrink-0 overflow-hidden rounded-lg" style={{ background: imgError ? gradient : "#F1F5F9" }}>
+          {!imgError && (
+            <img
+              src={article.image}
+              alt=""
+              loading="lazy"
+              className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-[1.04]"
+              onError={() => setImgError(true)}
+            />
+          )}
         </div>
         <div className="min-w-0 flex flex-col justify-center">
           <span className="mb-1.5 block text-[10px] font-[800] uppercase tracking-[0.18em]" style={{ color }}>

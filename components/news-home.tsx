@@ -49,66 +49,90 @@ export function MediaNavbar() {
     return () => { document.body.style.overflow = ""; };
   }, [mobileOpen]);
 
+  const today = new Intl.DateTimeFormat("fr-FR", { weekday: "long", day: "numeric", month: "long", year: "numeric" }).format(new Date());
+  const todayCapitalized = today.charAt(0).toUpperCase() + today.slice(1);
+
   return (
     <>
       <header
         className={[
           "sticky top-0 z-[90] w-full transition-all duration-300",
           scrolled
-            ? "border-b border-[#E5E7EB] bg-white/90 backdrop-blur-xl shadow-[0_1px_24px_rgba(15,23,42,.06)]"
-            : "border-b border-transparent bg-white",
+            ? "bg-white/95 backdrop-blur-xl shadow-[0_1px_24px_rgba(15,23,42,.08)]"
+            : "bg-white",
         ].join(" ")}
       >
-        <div className="mx-auto flex h-[72px] max-w-[1400px] items-center gap-6 px-4 md:px-8">
-          {/* Logo */}
-          <Link
-            href="/"
-            className="flex shrink-0 items-center gap-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB] focus-visible:ring-offset-2 rounded-lg"
-            onClick={() => setMobileOpen(false)}
-          >
-            <Image src="/logo.jpeg" alt="Bobo News" width={36} height={36} priority className="rounded-lg" />
-            <span className="text-[17px] font-[800] tracking-tight text-[#0F172A]">Bobo News</span>
-          </Link>
+        {/* Top editorial bar */}
+        <div className="hidden border-b border-[#E5E7EB] md:block">
+          <div className="mx-auto flex h-9 max-w-[1400px] items-center justify-between px-4 md:px-8">
+            <p className="text-[11px] font-[500] text-[#94A3B8]">{todayCapitalized}</p>
+            <div className="flex items-center gap-4">
+              <Link href="/mentions-legales" className="text-[11px] text-[#CBD5E1] hover:text-[#475569] transition-colors">Mentions légales</Link>
+              <Link href="/a-propos" className="text-[11px] text-[#CBD5E1] hover:text-[#475569] transition-colors">À propos</Link>
+              <Link href="/contact" className="text-[11px] text-[#CBD5E1] hover:text-[#475569] transition-colors">Contact</Link>
+            </div>
+          </div>
+        </div>
 
-          {/* Desktop nav — centered */}
-          <nav className="hidden flex-1 items-center justify-center gap-1 lg:flex" aria-label="Navigation principale">
-            {NAV_ITEMS.map((item) => (
-              <Link
-                key={item.href}
-                href={item.href}
-                className="rounded-lg px-3 py-2 text-[13.5px] font-[600] text-[#475569] transition-colors hover:bg-[#F8FAFC] hover:text-[#0F172A]"
-              >
-                {item.label}
-              </Link>
-            ))}
-          </nav>
-
-          {/* Actions */}
-          <div className="ml-auto flex shrink-0 items-center gap-2">
+        {/* Main nav */}
+        <div className="border-b border-[#E5E7EB]">
+          <div className="mx-auto flex h-[64px] max-w-[1400px] items-center gap-6 px-4 md:px-8">
+            {/* Logo */}
             <Link
-              href="/recherche"
-              aria-label="Rechercher"
-              className="flex h-9 w-9 items-center justify-center rounded-xl border border-[#E5E7EB] text-[#475569] transition hover:border-[#2563EB] hover:text-[#2563EB]"
+              href="/"
+              className="flex shrink-0 items-center gap-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB] focus-visible:ring-offset-2 rounded-lg"
+              onClick={() => setMobileOpen(false)}
             >
-              <Search size={16} />
+              <Image src="/logo.jpeg" alt="Bobo News" width={34} height={34} priority className="rounded-lg" />
+              <div className="flex flex-col leading-none">
+                <span className="text-[16px] font-[900] tracking-tight text-[#0F172A]">Bobo News</span>
+                <span className="hidden text-[9px] font-[600] uppercase tracking-[0.2em] text-[#94A3B8] sm:block">L'actualité essentielle</span>
+              </div>
             </Link>
-<Link
-              href="/#newsletter"
-              className="hidden items-center gap-2 rounded-xl bg-[#2563EB] px-4 py-2 text-[13px] font-[700] text-white transition hover:bg-[#1D4ED8] md:flex"
-            >
-              <Sparkles size={14} />
-              S'abonner
-            </Link>
-            {/* Hamburger */}
-            <button
-              className="flex h-11 w-11 items-center justify-center rounded-xl border border-[#E5E7EB] text-[#475569] transition hover:border-[#2563EB] hover:text-[#2563EB] lg:hidden"
-              aria-label={mobileOpen ? "Fermer le menu" : "Ouvrir le menu"}
-              aria-expanded={mobileOpen}
-              onClick={() => setMobileOpen((v) => !v)}
-              type="button"
-            >
-              {mobileOpen ? <X size={16} /> : <Menu size={16} />}
-            </button>
+
+            {/* Divider */}
+            <div className="hidden h-8 w-px bg-[#E5E7EB] lg:block" />
+
+            {/* Desktop nav */}
+            <nav className="hidden flex-1 items-center gap-0.5 lg:flex" aria-label="Navigation principale">
+              {NAV_ITEMS.map((item) => (
+                <Link
+                  key={item.href}
+                  href={item.href}
+                  className="rounded-lg px-3 py-2 text-[13px] font-[600] text-[#64748B] transition-colors hover:bg-[#F8FAFC] hover:text-[#0F172A]"
+                >
+                  {item.label}
+                </Link>
+              ))}
+            </nav>
+
+            {/* Actions */}
+            <div className="ml-auto flex shrink-0 items-center gap-2">
+              <Link
+                href="/recherche"
+                aria-label="Rechercher"
+                className="flex h-9 w-9 items-center justify-center rounded-xl text-[#94A3B8] transition hover:text-[#0F172A]"
+              >
+                <Search size={17} />
+              </Link>
+              <Link
+                href="/#newsletter"
+                className="hidden items-center gap-2 rounded-xl border border-[#0F172A] bg-[#0F172A] px-4 py-2 text-[12px] font-[700] text-white transition hover:bg-[#2563EB] hover:border-[#2563EB] md:flex"
+              >
+                <Sparkles size={13} />
+                Newsletter
+              </Link>
+              {/* Hamburger */}
+              <button
+                className="flex h-11 w-11 items-center justify-center rounded-xl text-[#475569] transition hover:bg-[#F8FAFC] hover:text-[#0F172A] lg:hidden"
+                aria-label={mobileOpen ? "Fermer le menu" : "Ouvrir le menu"}
+                aria-expanded={mobileOpen}
+                onClick={() => setMobileOpen((v) => !v)}
+                type="button"
+              >
+                {mobileOpen ? <X size={18} /> : <Menu size={18} />}
+              </button>
+            </div>
           </div>
         </div>
       </header>
