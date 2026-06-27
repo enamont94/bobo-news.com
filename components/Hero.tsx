@@ -19,15 +19,10 @@ const CATEGORY_COLORS: Record<string, string> = {
   France:        "#2563EB",
   International: "#64748B",
   Tech:          "#7C3AED",
-  IA:            "#7C3AED",
   Sport:         "#059669",
   Politique:     "#DC2626",
   Science:       "#0891B2",
   Culture:       "#BE185D",
-  Économie:      "#D97706",
-  Business:      "#0F172A",
-  Santé:         "#0891B2",
-  Monde:         "#2563EB",
 };
 
 function MiniArticle({ article, index }: { article: Article; index: number }) {

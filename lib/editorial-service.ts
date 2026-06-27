@@ -47,13 +47,13 @@ export type HomepageEditorial = {
 };
 
 const categoryAliases: Record<string, string[]> = {
-  France: ["France"],
+  France:        ["France"],
   International: ["International"],
-  Tech: ["Tech", "IA", "Business"],
-  Sport: ["Sport"],
-  Politique: ["Politique"],
-  Science: ["Science", "Environnement"],
-  Culture: ["Culture"],
+  Tech:          ["Tech"],
+  Sport:         ["Sport"],
+  Politique:     ["Politique"],
+  Science:       ["Science"],
+  Culture:       ["Culture"],
 };
 
 const sectionDefinitions = [

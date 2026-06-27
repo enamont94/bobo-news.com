@@ -7,30 +7,20 @@ const CATEGORY_COLORS: Record<string, string> = {
   France:        "#2563EB",
   International: "#0F172A",
   Tech:          "#7C3AED",
-  IA:            "#7C3AED",
   Sport:         "#059669",
   Politique:     "#DC2626",
   Science:       "#0891B2",
   Culture:       "#BE185D",
-  Économie:      "#D97706",
-  Business:      "#0F172A",
-  Santé:         "#0891B2",
-  Monde:         "#2563EB",
 };
 
 const CATEGORY_ICONS: Record<string, string> = {
   France:        "🇫🇷",
   International: "🌐",
   Tech:          "⚡",
-  IA:            "🤖",
   Sport:         "⚽",
   Politique:     "🏛️",
   Science:       "🔬",
   Culture:       "🎭",
-  Économie:      "📈",
-  Business:      "💼",
-  Santé:         "🏥",
-  Monde:         "🌍",
 };
 
 function formatDate(value: string) {

@@ -59,18 +59,13 @@ const STYLE_PROMPTS: Record<ImageStyle, string> = {
 
 /* ── Category → contextual keywords ────────────────────────────────────── */
 const CATEGORY_CONTEXT: Record<string, string> = {
-  France: "French environment, Parisian architecture, French society",
-  International: "global context, world affairs, international setting",
-  Tech: "technology, digital innovation, modern workspace",
-  IA: "artificial intelligence, neural networks, digital brain, technology",
-  Sport: "sports arena, athletic competition, dynamic movement",
-  Politique: "political setting, parliament, governance, formal environment",
-  Économie: "economic environment, business district, financial data",
-  Business: "corporate environment, business meeting, professional setting",
-  Science: "laboratory, scientific research, discovery, innovation",
-  Santé: "healthcare, medical environment, wellness, clinical setting",
-  Culture: "cultural venue, museum, arts, creative expression",
-  Monde: "global perspective, international context, world stage",
+  France:        "French environment, Parisian architecture, French society, domestic news",
+  International: "global context, world affairs, international setting, diplomacy, geopolitics",
+  Tech:          "technology, digital innovation, modern workspace, artificial intelligence, startup",
+  Sport:         "sports arena, athletic competition, dynamic movement, championship",
+  Politique:     "political setting, parliament, governance, formal environment, election",
+  Science:       "laboratory, scientific research, discovery, innovation, healthcare, medical",
+  Culture:       "cultural venue, museum, arts, creative expression, cinema, music",
 };
 
 /* ── Image dimensions per ratio ─────────────────────────────────────────── */

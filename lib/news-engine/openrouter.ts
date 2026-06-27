@@ -89,8 +89,16 @@ Entre 800 et 1 500 mots selon l'importance du sujet. Ne jamais allonger artifici
 
 # CATÉGORIES
 
-Attribuer UNE catégorie parmi : France, International, Tech, Sport, Politique, Science, Culture.
+Attribuer UNE et une seule catégorie parmi ces sept valeurs exactes :
+France | International | Tech | Sport | Politique | Science | Culture
+
+Règles de classement :
+- IA, startups, numérique, cybersécurité → Tech
+- Économie, finances, entreprises, marchés → France (si franco-français) ou International
+- Santé, médecine, recherche médicale → Science
+- Monde, diplomatie, géopolitique, relations internationales → International
 Si plusieurs catégories sont possibles : choisir la dominante.
+Ne jamais inventer une autre catégorie.
 
 
 # VÉRIFICATIONS AVANT DE RÉPONDRE

@@ -2,35 +2,25 @@ import { cleanArticleText, createCleanExcerpt, decodeHtmlEntities, stripHtml } f
 import type { Article, NewsCategory } from "@/types/article";
 
 const categories: { category: NewsCategory; keywords: string[] }[] = [
-  { category: "IA", keywords: ["ia", "intelligence artificielle", "openai", "chatgpt", "mistral", "anthropic", "nvidia"] },
-  { category: "Tech", keywords: ["tech", "apple", "google", "microsoft", "tesla", "startup", "cyber", "numérique", "logiciel"] },
-  { category: "Politique", keywords: ["politique", "gouvernement", "assemblée", "sénat", "macron", "élection", "ministre"] },
-  { category: "Économie", keywords: ["économie", "inflation", "banque", "bourse", "marché", "budget", "impôt", "croissance"] },
-  { category: "Business", keywords: ["business", "entreprise", "finance", "résultats", "acquisition", "luxe", "industrie"] },
-  { category: "Science", keywords: ["science", "recherche", "espace", "climat", "énergie", "découverte"] },
-  { category: "Santé", keywords: ["santé", "hôpital", "médecin", "vaccin", "maladie", "covid", "médical"] },
-  { category: "Sport", keywords: ["sport", "football", "rugby", "tennis", "ligue", "psg", "match", "jo"] },
+  { category: "Tech", keywords: ["tech", "ia", "intelligence artificielle", "openai", "chatgpt", "mistral", "anthropic", "nvidia", "apple", "google", "microsoft", "tesla", "startup", "cyber", "numérique", "logiciel"] },
+  { category: "Sport", keywords: ["sport", "football", "rugby", "tennis", "ligue", "psg", "match", "jo", "athlète", "champion"] },
+  { category: "Politique", keywords: ["politique", "gouvernement", "assemblée", "sénat", "macron", "élection", "ministre", "parti", "élysée"] },
+  { category: "Science", keywords: ["science", "recherche", "espace", "climat", "énergie", "découverte", "santé", "hôpital", "médecin", "vaccin", "maladie", "covid", "médical"] },
   { category: "Culture", keywords: ["culture", "cinéma", "musique", "festival", "livre", "série", "art", "théâtre"] },
-  { category: "International", keywords: ["international", "ukraine", "gaza", "israël", "usa", "chine", "russie", "otan", "onu"] },
-  { category: "Monde", keywords: ["monde", "europe", "afrique", "asie", "amérique", "proche-orient"] },
-  { category: "France", keywords: ["france", "paris", "lyon", "marseille", "région", "département"] },
+  { category: "International", keywords: ["international", "monde", "ukraine", "gaza", "israël", "usa", "chine", "russie", "otan", "onu", "europe", "afrique", "asie", "amérique", "proche-orient"] },
+  { category: "France", keywords: ["france", "paris", "lyon", "marseille", "région", "département", "économie", "inflation", "banque", "bourse", "marché", "budget", "impôt", "croissance", "entreprise", "finance", "résultats", "industrie"] },
 ];
 
 const knownSources = new Set(["Le Monde", "Le Figaro", "Les Échos", "Franceinfo", "AFP", "Reuters", "BFMTV", "Libération"]);
 
 const fallbackImages: Record<NewsCategory, string> = {
-  France: "https://images.unsplash.com/photo-1502602898657-3e91760cbb34?auto=format&fit=crop&w=1200&q=80",
-  Monde: "https://images.unsplash.com/photo-1521295121783-8a321d551ad2?auto=format&fit=crop&w=1200&q=80",
-  Politique: "https://images.unsplash.com/photo-1529107386315-e1a2ed48a620?auto=format&fit=crop&w=1200&q=80",
-  Économie: "https://images.unsplash.com/photo-1520607162513-77705c0f0d4a?auto=format&fit=crop&w=1200&q=80",
-  Business: "https://images.unsplash.com/photo-1556761175-b413da4baf72?auto=format&fit=crop&w=1200&q=80",
-  Tech: "https://images.unsplash.com/photo-1516321318423-f06f85e504b3?auto=format&fit=crop&w=1200&q=80",
-  IA: "https://images.unsplash.com/photo-1677442136019-21780ecad995?auto=format&fit=crop&w=1200&q=80",
-  Science: "https://images.unsplash.com/photo-1532094349884-543bc11b234d?auto=format&fit=crop&w=1200&q=80",
-  Sport: "https://images.unsplash.com/photo-1461896836934-ffe607ba8211?auto=format&fit=crop&w=1200&q=80",
-  Culture: "https://images.unsplash.com/photo-1514525253161-7a46d19cd819?auto=format&fit=crop&w=1200&q=80",
-  Santé: "https://images.unsplash.com/photo-1505751172876-fa1923c5c528?auto=format&fit=crop&w=1200&q=80",
+  France:        "https://images.unsplash.com/photo-1502602898657-3e91760cbb34?auto=format&fit=crop&w=1200&q=80",
   International: "https://images.unsplash.com/photo-1521295121783-8a321d551ad2?auto=format&fit=crop&w=1200&q=80",
+  Politique:     "https://images.unsplash.com/photo-1529107386315-e1a2ed48a620?auto=format&fit=crop&w=1200&q=80",
+  Tech:          "https://images.unsplash.com/photo-1516321318423-f06f85e504b3?auto=format&fit=crop&w=1200&q=80",
+  Science:       "https://images.unsplash.com/photo-1532094349884-543bc11b234d?auto=format&fit=crop&w=1200&q=80",
+  Sport:         "https://images.unsplash.com/photo-1461896836934-ffe607ba8211?auto=format&fit=crop&w=1200&q=80",
+  Culture:       "https://images.unsplash.com/photo-1514525253161-7a46d19cd819?auto=format&fit=crop&w=1200&q=80",
 };
 
 function pickTag(xml: string, tag: string) {
@@ -67,7 +57,7 @@ function wordsFrom(text: string) {
   return cleanArticleText(text)
     .toLowerCase()
     .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[̀-ͯ]/g, "")
     .match(/[a-z0-9]{3,}/g) ?? [];
 }
 

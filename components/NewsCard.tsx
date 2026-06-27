@@ -23,15 +23,10 @@ const CATEGORY_COLORS: Record<string, { bg: string; text: string; accent: string
   France:        { bg: "#EFF6FF", text: "#2563EB", accent: "#2563EB" },
   International: { bg: "#F1F5F9", text: "#0F172A", accent: "#0F172A" },
   Tech:          { bg: "#F5F3FF", text: "#7C3AED", accent: "#7C3AED" },
-  IA:            { bg: "#F5F3FF", text: "#7C3AED", accent: "#7C3AED" },
   Sport:         { bg: "#ECFDF5", text: "#059669", accent: "#059669" },
   Politique:     { bg: "#FEF2F2", text: "#DC2626", accent: "#DC2626" },
   Science:       { bg: "#F0F9FF", text: "#0891B2", accent: "#0891B2" },
   Culture:       { bg: "#FDF2F8", text: "#BE185D", accent: "#BE185D" },
-  Économie:      { bg: "#FFFBEB", text: "#D97706", accent: "#D97706" },
-  Business:      { bg: "#F8FAFC", text: "#0F172A", accent: "#0F172A" },
-  Santé:         { bg: "#F0F9FF", text: "#0891B2", accent: "#0891B2" },
-  Monde:         { bg: "#EFF6FF", text: "#2563EB", accent: "#2563EB" },
 };
 
 export function NewsCard({ article, priority = false }: { article: Article; priority?: boolean }) {

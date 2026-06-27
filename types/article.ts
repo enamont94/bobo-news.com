@@ -1,16 +1,11 @@
 export type NewsCategory =
   | "France"
-  | "Monde"
-  | "Politique"
-  | "Économie"
-  | "Business"
+  | "International"
   | "Tech"
-  | "IA"
-  | "Science"
   | "Sport"
-  | "Culture"
-  | "Santé"
-  | "International";
+  | "Politique"
+  | "Science"
+  | "Culture";
 
 export type Article = {
   id: string;
