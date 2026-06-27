@@ -43,7 +43,7 @@ export function NewsCard({ article, priority = false }: { article: Article; prio
     >
       <Link
         href={`/articles/${article.slug}`}
-        className="block focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2563EB]"
+        className="block min-h-[44px] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2563EB]"
       >
         {/* Image */}
         <div className="relative aspect-[16/10] overflow-hidden bg-[#F1F5F9]">
@@ -61,7 +61,7 @@ export function NewsCard({ article, priority = false }: { article: Article; prio
         </div>
 
         {/* Content */}
-        <div className="p-5">
+        <div className="p-4 sm:p-5">
           {/* Top meta: category + time */}
           <div className="mb-3 flex items-center justify-between gap-2">
             <span
@@ -77,24 +77,21 @@ export function NewsCard({ article, priority = false }: { article: Article; prio
           </div>
 
           {/* Title */}
-          <h3 className="mb-2.5 text-[17px] font-[700] leading-[1.32] text-[#0F172A] transition-colors duration-200 group-hover:text-[#2563EB]">
+          <h3 className="mb-2.5 text-[clamp(15px,1.2vw,17px)] font-[700] leading-[1.32] text-[#0F172A] transition-colors duration-200 group-hover:text-[#2563EB]">
             {article.title}
           </h3>
 
           {/* Description */}
-          <p className="mb-4 line-clamp-2 text-[13.5px] leading-[1.65] text-[#64748B]">
+          <p className="mb-4 line-clamp-2 text-[clamp(12px,1vw,13.5px)] leading-[1.65] text-[#64748B]">
             {article.description}
           </p>
 
-          {/* Footer: source + reading time + CTA */}
+          {/* Footer: reading time + CTA */}
           <div className="flex items-center justify-between border-t border-[#F1F5F9] pt-3.5">
-            <div className="flex items-center gap-3 text-[11px] text-[#94A3B8]">
-              <span className="font-[700] text-[#475569]">{article.source}</span>
-              <span className="flex items-center gap-1 font-[500]">
-                <BookOpen size={10} />
-                {mins} min
-              </span>
-            </div>
+            <span className="flex items-center gap-1 text-[11px] font-[500] text-[#94A3B8]">
+              <BookOpen size={10} />
+              {mins} min de lecture
+            </span>
             <span
               className="flex items-center gap-1 text-[11px] font-[800] uppercase tracking-[0.1em] opacity-0 transition-all duration-200 group-hover:opacity-100"
               style={{ color: tone.accent }}
@@ -115,7 +112,7 @@ export function NewsCardCompact({ article, rank }: { article: Article; rank?: nu
   return (
     <Link
       href={`/articles/${article.slug}`}
-      className="group flex gap-4 border-t border-[#F1F5F9] py-4 first:border-0 first:pt-0 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2563EB]"
+      className="group flex min-h-[44px] gap-4 border-t border-[#F1F5F9] py-4 first:border-0 first:pt-0 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2563EB]"
     >
       {rank !== undefined && (
         <span className="mt-0.5 shrink-0 font-serif text-[22px] font-[400] leading-none text-[#E5E7EB]">

@@ -101,7 +101,7 @@ export function MediaNavbar() {
             </Link>
             {/* Hamburger */}
             <button
-              className="flex h-9 w-9 items-center justify-center rounded-xl border border-[#E5E7EB] text-[#475569] transition hover:border-[#2563EB] hover:text-[#2563EB] lg:hidden"
+              className="flex h-11 w-11 items-center justify-center rounded-xl border border-[#E5E7EB] text-[#475569] transition hover:border-[#2563EB] hover:text-[#2563EB] lg:hidden"
               aria-label={mobileOpen ? "Fermer le menu" : "Ouvrir le menu"}
               aria-expanded={mobileOpen}
               onClick={() => setMobileOpen((v) => !v)}

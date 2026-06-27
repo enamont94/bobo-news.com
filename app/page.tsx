@@ -89,7 +89,7 @@ export default async function HomePage() {
             </div>
 
             {/* ④ Contenu principal + sidebar */}
-            <div className="mt-10 grid gap-10 pb-16 xl:grid-cols-[minmax(0,1fr)_360px]">
+            <div className="mt-10 grid gap-10 pb-24 xl:grid-cols-[minmax(0,1fr)_360px] lg:pb-16">
 
               {/* Grille variée */}
               <div className="min-w-0">

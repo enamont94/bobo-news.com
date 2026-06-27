@@ -79,7 +79,7 @@ function NewsletterInline() {
           />
           <button
             type="submit"
-            className="w-full rounded-xl bg-[#2563EB] px-4 py-2.5 text-[13px] font-[700] text-white transition hover:bg-[#3B82F6] active:scale-[0.98]"
+            className="w-full rounded-xl bg-[#2563EB] px-4 py-3 text-[13px] font-[700] text-white transition hover:bg-[#3B82F6] active:scale-[0.98] min-h-[44px]"
           >
             S'inscrire gratuitement
           </button>
@@ -142,7 +142,7 @@ export function Sidebar({
   tags: { label: string; count: number }[];
 }) {
   return (
-    <aside className="space-y-5 lg:sticky lg:top-[84px] lg:self-start" aria-label="Contenus éditoriaux">
+    <aside className="space-y-5 xl:sticky xl:top-[84px] xl:self-start" aria-label="Contenus éditoriaux">
       {/* Newsletter */}
       <NewsletterInline />
 
