@@ -37,7 +37,7 @@ export default async function HomePage() {
   return (
     <div className="media-page">
       <MediaNavbar />
-      <main id="main-content">
+      <main className="ed-main" id="main-content">
         <HeroNews article={editorial.hero} secondary={editorial.secondary} />
         <BreakingNews items={editorial.breaking} />
         <ArticleRail kicker="Top Stories" title="Les sujets qui comptent" articles={editorial.trending} />
