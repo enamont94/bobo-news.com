@@ -10,7 +10,6 @@ import {
   Menu,
   Newspaper,
   Search,
-  Sparkles,
   TrendingUp,
   X,
   Zap,
@@ -83,7 +82,7 @@ export function MediaNavbar() {
               className="flex shrink-0 items-center gap-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB] focus-visible:ring-offset-2 rounded-lg"
               onClick={() => setMobileOpen(false)}
             >
-              <Image src="/logo.jpeg" alt="Bobo News" width={34} height={34} priority className="rounded-lg" />
+              <Image src="/favicon.ico" alt="Bobo News" width={34} height={34} priority className="rounded-lg" />
               <div className="flex flex-col leading-none">
                 <span className="text-[16px] font-[900] tracking-tight text-[#0F172A]">Bobo News</span>
                 <span className="hidden text-[9px] font-[600] uppercase tracking-[0.2em] text-[#94A3B8] sm:block">L'actualité essentielle</span>
@@ -114,13 +113,6 @@ export function MediaNavbar() {
                 className="flex h-9 w-9 items-center justify-center rounded-xl text-[#94A3B8] transition hover:text-[#0F172A]"
               >
                 <Search size={17} />
-              </Link>
-              <Link
-                href="/#newsletter"
-                className="hidden items-center gap-2 rounded-xl border border-[#0F172A] bg-[#0F172A] px-4 py-2 text-[12px] font-[700] text-white transition hover:bg-[#2563EB] hover:border-[#2563EB] md:flex"
-              >
-                <Sparkles size={13} />
-                Newsletter
               </Link>
               {/* Hamburger */}
               <button
