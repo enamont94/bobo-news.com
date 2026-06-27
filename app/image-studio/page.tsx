@@ -64,12 +64,7 @@ export default function ImageStudioPage() {
 
             {/* Generator */}
             <div>
-              <ImageGenerator
-                onUseImage={(url, alt) => {
-                  navigator.clipboard.writeText(url).catch(() => {});
-                  alert(`URL copiée dans le presse-papier !\n\nAlt : ${alt}\nURL : ${url}`);
-                }}
-              />
+              <ImageGenerator />
             </div>
 
             {/* Sidebar — Tips & Examples */}
