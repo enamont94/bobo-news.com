@@ -1194,7 +1194,55 @@ h1 {
   line-height: 1.75;
 }
 
+.mobile-menu-btn {
+  display: none;
+}
+
+.mobile-nav {
+  display: none;
+}
+
 @media (max-width: 960px) {
+  .mobile-menu-btn {
+    display: inline-flex;
+  }
+
+  .nav-dashboard {
+    display: none;
+  }
+
+  .mobile-nav {
+    display: grid;
+    border-top: 1px solid var(--line);
+    background: white;
+    padding: 10px 16px 14px;
+    gap: 2px;
+    animation: mobile-nav-in 0.18s ease;
+  }
+
+  .mobile-nav a {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-height: 50px;
+    padding: 0 12px;
+    border-radius: 8px;
+    color: var(--blue-dark);
+    font-size: 15px;
+    font-weight: 700;
+  }
+
+  .mobile-nav a:hover,
+  .mobile-nav a:focus-visible {
+    background: var(--mist);
+    color: var(--blue);
+  }
+
+  @keyframes mobile-nav-in {
+    from { opacity: 0; transform: translateY(-6px); }
+    to   { opacity: 1; transform: translateY(0); }
+  }
+
   .hero,
   .editorial-hero,
   .lead-story,
