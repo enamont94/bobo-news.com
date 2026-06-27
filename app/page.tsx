@@ -9,28 +9,27 @@ import { NewsCardSkeleton } from "@/components/NewsCard";
 import { NewsGrid } from "@/components/NewsGrid";
 import { Sidebar } from "@/components/Sidebar";
 import { TrendingTopics } from "@/components/TrendingTopics";
-import { BottomNavigation, MediaNavbar } from "@/components/news-home";
+import { BottomNavigation, EditorialFooter, MediaNavbar } from "@/components/news-home";
 import { getGoogleNewsDigest } from "@/lib/googleNews";
 
 export const revalidate = 300;
 
 export async function generateMetadata(): Promise<Metadata> {
   return {
-    title: "Bobo News - Actualité française en continu",
-    description: "Une édition premium construite depuis Google News France, avec classement éditorial, tendances, sources et dernières actualités.",
-    alternates: {
-      canonical: "/",
-    },
+    title: "Bobo News — L'actualité essentielle",
+    description:
+      "Média numérique français premium. Tech, IA, Business, Politique, Science et Culture — sourcé, vérifié, lisible.",
+    alternates: { canonical: "/" },
     openGraph: {
-      title: "Bobo News - Actualité française en continu",
-      description: "Le signal éditorial essentiel extrait du flux Google News France.",
+      title: "Bobo News — L'actualité essentielle",
+      description: "Une édition éditoriale générée depuis Google News France, enrichie et sourcée.",
       type: "website",
       url: "/",
     },
     twitter: {
       card: "summary_large_image",
-      title: "Bobo News - Actualité française en continu",
-      description: "Dernières actualités, breaking news, tendances et sources majeures.",
+      title: "Bobo News",
+      description: "L'actualité essentielle, sourcée et vérifiée.",
     },
   };
 }
@@ -38,9 +37,7 @@ export async function generateMetadata(): Promise<Metadata> {
 function GridFallback() {
   return (
     <div className="grid gap-5 md:grid-cols-2 xl:grid-cols-3" aria-label="Chargement des articles">
-      {Array.from({ length: 6 }, (_, index) => (
-        <NewsCardSkeleton key={index} />
-      ))}
+      {Array.from({ length: 6 }, (_, i) => <NewsCardSkeleton key={i} />)}
     </div>
   );
 }
@@ -48,6 +45,7 @@ function GridFallback() {
 export default async function HomePage() {
   const digest = await getGoogleNewsDigest();
   const hero = digest.hero;
+
   const jsonLd = hero
     ? {
         "@context": "https://schema.org",
@@ -58,66 +56,88 @@ export default async function HomePage() {
         datePublished: hero.publishedAt,
         dateModified: digest.generatedAt,
         author: { "@type": "Organization", name: hero.author ?? hero.source },
-        publisher: { "@type": "Organization", name: "Bobo News" },
+        publisher: { "@type": "Organization", name: "Bobo News", logo: { "@type": "ImageObject", url: "/favicon-96x96.png" } },
         mainEntityOfPage: hero.link,
       }
-    : {
-        "@context": "https://schema.org",
-        "@type": "WebSite",
-        name: "Bobo News",
-        url: "/",
-      };
+    : { "@context": "https://schema.org", "@type": "WebSite", name: "Bobo News", url: "/" };
 
   return (
     <>
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }} />
       <MediaNavbar />
-      <main className="min-h-screen bg-[#FAFAFA] text-[#111827]" id="main-content">
-        {digest.fromCache ? (
-          <div className="mx-auto max-w-[1440px] px-4 pt-4 md:px-6 lg:px-8" role="status">
-            <p className="border border-[#D97706]/40 bg-[#FFFBEB] px-4 py-3 text-sm font-semibold text-[#92400E]">
-              Le flux RSS est temporairement inaccessible. La dernière édition disponible est affichée.
-            </p>
-          </div>
-        ) : null}
 
-        <div className="mx-auto max-w-[1440px] space-y-10 px-4 py-8 pb-28 md:pb-8 md:px-6 lg:px-8">
-          {hero ? (
-            <>
-              <Hero article={hero} />
-              <BreakingNews articles={digest.breaking} />
-              <TrendingTopics topics={digest.trendingTopics} />
-              <div className="grid gap-10 lg:grid-cols-[minmax(0,1fr)_360px]">
-                <div className="space-y-12">
-                  <Suspense fallback={<GridFallback />}>
-                    <NewsGrid articles={digest.articles.filter((article) => article.id !== hero.id)} />
-                  </Suspense>
-                  <LatestNews articles={digest.latest} />
-                  {digest.sections.map((section) => (
-                    <CategorySection articles={section.articles} category={section.category} key={section.category} />
-                  ))}
-                  <Newsletter />
-                </div>
-                <Sidebar
-                  latest={digest.latest}
-                  mostRead={digest.articles}
-                  tags={digest.trendingTopics}
-                  topSources={digest.topSources}
-                  trends={digest.articles.filter((article) => article.score >= 90)}
-                />
-              </div>
-            </>
-          ) : (
-            <section className="border border-[#E5E7EB] bg-white p-12 text-center">
-              <p className="text-xs font-black uppercase tracking-[0.24em] text-[#D97706]">Édition indisponible</p>
-              <h2 className="mt-3 text-4xl font-black text-[#111827]">Aucune actualité à afficher</h2>
-              <p className="mx-auto mt-4 max-w-xl text-[#6B7280]">
-                Le flux RSS Google News France ne renvoie aucun article exploitable pour le moment.
+      <main className="min-h-screen bg-white" id="main-content">
+        {/* Cache warning */}
+        {digest.fromCache && (
+          <div className="border-b border-amber-100 bg-amber-50" role="status">
+            <div className="mx-auto max-w-[1400px] px-4 py-2.5 md:px-8">
+              <p className="text-[13px] font-[600] text-amber-700">
+                Le flux RSS est temporairement inaccessible. La dernière édition disponible est affichée.
               </p>
-            </section>
-          )}
-        </div>
+            </div>
+          </div>
+        )}
+
+        {hero ? (
+          <div className="mx-auto max-w-[1400px] space-y-10 px-4 py-8 pb-32 md:px-8 lg:pb-10">
+            {/* Hero */}
+            <Hero article={hero} />
+
+            {/* Breaking ticker */}
+            <BreakingNews articles={digest.breaking} />
+
+            {/* Trending tags */}
+            <TrendingTopics topics={digest.trendingTopics} />
+
+            {/* Main layout: content + sidebar */}
+            <div className="grid gap-10 xl:grid-cols-[minmax(0,1fr)_380px]">
+              {/* Content */}
+              <div className="min-w-0 space-y-14">
+                <Suspense fallback={<GridFallback />}>
+                  <NewsGrid articles={digest.articles.filter((a) => a.id !== hero.id)} />
+                </Suspense>
+
+                <LatestNews articles={digest.latest} />
+
+                {digest.sections.map((section) => (
+                  <CategorySection
+                    key={section.category}
+                    articles={section.articles}
+                    category={section.category}
+                  />
+                ))}
+
+                <Newsletter />
+              </div>
+
+              {/* Sidebar */}
+              <Sidebar
+                mostRead={digest.articles}
+                latest={digest.latest}
+                trends={digest.articles.filter((a) => a.score >= 90)}
+                topSources={digest.topSources}
+                tags={digest.trendingTopics}
+              />
+            </div>
+          </div>
+        ) : (
+          <div className="flex min-h-[60vh] items-center justify-center px-4">
+            <div className="max-w-lg text-center">
+              <p className="text-[11px] font-[800] uppercase tracking-[0.24em] text-[#2563EB]">
+                Édition indisponible
+              </p>
+              <h1 className="mt-3 text-[42px] font-[800] leading-tight text-[#0F172A]">
+                Aucune actualité à afficher
+              </h1>
+              <p className="mx-auto mt-4 max-w-sm text-[16px] text-[#94A3B8]">
+                Le flux RSS Google News France ne renvoie aucun article exploitable pour le moment. Réessayez dans quelques minutes.
+              </p>
+            </div>
+          </div>
+        )}
       </main>
+
+      <EditorialFooter />
       <BottomNavigation />
     </>
   );

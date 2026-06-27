@@ -1,33 +1,93 @@
 @import "tailwindcss";
 
+/* ─── Premium Design System — Bobo News 2026 ─────────────────────────── */
 :root {
-  --blue: #1457d6;
-  --blue-hover: #0a2e7a;
-  --blue-dark: #0f172a;
-  --paper: #f5f7fa;
-  --mist: #f3f4f6;
-  --breaking: #ef4444;
-  --ink: #111827;
-  --muted: #64748b;
-  --line: #e5e7eb;
-  --soft-blue: #e8efff;
-  --green: #16a34a;
-  --amber: #f59e0b;
-  --bn-primary: #1457d6;
-  --bn-primary-hover: #0a2e7a;
-  --bn-bg: #f5f7fa;
-  --bn-card: #ffffff;
-  --bn-text: #0f172a;
-  --bn-muted: #64748b;
-  --bn-border: rgba(15, 23, 42, 0.06);
-  --bn-accent: #ff980b;
-  --bn-success: #22c55e;
-  --bn-radius-sm: 14px;
-  --bn-radius: 20px;
-  --bn-radius-lg: 24px;
-  --bn-shadow: 0 6px 30px rgba(0, 0, 0, 0.05);
-  --bn-shadow-hover: 0 16px 44px rgba(15, 23, 42, 0.11);
-  --bn-gap: 32px;
+  /* Palette */
+  --pn-white:       #ffffff;
+  --pn-bg:          #ffffff;
+  --pn-bg-soft:     #F8FAFC;
+  --pn-card:        #ffffff;
+  --pn-border:      #E5E7EB;
+  --pn-border-soft: rgba(15, 23, 42, 0.07);
+
+  --pn-text:        #0F172A;
+  --pn-text-2:      #475569;
+  --pn-text-3:      #94A3B8;
+
+  --pn-blue:        #2563EB;
+  --pn-blue-hover:  #1D4ED8;
+  --pn-blue-light:  #EFF6FF;
+  --pn-blue-mid:    #BFDBFE;
+
+  --pn-red:         #EF4444;
+  --pn-green:       #22C55E;
+  --pn-amber:       #F59E0B;
+
+  --pn-footer:      #0B1220;
+
+  /* Radius */
+  --pn-r-sm:  12px;
+  --pn-r:     16px;
+  --pn-r-md:  18px;
+  --pn-r-lg:  22px;
+  --pn-r-xl:  28px;
+
+  /* Shadows */
+  --pn-shadow:       0 6px 20px rgba(15, 23, 42, .05);
+  --pn-shadow-hover: 0 12px 30px rgba(15, 23, 42, .08);
+  --pn-shadow-card:  0 2px 8px rgba(15, 23, 42, .04);
+
+  /* Typography scale */
+  --pn-hero:     56px;
+  --pn-article:  44px;
+  --pn-section:  28px;
+  --pn-card-h:   22px;
+  --pn-body:     17px;
+  --pn-meta:     14px;
+  --pn-label:    12px;
+
+  /* Spacing */
+  --pn-container: 1400px;
+  --pn-gap:       32px;
+  --pn-gap-sm:    24px;
+
+  /* Legacy aliases — kept for old .ed-* / .bn-* classes */
+  --blue: var(--pn-blue);
+  --blue-hover: var(--pn-blue-hover);
+  --blue-dark: var(--pn-text);
+  --paper: var(--pn-bg-soft);
+  --mist: #F3F4F6;
+  --breaking: var(--pn-red);
+  --ink: var(--pn-text);
+  --muted: var(--pn-text-3);
+  --line: var(--pn-border);
+  --soft-blue: var(--pn-blue-light);
+  --green: var(--pn-green);
+  --amber: var(--pn-amber);
+  --bn-primary: var(--pn-blue);
+  --bn-primary-hover: var(--pn-blue-hover);
+  --bn-bg: var(--pn-bg-soft);
+  --bn-card: var(--pn-card);
+  --bn-text: var(--pn-text);
+  --bn-muted: var(--pn-text-3);
+  --bn-border: var(--pn-border-soft);
+  --bn-accent: var(--pn-amber);
+  --bn-success: var(--pn-green);
+  --bn-radius-sm: var(--pn-r-sm);
+  --bn-radius: var(--pn-r-md);
+  --bn-radius-lg: var(--pn-r-lg);
+  --bn-shadow: var(--pn-shadow);
+  --bn-shadow-hover: var(--pn-shadow-hover);
+  --bn-gap: var(--pn-gap);
+  --ed-bg: var(--pn-bg-soft);
+  --ed-text: var(--pn-text);
+  --ed-muted: var(--pn-text-2);
+  --ed-accent: var(--pn-blue);
+  --ed-line: var(--pn-border);
+  --ed-hover: #F3F4F6;
+  --ed-white: var(--pn-white);
+  --ed-shadow: var(--pn-shadow);
+  --ed-shadow-lg: var(--pn-shadow-hover);
 }
 
 * {
