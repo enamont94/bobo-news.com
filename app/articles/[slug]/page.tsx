@@ -6,24 +6,20 @@ import { ArrowLeft, ArrowUpRight, Calendar, Clock, ExternalLink, Shield } from "
 import { BottomNavigation, EditorialFooter, MediaNavbar } from "@/components/news-home";
 import { NewsCard } from "@/components/NewsCard";
 import { getArticleBySlug, getGoogleNewsDigest } from "@/lib/googleNews";
+import { getOrGenerateArticleImage } from "@/lib/articleImageCache";
 
 export const revalidate = 300;
 
 type Props = { params: Promise<{ slug: string }> };
 
 const CATEGORY_COLORS: Record<string, string> = {
-  France: "#2563EB",
+  France:        "#2563EB",
   International: "#0F172A",
-  Tech: "#7C3AED",
-  Sport: "#059669",
-  Politique: "#DC2626",
-  Science: "#0891B2",
-  Culture: "#BE185D",
-  IA: "#7C3AED",
-  Économie: "#059669",
-  Business: "#0F172A",
-  Santé: "#0891B2",
-  Monde: "#2563EB",
+  Tech:          "#7C3AED",
+  Sport:         "#059669",
+  Politique:     "#DC2626",
+  Science:       "#0891B2",
+  Culture:       "#BE185D",
 };
 
 function formatDate(value: string) {
@@ -33,14 +29,15 @@ function formatDate(value: string) {
 }
 
 function readingTime(text: string) {
-  const words = text.trim().split(/\s+/).length;
-  return Math.max(1, Math.ceil(words / 200));
+  return Math.max(1, Math.ceil(text.trim().split(/\s+/).length / 200));
 }
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { slug } = await params;
   const article = await getArticleBySlug(slug);
   if (!article) return { title: "Article introuvable" };
+
+  const image = await getOrGenerateArticleImage(slug, article.title, article.category, article.image);
 
   return {
     title: article.title,
@@ -49,7 +46,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
     openGraph: {
       title: article.title,
       description: article.description,
-      images: [{ url: article.image, width: 1200, height: 630, alt: article.title }],
+      images: [{ url: image, width: 1200, height: 630, alt: article.title }],
       type: "article",
       publishedTime: article.publishedAt,
     },
@@ -57,7 +54,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
       card: "summary_large_image",
       title: article.title,
       description: article.description,
-      images: [article.image],
+      images: [image],
     },
   };
 }
@@ -71,19 +68,28 @@ export default async function ArticlePage({ params }: Props) {
 
   if (!article) notFound();
 
+  /* Generate or retrieve cached editorial image */
+  const heroImage = await getOrGenerateArticleImage(
+    slug,
+    article.title,
+    article.category,
+    article.image
+  );
+
   const accentColor = CATEGORY_COLORS[article.category] ?? "#2563EB";
   const related = digest.articles
     .filter((a) => a.slug !== slug && a.category === article.category)
     .slice(0, 3);
-  const fallbackRelated = digest.articles.filter((a) => a.slug !== slug).slice(0, 3);
-  const relatedArticles = related.length >= 2 ? related : fallbackRelated;
+  const relatedArticles = related.length >= 2 ? related : digest.articles.filter((a) => a.slug !== slug).slice(0, 3);
+
+  const mins = readingTime(article.description);
 
   const schema = {
     "@context": "https://schema.org",
     "@type": "NewsArticle",
     headline: article.title,
     description: article.description,
-    image: article.image,
+    image: heroImage,
     datePublished: article.publishedAt,
     dateModified: article.publishedAt,
     author: { "@type": "Organization", name: article.source },
@@ -142,10 +148,10 @@ export default async function ArticlePage({ params }: Props) {
                   >
                     {article.category}
                   </span>
-                  <span className="text-[12px] font-[600] text-[#94A3B8]">Source : {article.source}</span>
+                  <span className="text-[12px] font-[600] text-[#94A3B8]">{article.source}</span>
                 </div>
 
-                <h1 className="text-[clamp(26px,4vw,46px)] font-[800] leading-[1.08] text-[#0F172A]">
+                <h1 className="text-[clamp(26px,4vw,46px)] font-[800] leading-[1.08] tracking-[-0.02em] text-[#0F172A]">
                   {article.title}
                 </h1>
 
@@ -159,29 +165,35 @@ export default async function ArticlePage({ params }: Props) {
                   </div>
                   <div className="flex items-center gap-1.5 text-[13px] font-[600] text-[#475569]">
                     <Clock size={14} className="text-[#94A3B8]" />
-                    {readingTime(article.description)} min de lecture
+                    {mins} min de lecture
                   </div>
                   <div className="flex items-center gap-1.5 text-[13px] font-[600] text-[#475569]">
                     <Shield size={14} className="text-[#94A3B8]" />
-                    IA supervisée par la rédaction
+                    Image éditoriale IA
                   </div>
                 </div>
               </header>
 
-              {/* Hero image */}
+              {/* Hero image — AI generated or publisher original */}
               <div className="relative mb-10 aspect-[16/9] overflow-hidden rounded-[18px] bg-[#F1F5F9]">
                 <Image
-                  src={article.image}
+                  src={heroImage}
                   alt={article.title}
                   fill
                   priority
                   className="object-cover"
                   sizes="(max-width: 768px) 100vw, (max-width: 1400px) 65vw, 900px"
+                  unoptimized={heroImage.startsWith("data:") || heroImage.includes("openrouter")}
+                />
+                {/* Category accent bar */}
+                <div
+                  className="absolute bottom-0 left-0 right-0 h-[3px]"
+                  style={{ background: accentColor }}
                 />
               </div>
 
               {/* Body */}
-              <div className="space-y-6 text-[#0F172A]">
+              <div className="space-y-6">
                 <p className="text-[19px] font-[400] leading-[1.8] text-[#1E293B]">{article.description}</p>
 
                 <div className="rounded-[18px] border border-[#E5E7EB] bg-[#F8FAFC] p-6">
@@ -191,6 +203,7 @@ export default async function ArticlePage({ params }: Props) {
                   <p className="text-[14px] leading-7 text-[#475569]">
                     Cet article est issu du flux Google News France ({article.source}) et traité par la rédaction BoboNews.
                     Le contenu original a été analysé, enrichi et mis en forme selon nos standards éditoriaux.
+                    L'illustration est générée par intelligence artificielle à partir du titre et de la rubrique.
                   </p>
                 </div>
 
@@ -264,8 +277,8 @@ export default async function ArticlePage({ params }: Props) {
                   Note éditoriale
                 </p>
                 <p className="text-[13px] leading-6 text-[#475569]">
-                  Cet article a été sélectionné, analysé et mis en forme par la rédaction BoboNews depuis le flux Google News France.
-                  Toute reproduction partielle ou intégrale nécessite l'accord de la source originale.
+                  Cet article a été sélectionné, analysé et mis en forme par la rédaction BoboNews depuis Google News France.
+                  L'illustration éditoriale est générée via IA (OpenRouter · FLUX) à partir du titre et de la rubrique, sans texte ni personnage identifiable.
                 </p>
               </div>
             </aside>
