@@ -160,16 +160,6 @@ export function MediaNavbar() {
                   </Link>
                 ))}
               </div>
-              <div className="mt-4 border-t border-[#E5E7EB] pt-4">
-                <Link
-                  href="/#newsletter"
-                  className="flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-[#2563EB] text-[14px] font-[700] text-white"
-                  onClick={() => setMobileOpen(false)}
-                >
-                  <Sparkles size={15} />
-                  S'abonner à la newsletter
-                </Link>
-              </div>
             </motion.nav>
           </>
         )}
@@ -379,7 +369,6 @@ export function Newsletter() {
       <div className="relative grid gap-10 lg:grid-cols-2 lg:items-center">
         <div>
           <div className="mb-4 inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/5 px-3 py-1.5">
-            <Sparkles size={13} className="text-[#93C5FD]" />
             <span className="text-[11px] font-[700] uppercase tracking-[0.18em] text-[#93C5FD]">Newsletter</span>
           </div>
           <h2 className="text-[clamp(32px,4vw,52px)] font-[800] leading-[1.02] text-white">
