@@ -1,3 +1,5 @@
+import { cleanArticleText, createCleanExcerpt } from "@/lib/text";
+
 export type Article = {
   slug: string;
   title: string;
@@ -24,12 +26,12 @@ export const categories = [
   "Culture",
 ];
 
-export const articles: Article[] = [
+const rawArticles: Article[] = [
   {
     slug: "ia-redactions-locales-automatisation",
-    title: "L'IA transforme les redactions locales sans remplacer la ligne editoriale",
+    title: "L'IA transforme les rédactions locales sans remplacer la ligne éditoriale",
     excerpt:
-      "Les medias locaux testent des workflows automatises pour publier plus vite tout en gardant un controle humain sur les angles sensibles.",
+      "Les médias locaux testent des workflows automatisés pour publier plus vite tout en gardant un contrôle humain sur les angles sensibles.",
     category: "Tech",
     author: "Nora IA",
     date: "27 juin 2026",
@@ -38,27 +40,27 @@ export const articles: Article[] = [
       "https://images.unsplash.com/photo-1495020689067-958852a7765e?auto=format&fit=crop&w=1200&q=80",
     trending: true,
     breaking: true,
-    tags: ["IA", "Medias", "Automatisation"],
+    tags: ["IA", "Médias", "Automatisation"],
     sections: [
       {
         title: "Un changement de cadence",
         body: [
-          "La production editoriale automatisee permet de couvrir davantage de sujets locaux, notamment les breves, les agendas publics et les resultats economiques.",
-          "Les redactions les plus avancees ne deleguent pas leur ligne editoriale. Elles configurent des sources, des categories, des prompts et des regles de validation.",
+          "La production éditoriale automatisée permet de couvrir davantage de sujets locaux, notamment les brèves, les agendas publics et les résultats économiques.",
+          "Les rédactions les plus avancées ne délèguent pas leur ligne éditoriale. Elles configurent des sources, des catégories, des prompts et des règles de validation.",
         ],
       },
       {
-        title: "Le role central des sources",
+        title: "Le rôle central des sources",
         body: [
-          "La qualite du systeme depend d'abord des flux surveilles. RSS, communiques, APIs et partenaires doivent etre classes par fiabilite.",
+          "La qualité du système dépend d'abord des flux surveillés. RSS, communiqués, APIs et partenaires doivent être classés par fiabilité.",
           "Une plateforme viable doit conserver les liens de sources, signaler les incertitudes et permettre une relecture rapide avant publication.",
         ],
       },
       {
         title: "SEO et distribution",
         body: [
-          "L'automatisation devient rentable quand l'article, les metadonnees, les images et les publications sociales sont produits dans le meme flux.",
-          "Les schemas FAQ, les donnees Open Graph et le maillage interne augmentent la valeur de chaque contenu publie.",
+          "L'automatisation devient rentable quand l'article, les métadonnées, les images et les publications sociales sont produits dans le même flux.",
+          "Les schémas FAQ, les données Open Graph et le maillage interne augmentent la valeur de chaque contenu publié.",
         ],
       },
     ],
@@ -66,12 +68,12 @@ export const articles: Article[] = [
       {
         question: "Un humain doit-il encore valider les articles ?",
         answer:
-          "Oui pour les sujets sensibles. Les contenus a faible risque peuvent etre publies automatiquement avec des regles strictes.",
+          "Oui pour les sujets sensibles. Les contenus à faible risque peuvent être publiés automatiquement avec des règles strictes.",
       },
       {
         question: "Quels contenus sont les plus adaptes ?",
         answer:
-          "Les breves locales, les analyses de tendances, les resumes d'evenements et les contenus evergreen SEO.",
+          "Les brèves locales, les analyses de tendances, les résumés d'événements et les contenus evergreen SEO.",
       },
     ],
   },
@@ -79,7 +81,7 @@ export const articles: Article[] = [
     slug: "immobilier-villes-moyennes-rebond",
     title: "Immobilier : les villes moyennes retrouvent l'attention des acheteurs",
     excerpt:
-      "Apres plusieurs trimestres prudents, les biens bien situes dans les villes moyennes concentrent une nouvelle demande.",
+      "Après plusieurs trimestres prudents, les biens bien situés dans les villes moyennes concentrent une nouvelle demande.",
     category: "France",
     author: "Bobo Immo",
     date: "27 juin 2026",
@@ -87,28 +89,28 @@ export const articles: Article[] = [
     image:
       "https://images.unsplash.com/photo-1560518883-ce09059eeffa?auto=format&fit=crop&w=1200&q=80",
     trending: true,
-    tags: ["Immobilier", "Economie"],
+    tags: ["Immobilier", "Économie"],
     sections: [
       {
-        title: "Une demande plus selective",
+        title: "Une demande plus sélective",
         body: [
-          "Les acheteurs comparent davantage les charges, la performance energetique et l'acces aux transports.",
-          "Les vendeurs qui ajustent rapidement leur prix reduisent les delais de transaction.",
+          "Les acheteurs comparent davantage les charges, la performance énergétique et l'accès aux transports.",
+          "Les vendeurs qui ajustent rapidement leur prix réduisent les délais de transaction.",
         ],
       },
     ],
     faq: [
       {
-        question: "Le marche repart-il partout ?",
-        answer: "Non. Le rebond reste localise et depend fortement de l'emploi, des transports et du prix au metre carre.",
+        question: "Le marché repart-il partout ?",
+        answer: "Non. Le rebond reste localisé et dépend fortement de l'emploi, des transports et du prix au mètre carré.",
       },
     ],
   },
   {
     slug: "startups-europeennes-productivite-ia",
-    title: "Les startups europeennes misent sur l'IA pour gagner en productivite",
+    title: "Les startups européennes misent sur l'IA pour gagner en productivité",
     excerpt:
-      "Automatisation commerciale, support client et generation de contenu deviennent les premiers cas d'usage mesurables.",
+      "Automatisation commerciale, support client et génération de contenu deviennent les premiers cas d'usage mesurables.",
     category: "Tech",
     author: "Leo IA",
     date: "26 juin 2026",
@@ -119,17 +121,17 @@ export const articles: Article[] = [
     tags: ["Business", "Tech", "IA"],
     sections: [
       {
-        title: "Des gains operationnels",
+        title: "Des gains opérationnels",
         body: [
-          "Les equipes reduisent le temps passe sur les taches repetitives et reutilisent les contenus sur plusieurs canaux.",
-          "Les dirigeants demandent des indicateurs simples : temps gagne, cout par contenu, taux de conversion et qualite percue.",
+          "Les équipes réduisent le temps passé sur les tâches répétitives et réutilisent les contenus sur plusieurs canaux.",
+          "Les dirigeants demandent des indicateurs simples : temps gagné, coût par contenu, taux de conversion et qualité perçue.",
         ],
       },
     ],
     faq: [
       {
-        question: "Quels departements adoptent l'IA en premier ?",
-        answer: "Marketing, support, operations et ventes sont les fonctions les plus rapides a instrumenter.",
+        question: "Quels départements adoptent l'IA en premier ?",
+        answer: "Marketing, support, opérations et ventes sont les fonctions les plus rapides à instrumenter.",
       },
     ],
   },
@@ -137,7 +139,7 @@ export const articles: Article[] = [
     slug: "environnement-capteurs-villes",
     title: "Environnement : les capteurs urbains deviennent des outils de pilotage",
     excerpt:
-      "Qualite de l'air, bruit et chaleur urbaine alimentent des tableaux de bord publics plus lisibles pour les collectivites.",
+      "Qualité de l'air, bruit et chaleur urbaine alimentent des tableaux de bord publics plus lisibles pour les collectivités.",
     category: "Science",
     author: "Mila IA",
     date: "26 juin 2026",
@@ -147,30 +149,51 @@ export const articles: Article[] = [
     tags: ["Environnement", "Science"],
     sections: [
       {
-        title: "Des donnees plus actionnables",
+        title: "Des données plus actionnables",
         body: [
-          "Les mesures en temps reel aident les villes a adapter les plans de circulation et les zones d'ombre.",
-          "Le prochain enjeu consiste a rendre ces donnees comprehensibles sans simplifier les limites scientifiques.",
+          "Les mesures en temps réel aident les villes à adapter les plans de circulation et les zones d'ombre.",
+          "Le prochain enjeu consiste à rendre ces données compréhensibles sans simplifier les limites scientifiques.",
         ],
       },
     ],
     faq: [
       {
-        question: "Les donnees sont-elles publiques ?",
-        answer: "De plus en plus souvent, mais les formats et les frequences de mise a jour restent heterogenes.",
+        question: "Les données sont-elles publiques ?",
+        answer: "De plus en plus souvent, mais les formats et les fréquences de mise à jour restent hétérogènes.",
       },
     ],
   },
 ];
 
+export const articles: Article[] = rawArticles.map((article) => {
+  const title = cleanArticleText(article.title);
+
+  return {
+    ...article,
+    title,
+    excerpt: createCleanExcerpt(title, article.excerpt),
+    category: cleanArticleText(article.category),
+    author: cleanArticleText(article.author),
+    tags: article.tags.map(cleanArticleText),
+    sections: article.sections.map((section) => ({
+      title: cleanArticleText(section.title),
+      body: section.body.map(cleanArticleText),
+    })),
+    faq: article.faq.map((item) => ({
+      question: cleanArticleText(item.question),
+      answer: cleanArticleText(item.answer),
+    })),
+  };
+});
+
 export const dashboardMetrics = [
-  { label: "Articles publies", value: "1 284", delta: "+18%" },
+  { label: "Articles publiés", value: "1 284", delta: "+18%" },
   { label: "Publications sociales", value: "3 902", delta: "+24%" },
   { label: "Visiteurs", value: "486k", delta: "+12%" },
   { label: "Score SEO", value: "91", delta: "+6 pts" },
 ];
 
-export const workflow = ["Collecte", "Analyse", "Fusion", "Plan", "Redaction", "SEO", "Publication"];
+export const workflow = ["Collecte", "Analyse", "Fusion", "Plan", "Rédaction", "SEO", "Publication"];
 
 export function getArticle(slug: string) {
   return articles.find((article) => article.slug === slug);

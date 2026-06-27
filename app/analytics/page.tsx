@@ -1,7 +1,7 @@
 import { DashboardShell } from "@/components/dashboard-shell";
 
 const rows = [
-  ["Top article", "L'IA transforme les redactions locales", "86k vues"],
+  ["Top article", "L'IA transforme les rédactions locales", "86k vues"],
   ["Top categorie", "IA", "34% du trafic"],
   ["CTR moyen", "Open Graph + Twitter Cards", "7,8%"],
   ["Engagement", "Partages sociaux", "12 430"],

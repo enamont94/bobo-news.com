@@ -10,7 +10,7 @@ export function SiteHeader() {
           <span>BoboNews</span>
         </Link>
         <nav className="nav-links" aria-label="Navigation principale">
-          <Link href="/categories">Categories</Link>
+          <Link href="/categories">Catégories</Link>
           <Link href="/recherche">Search</Link>
           <Link href="/#latest">Latest News</Link>
           <Link href="/a-propos">About</Link>

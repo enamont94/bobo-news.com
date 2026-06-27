@@ -1,6 +1,7 @@
 import { articles, categories, type Article } from "@/lib/content";
 import { fetchRssSource } from "@/lib/news-engine/rss";
 import type { SourceSummary } from "@/lib/news-engine/types";
+import { cleanArticleText, createCleanExcerpt } from "@/lib/text";
 
 export type EditorialArticle = Article & {
   editorialId: string;
@@ -84,12 +85,19 @@ const fallbackImages: Record<string, string> = {
 
 function hydrateArticle(article: Article, index: number, suffix = "base"): EditorialArticle {
   const score = (article.trending ? 85 : 58) + (article.breaking ? 12 : 0) + (article.sections.length * 3) + index;
+  const title = cleanArticleText(article.title);
+  const excerpt = createCleanExcerpt(title, article.excerpt);
 
   return {
     ...article,
+    title,
+    excerpt,
+    author: cleanArticleText(article.author),
+    tags: article.tags.map(cleanArticleText),
+    category: cleanArticleText(article.category),
     editorialId: `${article.slug}-${suffix}-${index}`,
     href: `/articles/${article.slug}`,
-    badge: article.breaking ? "Live" : index % 3 === 0 ? "Verifie sur 8 sources" : index % 3 === 1 ? "Lecture rapide" : undefined,
+    badge: article.breaking ? "Live" : index % 3 === 0 ? "Vérifié sur 8 sources" : index % 3 === 1 ? "Lecture rapide" : undefined,
     score,
     shares: score * 37 + index * 19,
     views: score * 521 + index * 113,
@@ -104,7 +112,7 @@ function slugify(value: string) {
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/^-+|-+$/g, "")
-    .slice(0, 90) || "actualite";
+    .slice(0, 90) || "actualité";
 }
 
 function classifyCategory(item: SourceSummary) {
@@ -128,8 +136,13 @@ function formatDate(value?: string) {
 
 function rssToArticle(item: SourceSummary, index: number): EditorialArticle {
   const category = classifyCategory(item);
-  const title = item.title.replace(/\s+-\s+[^-]+$/g, "").trim() || item.title;
-  const excerpt = item.summary || "La redaction suit cette information en direct via Google News France.";
+  const title = cleanArticleText(item.title.replace(/\s+-\s+[^-]+$/g, "")) || cleanArticleText(item.title);
+  const excerpt = createCleanExcerpt(
+    title,
+    item.summary,
+    "La rédaction suit cette information via Google News France, en croisant les sources disponibles avant de publier un résumé plus complet.",
+  );
+  const sourceName = cleanArticleText(item.sourceName);
   const readTimeMinutes = Math.max(2, Math.min(7, Math.ceil((title.length + excerpt.length) / 260)));
 
   return {
@@ -137,13 +150,13 @@ function rssToArticle(item: SourceSummary, index: number): EditorialArticle {
     title,
     excerpt,
     category,
-    author: item.sourceName,
+    author: sourceName,
     date: formatDate(item.publishedAt),
     readTime: `${readTimeMinutes} min`,
     image: item.image ?? fallbackImages[category] ?? "/logo.jpeg",
     trending: index < 8,
     breaking: index < 5,
-    tags: [category, item.sourceName],
+    tags: [category, sourceName],
     sections: [],
     faq: [],
     editorialId: `google-news-${index}-${slugify(title)}`,
@@ -177,6 +190,17 @@ function fillArticles(source: EditorialArticle[], count: number, offset = 0, suf
   });
 }
 
+function uniqueArticles(source: EditorialArticle[]) {
+  const seen = new Set<string>();
+
+  return source.filter((article) => {
+    const key = cleanArticleText(article.title).toLowerCase() || article.slug || article.href;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
 function byCategories(source: EditorialArticle[], names: string[], count: number, offset: number) {
   const matched = source.filter((article) => names.includes(article.category) || article.tags.some((tag) => names.includes(tag)));
   const pool = matched.length > 0 ? [...matched, ...source.filter((article) => !matched.includes(article))] : source;
@@ -198,22 +222,30 @@ export async function getHomepageEditorialFromGoogleNews(): Promise<HomepageEdit
 }
 
 function buildHomepageEditorial(source: EditorialArticle[]): HomepageEditorial {
-  const ranked = [...source].sort((a, b) => b.score - a.score);
-  const latestBase = [...source].sort((a, b) => b.date.localeCompare(a.date) || b.score - a.score);
+  const cleanedSource = uniqueArticles(source.map((article) => ({
+    ...article,
+    title: cleanArticleText(article.title),
+    excerpt: createCleanExcerpt(article.title, article.excerpt),
+    author: cleanArticleText(article.author),
+    badge: article.badge ? cleanArticleText(article.badge) : undefined,
+    category: cleanArticleText(article.category),
+    tags: article.tags.map(cleanArticleText),
+  })));
+  const ranked = [...cleanedSource].sort((a, b) => b.score - a.score);
+  const latestBase = [...cleanedSource].sort((a, b) => b.date.localeCompare(a.date) || b.score - a.score);
   const hero = ranked[0] ?? null;
   const secondaryPool = hero ? ranked.filter((article) => article.slug !== hero.slug) : ranked;
 
   return {
     hero,
     secondary: fillArticles(secondaryPool.length > 0 ? secondaryPool : ranked, 3, 1, "secondary"),
-    breaking: fillArticles(source.filter((article) => article.breaking), 10, 0, "breaking")
-      .concat(fillArticles(latestBase, 10, 1, "breaking-latest"))
+    breaking: uniqueArticles(cleanedSource.filter((article) => article.breaking).concat(latestBase))
       .slice(0, 10)
       .map((article) => ({ label: article.title, href: article.href })),
-    trending: fillArticles(ranked.filter((article) => article.trending), 6, 0, "trending"),
-    latest: fillArticles(latestBase, 12, 1, "latest"),
+    trending: uniqueArticles(ranked.filter((article) => article.trending)).slice(0, 6),
+    latest: uniqueArticles(latestBase).slice(0, 12),
     categories: categories.map((category) => {
-      const categoryArticles = source.filter((article) => article.category === category || article.tags.includes(category));
+      const categoryArticles = cleanedSource.filter((article) => article.category === category || article.tags.includes(category));
       const latestArticle = categoryArticles[0] ?? latestBase[0];
 
       return {
@@ -223,15 +255,15 @@ function buildHomepageEditorial(source: EditorialArticle[]): HomepageEditorial {
         thumbnail: latestArticle?.image ?? "/logo.jpeg",
       };
     }).filter((category): category is EditorialCategory => Boolean(category.latestArticle)),
-    editorsPicks: fillArticles([...ranked].sort((a, b) => b.sections.length - a.sections.length || b.score - a.score), 8, 2, "editors"),
+    editorsPicks: uniqueArticles([...ranked].sort((a, b) => b.sections.length - a.sections.length || b.score - a.score)).slice(0, 8),
     mostRead: fillArticles([...ranked].sort((a, b) => b.views - a.views), 10, 0, "most-read"),
     mostShared: fillArticles([...ranked].sort((a, b) => b.shares - a.shares), 10, 3, "most-shared"),
     categorySections: sectionDefinitions.map((section, index) => ({
       key: section.key,
       kicker: section.kicker,
       title: section.title,
-      articles: byCategories(source, categoryAliases[section.category] ?? [section.category], 6, index),
+      articles: byCategories(cleanedSource, categoryAliases[section.category] ?? [section.category], 6, index),
     })),
-    videos: fillArticles(source.filter((article) => article.isVideo), 6, 2, "videos"),
+    videos: fillArticles(cleanedSource.filter((article) => article.isVideo), 6, 2, "videos"),
   };
 }

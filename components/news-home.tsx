@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 
 import Image from "next/image";
 import Link from "next/link";
@@ -24,7 +24,7 @@ type Story = EditorialArticle;
 type StorySize = "xxl" | "xl" | "l" | "m" | "s" | "vertical" | "horizontal" | "editorial";
 
 const navItems = ["France", "International", "Tech", "Sport", "Politique", "Science", "Culture"];
-const railItems = ["Trending", "Les plus lus", "Dernieres actus", "Tech", "Sport", "Politique", "Science", "Culture"];
+const railItems = ["Trending", "Les plus lus", "Dernières actus", "Tech", "Sport", "Politique", "Science", "Culture"];
 const categoryTone: Record<string, string> = {
   France: "#1D4ED8",
   International: "#0F172A",
@@ -93,7 +93,7 @@ export function BreakingNews({ items }: { items: BreakingItem[] }) {
   if (items.length === 0) return null;
 
   return (
-    <section className="ed-breaking" aria-label="Dernieres informations">
+    <section className="ed-breaking" aria-label="Dernières informations">
       <div className="ed-breaking-track">
         <strong>Breaking News</strong>
         {[...items, ...items].map((item, index) => (
@@ -120,10 +120,10 @@ export function HeroNews({ article, secondary }: { article: Story; secondary: St
           <p>{article.excerpt}</p>
           <div className="ed-trust-strip" aria-label="Signaux de confiance">
             <span>
-              <ShieldCheck size={16} /> Sources verifiees
+              <ShieldCheck size={16} /> Sources vérifiées
             </span>
-            <span>Humain en controle</span>
-            <span>Mis a jour {article.date}</span>
+            <span>Humain en contrôle</span>
+            <span>Mis à jour {article.date}</span>
           </div>
           <Link className="ed-primary-link" href={storyHref(article)}>
             Lire l'analyse
@@ -170,7 +170,7 @@ export function ArticleRail({ kicker, title, articles }: { kicker: string; title
 
 export function LatestNewsGrid({ articles }: { articles: Story[] }) {
   return (
-    <EditorialSection kicker="Latest" title="Publication continue" intro="Un flux newsroom avec cadence, contexte et signaux de verification." id="recents">
+    <EditorialSection kicker="Latest" title="Publication continue" intro="Un flux newsroom avec cadence, contexte et signaux de vérification." id="recents">
       <div className="ed-latest-layout">
         <div className="ed-newsroom-feed">
           {articles.slice(0, 8).map((article, index) => (
@@ -193,7 +193,7 @@ export function LatestNewsGrid({ articles }: { articles: Story[] }) {
 
 export function CategoryShowcase({ categories }: { categories: EditorialCategory[] }) {
   return (
-    <EditorialSection kicker="Categories" title="Rubriques en profondeur" intro="Chaque verticale garde son rythme, ses sources et son niveau de controle.">
+    <EditorialSection kicker="Catégories" title="Rubriques en profondeur" intro="Chaque verticale garde son rythme, ses sources et son niveau de contrôle.">
       <div className="ed-category-grid">
         {categories.slice(0, 7).map((category) => (
           <Link
@@ -233,7 +233,7 @@ export function VideoSection({ articles }: { articles: Story[] }) {
   if (articles.length === 0) return null;
 
   return (
-    <EditorialSection kicker="Videos" title="A regarder" intro="Un vrai module lecteur: duree, badge, progression et bouton play lisible.">
+    <EditorialSection kicker="Vidéos" title="À regarder" intro="Un vrai module lecteur: durée, badge, progression et bouton play lisible.">
       <div className="ed-video-layout">
         {articles.slice(0, 4).map((article, index) => (
           <Link className={index === 0 ? "ed-video-card is-featured" : "ed-video-card"} href={storyHref(article)} key={`video-${article.editorialId}-${index}`}>
@@ -241,7 +241,7 @@ export function VideoSection({ articles }: { articles: Story[] }) {
             <span>
               <Play size={20} fill="currentColor" />
             </span>
-            <small>{index === 0 ? "Grand format" : "Video"} · {index === 0 ? "18:42" : "06:15"}</small>
+            <small>{index === 0 ? "Grand format" : "Vidéo"} · {index === 0 ? "18:42" : "06:15"}</small>
             <h3>{article.title}</h3>
             <i aria-hidden="true" />
           </Link>
@@ -254,16 +254,16 @@ export function VideoSection({ articles }: { articles: Story[] }) {
 export function PodcastSection() {
   const podcasts = [
     ["Le Brief Bobo", "12 min", "L'essentiel du matin, sans bruit."],
-    ["Tech & Science", "24 min", "Les signaux faibles qui comptent pour les decideurs."],
+    ["Tech & Science", "24 min", "Les signaux faibles qui comptent pour les décideurs."],
     ["Grand Angle", "31 min", "Une conversation longue pour comprendre un dossier."],
   ];
 
   return (
-    <EditorialSection kicker="Podcasts" title="A ecouter">
+    <EditorialSection kicker="Podcasts" title="À écouter">
       <div className="ed-podcast-grid">
         {podcasts.map(([name, duration, description], index) => (
           <article key={name}>
-            <button type="button" aria-label={`Ecouter ${name}`}>
+            <button type="button" aria-label={`Écouter ${name}`}>
               <Play size={18} fill="currentColor" />
             </button>
             <div>
@@ -274,7 +274,7 @@ export function PodcastSection() {
                   <i key={barIndex} style={{ height: `${10 + ((barIndex + index) % 6) * 5}px` }} />
                 ))}
               </div>
-              <span>{duration} · {`${12 + index * 7}k ecoutes`}</span>
+              <span>{duration} · {`${12 + index * 7}k écoutes`}</span>
             </div>
           </article>
         ))}
@@ -311,7 +311,7 @@ export function Newsletter() {
       if (!response.ok) throw new Error(payload.message ?? "Inscription impossible pour le moment.");
 
       setStatus("success");
-      setMessage(payload.message ?? "Inscription confirmee. Vous recevrez le prochain brief.");
+      setMessage(payload.message ?? "Inscription confirmée. Vous recevrez le prochain brief.");
       setEmail("");
     } catch (error) {
       setStatus("error");
@@ -331,8 +331,8 @@ export function Newsletter() {
       </div>
       <div>
         <span>Newsletter</span>
-        <h2>L'info essentielle avant qu'elle devienne evidente.</h2>
-        <p>Un brief matinal concis, source, supervise et pense pour les lecteurs qui decident vite.</p>
+        <h2>L'info essentielle avant qu'elle devienne évidente.</h2>
+        <p>Un brief matinal concis, sourcé, supervisé et pensé pour les lecteurs qui décident vite.</p>
       </div>
       <form onSubmit={handleSubmit} noValidate>
         <label className="sr-only" htmlFor="newsletter-email">
@@ -368,10 +368,10 @@ export function Newsletter() {
 
 export function EditorialFooter() {
   const columns = [
-    ["Media", "A propos", "Methodologie", "Comment fonctionne l'IA", "Equipe", "Presse"],
+    ["Média", "À propos", "Méthodologie", "Comment fonctionne l'IA", "Équipe", "Presse"],
     ["Rubriques", "France", "International", "Tech", "Sport", "Politique", "Science", "Culture"],
-    ["Formats", "Newsletter", "Videos", "Podcasts", "API", "RSS"],
-    ["Reseaux", "LinkedIn", "X", "YouTube", "Instagram", "Flux RSS"],
+    ["Formats", "Newsletter", "Vidéos", "Podcasts", "API", "RSS"],
+    ["Réseaux", "LinkedIn", "X", "YouTube", "Instagram", "Flux RSS"],
   ];
 
   return (
@@ -382,8 +382,8 @@ export function EditorialFooter() {
             <Image src="/logo.jpeg" alt="" width={42} height={42} />
             <span>Bobo News</span>
           </Link>
-          <p>Un media IA francophone ou la vitesse sert la clarte, et ou l'humain garde la responsabilite editoriale.</p>
-          <small>© 2026 Bobo News. Tous droits reserves.</small>
+          <p>Un média IA francophone où la vitesse sert la clarté, et où l'humain garde la responsabilité éditoriale.</p>
+          <small>© 2026 Bobo News. Tous droits réservés.</small>
         </div>
         {columns.map(([title, ...links]) => (
           <div className="ed-footer-column" key={title}>
@@ -404,7 +404,7 @@ export function BottomNavigation() {
   const items = [
     [Home, "Accueil", "/"],
     [Menu, "Rubriques", "/categories"],
-    [Newspaper, "Recents", "/#recents"],
+    [Newspaper, "Récents", "/#recents"],
     [Search, "Recherche", "/recherche"],
     [Bookmark, "Brief", "/#newsletter"],
   ] as const;
@@ -464,11 +464,11 @@ function PremiumSidebar({ articles }: { articles: Story[] }) {
     .filter((item) => item.article);
 
   return (
-    <aside className="ed-sidebar" aria-label="Modules editoriaux">
+    <aside className="ed-sidebar" aria-label="Modules éditoriaux">
       <section>
         <div className="ed-sidebar-title">
           <TrendingUp size={18} />
-          <h3>Tableau editorial</h3>
+          <h3>Tableau éditorial</h3>
         </div>
         {moduleArticles.map(({ label, article }, index) => (
           <Link href={storyHref(article)} key={`${article.editorialId}-module-${index}`}>
@@ -479,8 +479,8 @@ function PremiumSidebar({ articles }: { articles: Story[] }) {
       </section>
       <section className="ed-method-card">
         <ShieldCheck size={22} />
-        <h3>IA supervisee</h3>
-        <p>Les sources sont classees, les angles sensibles relus et chaque article expose son niveau de confiance.</p>
+        <h3>IA supervisée</h3>
+        <p>Les sources sont classées, les angles sensibles relus et chaque article expose son niveau de confiance.</p>
       </section>
       <section>
         <div className="ed-sidebar-title">
@@ -502,11 +502,11 @@ function footerHref(label: string) {
   const normalized = label.toLowerCase();
   if (normalized === "rss" || normalized === "flux rss") return "/rss.xml";
   if (["linkedin", "x", "youtube", "instagram"].includes(normalized)) return "/contact";
-  if (normalized === "confidentialite") return "/politique-confidentialite";
+  if (normalized === "confidentialite" || normalized === "confidentialité") return "/politique-confidentialite";
   if (normalized === "mentions") return "/mentions-legales";
   if (normalized === "plan du site") return "/plan-du-site";
-  if (["contact", "presse", "publicite"].includes(normalized)) return "/contact";
-  if (["a propos", "methodologie", "comment fonctionne l'ia", "equipe"].includes(normalized)) return "/a-propos";
-  if (["newsletter", "videos", "podcasts", "api"].includes(normalized)) return normalized === "api" ? "/analytics" : "/#newsletter";
+  if (["contact", "presse", "publicite", "publicité"].includes(normalized)) return "/contact";
+  if (["a propos", "à propos", "methodologie", "méthodologie", "comment fonctionne l'ia", "equipe", "équipe"].includes(normalized)) return "/a-propos";
+  if (["newsletter", "videos", "vidéos", "podcasts", "api"].includes(normalized)) return normalized === "api" ? "/analytics" : "/#newsletter";
   return `/categories/${normalized}`;
 }

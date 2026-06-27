@@ -11,8 +11,8 @@ type Props = {
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { slug } = await params;
   return {
-    title: `Categorie ${slug}`,
-    description: `Articles BoboNews dans la categorie ${slug}.`,
+    title: `Catégorie ${slug}`,
+    description: `Articles BoboNews dans la catégorie ${slug}.`,
     alternates: {
       canonical: `/categories/${slug}`,
     },
@@ -35,21 +35,21 @@ export default async function CategoryPage({ params }: Props) {
       <main id="main-content">
         <section className="ed-shell ed-category-hero">
           <div>
-            <span>Categorie</span>
+            <span>Catégorie</span>
             <h1>{category}</h1>
             <p>
-              Les dernieres infos, les articles de reference et les signaux editoriaux suivis par Bobo News pour cette rubrique.
+              Les dernières infos, les articles de référence et les signaux éditoriaux suivis par Bobo News pour cette rubrique.
             </p>
           </div>
           <aside>
-            <strong>Methodologie</strong>
-            <p>Sources classees, detection de doublons, controle humain et mise a jour continue.</p>
+            <strong>Méthodologie</strong>
+            <p>Sources classées, détection de doublons, contrôle humain et mise à jour continue.</p>
           </aside>
         </section>
 
         <section className="ed-shell ed-category-feed">
           <div className="ed-section-head">
-            <span>Dernieres infos</span>
+            <span>Dernières infos</span>
             <h2>Articles recents</h2>
           </div>
           <div className="ed-related-grid">
@@ -68,7 +68,7 @@ export default async function CategoryPage({ params }: Props) {
         <section className="ed-shell ed-category-feed">
           <div className="ed-section-head">
             <span>Top articles</span>
-            <h2>Selection editoriale</h2>
+            <h2>Sélection éditoriale</h2>
           </div>
           <div className="ed-popular">
             {articles.slice(0, 6).map((article, index) => (

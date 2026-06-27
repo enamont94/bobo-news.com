@@ -1,27 +1,14 @@
 import type { RssSource, SourceSummary } from "./types";
-
-function decodeXml(value: string) {
-  return value
-    .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, "$1")
-    .replace(/&amp;/g, "&")
-    .replace(/&quot;/g, "\"")
-    .replace(/&#39;/g, "'")
-    .replace(/&lt;/g, "<")
-    .replace(/&gt;/g, ">");
-}
-
-function stripHtml(value: string) {
-  return decodeXml(value).replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
-}
+import { cleanArticleText, createCleanExcerpt, decodeHtmlEntities, stripHtml } from "@/lib/text";
 
 function pickTag(xml: string, tag: string) {
   const match = xml.match(new RegExp(`<${tag}[^>]*>([\\s\\S]*?)<\\/${tag}>`, "i"));
-  return match ? decodeXml(match[1]).trim() : undefined;
+  return match ? decodeHtmlEntities(match[1]).trim() : undefined;
 }
 
 function pickAtomLink(xml: string) {
   const href = xml.match(/<link[^>]+href=["']([^"']+)["'][^>]*>/i)?.[1];
-  return href ? decodeXml(href).trim() : undefined;
+  return href ? decodeHtmlEntities(href).trim() : undefined;
 }
 
 function pickImage(xml: string) {
@@ -56,17 +43,18 @@ export async function fetchRssSource(source: RssSource): Promise<SourceSummary[]
 
   const xml = await response.text();
   return parseItems(xml).slice(0, 20).map((item) => {
-    const title = stripHtml(pickTag(item, "title") ?? "");
-    const summary = stripHtml(pickTag(item, "description") ?? pickTag(item, "summary") ?? pickTag(item, "content:encoded") ?? "");
-    const url = stripHtml(pickTag(item, "link") ?? pickAtomLink(item) ?? "");
-    const publishedAt = stripHtml(pickTag(item, "pubDate") ?? pickTag(item, "updated") ?? pickTag(item, "published") ?? "");
+    const title = cleanArticleText(pickTag(item, "title") ?? "");
+    const rawSummary = pickTag(item, "description") ?? pickTag(item, "summary") ?? pickTag(item, "content:encoded") ?? "";
+    const summary = createCleanExcerpt(title, stripHtml(rawSummary));
+    const url = cleanArticleText(pickTag(item, "link") ?? pickAtomLink(item) ?? "");
+    const publishedAt = cleanArticleText(pickTag(item, "pubDate") ?? pickTag(item, "updated") ?? pickTag(item, "published") ?? "");
     const image = pickImage(item);
 
     return {
       sourceId: source.id,
-      sourceName: source.name,
+      sourceName: cleanArticleText(source.name),
       title,
-      summary: summary.slice(0, 700),
+      summary,
       url,
       publishedAt,
       image,

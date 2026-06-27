@@ -23,55 +23,36 @@ export type NewsTopic = {
   image?: string;
 };
 
+export type ArticleSource = {
+  title: string;
+  url: string;
+  publisher: string;
+  publishedAt: string;
+};
+
 export type GeneratedArticle = {
   topicId: string;
   status: "generated";
   model: string;
   fallbackUsed: boolean;
-  article: {
-    title: string;
-    slug: string;
-    metaDescription: string;
-    category: string;
-    excerpt: string;
-    author: string;
-    readTimeMinutes: number;
-    h1: string;
-    sections: Array<{
-      h2: string;
-      paragraphs: string[];
-    }>;
-    conclusion: string;
-    faq: Array<{
-      question: string;
-      answer: string;
-    }>;
-    tags: string[];
-  };
+  category: string;
+  title: string;
+  subtitle: string;
+  slug: string;
+  excerpt: string;
+  summary: string;
+  content: string;
   seo: {
-    title: string;
-    canonicalSlug: string;
-    openGraphTitle: string;
-    openGraphDescription: string;
-    twitterTitle: string;
-    twitterDescription: string;
-    schemaType: "NewsArticle";
+    metaTitle: string;
+    metaDescription: string;
+    keywords: string[];
   };
-  social: {
-    x: string;
-    linkedin: string;
-    facebook: string;
-    instagram: string;
-    threads: string;
-    telegram: string;
-  };
-  image: {
-    selectedUrl: string;
-    source: "rss" | "unsplash" | "pexels";
-    prompt: string;
-    aiGenerationOptionalPaidFeature: true;
-  };
-  sources: SourceSummary[];
+  tags: string[];
+  readingTime: number;
+  imagePrompt: string;
+  imageUrl?: string;
+  confidence: number;
+  sources: ArticleSource[];
 };
 
 export type GenerationFailure = {

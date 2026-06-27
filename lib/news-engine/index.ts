@@ -31,13 +31,7 @@ export async function generateDailyArticles(options?: {
           topicId: topic.id,
           status: "generated",
           ...generated,
-          image: {
-            selectedUrl: selectedImage.selectedUrl,
-            source: selectedImage.source,
-            prompt: generated.image.prompt,
-            aiGenerationOptionalPaidFeature: true,
-          },
-          sources: topic.sources,
+          imageUrl: selectedImage.selectedUrl,
         } satisfies GeneratedArticle;
       } catch (error) {
         return {

@@ -9,13 +9,13 @@ export default function CategoriesPage() {
       <main id="main-content">
         <section className="ed-shell ed-category-hero">
           <div>
-            <span>Categories</span>
+            <span>Catégories</span>
             <h1>Toutes les rubriques</h1>
-            <p>Une architecture claire pour suivre l'actualite par territoire, secteur, format et niveau d'analyse.</p>
+            <p>Une architecture claire pour suivre l'actualité par territoire, secteur, format et niveau d'analyse.</p>
           </div>
           <aside>
             <strong>16 verticales</strong>
-            <p>Chaque page combine hero, description, dernieres infos, top articles et newsletter.</p>
+            <p>Chaque page combine hero, description, dernières infos, top articles et newsletter.</p>
           </aside>
         </section>
         <section className="ed-shell ed-category-feed">
@@ -24,7 +24,7 @@ export default function CategoriesPage() {
               <Link className="ed-category-index-card" href={`/categories/${category.toLowerCase()}`} key={category}>
                 <span>{articles.filter((article) => article.category === category || article.tags.includes(category)).length || 1} articles</span>
                 <strong>{category}</strong>
-                <p>Dernieres infos, top articles, sources et analyses rapides.</p>
+                <p>Dernières infos, top articles, sources et analyses rapides.</p>
               </Link>
             ))}
           </div>

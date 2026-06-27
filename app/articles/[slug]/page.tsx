@@ -109,10 +109,10 @@ export default async function ArticlePage({ params }: Props) {
             <h1>{article.title}</h1>
             <p className="ed-article-lead">{article.excerpt}</p>
             <div className="ed-article-trust">
-              <span>Sources: Google News, RSS, communiques partenaires</span>
-              <span>Fact checking: realise</span>
-              <span>Niveau de confiance: eleve</span>
-              <span>IA supervisee par la redaction</span>
+              <span>Sources: Google News, RSS, communiqués partenaires</span>
+              <span>Fact checking: réalisé</span>
+              <span>Niveau de confiance: élevé</span>
+              <span>IA supervisée par la rédaction</span>
             </div>
             <Image className="ed-article-image" src={article.image} alt="" width={1400} height={900} priority sizes="(max-width: 980px) 100vw, 850px" />
             <div className="ed-article-content">
@@ -126,8 +126,8 @@ export default async function ArticlePage({ params }: Props) {
               ))}
               <h2>Conclusion</h2>
               <p>
-                Le modele BoboNews montre comment un media peut industrialiser la production sans perdre le pilotage
-                editorial. La valeur se concentre dans les sources, les regles de validation et la distribution.
+                Le modèle BoboNews montre comment un média peut industrialiser la production sans perdre le pilotage
+                éditorial. La valeur se concentre dans les sources, les règles de validation et la distribution.
               </p>
               <h2>FAQ</h2>
               {article.faq.map((item) => (
@@ -137,7 +137,7 @@ export default async function ArticlePage({ params }: Props) {
                 </section>
               ))}
               <h2>Sources</h2>
-              <p>Google News, flux RSS configures, communiques partenaires et veille editoriale interne.</p>
+              <p>Google News, flux RSS configurés, communiqués partenaires et veille éditoriale interne.</p>
             </div>
           </article>
           <aside className="ed-toc">
@@ -148,13 +148,13 @@ export default async function ArticlePage({ params }: Props) {
               </a>
             ))}
             <strong>Confiance</strong>
-            <p>Article enrichi par IA, relu selon les regles editoriales Bobo News.</p>
+            <p>Article enrichi par IA, relu selon les règles éditoriales Bobo News.</p>
           </aside>
         </div>
 
         <section className="ed-shell ed-related">
           <div className="ed-section-head">
-            <span>Articles lies</span>
+            <span>Articles liés</span>
             <h2>Continuer la lecture</h2>
           </div>
           <div className="ed-related-grid">

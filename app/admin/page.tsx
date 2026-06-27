@@ -24,7 +24,7 @@ export default function AdminPage() {
         </button>
       </div>
       <section className="panel">
-        <h2>Gestion editoriale</h2>
+        <h2>Gestion éditoriale</h2>
         <table className="table">
           <thead>
             <tr>

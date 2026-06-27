@@ -33,7 +33,7 @@ export default function DashboardPage() {
             <thead>
               <tr>
                 <th>Titre</th>
-                <th>Categorie</th>
+                <th>Catégorie</th>
                 <th>Statut</th>
                 <th>SEO</th>
               </tr>
@@ -56,7 +56,7 @@ export default function DashboardPage() {
           <h2>Briefing IA</h2>
           <div className="stack">
             <p>
-              <Bot size={17} /> 18 sujets detectes sur les sources prioritaires.
+              <Bot size={17} /> 18 sujets détectés sur les sources prioritaires.
             </p>
             <p>
               <Rocket size={17} /> 7 publications sociales pretes pour validation.
@@ -68,7 +68,7 @@ export default function DashboardPage() {
 
       <section className="grid dashboard-grid" id="calendar">
         <div className="panel">
-          <h2>Calendrier editorial</h2>
+          <h2>Calendrier éditorial</h2>
           <table className="table">
             <tbody>
               <tr>
@@ -83,14 +83,14 @@ export default function DashboardPage() {
               </tr>
               <tr>
                 <td>Vendredi</td>
-                <td>Synthese editoriale hebdomadaire</td>
+                <td>Synthèse éditoriale hebdomadaire</td>
                 <td>08:00</td>
               </tr>
             </tbody>
           </table>
         </div>
         <div className="panel" id="social">
-          <h2>Reseaux sociaux</h2>
+          <h2>Réseaux sociaux</h2>
           <p>Instagram, Facebook, LinkedIn, X, Threads, Telegram et Pinterest ont chacun leur prompt dedie.</p>
           <div className="meta-row">
             <span className="tag">LinkedIn 94%</span>

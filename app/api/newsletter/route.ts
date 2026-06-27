@@ -1,9 +1,21 @@
 import { NextResponse } from "next/server";
 
+async function readEmail(request: Request) {
+  const contentType = request.headers.get("content-type") ?? "";
+
+  if (contentType.includes("application/json")) {
+    const body = (await request.json()) as { email?: unknown };
+    return typeof body.email === "string" ? body.email.trim().toLowerCase() : "";
+  }
+
+  const formData = await request.formData();
+  const email = formData.get("email");
+  return typeof email === "string" ? email.trim().toLowerCase() : "";
+}
+
 export async function POST(request: Request) {
   try {
-    const body = (await request.json()) as { email?: unknown };
-    const email = typeof body.email === "string" ? body.email.trim().toLowerCase() : "";
+    const email = await readEmail(request);
     const isValidEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
 
     if (!email) {
@@ -15,7 +27,7 @@ export async function POST(request: Request) {
     }
 
     return NextResponse.json({
-      message: "Inscription confirmee. Vous recevrez le prochain brief.",
+      message: "Inscription confirmée. Vous recevrez le prochain brief.",
     });
   } catch {
     return NextResponse.json({ message: "Inscription impossible pour le moment." }, { status: 400 });

@@ -9,7 +9,7 @@ const inter = Inter({
 });
 
 const mediaTitle = "BoboNews - L'info. Plus rapide. Plus fiable. Plus intelligente.";
-const mediaDescription = "Suivez l'actualite essentielle avec des articles clairs, rapides et enrichis par l'IA editoriale.";
+const mediaDescription = "Suivez l'actualité essentielle avec des articles clairs, rapides et enrichis par l'IA éditoriale.";
 
 export const metadata: Metadata = {
   title: {

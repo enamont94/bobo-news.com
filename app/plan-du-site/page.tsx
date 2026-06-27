@@ -17,7 +17,7 @@ export default function SitemapPage() {
           ))}
           {categories.map((category) => (
             <li key={category}>
-              <Link href={`/categories/${category.toLowerCase()}`}>Categorie {category}</Link>
+              <Link href={`/categories/${category.toLowerCase()}`}>Catégorie {category}</Link>
             </li>
           ))}
           {articles.map((article) => (
