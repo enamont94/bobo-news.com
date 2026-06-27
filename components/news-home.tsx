@@ -93,6 +93,13 @@ export function MediaNavbar() {
               <Search size={16} />
             </Link>
             <Link
+              href="/image-studio"
+              aria-label="Image Studio"
+              className="hidden h-9 items-center justify-center rounded-xl border border-[#E5E7EB] px-3 text-[12px] font-[600] text-[#475569] transition hover:border-[#7C3AED] hover:text-[#7C3AED] lg:flex"
+            >
+              ✦ Studio
+            </Link>
+            <Link
               href="/#newsletter"
               className="hidden items-center gap-2 rounded-xl bg-[#2563EB] px-4 py-2 text-[13px] font-[700] text-white transition hover:bg-[#1D4ED8] md:flex"
             >
