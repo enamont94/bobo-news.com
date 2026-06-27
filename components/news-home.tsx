@@ -82,7 +82,7 @@ export function MediaNavbar() {
               className="flex shrink-0 items-center gap-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB] focus-visible:ring-offset-2 rounded-lg"
               onClick={() => setMobileOpen(false)}
             >
-              <Image src="/favicon.ico" alt="Bobo News" width={34} height={34} priority className="rounded-lg" />
+              <Image src="/logo.jpeg" alt="Bobo News" width={36} height={36} priority className="rounded-xl" />
               <div className="flex flex-col leading-none">
                 <span className="text-[16px] font-[900] tracking-tight text-[#0F172A]">Bobo News</span>
                 <span className="hidden text-[9px] font-[600] uppercase tracking-[0.2em] text-[#94A3B8] sm:block">L'actualité essentielle</span>
