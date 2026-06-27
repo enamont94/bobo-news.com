@@ -1,11 +1,11 @@
 @import "tailwindcss";
 
-/* ─── Tailwind v4 Theme — Inter comme police principale ─────────────────── */
+/*  Tailwind v4 Theme  Inter comme police principale  */
 @theme {
   --font-sans:  var(--font-inter), "Inter", ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
   --font-serif: var(--font-serif), "Instrument Serif", "Georgia", ui-serif, serif;
 
-  /* Fluid type scale � clamp(min, preferred, max) */
+  /* Fluid type scale clamp(min, preferred, max) */
   --text-xs:   clamp(0.75rem,  0.7rem + 0.25vw, 0.875rem);
   --text-sm:   clamp(0.8125rem, 0.75rem + 0.35vw, 0.9375rem);
   --text-base: clamp(0.9375rem, 0.875rem + 0.35vw, 1.0625rem);
@@ -25,7 +25,7 @@
   --space-2xl: clamp(3rem,     7vw,    6rem);
 }
 
-/* ─── Premium Design System — Bobo News 2026 ─────────────────────────── */
+/*  Premium Design System  Bobo News 2026  */
 :root {
   /* Palette */
   --pn-white:       #ffffff;
@@ -76,7 +76,7 @@
   --pn-gap:       32px;
   --pn-gap-sm:    24px;
 
-  /* Legacy aliases — kept for old .ed-* / .bn-* classes */
+  /* Legacy aliases  kept for old .ed-* / .bn-* classes */
   --blue: var(--pn-blue);
   --blue-hover: var(--pn-blue-hover);
   --blue-dark: var(--pn-text);
