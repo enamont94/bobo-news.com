@@ -143,8 +143,6 @@ export function Sidebar({
 }) {
   return (
     <aside className="space-y-5 xl:sticky xl:top-[84px] xl:self-start" aria-label="Contenus éditoriaux">
-      {/* Newsletter */}
-      <NewsletterInline />
 
       {/* Most read */}
       <SideSection title="Les plus lus" icon={<BarChart2 size={14} />}>

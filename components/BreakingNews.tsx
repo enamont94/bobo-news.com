@@ -32,7 +32,7 @@ export function BreakingNews({ articles }: { articles: Article[] }) {
               <Link
                 key={`${article.id}-${i}`}
                 href={`/articles/${article.slug}`}
-                className="py-3 text-[13px] font-[500] text-white/75 whitespace-nowrap transition hover:text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2563EB]"
+                className="py-3 text-[13px] font-[600] text-white whitespace-nowrap transition hover:text-white/80 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2563EB]"
               >
                 {article.title}
               </Link>
