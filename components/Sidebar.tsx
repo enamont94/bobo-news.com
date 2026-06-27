@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { BarChart2, Clock, Flame, Hash, Mail, TrendingUp } from "lucide-react";
+import { ArrowUpRight, BarChart2, Clock, Flame, Hash, Mail, TrendingUp } from "lucide-react";
 import { NewsCardCompact } from "@/components/NewsCard";
 import type { Article } from "@/types/article";
 

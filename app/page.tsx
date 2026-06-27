@@ -9,6 +9,7 @@ import { Sidebar } from "@/components/Sidebar";
 import { TrendingTopics } from "@/components/TrendingTopics";
 import { BottomNavigation, EditorialFooter, MediaNavbar } from "@/components/news-home";
 import { getGoogleNewsDigest } from "@/lib/googleNews";
+import { getOrGenerateArticleImage } from "@/lib/articleImageCache";
 
 export const revalidate = 300;
 
@@ -35,6 +36,10 @@ export async function generateMetadata(): Promise<Metadata> {
 export default async function HomePage() {
   const digest = await getGoogleNewsDigest();
   const hero = digest.hero;
+  const breakingHero = digest.breaking[0] ?? null;
+  const breakingBg = breakingHero
+    ? await getOrGenerateArticleImage(breakingHero.slug, breakingHero.title, breakingHero.category, breakingHero.image)
+    : null;
 
   const jsonLd = hero
     ? {
@@ -80,7 +85,7 @@ export default async function HomePage() {
 
             {/* ② Breaking ticker */}
             <div className="mt-6">
-              <BreakingNews articles={digest.breaking} />
+              <BreakingNews articles={digest.breaking} backgroundImage={breakingBg ?? undefined} />
             </div>
 
             {/* ③ Trending topics */}
