@@ -55,7 +55,7 @@ export function BreakingNews({
           <motion.div
             className="flex min-w-max gap-10 px-6"
             animate={{ x: ["0%", "-50%"] }}
-            transition={{ duration: 40, ease: "linear", repeat: Infinity }}
+            transition={{ duration: 90, ease: "linear", repeat: Infinity }}
           >
             {[...articles, ...articles].map((article, i) => (
               <Link

@@ -6,6 +6,9 @@ const REVALIDATE_SECONDS = 300;
 
 let lastDigest: NewsDigest | null = null;
 
+/* Persistent article store — accumulates slugs across RSS refreshes so old links never 404 */
+const articleStore = new Map<string, Article>();
+
 function topSources(articles: Article[]) {
   const counts = new Map<string, number>();
   articles.forEach((article) => counts.set(article.source, (counts.get(article.source) ?? 0) + 1));
@@ -52,6 +55,8 @@ export async function getGoogleNewsDigest(): Promise<NewsDigest> {
 
     const xml = await response.text();
     const articles = parseGoogleNewsRss(xml);
+    /* Accumulate every seen article so old slugs remain resolvable */
+    articles.forEach((a) => articleStore.set(a.slug, a));
     const digest = buildDigest(articles);
     lastDigest = digest;
     return digest;
@@ -66,7 +71,8 @@ export async function getGoogleNewsDigest(): Promise<NewsDigest> {
 
 export async function getArticleBySlug(slug: string): Promise<Article | null> {
   const digest = await getGoogleNewsDigest();
-  return digest.articles.find((a) => a.slug === slug) ?? null;
+  /* Check current digest first, then fall back to accumulated store */
+  return digest.articles.find((a) => a.slug === slug) ?? articleStore.get(slug) ?? null;
 }
 
 export { GOOGLE_NEWS_FR_RSS, REVALIDATE_SECONDS };
