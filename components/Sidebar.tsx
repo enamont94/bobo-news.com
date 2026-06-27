@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { ArrowUpRight, BarChart2, Clock, Flame, Hash, Mail, TrendingUp } from "lucide-react";
+import { BarChart2, Clock, Flame, Hash, Mail, TrendingUp } from "lucide-react";
 import { NewsCardCompact } from "@/components/NewsCard";
 import type { Article } from "@/types/article";
 
@@ -166,30 +166,6 @@ export function Sidebar({
         </SideSection>
       )}
 
-      {/* Top sources */}
-      {topSources.length > 0 && (
-        <SideSection title="Sources" icon={<ArrowUpRight size={14} />}>
-          <div className="space-y-2">
-            {topSources.slice(0, 6).map((item) => (
-              <div key={item.source} className="flex items-center justify-between gap-3">
-                <span className="truncate text-[13px] font-[600] text-[#0F172A]">{item.source}</span>
-                <div className="flex items-center gap-1.5">
-                  <div
-                    className="h-1 rounded-full bg-[#E5E7EB]"
-                    style={{ width: `${Math.min(60, item.count * 8)}px` }}
-                  >
-                    <div
-                      className="h-full rounded-full bg-[#2563EB]"
-                      style={{ width: `${Math.min(100, (item.count / (topSources[0]?.count ?? 1)) * 100)}%` }}
-                    />
-                  </div>
-                  <span className="shrink-0 text-[11px] font-[700] text-[#94A3B8]">{item.count}</span>
-                </div>
-              </div>
-            ))}
-          </div>
-        </SideSection>
-      )}
 
       {/* Tags */}
       {tags.length > 0 && (
