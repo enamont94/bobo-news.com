@@ -2,11 +2,12 @@ import type { Metadata } from "next";
 import Image from "next/image";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ArrowLeft, ArrowUpRight, Calendar, Clock, ExternalLink, Shield } from "lucide-react";
+import { ArrowLeft, ArrowUpRight, Calendar, Clock, ExternalLink } from "lucide-react";
 import { BottomNavigation, EditorialFooter, MediaNavbar } from "@/components/news-home";
 import { NewsCard } from "@/components/NewsCard";
 import { getArticleBySlug, getGoogleNewsDigest } from "@/lib/googleNews";
 import { getOrGenerateArticleImage } from "@/lib/articleImageCache";
+import { getOrRewriteArticleContent } from "@/lib/articleContentCache";
 
 export const revalidate = 300;
 
@@ -66,15 +67,19 @@ export default async function ArticlePage({ params }: Props) {
     getGoogleNewsDigest(),
   ]);
 
+
+
   if (!article) notFound();
 
-  /* Generate or retrieve cached editorial image */
-  const heroImage = await getOrGenerateArticleImage(
-    slug,
-    article.title,
-    article.category,
-    article.image
-  );
+  const [heroImage, bodyParagraphs] = await Promise.all([
+    getOrGenerateArticleImage(
+      slug,
+      article.title,
+      article.category,
+      article.image
+    ),
+    getOrRewriteArticleContent(slug, article.title, article.description),
+  ]);
 
   const accentColor = CATEGORY_COLORS[article.category] ?? "#2563EB";
   const related = digest.articles
@@ -148,7 +153,6 @@ export default async function ArticlePage({ params }: Props) {
                   >
                     {article.category}
                   </span>
-                  <span className="text-[12px] font-[600] text-[#94A3B8]">{article.source}</span>
                 </div>
 
                 <h1 className="text-[clamp(26px,4vw,46px)] font-[800] leading-[1.08] tracking-[-0.02em] text-[#0F172A]">
@@ -166,10 +170,6 @@ export default async function ArticlePage({ params }: Props) {
                   <div className="flex items-center gap-1.5 text-[13px] font-[600] text-[#475569]">
                     <Clock size={14} className="text-[#94A3B8]" />
                     {mins} min de lecture
-                  </div>
-                  <div className="flex items-center gap-1.5 text-[13px] font-[600] text-[#475569]">
-                    <Shield size={14} className="text-[#94A3B8]" />
-                    Image éditoriale IA
                   </div>
                 </div>
               </header>
@@ -192,39 +192,32 @@ export default async function ArticlePage({ params }: Props) {
                 />
               </div>
 
-              {/* Body */}
-              <div className="space-y-6">
-                <p className="text-[19px] font-[400] leading-[1.8] text-[#1E293B]">{article.description}</p>
-
-                <div className="rounded-[18px] border border-[#E5E7EB] bg-[#F8FAFC] p-6">
-                  <p className="mb-1 text-[11px] font-[800] uppercase tracking-[0.2em] text-[#2563EB]">
-                    À propos de cet article
+              {/* Body — AI-rewritten editorial content */}
+              <div className="space-y-7">
+                {bodyParagraphs.map((para, i) => (
+                  <p
+                    key={i}
+                    className={i === 0
+                      ? "text-[20px] font-[500] leading-[1.8] text-[#1E293B]"
+                      : "text-[17px] font-[400] leading-[1.85] text-[#374151]"}
+                  >
+                    {para}
                   </p>
-                  <p className="text-[14px] leading-7 text-[#475569]">
-                    Cet article est issu du flux Google News France ({article.source}) et traité par la rédaction BoboNews.
-                    Le contenu original a été analysé, enrichi et mis en forme selon nos standards éditoriaux.
-                    L'illustration est générée par intelligence artificielle à partir du titre et de la rubrique.
-                  </p>
-                </div>
-
-                <p className="text-[16px] leading-8 text-[#475569]">
-                  Pour accéder à l'intégralité de l'article publié par{" "}
-                  <strong className="font-[700] text-[#0F172A]">{article.source}</strong>,
-                  cliquez sur le lien ci-dessous. Vous serez redirigé vers la source originale.
-                </p>
+                ))}
               </div>
 
-              {/* CTA source */}
+              {/* CTA — lire la suite */}
               <div className="mt-10 rounded-[22px] border border-[#E5E7EB] bg-[#F8FAFC] p-7">
-                <p className="mb-1 text-[12px] font-[800] uppercase tracking-[0.2em] text-[#2563EB]">Source originale</p>
-                <p className="mb-5 text-[15px] font-[600] text-[#0F172A]">{article.source}</p>
+                <p className="mb-4 text-[15px] leading-7 text-[#475569]">
+                  Pour lire l'intégralité de cet article et accéder à toutes les sources, cliquez sur le lien ci-dessous.
+                </p>
                 <a
                   href={article.link}
                   target="_blank"
                   rel="noreferrer noopener"
                   className="inline-flex items-center gap-2 rounded-xl bg-[#0F172A] px-6 py-3 text-[13px] font-[700] text-white transition hover:bg-[#2563EB]"
                 >
-                  Lire l'article complet sur {article.source}
+                  Lire la suite
                   <ExternalLink size={14} />
                 </a>
               </div>
@@ -234,26 +227,15 @@ export default async function ArticlePage({ params }: Props) {
             <aside className="space-y-8 lg:sticky lg:top-[84px] lg:self-start">
               {/* Source card */}
               <div className="rounded-[18px] border border-[#E5E7EB] bg-white p-6 shadow-[0_2px_8px_rgba(15,23,42,.04)]">
-                <p className="mb-3 text-[11px] font-[800] uppercase tracking-[0.18em] text-[#94A3B8]">Source</p>
-                <div className="flex items-center gap-3">
-                  <div
-                    className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-[14px] font-[800] text-white"
-                    style={{ backgroundColor: accentColor }}
-                  >
-                    {article.source.charAt(0).toUpperCase()}
-                  </div>
-                  <div>
-                    <p className="text-[14px] font-[700] text-[#0F172A]">{article.source}</p>
-                    <p className="text-[12px] text-[#94A3B8]">{formatDate(article.publishedAt)}</p>
-                  </div>
-                </div>
+                <p className="mb-3 text-[11px] font-[800] uppercase tracking-[0.18em] text-[#94A3B8]">Publié le</p>
+                <p className="text-[14px] font-[600] text-[#0F172A]">{formatDate(article.publishedAt)}</p>
                 <a
                   href={article.link}
                   target="_blank"
                   rel="noreferrer noopener"
                   className="mt-4 flex items-center gap-1.5 text-[12px] font-[700] text-[#2563EB] transition hover:text-[#1D4ED8]"
                 >
-                  Article original <ArrowUpRight size={13} />
+                  Lire la suite <ArrowUpRight size={13} />
                 </a>
               </div>
 
@@ -268,18 +250,6 @@ export default async function ArticlePage({ params }: Props) {
                   {article.category}
                   <ArrowUpRight size={13} />
                 </Link>
-              </div>
-
-              {/* Editorial note */}
-              <div className="rounded-[18px] border border-[#E5E7EB] bg-[#F8FAFC] p-6">
-                <p className="mb-2 flex items-center gap-1.5 text-[11px] font-[800] uppercase tracking-[0.18em] text-[#94A3B8]">
-                  <Shield size={12} />
-                  Note éditoriale
-                </p>
-                <p className="text-[13px] leading-6 text-[#475569]">
-                  Cet article a été sélectionné, analysé et mis en forme par la rédaction BoboNews depuis Google News France.
-                  L'illustration éditoriale est générée via IA (OpenRouter · FLUX) à partir du titre et de la rubrique, sans texte ni personnage identifiable.
-                </p>
               </div>
             </aside>
           </div>
