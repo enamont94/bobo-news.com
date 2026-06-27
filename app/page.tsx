@@ -81,7 +81,7 @@ export default async function HomePage() {
         {hero ? (
           <div className="mx-auto max-w-[1400px] space-y-10 px-4 py-8 pb-32 md:px-8 lg:pb-10">
             {/* Hero */}
-            <Hero article={hero} />
+            <Hero article={hero} relatedArticles={digest.articles.filter((a) => a.id !== hero.id).slice(0, 3)} />
 
             {/* Breaking ticker */}
             <BreakingNews articles={digest.breaking} />
