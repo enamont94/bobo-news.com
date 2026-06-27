@@ -2,7 +2,6 @@ import type { Metadata } from "next";
 import { Suspense } from "react";
 import { BreakingNews } from "@/components/BreakingNews";
 import { Hero } from "@/components/Hero";
-import { Newsletter } from "@/components/Newsletter";
 import { NewsCardSkeleton } from "@/components/NewsCard";
 import { NewsGrid, NewsGridSkeleton } from "@/components/NewsGrid";
 import { Sidebar } from "@/components/Sidebar";
@@ -111,11 +110,6 @@ export default async function HomePage() {
                 topSources={digest.topSources}
                 tags={digest.trendingTopics}
               />
-            </div>
-
-            {/* ⑤ Newsletter */}
-            <div className="pb-16">
-              <Newsletter />
             </div>
 
           </div>
