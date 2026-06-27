@@ -1,15 +1,145 @@
 import { cleanArticleText, createCleanExcerpt, decodeHtmlEntities, stripHtml } from "@/lib/text";
 import type { Article, NewsCategory } from "@/types/article";
 
-const categories: { category: NewsCategory; keywords: string[] }[] = [
-  { category: "Tech", keywords: ["tech", "ia", "intelligence artificielle", "openai", "chatgpt", "mistral", "anthropic", "nvidia", "apple", "google", "microsoft", "tesla", "startup", "cyber", "numérique", "logiciel"] },
-  { category: "Sport", keywords: ["sport", "football", "rugby", "tennis", "ligue", "psg", "match", "jo", "athlète", "champion"] },
-  { category: "Politique", keywords: ["politique", "gouvernement", "assemblée", "sénat", "macron", "élection", "ministre", "parti", "élysée"] },
-  { category: "Science", keywords: ["science", "recherche", "espace", "climat", "énergie", "découverte", "santé", "hôpital", "médecin", "vaccin", "maladie", "covid", "médical"] },
-  { category: "Culture", keywords: ["culture", "cinéma", "musique", "festival", "livre", "série", "art", "théâtre"] },
-  { category: "International", keywords: ["international", "monde", "ukraine", "gaza", "israël", "usa", "chine", "russie", "otan", "onu", "europe", "afrique", "asie", "amérique", "proche-orient"] },
-  { category: "France", keywords: ["france", "paris", "lyon", "marseille", "région", "département", "économie", "inflation", "banque", "bourse", "marché", "budget", "impôt", "croissance", "entreprise", "finance", "résultats", "industrie"] },
+/* Each entry has weighted keywords: [keyword, weight]
+   Higher weight = stronger signal for that category.
+   Scoring: sum of weights for all matching keywords → highest score wins. */
+const CATEGORY_RULES: { category: NewsCategory; rules: [string, number][] }[] = [
+  {
+    category: "Sport",
+    rules: [
+      ["football", 10], ["rugby", 10], ["tennis", 10], ["natation", 10], ["cyclisme", 10],
+      ["athlétisme", 10], ["basket", 10], ["handball", 10], ["volley", 10], ["golf", 10],
+      ["ski", 10], ["boxe", 10], ["mma", 10], ["f1", 10], ["formule 1", 10],
+      ["ligue 1", 10], ["ligue des champions", 10], ["coupe du monde", 10], ["jeux olympiques", 10],
+      ["jo 2024", 10], ["jo 2028", 10], ["psg", 10], ["om", 8], ["équipe de france", 10],
+      ["marchand", 8], ["mbappé", 10], ["nadal", 10], ["djokovic", 10], ["federer", 10],
+      ["transfert", 7], ["mercato", 10], ["buteur", 10], ["entraîneur", 6],
+      ["match", 5], ["victoire", 4], ["défaite", 4], ["champion", 5], ["titre sportif", 8],
+      ["sport", 8], ["athlète", 8], ["sportif", 8], ["compétition", 5], ["tournoi", 7],
+      ["classement", 4], ["podium", 8], ["médaille", 7], ["record du monde", 8],
+    ],
+  },
+  {
+    category: "Tech",
+    rules: [
+      ["intelligence artificielle", 10], ["ia générative", 10], ["chatgpt", 10], ["openai", 10],
+      ["mistral", 10], ["anthropic", 10], ["gemini", 10], ["llm", 10],
+      ["nvidia", 10], ["apple", 8], ["google", 7], ["microsoft", 8], ["meta", 7],
+      ["samsung", 8], ["iphone", 10], ["android", 10], ["ipad", 10], ["mac", 6],
+      ["tesla", 8], ["spacex", 8], ["amazon", 6],
+      ["startup", 9], ["licorne", 9], ["levée de fonds", 8], ["serie a", 6], ["serie b", 6],
+      ["cyber", 9], ["cyberattaque", 10], ["ransomware", 10], ["piratage", 9], ["données personnelles", 8],
+      ["numérique", 7], ["algorithme", 8], ["logiciel", 7], ["cloud", 8], ["5g", 9], ["6g", 9],
+      ["cryptomonnaie", 9], ["bitcoin", 9], ["blockchain", 9], ["nft", 9],
+      ["robotique", 9], ["drone", 7], ["réalité virtuelle", 9], ["métavers", 9],
+      ["tech", 8], ["technologie", 7], ["innovation technologique", 9],
+    ],
+  },
+  {
+    category: "Science",
+    rules: [
+      ["recherche scientifique", 10], ["étude scientifique", 10], ["découverte scientifique", 10],
+      ["espace", 9], ["nasa", 10], ["esa", 10], ["james webb", 10], ["mars", 7], ["lune", 7],
+      ["exoplanète", 10], ["trou noir", 10], ["astéroïde", 9],
+      ["santé", 8], ["médecine", 9], ["hôpital", 7], ["médecin", 7], ["chirurgie", 9],
+      ["vaccin", 10], ["vaccination", 10], ["épidémie", 9], ["pandémie", 9], ["covid", 9],
+      ["cancer", 9], ["alzheimer", 9], ["diabète", 9], ["maladie", 7],
+      ["climat", 8], ["réchauffement climatique", 10], ["co2", 8], ["giec", 10],
+      ["biodiversité", 9], ["espèce menacée", 9], ["déforestation", 8],
+      ["énergie renouvelable", 8], ["solaire", 7], ["hydrogène", 8], ["nucléaire", 7],
+      ["physique", 8], ["chimie", 8], ["biologie", 8], ["génétique", 9], ["adn", 9],
+      ["science", 8], ["scientifique", 7], ["laboratoire", 8], ["chercheur", 7],
+    ],
+  },
+  {
+    category: "Culture",
+    rules: [
+      ["cinéma", 10], ["film", 7], ["réalisateur", 9], ["acteur", 8], ["actrice", 8],
+      ["césar", 9], ["oscar", 9], ["cannes", 10], ["festival de cannes", 10], ["palme d'or", 10],
+      ["musique", 9], ["album", 7], ["concert", 8], ["chanson", 7], ["artiste", 6],
+      ["festival", 7], ["coachella", 9], ["grammy", 9],
+      ["livre", 8], ["roman", 8], ["auteur", 7], ["prix littéraire", 9], ["goncourt", 10],
+      ["série", 7], ["netflix", 9], ["disney+", 9], ["amazon prime", 8], ["streaming", 7],
+      ["art", 7], ["exposition", 8], ["musée", 9], ["louvre", 10], ["peintre", 9],
+      ["théâtre", 9], ["opéra", 9], ["danse", 8], ["ballet", 9],
+      ["mode", 8], ["fashion week", 10], ["défilé", 8], ["créateur", 7],
+      ["patrimoine", 8], ["architecture", 7], ["culture", 8],
+      ["jeux vidéo", 10], ["gaming", 9], ["playstation", 9], ["xbox", 9], ["nintendo", 9],
+    ],
+  },
+  {
+    category: "Politique",
+    rules: [
+      ["macron", 10], ["premier ministre", 10], ["gouvernement", 9], ["ministre", 8],
+      ["assemblée nationale", 10], ["sénat", 10], ["parlement", 9], ["député", 9], ["sénateur", 9],
+      ["élection", 10], ["vote", 8], ["scrutin", 9], ["referendum", 10], ["sondage", 7],
+      ["parti politique", 9], ["rn", 8], ["lfi", 8], ["ps", 7], ["lr", 7], ["renaissance", 7],
+      ["extrême droite", 9], ["extrême gauche", 9], ["gauche", 6], ["droite", 6],
+      ["réforme", 7], ["loi", 6], ["décret", 8], ["constitution", 9],
+      ["discours politique", 8], ["politique française", 9], ["vie politique", 8],
+      ["présidentielle", 10], ["législatives", 10], ["municipales", 9], ["européennes", 9],
+      ["politique", 9], ["élysée", 10], ["matignon", 10], ["bercy", 8],
+    ],
+  },
+  {
+    category: "International",
+    rules: [
+      ["ukraine", 10], ["russie", 9], ["poutine", 10], ["zelensky", 10], ["guerre", 8],
+      ["gaza", 10], ["israël", 10], ["palestine", 10], ["hamas", 10], ["netanyahou", 10],
+      ["liban", 9], ["iran", 9], ["syrie", 9], ["iraq", 9], ["yémen", 9],
+      ["usa", 9], ["états-unis", 9], ["biden", 10], ["trump", 10], ["maison blanche", 10],
+      ["chine", 9], ["xi jinping", 10], ["pékin", 8], ["taiwan", 10],
+      ["allemagne", 7], ["royaume-uni", 8], ["italie", 7], ["espagne", 7],
+      ["otan", 10], ["onu", 9], ["union européenne", 9], ["g7", 9], ["g20", 9],
+      ["diplomatie", 9], ["accord international", 9], ["sanctions", 8],
+      ["afrique", 8], ["asie", 7], ["moyen-orient", 9], ["proche-orient", 9],
+      ["international", 9], ["mondial", 6], ["géopolitique", 9],
+    ],
+  },
+  {
+    category: "France",
+    rules: [
+      ["économie française", 10], ["croissance française", 10], ["pib", 8],
+      ["inflation", 8], ["pouvoir d'achat", 9], ["chômage", 8], ["emploi", 7],
+      ["smic", 9], ["retraite", 9], ["réforme des retraites", 10],
+      ["banque de france", 10], ["cac 40", 10], ["bourse de paris", 10],
+      ["impôt", 8], ["taxe", 7], ["budget", 7], ["déficit", 8], ["dette publique", 9],
+      ["entreprise française", 9], ["industrie française", 9], ["pme", 8],
+      ["logement", 8], ["immobilier", 8], ["loyer", 7],
+      ["sncf", 9], ["ratp", 9], ["grève", 7], ["syndicat", 8],
+      ["paris", 6], ["lyon", 7], ["marseille", 7], ["bordeaux", 7], ["toulouse", 7],
+      ["île-de-france", 8], ["région", 6], ["département", 6], ["mairie", 7], ["préfet", 8],
+      ["justice", 7], ["tribunal", 7], ["procès", 7], ["police", 6], ["gendarmerie", 7],
+      ["société française", 8], ["vie quotidienne", 7], ["consommation", 6],
+    ],
+  },
 ];
+
+/* Score-based classifier: sums keyword weights, returns category with highest score */
+function categoryFor(title: string, description: string): NewsCategory {
+  const text = `${title} ${description}`
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[̀-ͯ]/g, "");
+
+  let bestCategory: NewsCategory = "France";
+  let bestScore = 0;
+
+  for (const { category, rules } of CATEGORY_RULES) {
+    let score = 0;
+    for (const [keyword, weight] of rules) {
+      const kw = keyword.normalize("NFD").replace(/[̀-ͯ]/g, "");
+      if (text.includes(kw)) score += weight;
+    }
+    if (score > bestScore) {
+      bestScore = score;
+      bestCategory = category;
+    }
+  }
+
+  return bestCategory;
+}
 
 const knownSources = new Set(["Le Monde", "Le Figaro", "Les Échos", "Franceinfo", "AFP", "Reuters", "BFMTV", "Libération"]);
 
@@ -88,10 +218,6 @@ function similarity(a: string, b: string) {
   return intersection / Math.max(left.size, right.size);
 }
 
-function categoryFor(title: string, description: string): NewsCategory {
-  const text = `${title} ${description}`.toLowerCase();
-  return categories.find(({ keywords }) => keywords.some((keyword) => text.includes(keyword)))?.category ?? "France";
-}
 
 function scoreArticle(article: Omit<Article, "score">) {
   const ageHours = Math.max(0, (Date.now() - new Date(article.publishedAt).getTime()) / 36e5);
@@ -174,8 +300,10 @@ export function extractTrendingTopics(articles: Article[]) {
     .map(([label, count]) => ({ label: `#${label.charAt(0).toUpperCase()}${label.slice(1)}`, count }));
 }
 
+const ALL_CATEGORIES: NewsCategory[] = ["France", "International", "Tech", "Sport", "Politique", "Science", "Culture"];
+
 export function buildCategorySections(articles: Article[]) {
-  return categories.map(({ category }) => ({
+  return ALL_CATEGORIES.map((category) => ({
     category,
     articles: articles.filter((article) => article.category === category).slice(0, 6),
   }));

@@ -115,16 +115,34 @@ function slugify(value: string) {
     .slice(0, 90) || "actualité";
 }
 
-function classifyCategory(item: SourceSummary) {
-  const text = `${item.title} ${item.summary}`.toLowerCase();
+const CLASSIFY_RULES: { category: string; terms: [string, number][] }[] = [
+  { category: "Sport", terms: [["football",10],["rugby",10],["tennis",10],["natation",10],["cyclisme",10],["athlétisme",10],["basket",10],["handball",10],["ski",10],["boxe",10],["f1",10],["formule 1",10],["ligue 1",10],["ligue des champions",10],["coupe du monde",10],["jeux olympiques",10],["jo ",8],["psg",10],["mbappé",10],["marchand",8],["transfert",7],["mercato",10],["match",5],["victoire",4],["champion",5],["athlète",8],["sportif",8],["compétition",5],["tournoi",7],["médaille",7],["podium",8],["record du monde",8],["sport",8]] },
+  { category: "Tech", terms: [["intelligence artificielle",10],["ia générative",10],["chatgpt",10],["openai",10],["mistral",10],["anthropic",10],["gemini",10],["llm",10],["nvidia",10],["iphone",10],["android",10],["startup",9],["levée de fonds",8],["cyberattaque",10],["ransomware",10],["piratage",9],["numérique",7],["algorithme",8],["cloud",8],["5g",9],["bitcoin",9],["blockchain",9],["cryptomonnaie",9],["robotique",9],["technologie",7],["logiciel",7],["apple",8],["microsoft",8],["google",7],["meta",7],["tesla",8],["tech",8]] },
+  { category: "Science", terms: [["recherche scientifique",10],["découverte scientifique",10],["nasa",10],["esa",10],["james webb",10],["exoplanète",10],["santé",8],["médecine",9],["hôpital",7],["vaccin",10],["épidémie",9],["pandémie",9],["cancer",9],["maladie",7],["réchauffement climatique",10],["giec",10],["biodiversité",9],["énergie renouvelable",8],["nucléaire",7],["génétique",9],["adn",9],["science",8],["chercheur",7],["laboratoire",8],["espace",7]] },
+  { category: "Culture", terms: [["cinéma",10],["césar",9],["oscar",9],["festival de cannes",10],["palme d'or",10],["musique",9],["concert",8],["grammy",9],["roman",8],["prix littéraire",9],["goncourt",10],["netflix",9],["disney+",9],["streaming",7],["exposition",8],["musée",9],["louvre",10],["théâtre",9],["opéra",9],["fashion week",10],["jeux vidéo",10],["gaming",9],["culture",8],["film",7],["série",7],["art",6]] },
+  { category: "Politique", terms: [["macron",10],["premier ministre",10],["gouvernement",9],["ministre",8],["assemblée nationale",10],["sénat",10],["parlement",9],["député",9],["élection",10],["vote",8],["référendum",10],["rn",8],["lfi",8],["extrême droite",9],["réforme",7],["loi",6],["constitution",9],["présidentielle",10],["législatives",10],["élysée",10],["matignon",10],["politique",9]] },
+  { category: "International", terms: [["ukraine",10],["russie",9],["poutine",10],["zelensky",10],["guerre",8],["gaza",10],["israël",10],["hamas",10],["iran",9],["usa",9],["états-unis",9],["trump",10],["biden",10],["chine",9],["xi jinping",10],["taiwan",10],["otan",10],["onu",9],["union européenne",9],["g7",9],["diplomatie",9],["sanctions",8],["géopolitique",9],["international",9],["moyen-orient",9]] },
+  { category: "France", terms: [["économie française",10],["inflation",8],["pouvoir d'achat",9],["chômage",8],["smic",9],["retraite",9],["cac 40",10],["bourse de paris",10],["impôt",8],["budget",7],["déficit",8],["logement",8],["immobilier",8],["sncf",9],["ratp",9],["grève",7],["syndicat",8],["paris",5],["lyon",7],["marseille",7],["bordeaux",7],["toulouse",7],["île-de-france",8],["mairie",7],["préfet",8],["tribunal",7],["procès",7],["société française",8]] },
+];
 
-  if (/(sport|football|rugby|tennis|jo|ligue|psg|match|athlete)/i.test(text)) return "Sport";
-  if (/(politique|gouvernement|assemblee|senat|elysee|ministre|election|parti)/i.test(text)) return "Politique";
-  if (/(science|recherche|espace|climat|sante|medical|energie|environnement)/i.test(text)) return "Science";
-  if (/(culture|cinema|musique|festival|livre|serie|art|theatre)/i.test(text)) return "Culture";
-  if (/(tech|ia|intelligence artificielle|numerique|apple|google|microsoft|startup|cyber)/i.test(text)) return "Tech";
-  if (/(monde|international|europe|ukraine|gaza|usa|chine|russie|otan|onu)/i.test(text)) return "International";
-  return "France";
+function classifyCategory(item: SourceSummary): string {
+  const text = `${item.title} ${item.summary}`
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[̀-ͯ]/g, "");
+
+  let best = "France";
+  let bestScore = 0;
+
+  for (const { category, terms } of CLASSIFY_RULES) {
+    let score = 0;
+    for (const [kw, w] of terms) {
+      if (text.includes(kw.normalize("NFD").replace(/[̀-ͯ]/g, ""))) score += w;
+    }
+    if (score > bestScore) { bestScore = score; best = category; }
+  }
+
+  return best;
 }
 
 function formatDate(value?: string) {
