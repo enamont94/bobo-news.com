@@ -117,6 +117,8 @@ export default async function ArticlePage({ params }: Props) {
     <>
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(schema) }} />
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(breadcrumb) }} />
+      {/* Reading progress bar — native CSS scroll-driven animation */}
+      <div className="ed-reading-progress" aria-hidden="true" />
       <MediaNavbar />
 
       <main id="main-content" className="min-h-screen bg-white">
@@ -155,7 +157,7 @@ export default async function ArticlePage({ params }: Props) {
                   </span>
                 </div>
 
-                <h1 className="text-[clamp(26px,4vw,46px)] font-[800] leading-[1.08] tracking-[-0.02em] text-[#0F172A]">
+                <h1 className="font-serif text-[clamp(28px,4.5vw,52px)] font-[400] leading-[1.06] tracking-[-0.01em] text-[#0F172A]">
                   {article.title}
                 </h1>
 
