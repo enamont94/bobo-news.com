@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { ArrowUpRight, BarChart2, Clock, Flame, Hash } from "lucide-react";
 import type { Article } from "@/types/article";
 
@@ -18,10 +19,8 @@ function RankedList({ articles }: { articles: Article[] }) {
     <ol className="space-y-0 divide-y divide-[#F1F5F9]">
       {articles.slice(0, 5).map((article, i) => (
         <li key={`${article.id}-${i}`}>
-          <a
-            href={article.link}
-            target="_blank"
-            rel="noreferrer"
+          <Link
+            href={`/articles/${article.slug}`}
             className="group flex gap-3.5 py-3.5 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2563EB]"
           >
             <span className="mt-0.5 shrink-0 font-serif text-[22px] font-[400] leading-none text-[#E5E7EB]">
@@ -30,7 +29,7 @@ function RankedList({ articles }: { articles: Article[] }) {
             <span className="text-[13px] font-[600] leading-snug text-[#0F172A] transition-colors group-hover:text-[#2563EB]">
               {article.title}
             </span>
-          </a>
+          </Link>
         </li>
       ))}
     </ol>

@@ -1,6 +1,7 @@
 "use client";
 
 import { motion, useScroll, useTransform } from "framer-motion";
+import Link from "next/link";
 import { ArrowRight, Clock, Eye } from "lucide-react";
 import type { Article } from "@/types/article";
 
@@ -35,10 +36,8 @@ export function Hero({ article }: { article: Article }) {
       aria-labelledby="hero-title"
     >
       {/* Hero image */}
-      <a
-        href={article.link}
-        target="_blank"
-        rel="noreferrer"
+      <Link
+        href={`/articles/${article.slug}`}
         className="group relative block aspect-[16/10] overflow-hidden rounded-[22px] bg-[#0F172A] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#2563EB]"
       >
         <motion.img
@@ -74,7 +73,7 @@ export function Hero({ article }: { article: Article }) {
             {article.title}
           </h1>
         </div>
-      </a>
+      </Link>
 
       {/* Side panel */}
       <motion.div
@@ -100,15 +99,13 @@ export function Hero({ article }: { article: Article }) {
         </div>
 
         <div className="space-y-3 border-t border-[#E5E7EB] pt-5">
-          <a
-            href={article.link}
-            target="_blank"
-            rel="noreferrer"
+          <Link
+            href={`/articles/${article.slug}`}
             className="group flex h-[46px] items-center justify-center gap-2 rounded-xl bg-[#0F172A] px-5 text-[13px] font-[700] text-white transition hover:bg-[#2563EB]"
           >
             Lire l'article
             <ArrowRight size={15} className="transition-transform group-hover:translate-x-0.5" />
-          </a>
+          </Link>
         </div>
       </motion.div>
     </motion.section>

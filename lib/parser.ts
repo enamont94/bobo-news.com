@@ -51,6 +51,18 @@ function getImage(item: string, description: string) {
   );
 }
 
+export function slugify(title: string) {
+  return title
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[̀-ͯ]/g, "")
+    .replace(/[^a-z0-9\s-]/g, "")
+    .trim()
+    .replace(/\s+/g, "-")
+    .replace(/-+/g, "-")
+    .slice(0, 80);
+}
+
 function wordsFrom(text: string) {
   return cleanArticleText(text)
     .toLowerCase()
@@ -110,8 +122,10 @@ export function parseGoogleNewsRss(xml: string): Article[] {
       const category = categoryFor(title, description);
       const image = cleanArticleText(getImage(item, rawDescription)) || fallbackImages[category];
       const words = wordsFrom(`${title} ${description}`);
+      const slug = slugify(title) || `article-${index}`;
       const baseArticle = {
         id: `${index}-${link || title}`,
+        slug,
         title,
         link,
         source,

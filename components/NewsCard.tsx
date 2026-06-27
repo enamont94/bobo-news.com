@@ -1,6 +1,7 @@
 "use client";
 
 import { motion } from "framer-motion";
+import Link from "next/link";
 import { ArrowUpRight, Clock } from "lucide-react";
 import type { Article } from "@/types/article";
 
@@ -32,10 +33,8 @@ export function NewsCard({ article, priority = false }: { article: Article; prio
       whileHover={{ y: -3 }}
       className="group overflow-hidden rounded-[18px] border border-[#E5E7EB] bg-white shadow-[0_2px_8px_rgba(15,23,42,.04)] transition-shadow hover:shadow-[0_12px_30px_rgba(15,23,42,.08)]"
     >
-      <a
-        href={article.link}
-        target="_blank"
-        rel="noreferrer"
+      <Link
+        href={`/articles/${article.slug}`}
         className="block focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2563EB]"
       >
         {/* Image */}
@@ -82,7 +81,7 @@ export function NewsCard({ article, priority = false }: { article: Article; prio
             </span>
           </div>
         </div>
-      </a>
+      </Link>
     </motion.article>
   );
 }

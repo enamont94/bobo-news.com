@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { ArrowUpRight, Radio } from "lucide-react";
 import type { Article } from "@/types/article";
 
@@ -26,11 +27,9 @@ export function LatestNews({ articles }: { articles: Article[] }) {
       {/* Feed */}
       <div className="overflow-hidden rounded-[18px] border border-[#E5E7EB] bg-white shadow-[0_2px_8px_rgba(15,23,42,.04)]">
         {articles.slice(0, 14).map((article, i) => (
-          <a
+          <Link
             key={article.id}
-            href={article.link}
-            target="_blank"
-            rel="noreferrer"
+            href={`/articles/${article.slug}`}
             className="group grid grid-cols-[56px_1fr] gap-4 border-b border-[#F1F5F9] p-4 transition-colors last:border-0 hover:bg-[#F8FAFC] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[#2563EB] md:grid-cols-[56px_100px_1fr_auto]"
           >
             <time className="self-start pt-0.5 text-[13px] font-[800] tabular-nums text-[#2563EB]" dateTime={article.publishedAt}>
@@ -46,7 +45,7 @@ export function LatestNews({ articles }: { articles: Article[] }) {
               size={15}
               className="hidden shrink-0 self-start text-[#E5E7EB] opacity-0 transition-opacity group-hover:opacity-100 md:block"
             />
-          </a>
+          </Link>
         ))}
       </div>
     </section>

@@ -1,6 +1,7 @@
 "use client";
 
 import { motion } from "framer-motion";
+import Link from "next/link";
 import { Zap } from "lucide-react";
 import type { Article } from "@/types/article";
 
@@ -28,15 +29,13 @@ export function BreakingNews({ articles }: { articles: Article[] }) {
             transition={{ duration: 36, ease: "linear", repeat: Infinity }}
           >
             {[...articles, ...articles].map((article, i) => (
-              <a
+              <Link
                 key={`${article.id}-${i}`}
-                href={article.link}
-                target="_blank"
-                rel="noreferrer"
+                href={`/articles/${article.slug}`}
                 className="py-3 text-[13px] font-[500] text-white/75 whitespace-nowrap transition hover:text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2563EB]"
               >
                 {article.title}
-              </a>
+              </Link>
             ))}
           </motion.div>
         </div>

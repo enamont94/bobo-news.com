@@ -64,4 +64,9 @@ export async function getGoogleNewsDigest(): Promise<NewsDigest> {
   }
 }
 
+export async function getArticleBySlug(slug: string): Promise<Article | null> {
+  const digest = await getGoogleNewsDigest();
+  return digest.articles.find((a) => a.slug === slug) ?? null;
+}
+
 export { GOOGLE_NEWS_FR_RSS, REVALIDATE_SECONDS };

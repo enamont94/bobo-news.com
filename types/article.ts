@@ -14,6 +14,7 @@ export type NewsCategory =
 
 export type Article = {
   id: string;
+  slug: string;
   title: string;
   link: string;
   source: string;
