@@ -10,7 +10,7 @@ export function BreakingNews({ articles }: { articles: Article[] }) {
 
   return (
     <section
-      className="overflow-hidden rounded-xl border border-[#E5E7EB] bg-[#0F172A]"
+      className="overflow-hidden rounded-xl border border-[#E5E7EB] bg-[#0F172A] text-white"
       aria-label="Dernières nouvelles"
     >
       <div className="flex items-center">

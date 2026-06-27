@@ -261,7 +261,7 @@ const footerColumns = [
 
 export function EditorialFooter() {
   return (
-    <footer className="border-t border-white/10 bg-[#0B1220]">
+    <footer className="border-t border-white/10 bg-[#0B1220] text-white">
       <div className="mx-auto max-w-[1400px] px-4 py-16 md:px-8">
         {/* Top grid */}
         <div className="grid gap-12 lg:grid-cols-[1.5fr_repeat(3,1fr)]">

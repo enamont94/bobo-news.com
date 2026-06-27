@@ -38,7 +38,7 @@ export function Newsletter() {
   return (
     <motion.section
       id="newsletter"
-      className="relative overflow-hidden rounded-2xl bg-[#0B1220] px-8 py-14 md:px-12"
+      className="relative overflow-hidden rounded-2xl bg-[#0B1220] px-8 py-14 text-white md:px-12"
       initial={{ opacity: 0, y: 20 }}
       whileInView={{ opacity: 1, y: 0 }}
       viewport={{ once: true, margin: "-80px" }}

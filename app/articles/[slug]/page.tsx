@@ -181,10 +181,10 @@ export default async function ArticlePage({ params }: Props) {
               </div>
 
               {/* Body */}
-              <div className="prose prose-lg max-w-none">
-                <p className="lead text-[18px] leading-[1.75] text-[#0F172A]">{article.description}</p>
+              <div className="space-y-6 text-[#0F172A]">
+                <p className="text-[19px] font-[400] leading-[1.8] text-[#1E293B]">{article.description}</p>
 
-                <div className="my-8 rounded-[18px] border border-[#E5E7EB] bg-[#F8FAFC] p-6">
+                <div className="rounded-[18px] border border-[#E5E7EB] bg-[#F8FAFC] p-6">
                   <p className="mb-1 text-[11px] font-[800] uppercase tracking-[0.2em] text-[#2563EB]">
                     À propos de cet article
                   </p>
@@ -195,7 +195,8 @@ export default async function ArticlePage({ params }: Props) {
                 </div>
 
                 <p className="text-[16px] leading-8 text-[#475569]">
-                  Pour accéder à l'intégralité de l'article publié par <strong>{article.source}</strong>,
+                  Pour accéder à l'intégralité de l'article publié par{" "}
+                  <strong className="font-[700] text-[#0F172A]">{article.source}</strong>,
                   cliquez sur le lien ci-dessous. Vous serez redirigé vers la source originale.
                 </p>
               </div>

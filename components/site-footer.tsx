@@ -34,7 +34,7 @@ const columns = [
 
 export function SiteFooter() {
   return (
-    <footer className="border-t border-white/10 bg-[#0B1220]">
+    <footer className="border-t border-white/10 bg-[#0B1220] text-white">
       <div className="mx-auto max-w-[1400px] px-4 py-14 md:px-8">
         <div className="grid gap-10 md:grid-cols-[1.4fr_repeat(3,1fr)]">
           {/* Brand */}

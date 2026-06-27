@@ -49,7 +49,7 @@ export const metadata: Metadata = {
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="fr">
-      <body className={inter.variable}>
+      <body className={`${inter.variable} font-sans antialiased`}>
         <a
           className="fixed top-3 left-3 z-[200] -translate-y-20 rounded-full bg-[#0F172A] px-4 py-2 text-sm font-bold text-white transition focus:translate-y-0"
           href="#main-content"
