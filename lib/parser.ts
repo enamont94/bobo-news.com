@@ -32,6 +32,25 @@ function parseItems(xml: string) {
   return [...xml.matchAll(/<item[\s\S]*?<\/item>/gi)].map((match) => match[0]);
 }
 
+/**
+ * Google News RSS descriptions contain source aggregation lines like:
+ *   "L'Équipe Championnats de France: Marchand frappe fort\nLe Monde - Titre"
+ * Strip everything after the first sentence or after a newline followed by a source.
+ */
+function cleanGoogleNewsDescription(raw: string): string {
+  // Strip HTML then split on newlines
+  const plain = stripHtml(raw).trim();
+  // Lines after the first often look like "Source - Title" or "Source: Title"
+  // Keep only the first line if subsequent ones match that source-title pattern
+  const lines = plain.split(/\n+/).map((l) => l.trim()).filter(Boolean);
+  if (lines.length <= 1) return plain;
+
+  const sourceLinePattern = /^[A-ZÀ-Ü][^.!?]{0,60}[:–-]\s+.{5,}/;
+  const firstLine = lines[0];
+  const restAreSourceLines = lines.slice(1).every((l) => sourceLinePattern.test(l));
+  return restAreSourceLines ? firstLine : lines.slice(0, 2).join(" ");
+}
+
 function getImage(item: string, description: string) {
   return (
     item.match(/<media:(?:content|thumbnail)[^>]+url=["']([^"']+)["']/i)?.[1] ??
@@ -105,7 +124,7 @@ export function parseGoogleNewsRss(xml: string): Article[] {
       const rawDescription = pickTag(item, "description");
       const description = createCleanExcerpt(
         title,
-        stripHtml(rawDescription),
+        cleanGoogleNewsDescription(rawDescription),
         "La rédaction suit cette information via Google News France, en croisant les sources disponibles avant publication.",
       );
       const publishedAt = cleanArticleText(pickTag(item, "pubDate")) || new Date().toISOString();
