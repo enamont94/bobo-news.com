@@ -61,7 +61,8 @@ export function BreakingNews({
               <Link
                 key={`${article.id}-${i}`}
                 href={`/articles/${article.slug}`}
-                className="py-3.5 text-[13px] font-[600] text-white whitespace-nowrap transition hover:text-white/80 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2563EB]"
+                className="py-3.5 text-[13px] font-[600] whitespace-nowrap transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2563EB]"
+                style={{ color: "#ffffff" }}
               >
                 {article.title}
               </Link>
