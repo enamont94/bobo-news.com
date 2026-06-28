@@ -1,11 +1,12 @@
 import Link from "next/link";
 import { ArrowLeft, RefreshCw } from "lucide-react";
-import { BottomNavigation, EditorialFooter, MediaNavbar } from "@/components/news-home";
+import { SiteFooter } from "@/components/site-footer";
+import { SiteHeader } from "@/components/site-header";
 
 export default function NotFound() {
   return (
     <>
-      <MediaNavbar />
+      <SiteHeader />
       <main className="flex min-h-[70vh] flex-col items-center justify-center px-4 text-center" id="main-content">
         <p className="text-[11px] font-[800] uppercase tracking-[0.28em] text-[#2563EB]">404</p>
         <h1 className="mt-3 font-serif text-[clamp(32px,5vw,52px)] font-[400] text-[#0F172A]">
@@ -32,8 +33,7 @@ export default function NotFound() {
           </Link>
         </div>
       </main>
-      <EditorialFooter />
-      <BottomNavigation />
+      <SiteFooter />
     </>
   );
 }

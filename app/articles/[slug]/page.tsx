@@ -14,8 +14,9 @@ import {
   Sparkles,
   Users,
 } from "lucide-react";
-import { BottomNavigation, EditorialFooter, MediaNavbar } from "@/components/news-home";
 import { NewsCard } from "@/components/NewsCard";
+import { SiteFooter } from "@/components/site-footer";
+import { SiteHeader } from "@/components/site-header";
 import { getArticleBySlug, getGoogleNewsDigest } from "@/lib/googleNews";
 import { getOrGenerateArticleImage } from "@/lib/articleImageCache";
 import { getOrRewriteArticleContent } from "@/lib/articleContentCache";
@@ -137,7 +138,7 @@ export default async function ArticlePage({ params }: Props) {
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(schema) }} />
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(breadcrumb) }} />
       <div className="ed-reading-progress" aria-hidden="true" />
-      <MediaNavbar />
+      <SiteHeader />
 
       <main id="main-content" className="min-h-screen bg-white">
         <section className="relative overflow-hidden" style={{ minHeight: "min(72vh, 580px)", background: category.gradient }}>
@@ -420,8 +421,7 @@ export default async function ArticlePage({ params }: Props) {
         </div>
       </main>
 
-      <EditorialFooter />
-      <BottomNavigation />
+      <SiteFooter />
     </>
   );
 }

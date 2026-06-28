@@ -1,8 +1,9 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { ArrowLeft, ArrowRight, BarChart3, Clock, Flame, HelpCircle, Newspaper, Tags } from "lucide-react";
-import { BottomNavigation, EditorialFooter, MediaNavbar } from "@/components/news-home";
 import { NewsCard } from "@/components/NewsCard";
+import { SiteFooter } from "@/components/site-footer";
+import { SiteHeader } from "@/components/site-header";
 import { getAllCategories, getCategoryDefinition } from "@/lib/editorial-taxonomy";
 import { getGoogleNewsDigest } from "@/lib/googleNews";
 
@@ -37,7 +38,7 @@ export default async function CategoryPage({ params }: Props) {
   if (!definition) {
     return (
       <>
-        <MediaNavbar />
+        <SiteHeader />
         <main className="flex min-h-[60vh] items-center justify-center px-4">
           <div className="text-center">
             <h1 className="font-serif text-[40px] text-[#0F172A]">Categorie introuvable</h1>
@@ -46,8 +47,7 @@ export default async function CategoryPage({ params }: Props) {
             </Link>
           </div>
         </main>
-        <EditorialFooter />
-        <BottomNavigation />
+        <SiteFooter />
       </>
     );
   }
@@ -61,7 +61,7 @@ export default async function CategoryPage({ params }: Props) {
 
   return (
     <>
-      <MediaNavbar />
+      <SiteHeader />
       <main id="main-content" className="min-h-screen bg-white">
         <section className="relative overflow-hidden" style={{ background: definition.gradient }}>
           <div className="absolute inset-0 opacity-30" style={{ background: definition.overlay }} />
@@ -198,8 +198,7 @@ export default async function CategoryPage({ params }: Props) {
           )}
         </div>
       </main>
-      <EditorialFooter />
-      <BottomNavigation />
+      <SiteFooter />
     </>
   );
 }

@@ -1,7 +1,8 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { ArrowRight } from "lucide-react";
-import { BottomNavigation, EditorialFooter, MediaNavbar } from "@/components/news-home";
+import { SiteFooter } from "@/components/site-footer";
+import { SiteHeader } from "@/components/site-header";
 import { getAllCategories } from "@/lib/editorial-taxonomy";
 import { getGoogleNewsDigest } from "@/lib/googleNews";
 
@@ -9,7 +10,7 @@ export const revalidate = 300;
 
 export const metadata: Metadata = {
   title: "Rubriques - Bobo News",
-  description: "Toutes les rubriques de Bobo News : France, International, Business, Tech, Crypto, Sport, Politique, Science, Sante, Immobilier et Culture.",
+  description: "Toutes les rubriques de Bobo News : France, International, Tech, Sport, Politique, Science et Culture.",
   alternates: { canonical: "/categories" },
 };
 
@@ -19,7 +20,7 @@ export default async function CategoriesPage() {
 
   return (
     <>
-      <MediaNavbar />
+      <SiteHeader />
       <main id="main-content" className="min-h-screen bg-white">
         <section className="border-b border-[#E5E7EB] bg-[#F8FAFC]">
           <div className="mx-auto max-w-[1200px] px-4 py-12 md:px-8">
@@ -65,8 +66,7 @@ export default async function CategoriesPage() {
           </div>
         </div>
       </main>
-      <EditorialFooter />
-      <BottomNavigation />
+      <SiteFooter />
     </>
   );
 }
