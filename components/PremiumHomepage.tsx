@@ -20,19 +20,15 @@ import {
   X,
 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
-import { getAllCategories, getCategoryDefinition } from "@/lib/editorial-taxonomy";
-import type { Article, NewsDigest } from "@/types/article";
+import { getCategoryDefinition } from "@/lib/editorial-taxonomy";
+import type { Article, NewsCategory, NewsDigest } from "@/types/article";
 
-const navItems = [
-  { href: "/", label: "Accueil" },
-  { href: "/categories/tech", label: "IA" },
-  { href: "/categories/tech", label: "Tech" },
-  { href: "/categories/business", label: "Business" },
-  { href: "/categories/crypto", label: "Crypto" },
-  { href: "/categories/sante", label: "Sante" },
-  { href: "/categories/immobilier", label: "Immobilier" },
-  { href: "/categories", label: "Plus" },
-];
+const lockedCategories: NewsCategory[] = ["France", "International", "Tech", "Sport", "Politique", "Science", "Culture"];
+
+const navItems = lockedCategories.map((category) => {
+  const definition = getCategoryDefinition(category);
+  return { href: `/categories/${definition.slug}`, label: definition.label };
+});
 
 const marketSignals = [
   { label: "CAC 40", value: "7 823", change: "+0,42%", positive: true },
@@ -171,7 +167,9 @@ function Header() {
     <header className="sticky top-0 z-[100] border-b border-[#E5E7EB] bg-white/82 backdrop-blur-[24px]">
       <div className="mx-auto grid h-[72px] max-w-[1440px] grid-cols-[auto_1fr_auto] items-center gap-4 px-5 md:px-8">
         <Link href="/" className="inline-flex items-center gap-3 rounded-[14px] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#2563EB]">
-          <span className="grid h-10 w-10 place-items-center rounded-[14px] bg-[#0F172A] text-[14px] font-bold text-white">BN</span>
+          <span className="relative h-11 w-11 overflow-hidden rounded-[14px] border border-[#E2E8F0] bg-white">
+            <Image src="/logo.jpeg" alt="Bobo News" fill priority sizes="44px" className="object-cover" />
+          </span>
           <span className="text-[18px] font-semibold tracking-[-0.03em] text-[#0F172A]">Bobo News</span>
         </Link>
 
@@ -366,7 +364,8 @@ function CategoryGrid() {
       <div className="mx-auto max-w-[1440px] px-5 md:px-8">
         <SectionHeader label="Rubriques" title="Une architecture claire pour tout comprendre" description="Les categories structurent l'attention: actualite chaude, analyse, economie et usages." />
         <div className="grid gap-5 md:grid-cols-2 lg:grid-cols-4">
-          {getAllCategories().slice(0, 8).map((category) => {
+          {lockedCategories.map((name) => {
+            const category = getCategoryDefinition(name);
             const Icon = category.icon;
             return (
               <Link key={category.slug} href={`/categories/${category.slug}`} className="group rounded-[20px] border border-[#E2E8F0] bg-white p-6 transition duration-200 hover:-translate-y-0.5 hover:border-[#BFDBFE] hover:shadow-md">
@@ -484,7 +483,7 @@ function Newsletter() {
 function Footer() {
   const columns = [
     { title: "Navigation", links: ["Accueil", "Recherche", "Categories", "Newsletter"] },
-    { title: "Rubriques", links: ["IA", "Business", "Crypto", "Sante"] },
+    { title: "Rubriques", links: lockedCategories },
     { title: "Legal", links: ["Contact", "Mentions legales", "Confidentialite", "RSS"] },
   ];
 
@@ -509,7 +508,7 @@ function Footer() {
               <ul className="mt-5 grid gap-3">
                 {column.links.map((label) => (
                   <li key={label}>
-                    <Link href={label === "Contact" ? "/contact" : label === "RSS" ? "/rss.xml" : "#"} className="text-[14px] font-medium text-slate-300 transition hover:text-white">
+                    <Link href={footerHref(label)} className="text-[14px] font-medium text-slate-300 transition hover:text-white">
                       {label}
                     </Link>
                   </li>
@@ -525,6 +524,17 @@ function Footer() {
       </div>
     </footer>
   );
+}
+
+function footerHref(label: string) {
+  if (label === "Contact") return "/contact";
+  if (label === "RSS") return "/rss.xml";
+  if (label === "Recherche") return "/recherche";
+  if (label === "Categories") return "/categories";
+  if (label === "Newsletter") return "#newsletter";
+  if (label === "Accueil") return "/";
+  const category = getCategoryDefinition(label);
+  return `/categories/${category.slug}`;
 }
 
 export function PremiumHomepage({ digest }: { digest: NewsDigest }) {

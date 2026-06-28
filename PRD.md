@@ -1,0 +1,25 @@
+# Bobo News PRD
+
+## Regles produit non negociables
+
+### Logo header
+
+Le header doit toujours utiliser l'image officielle du projet :
+
+- `public/logo.jpeg`
+
+Ne pas remplacer ce logo par un monogramme, du texte seul, une icone generee ou un autre asset.
+
+### Categories editoriales verrouillees
+
+Les categories visibles dans la navigation et les surfaces editoriales principales doivent rester exactement celles-ci, dans cet ordre :
+
+1. France
+2. International
+3. Tech
+4. Sport
+5. Politique
+6. Science
+7. Culture
+
+Ne pas ajouter Business, Crypto, Sante, Immobilier ou d'autres categories dans la navigation principale sans modification explicite de ce PRD.
