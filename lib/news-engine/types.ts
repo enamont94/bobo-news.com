@@ -36,6 +36,7 @@ export type GeneratedArticle = {
   model: string;
   fallbackUsed: boolean;
   category: string;
+  format: "flash" | "brief" | "article" | "analysis" | "live";
   title: string;
   subtitle: string;
   slug: string;

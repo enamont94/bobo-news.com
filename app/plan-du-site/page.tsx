@@ -10,7 +10,7 @@ export default function SitemapPage() {
       <main className="container simple-page">
         <h1>Plan du site</h1>
         <ul>
-          {["/", "/categories", "/recherche", "/contact", "/a-propos", "/dashboard"].map((href) => (
+          {["/", "/categories", "/recherche", "/contact"].map((href) => (
             <li key={href}>
               <Link href={href}>{href}</Link>
             </li>

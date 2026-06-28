@@ -45,13 +45,10 @@ function MiniCard({ article, index }: { article: Article; index: number }) {
           />
         </div>
         <div className="min-w-0">
-          <span
-            className="text-[10px] font-[800] uppercase tracking-[0.16em] opacity-80"
-            style={{ color: CATEGORY_COLORS[article.category] ?? "#93C5FD" }}
-          >
+          <span className="text-[10px] font-[800] uppercase tracking-[0.16em] text-white">
             {article.category}
           </span>
-          <p className="mt-0.5 line-clamp-2 text-[13px] font-[700] leading-[1.35] text-white group-hover:text-white/80">
+          <p className="mt-0.5 line-clamp-2 text-[13px] font-[700] leading-[1.35] text-white group-hover:text-white">
             {article.title}
           </p>
         </div>
@@ -105,7 +102,7 @@ export function Hero({
 
       {/* Content */}
       <motion.div
-        className="relative flex h-full min-h-[inherit] flex-col justify-end px-6 pb-10 pt-16 md:px-12 md:pb-14 lg:grid lg:grid-cols-[1fr_320px] lg:gap-8 lg:pb-16"
+        className="relative flex h-full min-h-[inherit] flex-col justify-end px-6 pb-10 pt-16 text-white md:px-12 md:pb-14 lg:grid lg:grid-cols-[1fr_320px] lg:gap-8 lg:pb-16"
         style={{ y: textY }}
       >
         {/* Left: Main editorial content */}
@@ -143,7 +140,7 @@ export function Hero({
             animate={{ opacity: 1 }}
             transition={{ duration: 0.4, delay: 0.3 }}
           >
-            <div className="flex items-center gap-3 text-[12px] font-[500] text-white/60">
+            <div className="flex items-center gap-3 text-[12px] font-[500] text-white">
               <span className="flex items-center gap-1.5">
                 <Clock size={11} />
                 {formatDate(article.publishedAt)}
@@ -170,7 +167,7 @@ export function Hero({
             animate={{ opacity: 1, x: 0 }}
             transition={{ duration: 0.5, delay: 0.25, ease: "easeOut" }}
           >
-            <p className="mb-3 text-[10px] font-[800] uppercase tracking-[0.28em] text-white/50">
+            <p className="mb-3 text-[10px] font-[800] uppercase tracking-[0.28em] text-white">
               À lire aussi
             </p>
             {relatedArticles.slice(0, 3).map((a, i) => (

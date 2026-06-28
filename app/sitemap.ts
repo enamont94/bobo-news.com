@@ -3,7 +3,7 @@ import { articles, categories } from "@/lib/content";
 
 export default function sitemap(): MetadataRoute.Sitemap {
   const baseUrl = "https://bobonews.local";
-  const staticRoutes = ["", "/categories", "/recherche", "/contact", "/a-propos", "/dashboard"];
+  const staticRoutes = ["", "/categories", "/recherche", "/contact"];
 
   return [
     ...staticRoutes.map((route) => ({

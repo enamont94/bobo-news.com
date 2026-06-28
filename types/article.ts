@@ -1,10 +1,14 @@
 export type NewsCategory =
   | "France"
   | "International"
+  | "Business"
   | "Tech"
+  | "Crypto"
   | "Sport"
   | "Politique"
   | "Science"
+  | "Santé"
+  | "Immobilier"
   | "Culture";
 
 export type Article = {
@@ -20,6 +24,10 @@ export type Article = {
   author?: string;
   score: number;
   words: string[];
+  editorialTopic?: string;
+  editorialMood?: "urgent" | "analysis" | "market" | "neutral" | "human";
+  coherenceScore?: number;
+  coherenceStatus?: "valid" | "warning" | "blocked";
 };
 
 export type NewsDigest = {

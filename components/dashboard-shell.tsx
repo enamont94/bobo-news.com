@@ -2,12 +2,10 @@ import Link from "next/link";
 import { DashboardIcon, SimpleIcon } from "@/components/icons";
 
 const nav = [
-  { href: "/dashboard", label: "Vue generale", icon: DashboardIcon },
   { href: "/admin", label: "Articles", icon: SimpleIcon },
   { href: "/analytics", label: "Analytics", icon: SimpleIcon },
-  { href: "/dashboard#social", label: "Social", icon: SimpleIcon },
-  { href: "/dashboard#calendar", label: "Calendrier", icon: SimpleIcon },
-  { href: "/dashboard#settings", label: "Sources", icon: SimpleIcon },
+  { href: "/categories", label: "Rubriques", icon: DashboardIcon },
+  { href: "/contact", label: "Contact", icon: SimpleIcon },
 ];
 
 export function DashboardShell({ children }: { children: React.ReactNode }) {

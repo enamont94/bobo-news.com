@@ -2,13 +2,12 @@
 
 import Link from "next/link";
 import { useState } from "react";
-import { DashboardIcon, Search } from "@/components/icons";
+import { Search } from "@/components/icons";
 
 const navLinks = [
-  { href: "/categories", label: "Catégories" },
+  { href: "/categories", label: "Categories" },
   { href: "/recherche", label: "Recherche" },
-  { href: "/#latest", label: "Dernières actus" },
-  { href: "/a-propos", label: "À propos" },
+  { href: "/#latest", label: "Dernieres actus" },
 ];
 
 function MenuIcon() {
@@ -46,10 +45,6 @@ export function SiteHeader() {
           <Link className="icon-button" href="/recherche" aria-label="Rechercher">
             <Search size={18} />
           </Link>
-          <Link className="secondary-button nav-dashboard" href="/dashboard">
-            <DashboardIcon size={17} />
-            Dashboard
-          </Link>
           <button
             className="icon-button mobile-menu-btn"
             aria-label={open ? "Fermer le menu" : "Ouvrir le menu"}
@@ -69,10 +64,6 @@ export function SiteHeader() {
               {item.label}
             </Link>
           ))}
-          <Link href="/dashboard" onClick={() => setOpen(false)}>
-            <DashboardIcon size={16} />
-            Dashboard
-          </Link>
         </nav>
       ) : null}
     </header>

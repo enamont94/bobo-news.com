@@ -1,5 +1,6 @@
 import { generateImageFromPrompt, generateImagePrompt } from "@/lib/ai/image-generation";
 import type { ImageStyle } from "@/lib/ai/image-generation";
+import { buildImageQuery, getCategoryDefinition } from "@/lib/editorial-taxonomy";
 import type { NewsCategory } from "@/types/article";
 
 /* Server-side in-memory image cache (slug → generated image URL) */
@@ -22,10 +23,14 @@ function isFallbackImage(url: string): boolean {
 const CATEGORY_STYLE: Record<NewsCategory, ImageStyle> = {
   France:        "photo-realiste",
   International: "geopolitique",
+  Business:      "finance",
   Tech:          "tech-futuriste",
+  Crypto:        "finance",
   Sport:         "sport",
   Politique:     "media-premium",
   Science:       "photo-realiste",
+  Santé:         "photo-realiste",
+  Immobilier:    "photo-realiste",
   Culture:       "culture",
 };
 
@@ -71,7 +76,8 @@ export async function getOrGenerateArticleImage(
     /* Generation failed — silent fallback */
   }
 
-  return currentImage;
+  const def = getCategoryDefinition(category);
+  return currentImage || `https://source.unsplash.com/1200x675/?${buildImageQuery(category, title)}&${def.slug}`;
 }
 
 /* Expose cache for cache-warming (optional) */

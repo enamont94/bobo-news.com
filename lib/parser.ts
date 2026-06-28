@@ -1,10 +1,53 @@
 import { cleanArticleText, createCleanExcerpt, decodeHtmlEntities, stripHtml } from "@/lib/text";
+import { buildImageQuery, getCategoryDefinition, inferEditorialMood, inferEditorialTopic } from "@/lib/editorial-taxonomy";
+import { validateArticleCoherence } from "@/lib/editorial-validation";
 import type { Article, NewsCategory } from "@/types/article";
+
+function normalizeForMatch(value: string) {
+  return value
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "");
+}
 
 /* Each entry has weighted keywords: [keyword, weight]
    Higher weight = stronger signal for that category.
    Scoring: sum of weights for all matching keywords → highest score wins. */
 const CATEGORY_RULES: { category: NewsCategory; rules: [string, number][] }[] = [
+  {
+    category: "Business",
+    rules: [
+      ["business", 10], ["bourse", 10], ["marche", 7], ["cac 40", 10], ["nasdaq", 10],
+      ["wall street", 10], ["banque", 9], ["finance", 9], ["entreprise", 8], ["dirigeant", 8],
+      ["resultats", 8], ["croissance", 7], ["inflation", 7], ["startup", 7], ["levee de fonds", 8],
+      ["tesla", 7], ["lvmh", 9], ["airbus", 8], ["totalenergies", 8],
+    ],
+  },
+  {
+    category: "Crypto",
+    rules: [
+      ["bitcoin", 12], ["crypto", 12], ["cryptomonnaie", 12], ["blockchain", 11],
+      ["ethereum", 11], ["stablecoin", 10], ["nft", 9], ["token", 8], ["binance", 10],
+      ["coinbase", 10], ["actifs numeriques", 11],
+    ],
+  },
+  {
+    category: "Santé",
+    rules: [
+      ["sante", 11], ["medecine", 10], ["hopital", 10], ["medecin", 9], ["patient", 8],
+      ["irm", 10], ["scanner", 8], ["vaccin", 11], ["vaccination", 10], ["epidemie", 10],
+      ["pandemie", 10], ["covid", 9], ["cancer", 10], ["alzheimer", 10], ["diabete", 10],
+      ["maladie", 8], ["chirurgie", 9],
+    ],
+  },
+  {
+    category: "Immobilier",
+    rules: [
+      ["immobilier", 12], ["logement", 11], ["maison", 8], ["appartement", 8], ["loyer", 9],
+      ["proprietaire", 8], ["locataire", 8], ["construction", 7], ["architecture", 7],
+      ["pret immobilier", 10], ["taux immobilier", 10],
+    ],
+  },
   {
     category: "Sport",
     rules: [
@@ -118,10 +161,7 @@ const CATEGORY_RULES: { category: NewsCategory; rules: [string, number][] }[] = 
 
 /* Score-based classifier: sums keyword weights, returns category with highest score */
 function categoryFor(title: string, description: string): NewsCategory {
-  const text = `${title} ${description}`
-    .toLowerCase()
-    .normalize("NFD")
-    .replace(/[̀-ͯ]/g, "");
+  const text = normalizeForMatch(`${title} ${description}`);
 
   let bestCategory: NewsCategory = "France";
   let bestScore = 0;
@@ -129,7 +169,7 @@ function categoryFor(title: string, description: string): NewsCategory {
   for (const { category, rules } of CATEGORY_RULES) {
     let score = 0;
     for (const [keyword, weight] of rules) {
-      const kw = keyword.normalize("NFD").replace(/[̀-ͯ]/g, "");
+      const kw = normalizeForMatch(keyword);
       if (text.includes(kw)) score += weight;
     }
     if (score > bestScore) {
@@ -146,9 +186,13 @@ const knownSources = new Set(["Le Monde", "Le Figaro", "Les Échos", "Franceinfo
 const fallbackImages: Record<NewsCategory, string> = {
   France:        "https://images.unsplash.com/photo-1502602898657-3e91760cbb34?auto=format&fit=crop&w=1200&q=80",
   International: "https://images.unsplash.com/photo-1521295121783-8a321d551ad2?auto=format&fit=crop&w=1200&q=80",
+  Business:      "https://images.unsplash.com/photo-1486406146926-c627a92ad1ab?auto=format&fit=crop&w=1200&q=80",
   Politique:     "https://images.unsplash.com/photo-1529107386315-e1a2ed48a620?auto=format&fit=crop&w=1200&q=80",
   Tech:          "https://images.unsplash.com/photo-1516321318423-f06f85e504b3?auto=format&fit=crop&w=1200&q=80",
+  Crypto:        "https://images.unsplash.com/photo-1621761191319-c6fb62004040?auto=format&fit=crop&w=1200&q=80",
   Science:       "https://images.unsplash.com/photo-1532094349884-543bc11b234d?auto=format&fit=crop&w=1200&q=80",
+  Santé:         "https://images.unsplash.com/photo-1586773860418-d37222d8fce3?auto=format&fit=crop&w=1200&q=80",
+  Immobilier:    "https://images.unsplash.com/photo-1560518883-ce09059eeffa?auto=format&fit=crop&w=1200&q=80",
   Sport:         "https://images.unsplash.com/photo-1461896836934-ffe607ba8211?auto=format&fit=crop&w=1200&q=80",
   Culture:       "https://images.unsplash.com/photo-1514525253161-7a46d19cd819?auto=format&fit=crop&w=1200&q=80",
 };
@@ -202,7 +246,7 @@ export function slugify(title: string) {
     .slice(0, 80);
 }
 
-function wordsFrom(text: string) {
+function wordsFrom(text: string): string[] {
   return cleanArticleText(text)
     .toLowerCase()
     .normalize("NFD")
@@ -255,7 +299,7 @@ export function parseGoogleNewsRss(xml: string): Article[] {
       );
       const publishedAt = cleanArticleText(pickTag(item, "pubDate")) || new Date().toISOString();
       const category = categoryFor(title, description);
-      const image = cleanArticleText(getImage(item, rawDescription)) || fallbackImages[category];
+      const image = cleanArticleText(getImage(item, rawDescription)) || fallbackImages[category] || `https://source.unsplash.com/1200x675/?${buildImageQuery(category, title, description)}`;
       const words = wordsFrom(`${title} ${description}`);
       const slug = slugify(title) || `article-${index}`;
       const baseArticle = {
@@ -272,7 +316,19 @@ export function parseGoogleNewsRss(xml: string): Article[] {
         words,
       };
 
-      return { ...baseArticle, score: scoreArticle(baseArticle) };
+      const scored = { ...baseArticle, score: scoreArticle(baseArticle) };
+      const validation = validateArticleCoherence(scored);
+      const def = getCategoryDefinition(category);
+
+      return {
+        ...scored,
+        image: validation.checks.image ? image : fallbackImages[category] || `https://source.unsplash.com/1200x675/?${buildImageQuery(category, title, description)}`,
+        editorialTopic: inferEditorialTopic(title, description, words),
+        editorialMood: inferEditorialMood(title, description),
+        coherenceScore: validation.score,
+        coherenceStatus: validation.status,
+        score: validation.status === "blocked" ? Math.min(scored.score, 30) : scored.score + Math.round(validation.score / 10) + (def.keywords.some((kw) => words.includes(kw)) ? 5 : 0),
+      };
     })
     .filter((article): article is Article => {
       if (!article?.title || !article.link) return false;
@@ -300,7 +356,7 @@ export function extractTrendingTopics(articles: Article[]) {
     .map(([label, count]) => ({ label: `#${label.charAt(0).toUpperCase()}${label.slice(1)}`, count }));
 }
 
-const ALL_CATEGORIES: NewsCategory[] = ["France", "International", "Tech", "Sport", "Politique", "Science", "Culture"];
+const ALL_CATEGORIES: NewsCategory[] = ["France", "International", "Business", "Tech", "Crypto", "Sport", "Politique", "Science", "Santé", "Immobilier", "Culture"];
 
 export function buildCategorySections(articles: Article[]) {
   return ALL_CATEGORIES.map((category) => ({

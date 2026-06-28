@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { ArrowUpRight, BarChart2, Clock, Flame, Hash, Mail, TrendingUp } from "lucide-react";
+import { BarChart2, Clock, Flame, Hash, Mail, TrendingUp } from "lucide-react";
 import { NewsCardCompact } from "@/components/NewsCard";
 import type { Article } from "@/types/article";
 
@@ -191,9 +191,6 @@ export function Sidebar({
         <p className="mt-2 text-[12px] leading-[1.7] text-[#64748B]">
           Bobo News agrège et enrichit les actualités depuis Google News France. Chaque article est enrichi avec un résumé éditorial. Les sources originales sont toujours accessibles.
         </p>
-        <Link href="/a-propos" className="mt-3 inline-flex items-center gap-1 text-[11px] font-[700] text-[#2563EB] transition hover:text-[#1D4ED8]">
-          En savoir plus <ArrowUpRight size={11} />
-        </Link>
       </div>
     </aside>
   );

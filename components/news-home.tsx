@@ -15,6 +15,7 @@ import {
   Zap,
 } from "lucide-react";
 import { FormEvent, useEffect, useState, type ReactNode } from "react";
+import { getAllCategories } from "@/lib/editorial-taxonomy";
 import type { BreakingItem, EditorialArticle, EditorialCategory } from "@/lib/editorial-service";
 
 /* ─── Types ─── */
@@ -22,13 +23,7 @@ type Story = EditorialArticle;
 
 /* ─── Nav config ─── */
 const NAV_ITEMS = [
-  { label: "France", href: "/categories/france" },
-  { label: "International", href: "/categories/international" },
-  { label: "Tech", href: "/categories/tech" },
-  { label: "Sport", href: "/categories/sport" },
-  { label: "Politique", href: "/categories/politique" },
-  { label: "Science", href: "/categories/science" },
-  { label: "Culture", href: "/categories/culture" },
+  ...getAllCategories().map((category) => ({ label: category.label, href: `/categories/${category.slug}` })),
 ] as const;
 
 /* ─── MediaNavbar ─────────────────────────────────────────────────────── */
@@ -67,7 +62,6 @@ export function MediaNavbar() {
             <p className="text-[11px] font-[500] text-[#94A3B8]">{todayCapitalized}</p>
             <div className="flex items-center gap-4">
               <Link href="/mentions-legales" className="text-[11px] text-[#CBD5E1] hover:text-[#475569] transition-colors">Mentions légales</Link>
-              <Link href="/a-propos" className="text-[11px] text-[#CBD5E1] hover:text-[#475569] transition-colors">À propos</Link>
               <Link href="/contact" className="text-[11px] text-[#CBD5E1] hover:text-[#475569] transition-colors">Contact</Link>
             </div>
           </div>
@@ -217,7 +211,7 @@ export function BreakingNews({ items }: { items: BreakingItem[] }) {
             <Link
               key={`${item.href}-${i}`}
               href={item.href}
-              className="py-2.5 text-[13px] font-[500] text-white/80 whitespace-nowrap hover:text-white"
+              className="py-2.5 text-[13px] font-[800] text-white whitespace-nowrap hover:text-white"
             >
               {item.label}
             </Link>
@@ -235,10 +229,14 @@ const footerColumns = [
     links: [
       { label: "France", href: "/categories/france" },
       { label: "International", href: "/categories/international" },
+      { label: "Business", href: "/categories/business" },
       { label: "Tech & IA", href: "/categories/tech" },
+      { label: "Crypto", href: "/categories/crypto" },
       { label: "Sport", href: "/categories/sport" },
       { label: "Politique", href: "/categories/politique" },
-      { label: "Science", href: "/categories/science" },
+      { label: "Sciences", href: "/categories/science" },
+      { label: "Sante", href: "/categories/sante" },
+      { label: "Immobilier", href: "/categories/immobilier" },
       { label: "Culture", href: "/categories/culture" },
     ],
   },
@@ -255,7 +253,6 @@ const footerColumns = [
   {
     title: "Média",
     links: [
-      { label: "À propos", href: "/a-propos" },
       { label: "Contact", href: "/contact" },
       { label: "Publicité", href: "/contact" },
       { label: "Mentions légales", href: "/mentions-legales" },

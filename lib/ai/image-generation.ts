@@ -61,10 +61,14 @@ const STYLE_PROMPTS: Record<ImageStyle, string> = {
 const CATEGORY_CONTEXT: Record<string, string> = {
   France:        "French environment, Parisian architecture, French society, domestic news",
   International: "global context, world affairs, international setting, diplomacy, geopolitics",
+  Business:      "business district, financial market, stock exchange, executives, corporate strategy",
   Tech:          "technology, digital innovation, modern workspace, artificial intelligence, startup",
+  Crypto:        "bitcoin, blockchain network, digital finance, crypto trading, secure infrastructure",
   Sport:         "sports arena, athletic competition, dynamic movement, championship",
   Politique:     "political setting, parliament, governance, formal environment, election",
   Science:       "laboratory, scientific research, discovery, innovation, healthcare, medical",
+  Santé:         "hospital, medical research, MRI scanner, healthcare workers, clinical setting",
+  Immobilier:    "real estate, modern architecture, residential buildings, city housing, property market",
   Culture:       "cultural venue, museum, arts, creative expression, cinema, music",
 };
 
