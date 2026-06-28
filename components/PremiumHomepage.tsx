@@ -78,7 +78,7 @@ function Badge({ children, tone = "blue" }: { children: React.ReactNode; tone?: 
         "inline-flex min-h-8 items-center rounded-full px-3 text-[12px] font-semibold uppercase tracking-[0.02em]",
         tone === "blue" && "bg-[#2563EB] text-white",
         tone === "soft" && "bg-[#DBEAFE] text-[#1D4ED8]",
-        tone === "dark" && "bg-white/12 text-white ring-1 ring-white/20",
+        tone === "dark" && "bg-[#0F172A] text-white ring-1 ring-white/15",
       )}
     >
       {children}
@@ -115,7 +115,7 @@ function ArticleImage({
           className="object-cover transition duration-200 ease-out group-hover:scale-[1.02]"
         />
       ) : (
-        <div className="grid h-full place-items-center px-6 text-center text-[14px] font-semibold uppercase tracking-[0.02em] text-white">
+        <div className="grid h-full place-items-center bg-[#0F172A] px-6 text-center text-[14px] font-semibold uppercase tracking-[0.02em] text-white">
           {category.label}
         </div>
       )}
@@ -232,9 +232,9 @@ function Hero({ hero, related }: { hero: Article; related: Article[] }) {
       <motion.div initial={{ opacity: 0, y: 18 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.25 }} className="group relative overflow-hidden rounded-[24px] bg-[#0F172A]">
         <div className="relative aspect-[16/9] min-h-[540px] md:min-h-[640px]">
           <ArticleImage article={hero} priority className="absolute inset-0" sizes="100vw" />
-          <div className="absolute inset-0 bg-[linear-gradient(180deg,rgba(15,23,42,.12),rgba(15,23,42,.78)),linear-gradient(90deg,rgba(15,23,42,.72),rgba(15,23,42,.12))]" />
-          <div className="absolute inset-x-0 bottom-0 grid gap-8 p-6 text-white md:p-10 lg:grid-cols-[minmax(0,1fr)_360px] lg:items-end">
-            <div className="max-w-[900px]">
+          <div className="absolute inset-0 bg-[linear-gradient(180deg,rgba(2,6,23,.18),rgba(2,6,23,.76)),linear-gradient(90deg,rgba(2,6,23,.62),rgba(2,6,23,.18))]" />
+          <div className="absolute inset-x-0 bottom-0 grid gap-5 p-4 md:p-8 lg:grid-cols-[minmax(0,1fr)_360px] lg:items-end">
+            <div className="max-w-[940px] rounded-[24px] border border-white/12 bg-[#020617]/88 p-5 text-white shadow-sm backdrop-blur-[18px] md:p-7">
               <CategoryBadge article={hero} light />
               <h1 className="mt-5 text-[clamp(48px,6vw,64px)] font-bold leading-[1.2] tracking-[-0.03em] text-white">{hero.title}</h1>
               <p className="mt-5 max-w-[760px] text-[18px] leading-[1.7] text-slate-200">{hero.description}</p>
@@ -251,7 +251,7 @@ function Hero({ hero, related }: { hero: Article; related: Article[] }) {
               </div>
             </div>
 
-            <aside className="rounded-[20px] border border-white/16 bg-white/10 p-5 backdrop-blur-[24px]" aria-label="Articles a suivre">
+            <aside className="rounded-[20px] border border-white/12 bg-[#020617]/88 p-5 text-white shadow-sm backdrop-blur-[18px]" aria-label="Articles a suivre">
               <div className="flex items-center gap-2 text-[12px] font-semibold uppercase tracking-[0.02em] text-slate-200">
                 <TrendingUp size={18} strokeWidth={1.75} />
                 A suivre
