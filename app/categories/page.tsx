@@ -27,7 +27,7 @@ export default async function CategoriesPage() {
             <p className="text-[11px] font-[800] uppercase tracking-[0.28em] text-[#2563EB]">Navigation</p>
             <h1 className="mt-1 font-serif text-[clamp(32px,5vw,52px)] font-[400] text-[#0F172A]">Toutes les rubriques</h1>
             <p className="mt-2 max-w-2xl text-[15px] leading-7 text-[#64748B]">
-              Chaque rubrique possede sa palette, ses mots-cles, ses codes visuels et ses controles de coherence.
+              Chaque rubrique possede sa palette, ses mots-cles et ses codes visuels.
             </p>
           </div>
         </section>

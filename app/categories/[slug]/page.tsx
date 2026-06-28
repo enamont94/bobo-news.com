@@ -185,8 +185,8 @@ export default async function CategoryPage({ params }: Props) {
                     <h2 className="text-[16px] font-[900] text-[#0F172A]">FAQ</h2>
                   </div>
                   <p className="text-[13px] leading-6 text-[#64748B]">
-                    Cette page regroupe les signaux importants de la rubrique, classes par fraicheur,
-                    popularite et coherence editoriale.
+                    Cette page regroupe les articles importants de la rubrique, classes par fraicheur
+                    et pertinence editoriale.
                   </p>
                 </section>
               </aside>

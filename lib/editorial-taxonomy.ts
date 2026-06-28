@@ -1,13 +1,10 @@
 import {
-  Activity,
-  Banknote,
   Building2,
   Cpu,
   Dumbbell,
   Film,
   FlaskConical,
   Globe2,
-  Home,
   Landmark,
   type LucideIcon,
 } from "lucide-react";
@@ -59,47 +56,19 @@ export const CATEGORY_DEFINITIONS: Record<NewsCategory, CategoryDefinition> = {
     blockedImageTerms: ["football", "stadium", "gpu", "doctor", "real estate"],
     icon: Globe2,
   },
-  Business: {
-    name: "Business",
-    slug: "business",
-    label: "Business",
-    description: "Entreprises, marches, dirigeants, bourse, strategie et economie mondiale.",
-    color: "#1D4ED8",
-    softColor: "#EFF6FF",
-    gradient: "linear-gradient(135deg,#111827 0%,#1d4ed8 100%)",
-    overlay: "linear-gradient(135deg,rgba(17,24,39,.88),rgba(29,78,216,.58))",
-    imageQueries: ["stock exchange", "business district", "corporate boardroom", "market chart", "skyscrapers"],
-    keywords: ["business", "bourse", "marche", "cac 40", "banque", "finance", "entreprise", "dirigeant", "resultats", "croissance"],
-    blockedImageTerms: ["stadium", "football", "hospital", "robot", "museum"],
-    icon: Banknote,
-  },
   Tech: {
     name: "Tech",
     slug: "tech",
-    label: "Tech & IA",
-    description: "Intelligence artificielle, plateformes, startups, cybersécurité, crypto et innovation.",
+    label: "Tech",
+    description: "Plateformes, startups, cybersecurite, innovation et usages numeriques.",
     color: "#7C3AED",
     softColor: "#F5F3FF",
     gradient: "linear-gradient(135deg,#312e81 0%,#0891b2 100%)",
     overlay: "linear-gradient(135deg,rgba(49,46,129,.88),rgba(8,145,178,.58))",
-    imageQueries: ["artificial intelligence server", "datacenter", "gpu chip", "developer code", "robotics lab"],
+    imageQueries: ["datacenter", "gpu chip", "developer code", "robotics lab", "digital infrastructure"],
     keywords: ["ia", "intelligence artificielle", "openai", "nvidia", "startup", "cyber", "bitcoin", "blockchain", "robot", "logiciel"],
     blockedImageTerms: ["football", "stadium", "hospital", "parliament", "museum"],
     icon: Cpu,
-  },
-  Crypto: {
-    name: "Crypto",
-    slug: "crypto",
-    label: "Crypto",
-    description: "Bitcoin, blockchain, actifs numeriques, plateformes, regulation et finance decentralisee.",
-    color: "#D97706",
-    softColor: "#FFFBEB",
-    gradient: "linear-gradient(135deg,#78350f 0%,#d97706 100%)",
-    overlay: "linear-gradient(135deg,rgba(120,53,15,.88),rgba(217,119,6,.58))",
-    imageQueries: ["bitcoin blockchain", "crypto trading", "digital finance", "blockchain network", "crypto exchange"],
-    keywords: ["bitcoin", "crypto", "cryptomonnaie", "blockchain", "ethereum", "nft", "actifs numeriques", "token"],
-    blockedImageTerms: ["stadium", "hospital", "parliament", "museum", "real estate"],
-    icon: Banknote,
   },
   Sport: {
     name: "Sport",
@@ -143,34 +112,6 @@ export const CATEGORY_DEFINITIONS: Record<NewsCategory, CategoryDefinition> = {
     blockedImageTerms: ["football", "stadium", "stock market", "bitcoin", "parliament"],
     icon: FlaskConical,
   },
-  Santé: {
-    name: "Santé",
-    slug: "sante",
-    label: "Santé",
-    description: "Medecine, hopital, recherche medicale, prevention, traitements et politiques de sante.",
-    color: "#0D9488",
-    softColor: "#F0FDFA",
-    gradient: "linear-gradient(135deg,#134e4a 0%,#0d9488 100%)",
-    overlay: "linear-gradient(135deg,rgba(19,78,74,.88),rgba(13,148,136,.58))",
-    imageQueries: ["medical research", "hospital scanner", "doctor laboratory", "mri scan", "healthcare"],
-    keywords: ["sante", "medecine", "hopital", "medecin", "irm", "scanner", "cancer", "vaccin", "maladie", "patient"],
-    blockedImageTerms: ["stadium", "football", "bitcoin", "stock market", "parliament"],
-    icon: Activity,
-  },
-  Immobilier: {
-    name: "Immobilier",
-    slug: "immobilier",
-    label: "Immobilier",
-    description: "Logement, prix, architecture, villes, construction, habitat et marche residentiel.",
-    color: "#B45309",
-    softColor: "#FFF7ED",
-    gradient: "linear-gradient(135deg,#7c2d12 0%,#b45309 100%)",
-    overlay: "linear-gradient(135deg,rgba(124,45,18,.88),rgba(180,83,9,.58))",
-    imageQueries: ["real estate building", "modern apartment", "architecture housing", "city homes", "property market"],
-    keywords: ["immobilier", "logement", "maison", "appartement", "loyer", "architecture", "construction", "proprietaire"],
-    blockedImageTerms: ["stadium", "robot", "bitcoin", "hospital", "parliament"],
-    icon: Home,
-  },
   Culture: {
     name: "Culture",
     slug: "culture",
@@ -188,10 +129,10 @@ export const CATEGORY_DEFINITIONS: Record<NewsCategory, CategoryDefinition> = {
 };
 
 const ALIAS_KEYWORDS = {
-  Business: ["business", "bourse", "marche", "cac 40", "banque", "finance", "startup", "entreprise", "dirigeant"],
-  Immobilier: ["immobilier", "logement", "maison", "loyer", "ville moyenne", "architecture"],
+  Finance: ["business", "bourse", "marche", "cac 40", "banque", "finance", "startup", "entreprise", "dirigeant"],
+  Logement: ["immobilier", "logement", "maison", "loyer", "ville moyenne", "architecture"],
   Sante: ["sante", "hopital", "medecin", "irm", "scanner", "cancer", "vaccin", "maladie"],
-  Crypto: ["bitcoin", "crypto", "cryptomonnaie", "blockchain", "ethereum", "nft"],
+  Blockchain: ["bitcoin", "crypto", "cryptomonnaie", "blockchain", "ethereum", "nft"],
 } as const;
 
 export function getCategoryDefinition(category: string): CategoryDefinition {
@@ -200,7 +141,15 @@ export function getCategoryDefinition(category: string): CategoryDefinition {
 }
 
 export function getAllCategories() {
-  return Object.values(CATEGORY_DEFINITIONS);
+  return [
+    CATEGORY_DEFINITIONS.France,
+    CATEGORY_DEFINITIONS.International,
+    CATEGORY_DEFINITIONS.Tech,
+    CATEGORY_DEFINITIONS.Sport,
+    CATEGORY_DEFINITIONS.Politique,
+    CATEGORY_DEFINITIONS.Science,
+    CATEGORY_DEFINITIONS.Culture,
+  ];
 }
 
 function normalize(value: string) {
@@ -212,10 +161,10 @@ function normalize(value: string) {
 
 export function inferEditorialTopic(title: string, description = "", tags: string[] = []) {
   const text = normalize([title, description, ...tags].join(" "));
-  if (ALIAS_KEYWORDS.Business.some((term) => text.includes(normalize(term)))) return "Business";
-  if (ALIAS_KEYWORDS.Immobilier.some((term) => text.includes(normalize(term)))) return "Immobilier";
-  if (ALIAS_KEYWORDS.Sante.some((term) => text.includes(normalize(term)))) return "Sante";
-  if (ALIAS_KEYWORDS.Crypto.some((term) => text.includes(normalize(term)))) return "Crypto";
+  if (ALIAS_KEYWORDS.Finance.some((term) => text.includes(normalize(term)))) return "France";
+  if (ALIAS_KEYWORDS.Logement.some((term) => text.includes(normalize(term)))) return "France";
+  if (ALIAS_KEYWORDS.Sante.some((term) => text.includes(normalize(term)))) return "Science";
+  if (ALIAS_KEYWORDS.Blockchain.some((term) => text.includes(normalize(term)))) return "Tech";
   return "Actualite";
 }
 
@@ -236,9 +185,8 @@ export function buildImageQuery(category: NewsCategory, title: string, descripti
 }
 
 export function getEditorialIconForTopic(topic: string) {
-  if (topic === "Business" || topic === "Crypto") return Banknote;
-  if (topic === "Immobilier") return Home;
-  if (topic === "Sante") return Activity;
+  if (topic === "Tech") return Cpu;
+  if (topic === "Science") return FlaskConical;
   if (topic === "Actualite") return Building2;
   return Building2;
 }

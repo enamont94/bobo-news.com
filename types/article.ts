@@ -1,14 +1,10 @@
 export type NewsCategory =
   | "France"
   | "International"
-  | "Business"
   | "Tech"
-  | "Crypto"
   | "Sport"
   | "Politique"
   | "Science"
-  | "Santé"
-  | "Immobilier"
   | "Culture";
 
 export type Article = {

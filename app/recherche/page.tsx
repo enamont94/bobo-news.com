@@ -23,8 +23,8 @@ export default async function SearchPage({ searchParams }: Props) {
       <main className="container page-hero">
         <h1>Recherche</h1>
         <p className="lead">Retrouvez les articles par sujet, catégorie ou balise éditoriale.</p>
-        <form className="newsletter-form" action="/recherche">
-          <input className="input" type="search" name="q" defaultValue={q} placeholder="IA, économie, sport..." />
+        <form className="search-form" action="/recherche">
+          <input className="input" type="search" name="q" defaultValue={q} placeholder="Tech, economie, sport..." />
           <button className="primary-button" type="submit">
             <Search size={17} />
             Rechercher

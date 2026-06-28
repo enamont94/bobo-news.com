@@ -15,7 +15,7 @@ function normalizeForMatch(value: string) {
    Scoring: sum of weights for all matching keywords → highest score wins. */
 const CATEGORY_RULES: { category: NewsCategory; rules: [string, number][] }[] = [
   {
-    category: "Business",
+    category: "France",
     rules: [
       ["business", 10], ["bourse", 10], ["marche", 7], ["cac 40", 10], ["nasdaq", 10],
       ["wall street", 10], ["banque", 9], ["finance", 9], ["entreprise", 8], ["dirigeant", 8],
@@ -24,7 +24,7 @@ const CATEGORY_RULES: { category: NewsCategory; rules: [string, number][] }[] = 
     ],
   },
   {
-    category: "Crypto",
+    category: "Tech",
     rules: [
       ["bitcoin", 12], ["crypto", 12], ["cryptomonnaie", 12], ["blockchain", 11],
       ["ethereum", 11], ["stablecoin", 10], ["nft", 9], ["token", 8], ["binance", 10],
@@ -32,7 +32,7 @@ const CATEGORY_RULES: { category: NewsCategory; rules: [string, number][] }[] = 
     ],
   },
   {
-    category: "Santé",
+    category: "Science",
     rules: [
       ["sante", 11], ["medecine", 10], ["hopital", 10], ["medecin", 9], ["patient", 8],
       ["irm", 10], ["scanner", 8], ["vaccin", 11], ["vaccination", 10], ["epidemie", 10],
@@ -41,7 +41,7 @@ const CATEGORY_RULES: { category: NewsCategory; rules: [string, number][] }[] = 
     ],
   },
   {
-    category: "Immobilier",
+    category: "France",
     rules: [
       ["immobilier", 12], ["logement", 11], ["maison", 8], ["appartement", 8], ["loyer", 9],
       ["proprietaire", 8], ["locataire", 8], ["construction", 7], ["architecture", 7],
@@ -186,13 +186,9 @@ const knownSources = new Set(["Le Monde", "Le Figaro", "Les Échos", "Franceinfo
 const fallbackImages: Record<NewsCategory, string> = {
   France:        "https://images.unsplash.com/photo-1502602898657-3e91760cbb34?auto=format&fit=crop&w=1200&q=80",
   International: "https://images.unsplash.com/photo-1521295121783-8a321d551ad2?auto=format&fit=crop&w=1200&q=80",
-  Business:      "https://images.unsplash.com/photo-1486406146926-c627a92ad1ab?auto=format&fit=crop&w=1200&q=80",
   Politique:     "https://images.unsplash.com/photo-1529107386315-e1a2ed48a620?auto=format&fit=crop&w=1200&q=80",
   Tech:          "https://images.unsplash.com/photo-1516321318423-f06f85e504b3?auto=format&fit=crop&w=1200&q=80",
-  Crypto:        "https://images.unsplash.com/photo-1621761191319-c6fb62004040?auto=format&fit=crop&w=1200&q=80",
   Science:       "https://images.unsplash.com/photo-1532094349884-543bc11b234d?auto=format&fit=crop&w=1200&q=80",
-  Santé:         "https://images.unsplash.com/photo-1586773860418-d37222d8fce3?auto=format&fit=crop&w=1200&q=80",
-  Immobilier:    "https://images.unsplash.com/photo-1560518883-ce09059eeffa?auto=format&fit=crop&w=1200&q=80",
   Sport:         "https://images.unsplash.com/photo-1461896836934-ffe607ba8211?auto=format&fit=crop&w=1200&q=80",
   Culture:       "https://images.unsplash.com/photo-1514525253161-7a46d19cd819?auto=format&fit=crop&w=1200&q=80",
 };
@@ -356,7 +352,7 @@ export function extractTrendingTopics(articles: Article[]) {
     .map(([label, count]) => ({ label: `#${label.charAt(0).toUpperCase()}${label.slice(1)}`, count }));
 }
 
-const ALL_CATEGORIES: NewsCategory[] = ["France", "International", "Business", "Tech", "Crypto", "Sport", "Politique", "Science", "Santé", "Immobilier", "Culture"];
+const ALL_CATEGORIES: NewsCategory[] = ["France", "International", "Tech", "Sport", "Politique", "Science", "Culture"];
 
 export function buildCategorySections(articles: Article[]) {
   return ALL_CATEGORIES.map((category) => ({

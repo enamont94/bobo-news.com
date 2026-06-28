@@ -377,7 +377,7 @@ function Footer() {
         </div>
         <div className="mt-14 flex flex-col gap-3 border-t border-white/10 pt-6 text-[13px] text-slate-500 md:flex-row md:items-center md:justify-between">
           <p>© {new Date().getFullYear()} Bobo News. Tous droits reserves.</p>
-          <p>IA assistee / Edition supervisee</p>
+          <p>Edition supervisee</p>
         </div>
       </div>
     </footer>
@@ -417,7 +417,7 @@ export function PremiumHomepage({ digest }: { digest: NewsDigest }) {
       <main id="main-content" className="bg-white">
         {digest.fromCache ? (
           <div className="border-b border-[#FDE68A] bg-[#FFFBEB] px-5 py-3 text-center text-[14px] font-medium text-[#92400E]" role="status">
-            Flux temporairement inaccessible: derniere edition affichee.
+            Edition temporairement indisponible: derniere selection affichee.
           </div>
         ) : null}
         <Hero hero={hero} related={pool} />

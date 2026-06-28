@@ -101,21 +101,13 @@ function getImportance(article: Article, mood: ReturnType<typeof inferEditorialM
 }
 
 function getAudience(category: NewsCategory, topic: string) {
-  if (topic === "Business") return ["dirigeants", "investisseurs", "decideurs publics"];
-  if (topic === "Immobilier") return ["acheteurs", "proprietaires", "collectivites"];
-  if (topic === "Sante") return ["patients", "professionnels de sante", "familles"];
-  if (topic === "Crypto") return ["investisseurs", "entrepreneurs tech", "regulateurs"];
   const map: Record<NewsCategory, string[]> = {
     France: ["citoyens", "collectivites", "entreprises"],
     International: ["lecteurs geopolitique", "entreprises exposees", "decideurs publics"],
-    Business: ["dirigeants", "investisseurs", "salaries"],
     Tech: ["entrepreneurs", "DSI", "createurs"],
-    Crypto: ["investisseurs", "entrepreneurs tech", "regulateurs"],
     Sport: ["supporters", "clubs", "diffuseurs"],
     Politique: ["citoyens", "elus", "administrations"],
     Science: ["chercheurs", "professionnels", "grand public"],
-    Santé: ["patients", "professionnels de sante", "familles"],
-    Immobilier: ["acheteurs", "proprietaires", "collectivites"],
     Culture: ["public culturel", "createurs", "plateformes"],
   };
   return map[category];

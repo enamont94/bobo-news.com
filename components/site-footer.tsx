@@ -27,7 +27,7 @@ export function SiteFooter() {
               <span className="text-[17px] font-[800] tracking-tight text-white">BoboNews</span>
             </Link>
             <p className="mt-4 max-w-[240px] text-[13px] leading-7 text-white/45">
-              Plateforme media IA pour produire des contenus fiables, rapides et editorialement supervises.
+              Media francais independant pour lire vite, comprendre juste et suivre les faits essentiels.
             </p>
           </div>
 
@@ -51,7 +51,7 @@ export function SiteFooter() {
 
         <div className="mt-12 flex flex-col items-start justify-between gap-3 border-t border-white/10 pt-6 text-[12px] text-white/25 sm:flex-row sm:items-center">
           <p>© {new Date().getFullYear()} Bobo News. Tous droits reserves.</p>
-          <p>Media IA supervise par la redaction</p>
+          <p>Edition supervisee par la redaction</p>
         </div>
       </div>
     </footer>

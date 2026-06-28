@@ -28,47 +28,47 @@ export const categories = [
 
 const rawArticles: Article[] = [
   {
-    slug: "ia-redactions-locales-automatisation",
-    title: "L'IA transforme les rédactions locales sans remplacer la ligne éditoriale",
+    slug: "redactions-locales-nouveaux-formats",
+    title: "Les redactions locales repensent leurs formats pour mieux couvrir les territoires",
     excerpt:
-      "Les médias locaux testent des workflows automatisés pour publier plus vite tout en gardant un contrôle humain sur les angles sensibles.",
+      "Les medias locaux cherchent un nouvel equilibre entre rapidite, proximite et exigence editoriale.",
     category: "Tech",
-    author: "Nora IA",
+    author: "Nora Lefevre",
     date: "27 juin 2026",
     readTime: "5 min",
     image:
       "https://images.unsplash.com/photo-1495020689067-958852a7765e?auto=format&fit=crop&w=1200&q=80",
     trending: true,
     breaking: true,
-    tags: ["IA", "Médias", "Automatisation"],
+    tags: ["Medias", "Territoires", "Edition"],
     sections: [
       {
         title: "Un changement de cadence",
         body: [
-          "La production éditoriale automatisée permet de couvrir davantage de sujets locaux, notamment les brèves, les agendas publics et les résultats économiques.",
-          "Les rédactions les plus avancées ne délèguent pas leur ligne éditoriale. Elles configurent des sources, des catégories, des prompts et des règles de validation.",
+          "Les equipes locales multiplient les formats courts, les suivis pratiques et les recits de terrain pour mieux servir les lecteurs.",
+          "La priorite reste la meme: identifier les sujets utiles, verifier les informations et donner du contexte sans allonger inutilement la lecture.",
         ],
       },
       {
-        title: "Le rôle central des sources",
+        title: "Le role central du terrain",
         body: [
-          "La qualité du système dépend d'abord des flux surveillés. RSS, communiqués, APIs et partenaires doivent être classés par fiabilité.",
-          "Une plateforme viable doit conserver les liens de sources, signaler les incertitudes et permettre une relecture rapide avant publication.",
+          "La qualite editoriale depend d'abord de la presence locale, des contacts etablis et de la capacite a recouper rapidement les faits.",
+          "Les redactions les plus solides documentent leurs choix, corrigent vite et expliquent clairement ce qui change pour les habitants.",
         ],
       },
       {
         title: "SEO et distribution",
         body: [
-          "L'automatisation devient rentable quand l'article, les métadonnées, les images et les publications sociales sont produits dans le même flux.",
-          "Les schémas FAQ, les données Open Graph et le maillage interne augmentent la valeur de chaque contenu publié.",
+          "La distribution devient plus efficace quand le titre, le chapo, l'image et le maillage interne servent le meme angle.",
+          "Les formats explicatifs, les questions pratiques et les liens de contexte prolongent la vie d'un article au-dela de l'actualite immediate.",
         ],
       },
     ],
     faq: [
       {
-        question: "Un humain doit-il encore valider les articles ?",
+        question: "Comment garder une ligne claire ?",
         answer:
-          "Oui pour les sujets sensibles. Les contenus à faible risque peuvent être publiés automatiquement avec des règles strictes.",
+          "En assumant des choix editoriaux simples: prioriser l'utile, expliquer les consequences et corriger publiquement les erreurs.",
       },
       {
         question: "Quels contenus sont les plus adaptes ?",
@@ -79,7 +79,7 @@ const rawArticles: Article[] = [
   },
   {
     slug: "immobilier-villes-moyennes-rebond",
-    title: "Immobilier : les villes moyennes retrouvent l'attention des acheteurs",
+    title: "Logement : les villes moyennes retrouvent l'attention des acheteurs",
     excerpt:
       "Après plusieurs trimestres prudents, les biens bien situés dans les villes moyennes concentrent une nouvelle demande.",
     category: "France",
@@ -89,7 +89,7 @@ const rawArticles: Article[] = [
     image:
       "https://images.unsplash.com/photo-1560518883-ce09059eeffa?auto=format&fit=crop&w=1200&q=80",
     trending: true,
-    tags: ["Immobilier", "Économie"],
+    tags: ["France", "Economie"],
     sections: [
       {
         title: "Une demande plus sélective",
@@ -107,18 +107,18 @@ const rawArticles: Article[] = [
     ],
   },
   {
-    slug: "startups-europeennes-productivite-ia",
-    title: "Les startups européennes misent sur l'IA pour gagner en productivité",
+    slug: "startups-europeennes-productivite",
+    title: "Les startups europeennes cherchent de nouveaux gains de productivite",
     excerpt:
-      "Automatisation commerciale, support client et génération de contenu deviennent les premiers cas d'usage mesurables.",
+      "Organisation commerciale, support client et outils internes deviennent les premiers leviers suivis par les dirigeants.",
     category: "Tech",
-    author: "Leo IA",
+    author: "Leo Martin",
     date: "26 juin 2026",
     readTime: "6 min",
     image:
       "https://images.unsplash.com/photo-1559136555-9303baea8ebd?auto=format&fit=crop&w=1200&q=80",
     trending: true,
-    tags: ["Business", "Tech", "IA"],
+    tags: ["Tech", "Startups", "Productivite"],
     sections: [
       {
         title: "Des gains opérationnels",
@@ -130,8 +130,8 @@ const rawArticles: Article[] = [
     ],
     faq: [
       {
-        question: "Quels départements adoptent l'IA en premier ?",
-        answer: "Marketing, support, opérations et ventes sont les fonctions les plus rapides à instrumenter.",
+        question: "Quels departements changent en premier ?",
+        answer: "Marketing, support, operations et ventes sont les fonctions les plus rapides a mesurer et a reorganiser.",
       },
     ],
   },
@@ -141,7 +141,7 @@ const rawArticles: Article[] = [
     excerpt:
       "Qualité de l'air, bruit et chaleur urbaine alimentent des tableaux de bord publics plus lisibles pour les collectivités.",
     category: "Science",
-    author: "Mila IA",
+    author: "Mila Laurent",
     date: "26 juin 2026",
     readTime: "4 min",
     image:
@@ -193,7 +193,6 @@ export const dashboardMetrics = [
   { label: "Score SEO", value: "91", delta: "+6 pts" },
 ];
 
-export const workflow = ["Collecte", "Analyse", "Fusion", "Plan", "Rédaction", "SEO", "Publication"];
 
 export function getArticle(slug: string) {
   return articles.find((article) => article.slug === slug);

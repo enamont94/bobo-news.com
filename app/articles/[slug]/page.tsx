@@ -3,13 +3,11 @@ import Image from "next/image";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import {
-  AlertTriangle,
   ArrowLeft,
   ArrowRight,
   Calendar,
   Clock,
   ExternalLink,
-  FileCheck2,
   Users,
 } from "lucide-react";
 import { NewsCard } from "@/components/NewsCard";
@@ -176,8 +174,6 @@ export default async function ArticlePage({ params }: Props) {
                   <Clock size={12} />
                   {mins} min de lecture
                 </span>
-                <span className="text-white/30">-</span>
-                <span>{brief.importance}</span>
               </div>
             </div>
           </div>
@@ -216,19 +212,6 @@ export default async function ArticlePage({ params }: Props) {
                   unoptimized={heroImage.startsWith("data:") || heroImage.includes("openrouter")}
                 />
               </figure>
-
-              <section className="mb-12">
-                <div className="rounded-2xl border border-[#E5E7EB] bg-white p-6 shadow-[0_2px_8px_rgba(15,23,42,.04)]">
-                  <p className="text-[10px] font-[800] uppercase tracking-[0.2em] text-[#94A3B8]">Importance</p>
-                  <p className="mt-2 text-[26px] font-[900] text-[#0F172A]">{brief.importance}</p>
-                  <div className="mt-5 h-2 overflow-hidden rounded-full bg-[#F1F5F9]">
-                    <div className="h-full rounded-full" style={{ width: `${brief.validation.score}%`, background: accentColor }} />
-                  </div>
-                  <p className="mt-3 text-[12px] font-[700] text-[#64748B]">
-                    Coherence editoriale : {brief.validation.score}/100
-                  </p>
-                </div>
-              </section>
 
               {editorialContent.format === "live" && editorialContent.liveUpdates && (
                 <section className="mb-12 rounded-2xl border border-[#E5E7EB] bg-[#0B1220] p-5 text-white md:p-6" aria-labelledby="live-heading">
@@ -355,29 +338,6 @@ export default async function ArticlePage({ params }: Props) {
                 </p>
               </div>
 
-              <div className="rounded-2xl border border-[#E5E7EB] bg-white p-5 shadow-[0_2px_8px_rgba(15,23,42,.04)]">
-                <p className="mb-3 text-[10px] font-[800] uppercase tracking-[0.2em] text-[#94A3B8]">Validation</p>
-                <div className="flex items-center gap-2">
-                  {brief.validation.status === "blocked" ? (
-                    <AlertTriangle size={16} className="text-red-500" />
-                  ) : (
-                    <FileCheck2 size={16} style={{ color: accentColor }} />
-                  )}
-                  <p className="text-[14px] font-[800] text-[#0F172A]">{brief.validation.score}/100</p>
-                </div>
-                {brief.validation.issues.length > 0 && (
-                  <p className="mt-2 text-[12px] leading-5 text-[#64748B]">{brief.validation.issues[0]}</p>
-                )}
-              </div>
-
-              <div className="rounded-2xl border border-[#E5E7EB] bg-white p-5 shadow-[0_2px_8px_rgba(15,23,42,.04)]">
-                <p className="mb-3 text-[10px] font-[800] uppercase tracking-[0.2em] text-[#94A3B8]">Metadonnees</p>
-                <div className="space-y-3 text-[13px] text-[#64748B]">
-                  <p><strong className="text-[#0F172A]">Sujet :</strong> {brief.topic}</p>
-                  <p><strong className="text-[#0F172A]">Popularite :</strong> {article.score}</p>
-                  <p><strong className="text-[#0F172A]">Statut :</strong> {brief.validation.status}</p>
-                </div>
-              </div>
             </aside>
           </div>
 

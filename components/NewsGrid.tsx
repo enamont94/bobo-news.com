@@ -172,7 +172,7 @@ function StatCard({ articles }: { articles: Article[] }) {
       <p className="mt-8 font-serif text-[52px] leading-none text-[#111111]">{topics}</p>
       <p className="mt-3 text-[13px] font-[800] uppercase tracking-[0.18em] text-[#6B7280]">rubriques actives</p>
       <p className="mt-5 text-[15px] leading-7 text-[#555]">
-        Une edition construite par signaux, categories et coherence visuelle.
+        Une edition construite par priorites, rubriques et clarte visuelle.
       </p>
     </div>
   );

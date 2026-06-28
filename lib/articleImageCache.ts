@@ -23,14 +23,10 @@ function isFallbackImage(url: string): boolean {
 const CATEGORY_STYLE: Record<NewsCategory, ImageStyle> = {
   France:        "photo-realiste",
   International: "geopolitique",
-  Business:      "finance",
   Tech:          "tech-futuriste",
-  Crypto:        "finance",
   Sport:         "sport",
   Politique:     "media-premium",
   Science:       "photo-realiste",
-  Santé:         "photo-realiste",
-  Immobilier:    "photo-realiste",
   Culture:       "culture",
 };
 

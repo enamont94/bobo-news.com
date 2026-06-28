@@ -17,7 +17,7 @@ export const metadata: Metadata = {
     template: "%s | Bobo News",
   },
   description:
-    "Média numérique français premium. Tech, IA, Politique, Science et Culture — vérifié, lisible.",
+    "Média numérique français premium. Tech, Politique, Science et Culture — vérifié, lisible.",
   metadataBase: new URL(siteUrl),
   icons: {
     icon: [
@@ -31,7 +31,7 @@ export const metadata: Metadata = {
   manifest: "/site.webmanifest",
   openGraph: {
     title: "Bobo News — L'actualité essentielle",
-    description: "Média numérique français premium. Tech, IA, Business, Politique, Science et Culture.",
+    description: "Média numérique français premium. Tech, Politique, Science et Culture.",
     type: "website",
     locale: "fr_FR",
     siteName: "Bobo News",
