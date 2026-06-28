@@ -8,7 +8,6 @@ import {
   Bell,
   Bookmark,
   ChevronRight,
-  Mail,
   Menu,
   Moon,
   Play,
@@ -194,9 +193,6 @@ function Header() {
             {dark ? <Sun size={20} strokeWidth={1.75} /> : <Moon size={20} strokeWidth={1.75} />}
           </button>
           <PremiumButton href="/admin" variant="ghost">Connexion</PremiumButton>
-          <div className="hidden md:block">
-            <PremiumButton href="#newsletter">Newsletter</PremiumButton>
-          </div>
           <button
             type="button"
             aria-label={open ? "Fermer le menu" : "Ouvrir le menu"}
@@ -443,46 +439,9 @@ function MediaSection({ video }: { video: Article }) {
   );
 }
 
-function Newsletter() {
-  return (
-    <section id="newsletter" className="mx-auto max-w-[1440px] px-5 py-16 md:px-8 md:py-24">
-      <div className="grid gap-8 rounded-[24px] bg-[linear-gradient(135deg,#2563EB,#1D4ED8)] p-6 text-white md:p-10 lg:grid-cols-[minmax(0,1fr)_460px] lg:items-center">
-        <div>
-          <p className="text-[12px] font-semibold uppercase tracking-[0.02em] text-[#DBEAFE]">Newsletter</p>
-          <h2 className="mt-4 max-w-3xl text-[clamp(42px,5vw,56px)] font-bold leading-[1.2] tracking-[-0.03em] text-white">Le briefing qui garde seulement l'essentiel.</h2>
-          <p className="mt-5 max-w-2xl text-[18px] leading-[1.7] text-blue-100">Une edition courte, supervisee, lisible en 8 minutes. Sources, contexte et signaux faibles avant le bruit.</p>
-          <div className="mt-7 flex flex-wrap gap-3 text-[13px] font-medium text-blue-100">
-            <span>35k lecteurs</span>
-            <span>/</span>
-            <span>6h30 chaque matin</span>
-            <span>/</span>
-            <span>Desinscription en un clic</span>
-          </div>
-        </div>
-        <form className="rounded-[20px] border border-white/18 bg-white/10 p-5 backdrop-blur-[24px]" onSubmit={(event) => event.preventDefault()}>
-          <label htmlFor="newsletter-email" className="text-[14px] font-semibold text-white">Adresse email</label>
-          <div className="mt-3 grid gap-3 sm:grid-cols-[1fr_auto]">
-            <input
-              id="newsletter-email"
-              type="email"
-              required
-              placeholder="prenom@exemple.com"
-              className="min-h-12 rounded-[14px] border border-white bg-white px-4 text-[16px] text-[#0F172A] outline-none placeholder:text-[#64748B] focus:border-[#DBEAFE]"
-            />
-            <button type="submit" className="inline-flex min-h-12 items-center justify-center gap-2 rounded-[14px] bg-white px-5 text-[14px] font-semibold text-[#2563EB] transition duration-200 hover:-translate-y-0.5">
-              <Mail size={18} strokeWidth={1.75} />
-              S'inscrire
-            </button>
-          </div>
-        </form>
-      </div>
-    </section>
-  );
-}
-
 function Footer() {
   const columns = [
-    { title: "Navigation", links: ["Accueil", "Recherche", "Categories", "Newsletter"] },
+    { title: "Navigation", links: ["Accueil", "Recherche", "Categories"] },
     { title: "Rubriques", links: lockedCategories },
     { title: "Legal", links: ["Contact", "Mentions legales", "Confidentialite", "RSS"] },
   ];
@@ -531,7 +490,6 @@ function footerHref(label: string) {
   if (label === "RSS") return "/rss.xml";
   if (label === "Recherche") return "/recherche";
   if (label === "Categories") return "/categories";
-  if (label === "Newsletter") return "#newsletter";
   if (label === "Accueil") return "/";
   const category = getCategoryDefinition(label);
   return `/categories/${category.slug}`;
@@ -573,7 +531,6 @@ export function PremiumHomepage({ digest }: { digest: NewsDigest }) {
         <CategoryGrid />
         <Timeline articles={latest.length > 0 ? latest : pool} />
         <MediaSection video={pool[8] ?? pool[0] ?? hero} />
-        <Newsletter />
       </main>
       <Footer />
     </>
