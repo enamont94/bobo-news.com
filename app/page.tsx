@@ -60,7 +60,7 @@ export default async function HomePage() {
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }} />
       <MediaNavbar />
 
-      <main className="min-h-screen bg-white" id="main-content">
+      <main className="min-h-screen bg-[#FBFAF7]" id="main-content">
         {digest.fromCache && (
           <div className="border-b border-amber-100 bg-amber-50" role="status">
             <div className="mx-auto max-w-[1400px] px-4 py-2.5 md:px-8">
@@ -72,7 +72,7 @@ export default async function HomePage() {
         )}
 
         {hero ? (
-          <div className="mx-auto max-w-[1400px] px-4 md:px-8">
+          <div className="mx-auto max-w-[1440px] px-4 md:px-8">
 
             {/* ① Hero — plein écran, immersif */}
             <div className="py-0">
@@ -93,7 +93,7 @@ export default async function HomePage() {
             </div>
 
             {/* ④ Contenu principal + sidebar */}
-            <div className="mt-10 grid gap-10 pb-24 xl:grid-cols-[minmax(0,1fr)_360px] lg:pb-16">
+            <div className="mt-14 grid gap-12 pb-24 xl:grid-cols-[minmax(0,1fr)_340px] lg:pb-16">
 
               {/* Grille variée */}
               <div className="min-w-0">
