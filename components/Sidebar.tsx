@@ -91,13 +91,11 @@ export function Sidebar({
   mostRead,
   latest,
   trends,
-  topSources,
   tags,
 }: {
   mostRead: Article[];
   latest: Article[];
   trends: Article[];
-  topSources: { source: string; count: number }[];
   tags: { label: string; count: number }[];
 }) {
   return (
@@ -139,13 +137,8 @@ export function Sidebar({
       <div className="border-t border-[#111111] bg-[#F4F1EA] p-5">
         <p className="font-meta text-[12px] font-[800] uppercase tracking-[0.18em] text-[#111111]">Note editoriale</p>
         <p className="mt-3 text-[14px] leading-7 text-[#5F6368]">
-          Bobo News agrege, classe et enrichit les signaux d'actualite. Les sources originales restent accessibles.
+          Bobo News agrege, classe et enrichit les signaux d'actualite pour une lecture rapide et supervisee.
         </p>
-        {topSources.length > 0 && (
-          <p className="mt-4 text-[12px] font-[700] text-[#777]">
-            Sources suivies : {topSources.slice(0, 3).map((source) => source.source).join(", ")}
-          </p>
-        )}
       </div>
     </aside>
   );

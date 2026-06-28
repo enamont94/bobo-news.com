@@ -75,7 +75,7 @@ export function Newsletter() {
             L'info essentielle<br className="hidden sm:block" /> avant qu'elle devienne évidente.
           </h2>
           <p className="mt-4 max-w-lg text-[16px] leading-7 text-white/55">
-            Un brief matinal concis, sourcé, supervisé et pensé pour les lecteurs qui décident vite. Sans bruit.
+            Un brief matinal concis, supervisé et pensé pour les lecteurs qui décident vite. Sans bruit.
           </p>
 
           {/* Stats */}

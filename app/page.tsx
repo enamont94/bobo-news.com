@@ -8,18 +8,18 @@ export async function generateMetadata(): Promise<Metadata> {
   return {
     title: "Bobo News - L'actualite essentielle",
     description:
-      "Media numerique francais premium. International, business, tech, politique, science, culture et marches - source, verifie, lisible.",
+      "Media numerique francais premium. International, tech, politique, science, culture et marches - verifie, lisible.",
     alternates: { canonical: "/" },
     openGraph: {
       title: "Bobo News - L'actualite essentielle",
-      description: "L'actualite essentielle, sourcee et verifiee.",
+      description: "L'actualite essentielle, verifiee et lisible.",
       type: "website",
       url: "/",
     },
     twitter: {
       card: "summary_large_image",
       title: "Bobo News",
-      description: "L'actualite essentielle, sourcee et verifiee.",
+      description: "L'actualite essentielle, verifiee et lisible.",
     },
   };
 }
@@ -37,7 +37,7 @@ export default async function HomePage() {
         image: hero.image,
         datePublished: hero.publishedAt,
         dateModified: digest.generatedAt,
-        author: { "@type": "Organization", name: hero.author ?? hero.source },
+        author: { "@type": "Organization", name: hero.author ?? "Bobo News" },
         publisher: { "@type": "Organization", name: "Bobo News", logo: { "@type": "ImageObject", url: "/favicon.ico" } },
         mainEntityOfPage: hero.link,
       }

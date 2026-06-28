@@ -9,7 +9,7 @@ export default function ContactPage() {
       <main className="container simple-page">
         <span className="tag">Contact</span>
         <h1>Parler à BoboNews</h1>
-        <p>Contactez l'équipe pour configurer un média, des sources, une ligne éditoriale ou une instance marque blanche.</p>
+        <p>Contactez l'équipe pour configurer un média, une ligne éditoriale ou une instance marque blanche.</p>
         <form className="stack">
           <input className="input" placeholder="Nom" />
           <input className="input" type="email" placeholder="Email" />

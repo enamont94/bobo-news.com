@@ -9,7 +9,7 @@ export default function PrivacyPage() {
         <h1>Politique de confidentialite</h1>
         <p>
           BoboNews collecte uniquement les informations necessaires au fonctionnement du service : compte utilisateur,
-          préférences éditoriales, sources configurées et données de performance.
+          préférences éditoriales, configuration de l'edition et données de performance.
         </p>
         <p>
           Les accès sont limités par rôle, les actions sensibles sont journalisées et les données peuvent être exportées

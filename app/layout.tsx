@@ -17,7 +17,7 @@ export const metadata: Metadata = {
     template: "%s | Bobo News",
   },
   description:
-    "Média numérique français premium. Tech, IA, Business, Politique, Science et Culture — sourcé, vérifié, lisible.",
+    "Média numérique français premium. Tech, IA, Politique, Science et Culture — vérifié, lisible.",
   metadataBase: new URL(siteUrl),
   icons: {
     icon: [

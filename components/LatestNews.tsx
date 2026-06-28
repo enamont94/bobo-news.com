@@ -30,14 +30,11 @@ export function LatestNews({ articles }: { articles: Article[] }) {
           <Link
             key={article.id}
             href={`/articles/${article.slug}`}
-            className="group grid grid-cols-[56px_1fr] gap-4 border-b border-[#F1F5F9] p-4 transition-colors last:border-0 hover:bg-[#F8FAFC] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[#2563EB] md:grid-cols-[56px_100px_1fr_auto]"
+            className="group grid grid-cols-[56px_1fr] gap-4 border-b border-[#F1F5F9] p-4 transition-colors last:border-0 hover:bg-[#F8FAFC] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[#2563EB] md:grid-cols-[56px_1fr_auto]"
           >
             <time className="self-start pt-0.5 text-[13px] font-[800] tabular-nums text-[#2563EB]" dateTime={article.publishedAt}>
               {fmt(article.publishedAt)}
             </time>
-            <span className="hidden self-start pt-0.5 text-[11px] font-[700] uppercase tracking-[0.12em] text-[#94A3B8] md:block">
-              {article.source}
-            </span>
             <span className="font-[600] leading-snug text-[#0F172A] transition-colors group-hover:text-[#2563EB]">
               {article.title}
             </span>

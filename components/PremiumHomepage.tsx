@@ -148,14 +148,12 @@ function Hero({ hero, related }: { hero: Article; related: Article[] }) {
           <div className="absolute inset-x-0 bottom-0 grid gap-5 p-4 md:p-8 lg:grid-cols-[minmax(0,1fr)_360px] lg:items-end">
             <div className="max-w-[940px] rounded-[24px] border border-white/12 bg-[#020617]/88 p-5 text-white shadow-sm backdrop-blur-[18px] md:p-7">
               <CategoryBadge article={hero} light />
-              <h1 className="mt-5 text-[clamp(48px,6vw,64px)] font-bold leading-[1.2] tracking-[-0.03em] text-white">{hero.title}</h1>
+              <h1 className="mt-5 text-[clamp(34px,4.4vw,48px)] font-bold leading-[1.2] tracking-[-0.03em] text-white">{hero.title}</h1>
               <p className="mt-5 max-w-[760px] text-[18px] leading-[1.7] text-slate-200">{hero.description}</p>
               <div className="mt-7 flex flex-wrap items-center gap-3 text-[14px] font-medium tracking-[0.02em] text-slate-300">
                 <span>{formatDate(hero.publishedAt)}</span>
                 <span aria-hidden="true">/</span>
                 <span>{readingTime(hero)} min</span>
-                <span aria-hidden="true">/</span>
-                <span>{hero.source}</span>
               </div>
               <div className="mt-8 flex flex-wrap gap-3">
                 <PremiumButton href={`/articles/${hero.slug}`}>Lire l'article <ArrowRight size={18} strokeWidth={1.75} /></PremiumButton>
@@ -172,7 +170,7 @@ function Hero({ hero, related }: { hero: Article; related: Article[] }) {
                 {related.slice(0, 4).map((article) => (
                   <Link key={article.id} href={`/articles/${article.slug}`} className="group/item block py-4">
                     <h2 className="text-[16px] font-semibold leading-[1.2] text-white transition group-hover/item:text-[#DBEAFE]">{article.title}</h2>
-                    <p className="mt-2 text-[12px] font-medium tracking-[0.02em] text-slate-300">{readingTime(article)} min / {article.source}</p>
+                    <p className="mt-2 text-[12px] font-medium tracking-[0.02em] text-slate-300">{readingTime(article)} min</p>
                   </Link>
                 ))}
               </div>
@@ -293,7 +291,7 @@ function CategoryGrid() {
 function Timeline({ articles }: { articles: Article[] }) {
   return (
     <section className="mx-auto max-w-[1440px] px-5 py-16 md:px-8 md:py-24">
-      <SectionHeader label="En continu" title="Chronologie de l'edition" description="Heures, sources et priorites sont alignees pour une lecture rapide." />
+        <SectionHeader label="En continu" title="Chronologie de l'edition" description="Heures et priorites sont alignees pour une lecture rapide." />
       <div className="overflow-hidden rounded-[20px] border border-[#E2E8F0] bg-white">
         {articles.slice(0, 8).map((article) => (
           <Link key={article.id} href={`/articles/${article.slug}`} className="group grid gap-4 border-b border-[#E2E8F0] p-5 last:border-b-0 md:grid-cols-[92px_160px_1fr_auto] md:items-center">
@@ -303,7 +301,6 @@ function Timeline({ articles }: { articles: Article[] }) {
               <h3 className="text-[18px] font-semibold leading-[1.2] tracking-[-0.03em] text-[#0F172A] transition group-hover:text-[#2563EB]">{article.title}</h3>
               <p className="mt-2 line-clamp-2 text-[14px] leading-[1.7] text-[#64748B]">{article.description}</p>
             </div>
-            <span className="text-[13px] font-medium tracking-[0.02em] text-[#64748B]">{article.source}</span>
           </Link>
         ))}
       </div>
@@ -380,7 +377,7 @@ function Footer() {
         </div>
         <div className="mt-14 flex flex-col gap-3 border-t border-white/10 pt-6 text-[13px] text-slate-500 md:flex-row md:items-center md:justify-between">
           <p>© {new Date().getFullYear()} Bobo News. Tous droits reserves.</p>
-          <p>Sources conservees / IA assistee / Edition supervisee</p>
+          <p>IA assistee / Edition supervisee</p>
         </div>
       </div>
     </footer>

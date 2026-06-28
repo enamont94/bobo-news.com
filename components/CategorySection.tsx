@@ -72,7 +72,6 @@ function FeaturedArticle({ article, accent }: { article: Article; accent: string
             Lire l'article
             <ArrowRight size={11} />
           </span>
-          <span className="text-[11px] font-[600] text-white/50">{article.source}</span>
         </div>
       </div>
     </Link>

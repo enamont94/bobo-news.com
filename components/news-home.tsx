@@ -275,7 +275,7 @@ export function EditorialFooter() {
               <span className="text-[18px] font-[800] tracking-tight text-white">Bobo News</span>
             </Link>
             <p className="mt-5 max-w-[280px] text-[14px] leading-7 text-white/50">
-              Média numérique français premium. L'information essentielle, sourcée, vérifiée et pensée pour aller vite.
+              Média numérique français premium. L'information essentielle, vérifiée et pensée pour aller vite.
             </p>
             <div className="mt-6 flex gap-3">
               {["LinkedIn", "X", "Instagram"].map((s) => (
@@ -372,7 +372,7 @@ export function Newsletter() {
             L'info essentielle<br />avant qu'elle devienne évidente.
           </h2>
           <p className="mt-4 text-[16px] leading-7 text-white/60">
-            Un brief matinal concis, sourcé, supervisé et pensé pour les lecteurs qui décident vite.
+            Un brief matinal concis, supervisé et pensé pour les lecteurs qui décident vite.
           </p>
         </div>
 

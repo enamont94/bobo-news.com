@@ -320,8 +320,7 @@ export default async function ArticlePage({ params }: Props) {
                 </section>
               )}
 
-              <div className="mt-12 flex flex-col items-start gap-4 rounded-2xl border border-[#E5E7EB] bg-[#F8FAFC] p-6 sm:flex-row sm:items-center sm:justify-between">
-                <p className="text-[14px] leading-[1.6] text-[#64748B]">{editorialContent.sourceNote}</p>
+              <div className="mt-12 flex justify-start rounded-2xl border border-[#E5E7EB] bg-[#F8FAFC] p-6">
                 <a
                   href={article.link}
                   target="_blank"
@@ -374,7 +373,6 @@ export default async function ArticlePage({ params }: Props) {
               <div className="rounded-2xl border border-[#E5E7EB] bg-white p-5 shadow-[0_2px_8px_rgba(15,23,42,.04)]">
                 <p className="mb-3 text-[10px] font-[800] uppercase tracking-[0.2em] text-[#94A3B8]">Metadonnees</p>
                 <div className="space-y-3 text-[13px] text-[#64748B]">
-                  <p><strong className="text-[#0F172A]">Source :</strong> {article.source}</p>
                   <p><strong className="text-[#0F172A]">Sujet :</strong> {brief.topic}</p>
                   <p><strong className="text-[#0F172A]">Popularite :</strong> {article.score}</p>
                   <p><strong className="text-[#0F172A]">Statut :</strong> {brief.validation.status}</p>

@@ -85,7 +85,7 @@ export default async function CategoryPage({ params }: Props) {
             </div>
 
             <aside className="grid gap-3 self-end rounded-2xl border border-white/15 bg-white/10 p-4 text-white backdrop-blur-md">
-              <div className="grid grid-cols-3 gap-3">
+              <div className="grid grid-cols-2 gap-3">
                 <div>
                   <p className="text-[10px] font-[800] uppercase tracking-[0.18em] text-white/45">Articles</p>
                   <p className="mt-1 text-[24px] font-[900]">{categoryArticles.length}</p>
@@ -93,10 +93,6 @@ export default async function CategoryPage({ params }: Props) {
                 <div>
                   <p className="text-[10px] font-[800] uppercase tracking-[0.18em] text-white/45">Tendance</p>
                   <p className="mt-1 text-[24px] font-[900]">+24h</p>
-                </div>
-                <div>
-                  <p className="text-[10px] font-[800] uppercase tracking-[0.18em] text-white/45">Sources</p>
-                  <p className="mt-1 text-[24px] font-[900]">{digest.topSources.length}</p>
                 </div>
               </div>
             </aside>
