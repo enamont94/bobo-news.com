@@ -8,23 +8,17 @@ import {
   Bell,
   Bookmark,
   ChevronRight,
-  Menu,
   Play,
   Search,
   Share2,
   TrendingUp,
-  X,
 } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
+import { SiteHeader } from "@/components/site-header";
 import { getCategoryDefinition } from "@/lib/editorial-taxonomy";
 import type { Article, NewsCategory, NewsDigest } from "@/types/article";
 
 const lockedCategories: NewsCategory[] = ["France", "International", "Tech", "Sport", "Politique", "Science", "Culture"];
-
-const navItems = lockedCategories.map((category) => {
-  const definition = getCategoryDefinition(category);
-  return { href: `/categories/${definition.slug}`, label: definition.label };
-});
 
 const marketSignals = [
   { label: "CAC 40", value: "7 823", change: "+0,42%", positive: true },
@@ -141,62 +135,6 @@ function PremiumButton({
     >
       {children}
     </Link>
-  );
-}
-
-function Header() {
-  const [open, setOpen] = useState(false);
-
-  useEffect(() => {
-    document.body.style.overflow = open ? "hidden" : "";
-    return () => {
-      document.body.style.overflow = "";
-    };
-  }, [open]);
-
-  return (
-    <header className="sticky top-0 z-[100] border-b border-[#E5E7EB] bg-white/82 backdrop-blur-[24px]">
-      <div className="mx-auto grid h-[72px] max-w-[1440px] grid-cols-[auto_1fr_auto] items-center gap-4 px-5 md:px-8">
-        <Link href="/" aria-label="Bobo News" className="inline-flex items-center gap-3 rounded-[14px] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#2563EB]">
-          <span className="relative h-12 w-[84px] shrink-0 overflow-hidden bg-white">
-            <Image src="/logo.jpeg" alt="" fill priority sizes="84px" className="scale-[1.18] object-contain" />
-          </span>
-          <span className="text-[18px] font-semibold tracking-[-0.03em] text-[#0F172A]">Bobo News</span>
-        </Link>
-
-        <nav className="hidden justify-center gap-1 lg:flex" aria-label="Navigation principale">
-          {navItems.map((item) => (
-            <Link key={`${item.href}-${item.label}`} href={item.href} className="rounded-[14px] px-3 py-2 text-[14px] font-medium text-[#475569] transition duration-200 hover:bg-[#F8FAFC] hover:text-[#0F172A]">
-              {item.label}
-            </Link>
-          ))}
-        </nav>
-
-        <div className="flex items-center justify-end gap-2">
-          <button
-            type="button"
-            aria-label={open ? "Fermer le menu" : "Ouvrir le menu"}
-            aria-expanded={open}
-            onClick={() => setOpen((value) => !value)}
-            className="grid h-11 w-11 place-items-center rounded-[14px] text-[#0F172A] transition hover:bg-[#F8FAFC] lg:hidden"
-          >
-            {open ? <X size={22} strokeWidth={1.75} /> : <Menu size={22} strokeWidth={1.75} />}
-          </button>
-        </div>
-      </div>
-
-      {open ? (
-        <nav className="border-t border-[#E5E7EB] bg-white px-5 py-4 lg:hidden" aria-label="Navigation mobile">
-          <div className="grid gap-1">
-            {navItems.map((item) => (
-              <Link key={`${item.href}-${item.label}-mobile`} href={item.href} onClick={() => setOpen(false)} className="rounded-[14px] px-3 py-3 text-[16px] font-medium text-[#0F172A] hover:bg-[#F8FAFC]">
-                {item.label}
-              </Link>
-            ))}
-          </div>
-        </nav>
-      ) : null}
-    </header>
   );
 }
 
@@ -407,15 +345,13 @@ function MediaSection({ video }: { video: Article }) {
 
 function Footer() {
   const columns = [
-    { title: "Navigation", links: ["Accueil", "Recherche", "Categories"] },
-    { title: "Rubriques", links: lockedCategories },
-    { title: "Legal", links: ["Contact", "Mentions legales", "Confidentialite", "RSS"] },
+    { title: "Categories", links: lockedCategories },
   ];
 
   return (
     <footer className="bg-[#020617] text-white">
       <div className="mx-auto max-w-[1440px] px-5 py-16 md:px-8">
-        <div className="grid gap-10 lg:grid-cols-[1.4fr_repeat(3,1fr)]">
+        <div className="grid gap-10 lg:grid-cols-[1.4fr_1fr]">
           <div>
             <Link href="/" className="text-[22px] font-bold tracking-[-0.03em] text-white">Bobo News</Link>
             <p className="mt-5 max-w-sm text-[15px] leading-[1.7] text-slate-400">Media premium francais pour lire vite, comprendre juste et garder une confiance editoriale elevee.</p>
@@ -452,11 +388,6 @@ function Footer() {
 }
 
 function footerHref(label: string) {
-  if (label === "Contact") return "/contact";
-  if (label === "RSS") return "/rss.xml";
-  if (label === "Recherche") return "/recherche";
-  if (label === "Categories") return "/categories";
-  if (label === "Accueil") return "/";
   const category = getCategoryDefinition(label);
   return `/categories/${category.slug}`;
 }
@@ -470,7 +401,7 @@ export function PremiumHomepage({ digest }: { digest: NewsDigest }) {
   if (!hero) {
     return (
       <>
-        <Header />
+        <SiteHeader />
         <main id="main-content" className="grid min-h-[70vh] place-items-center bg-white px-5">
           <div className="max-w-xl text-center">
             <Badge tone="soft">Edition indisponible</Badge>
@@ -485,7 +416,7 @@ export function PremiumHomepage({ digest }: { digest: NewsDigest }) {
 
   return (
     <>
-      <Header />
+      <SiteHeader />
       <main id="main-content" className="bg-white">
         {digest.fromCache ? (
           <div className="border-b border-[#FDE68A] bg-[#FFFBEB] px-5 py-3 text-center text-[14px] font-medium text-[#92400E]" role="status">

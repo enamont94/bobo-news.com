@@ -3,29 +3,15 @@ import Image from "next/image";
 
 const columns = [
   {
-    title: "Rubriques",
+    title: "Categories",
     links: [
       { label: "France", href: "/categories/france" },
       { label: "International", href: "/categories/international" },
-      { label: "Business", href: "/categories/business" },
-      { label: "Tech & IA", href: "/categories/tech" },
+      { label: "Tech", href: "/categories/tech" },
       { label: "Sport", href: "/categories/sport" },
-    ],
-  },
-  {
-    title: "Media",
-    links: [
-      { label: "Recherche", href: "/recherche" },
-      { label: "Contact", href: "/contact" },
-    ],
-  },
-  {
-    title: "Legal",
-    links: [
-      { label: "Confidentialite", href: "/politique-confidentialite" },
-      { label: "Mentions legales", href: "/mentions-legales" },
-      { label: "Plan du site", href: "/plan-du-site" },
-      { label: "RSS", href: "/rss.xml" },
+      { label: "Politique", href: "/categories/politique" },
+      { label: "Science", href: "/categories/science" },
+      { label: "Culture", href: "/categories/culture" },
     ],
   },
 ] as const;
@@ -34,7 +20,7 @@ export function SiteFooter() {
   return (
     <footer className="border-t border-white/10 bg-[#0B1220] text-white">
       <div className="mx-auto max-w-[1400px] px-4 py-14 md:px-8">
-        <div className="grid gap-10 md:grid-cols-[1.4fr_repeat(3,1fr)]">
+        <div className="grid gap-10 md:grid-cols-[1.4fr_1fr]">
           <div>
             <Link href="/" className="inline-flex items-center gap-3">
               <Image src="/logo.jpeg" alt="Bobo News" width={36} height={36} className="rounded-xl" />
