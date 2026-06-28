@@ -13,7 +13,6 @@ import {
   Play,
   Search,
   Share2,
-  Sparkles,
   Sun,
   TrendingUp,
   X,
@@ -192,7 +191,6 @@ function Header() {
           >
             {dark ? <Sun size={20} strokeWidth={1.75} /> : <Moon size={20} strokeWidth={1.75} />}
           </button>
-          <PremiumButton href="/admin" variant="ghost">Connexion</PremiumButton>
           <button
             type="button"
             aria-label={open ? "Fermer le menu" : "Ouvrir le menu"}
@@ -322,16 +320,6 @@ function Sidebar({ articles }: { articles: Article[] }) {
     <aside className="grid gap-5 lg:sticky lg:top-28 lg:self-start" aria-label="Sidebar editoriale">
       <div className="rounded-[20px] border border-[#E2E8F0] bg-white p-5">
         <div className="flex items-center gap-2">
-          <Sparkles className="text-[#2563EB]" size={20} strokeWidth={1.75} />
-          <h2 className="text-[18px] font-bold leading-[1.2] tracking-[-0.03em] text-[#0F172A]">Resume IA</h2>
-        </div>
-        <p className="mt-4 text-[15px] leading-[1.7] text-[#475569]">
-          Les signaux dominants de l'edition: technologie, marches, geopolitique et politiques publiques. Chaque sujet est priorise selon sa clarte, son impact et la fiabilite de la source.
-        </p>
-      </div>
-
-      <div className="rounded-[20px] border border-[#E2E8F0] bg-white p-5">
-        <div className="flex items-center gap-2">
           <Bell className="text-[#2563EB]" size={20} strokeWidth={1.75} />
           <h2 className="text-[18px] font-bold leading-[1.2] tracking-[-0.03em] text-[#0F172A]">Tendances</h2>
         </div>
@@ -420,10 +408,6 @@ function MediaSection({ video }: { video: Article }) {
           </div>
         </Link>
         <div className="grid content-start gap-5">
-          <div className="rounded-[20px] border border-white/10 bg-white/5 p-6">
-            <h2 className="text-[22px] font-bold leading-[1.2] tracking-[-0.03em] text-white">Resume IA</h2>
-            <p className="mt-4 text-[16px] leading-[1.7] text-slate-300">Les points cles sont synthetises avant lecture longue, avec chapitrage, transcription et partage prepares pour le format video.</p>
-          </div>
           <div className="grid grid-cols-2 gap-4">
             {marketSignals.map((signal) => (
               <div key={signal.label} className="rounded-[20px] border border-white/10 bg-white/5 p-5">
