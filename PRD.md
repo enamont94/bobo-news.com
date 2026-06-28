@@ -24,3 +24,4 @@ Les categories visibles dans la navigation et les surfaces editoriales principal
 7. Culture
 
 Ne pas ajouter Business, Crypto, Sante, Immobilier ou d'autres categories dans la navigation principale sans modification explicite de ce PRD.
+La navigation du header ne doit pas contenir d'autres liens ou boutons de rubrique que ces 7 categories.

@@ -9,11 +9,9 @@ import {
   Bookmark,
   ChevronRight,
   Menu,
-  Moon,
   Play,
   Search,
   Share2,
-  Sun,
   TrendingUp,
   X,
 } from "lucide-react";
@@ -148,11 +146,6 @@ function PremiumButton({
 
 function Header() {
   const [open, setOpen] = useState(false);
-  const [dark, setDark] = useState(false);
-
-  useEffect(() => {
-    document.documentElement.classList.toggle("dark", dark);
-  }, [dark]);
 
   useEffect(() => {
     document.body.style.overflow = open ? "hidden" : "";
@@ -180,17 +173,6 @@ function Header() {
         </nav>
 
         <div className="flex items-center justify-end gap-2">
-          <Link aria-label="Recherche" href="/recherche" className="grid h-11 w-11 place-items-center rounded-[14px] text-[#475569] transition hover:bg-[#F8FAFC] hover:text-[#0F172A]">
-            <Search size={20} strokeWidth={1.75} />
-          </Link>
-          <button
-            type="button"
-            aria-label={dark ? "Mode clair" : "Mode sombre"}
-            onClick={() => setDark((value) => !value)}
-            className="hidden h-11 w-11 place-items-center rounded-[14px] text-[#475569] transition hover:bg-[#F8FAFC] hover:text-[#0F172A] md:grid"
-          >
-            {dark ? <Sun size={20} strokeWidth={1.75} /> : <Moon size={20} strokeWidth={1.75} />}
-          </button>
           <button
             type="button"
             aria-label={open ? "Fermer le menu" : "Ouvrir le menu"}
