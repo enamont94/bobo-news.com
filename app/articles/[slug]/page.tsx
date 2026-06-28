@@ -7,11 +7,9 @@ import {
   ArrowLeft,
   ArrowRight,
   Calendar,
-  CheckCircle2,
   Clock,
   ExternalLink,
   FileCheck2,
-  Sparkles,
   Users,
 } from "lucide-react";
 import { NewsCard } from "@/components/NewsCard";
@@ -219,22 +217,7 @@ export default async function ArticlePage({ params }: Props) {
                 />
               </figure>
 
-              <section className="mb-12 grid gap-4 md:grid-cols-[1.15fr_.85fr]">
-                <div className="rounded-2xl border border-[#E5E7EB] bg-[#F8FAFC] p-6">
-                  <div className="mb-4 flex items-center gap-2">
-                    <Sparkles size={17} style={{ color: accentColor }} />
-                    <h2 className="text-[18px] font-[900] text-[#0F172A]">Resume IA</h2>
-                  </div>
-                  <ul className="space-y-3">
-                    {brief.keyPoints.map((point) => (
-                      <li key={point} className="flex gap-3 text-[14px] leading-7 text-[#475569]">
-                        <CheckCircle2 size={16} className="mt-1 shrink-0" style={{ color: accentColor }} />
-                        <span>{point}</span>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-
+              <section className="mb-12">
                 <div className="rounded-2xl border border-[#E5E7EB] bg-white p-6 shadow-[0_2px_8px_rgba(15,23,42,.04)]">
                   <p className="text-[10px] font-[800] uppercase tracking-[0.2em] text-[#94A3B8]">Importance</p>
                   <p className="mt-2 text-[26px] font-[900] text-[#0F172A]">{brief.importance}</p>
