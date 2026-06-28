@@ -166,9 +166,9 @@ function Header() {
   return (
     <header className="sticky top-0 z-[100] border-b border-[#E5E7EB] bg-white/82 backdrop-blur-[24px]">
       <div className="mx-auto grid h-[72px] max-w-[1440px] grid-cols-[auto_1fr_auto] items-center gap-4 px-5 md:px-8">
-        <Link href="/" className="inline-flex items-center gap-3 rounded-[14px] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#2563EB]">
-          <span className="relative h-11 w-11 overflow-hidden rounded-[14px] border border-[#E2E8F0] bg-white">
-            <Image src="/logo.jpeg" alt="Bobo News" fill priority sizes="44px" className="object-cover" />
+        <Link href="/" aria-label="Bobo News" className="inline-flex items-center gap-3 rounded-[14px] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#2563EB]">
+          <span className="relative h-12 w-[84px] shrink-0 overflow-hidden bg-white">
+            <Image src="/logo.jpeg" alt="" fill priority sizes="84px" className="scale-[1.18] object-contain" />
           </span>
           <span className="text-[18px] font-semibold tracking-[-0.03em] text-[#0F172A]">Bobo News</span>
         </Link>

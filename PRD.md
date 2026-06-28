@@ -9,6 +9,7 @@ Le header doit toujours utiliser l'image officielle du projet :
 - `public/logo.jpeg`
 
 Ne pas remplacer ce logo par un monogramme, du texte seul, une icone generee ou un autre asset.
+Le rendu header doit conserver le logo dans un format horizontal stable, sans crop carre destructif.
 
 ### Categories editoriales verrouillees
 
