@@ -133,7 +133,7 @@ export default async function ArticlePage({ params }: Props) {
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(schema) }} />
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(breadcrumb) }} />
       <div className="ed-reading-progress" aria-hidden="true" />
-      <SiteHeader variant="overlay" />
+      <SiteHeader />
 
       <main id="main-content" className="min-h-screen bg-white">
         <section className="relative overflow-hidden" style={{ minHeight: "min(72vh, 580px)", background: category.gradient }}>
