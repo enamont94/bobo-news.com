@@ -173,7 +173,7 @@ export const articles: Article[] = rawArticles.map((article) => {
     title,
     excerpt: createCleanExcerpt(title, article.excerpt),
     category: cleanArticleText(article.category),
-    author: cleanArticleText(article.author),
+    author: "Bobo News",
     tags: article.tags.map(cleanArticleText),
     sections: article.sections.map((section) => ({
       title: cleanArticleText(section.title),

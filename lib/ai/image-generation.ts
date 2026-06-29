@@ -48,9 +48,9 @@ const STYLE_PROMPTS: Record<ImageStyle, string> = {
   "tech-futuriste":
     "futuristic technology aesthetic, deep blue and teal tones, abstract data visualization, glowing interfaces, sci-fi editorial, clean and modern, digital art quality",
   finance:
-    "financial editorial photography, stock market, economic charts, professional corporate environment, cool tones, Bloomberg/Reuters style, polished",
+    "financial editorial photography, stock market, economic charts, professional corporate environment, cool tones, polished business press style",
   geopolitique:
-    "geopolitical editorial photography, world map, diplomatic setting, international relations, serious tone, Reuters/AFP style, documentary quality",
+    "geopolitical editorial photography, world map, diplomatic setting, international relations, serious tone, documentary press quality",
   sport:
     "sports photography, dynamic action shot, motion blur, stadium atmosphere, dramatic lighting, L'Equipe editorial style, high energy",
   culture:

@@ -7,7 +7,6 @@ import {
   ArrowRight,
   Calendar,
   Clock,
-  ExternalLink,
   Users,
 } from "lucide-react";
 import { NewsCard } from "@/components/NewsCard";
@@ -111,7 +110,7 @@ export default async function ArticlePage({ params }: Props) {
     image: heroImage,
     datePublished: article.publishedAt,
     dateModified: article.publishedAt,
-    author: { "@type": "Organization", name: article.author ?? "Bobo News" },
+    author: { "@type": "Organization", name: "Bobo News" },
     publisher: { "@type": "Organization", name: "Bobo News", logo: { "@type": "ImageObject", url: "/favicon-96x96.png" } },
     mainEntityOfPage: `/articles/${article.slug}`,
     isAccessibleForFree: true,
@@ -161,7 +160,7 @@ export default async function ArticlePage({ params }: Props) {
               >
                 {FORMAT_LABELS[editorialContent.format]} - {category.label}
               </span>
-              <h1 className="font-serif text-[clamp(28px,5vw,58px)] font-[800] leading-[1.05] tracking-[-0.01em] text-white">
+              <h1 className="font-serif text-[clamp(20px,3.5vw,41px)] font-[800] leading-[1.05] tracking-[-0.01em] text-white">
                 {article.title}
               </h1>
               <div className="mt-5 flex flex-wrap items-center gap-4 text-[12px] font-[500] text-white/65">
@@ -303,17 +302,6 @@ export default async function ArticlePage({ params }: Props) {
                 </section>
               )}
 
-              <div className="mt-12 flex justify-start rounded-2xl border border-[#E5E7EB] bg-[#F8FAFC] p-6">
-                <a
-                  href={article.link}
-                  target="_blank"
-                  rel="noreferrer noopener"
-                  className="inline-flex shrink-0 items-center gap-2 rounded-xl bg-[#0F172A] px-5 py-3 text-[13px] font-[700] text-white transition hover:bg-[#2563EB]"
-                >
-                  Article original
-                  <ExternalLink size={13} />
-                </a>
-              </div>
             </article>
 
             <aside className="space-y-6 lg:sticky lg:top-[100px] lg:self-start">

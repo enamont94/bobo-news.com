@@ -37,7 +37,7 @@ export default async function HomePage() {
         image: hero.image,
         datePublished: hero.publishedAt,
         dateModified: digest.generatedAt,
-        author: { "@type": "Organization", name: hero.author ?? "Bobo News" },
+        author: { "@type": "Organization", name: "Bobo News" },
         publisher: { "@type": "Organization", name: "Bobo News", logo: { "@type": "ImageObject", url: "/favicon.ico" } },
         mainEntityOfPage: hero.link,
       }

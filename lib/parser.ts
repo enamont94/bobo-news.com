@@ -291,12 +291,15 @@ export function parseGoogleNewsRss(xml: string): Article[] {
       const description = createCleanExcerpt(
         title,
         cleanGoogleNewsDescription(rawDescription),
-        "La rédaction suit cette information via Google News France, en croisant les sources disponibles avant publication.",
+        "La redaction suit cette information et la remet en contexte avant publication.",
       );
+      const ownedDescription = description.includes("Google News")
+        ? "La redaction suit cette information et la remet en contexte avant publication."
+        : description;
       const publishedAt = cleanArticleText(pickTag(item, "pubDate")) || new Date().toISOString();
-      const category = categoryFor(title, description);
-      const image = cleanArticleText(getImage(item, rawDescription)) || fallbackImages[category] || `https://source.unsplash.com/1200x675/?${buildImageQuery(category, title, description)}`;
-      const words = wordsFrom(`${title} ${description}`);
+      const category = categoryFor(title, ownedDescription);
+      const image = cleanArticleText(getImage(item, rawDescription)) || fallbackImages[category] || `https://source.unsplash.com/1200x675/?${buildImageQuery(category, title, ownedDescription)}`;
+      const words = wordsFrom(`${title} ${ownedDescription}`);
       const slug = slugify(title) || `article-${index}`;
       const baseArticle = {
         id: `${index}-${link || title}`,
@@ -305,10 +308,10 @@ export function parseGoogleNewsRss(xml: string): Article[] {
         link,
         source,
         publishedAt,
-        description,
+        description: ownedDescription,
         image,
         category,
-        author: source !== "Google News" ? source : undefined,
+        author: "Bobo News",
         words,
       };
 
@@ -318,9 +321,9 @@ export function parseGoogleNewsRss(xml: string): Article[] {
 
       return {
         ...scored,
-        image: validation.checks.image ? image : fallbackImages[category] || `https://source.unsplash.com/1200x675/?${buildImageQuery(category, title, description)}`,
-        editorialTopic: inferEditorialTopic(title, description, words),
-        editorialMood: inferEditorialMood(title, description),
+        image: validation.checks.image ? image : fallbackImages[category] || `https://source.unsplash.com/1200x675/?${buildImageQuery(category, title, ownedDescription)}`,
+        editorialTopic: inferEditorialTopic(title, ownedDescription, words),
+        editorialMood: inferEditorialMood(title, ownedDescription),
         coherenceScore: validation.score,
         coherenceStatus: validation.status,
         score: validation.status === "blocked" ? Math.min(scored.score, 30) : scored.score + Math.round(validation.score / 10) + (def.keywords.some((kw) => words.includes(kw)) ? 5 : 0),

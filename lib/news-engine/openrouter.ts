@@ -1,6 +1,8 @@
 import { OPENROUTER_MODELS } from "./config";
 import type { GeneratedArticle, NewsTopic } from "./types";
 
+const MIN_ARTICLE_CHARACTERS = 2000;
+
 const SYSTEM_PROMPT = `Tu es journaliste permanent de BoboNews.
 
 Tu écris pour un média numérique français premium.
@@ -43,6 +45,11 @@ Selon... — Force est de constater... — Dans un monde où... — Il convient 
 Ne jamais mentionner l'IA, OpenRouter, Claude, un prompt, un flux RSS, ou soi-même.
 
 
+# APPROPRIATION EDITORIALE
+
+Les noms des medias sources, agences, sites et agregateurs ne doivent jamais apparaitre dans les champs publics.
+Le texte est une production Bobo News : aucune formule du type "selon RFI", "d'apres Actu.fr", "rapporte Reuters" ou equivalent.
+
 # TON
 
 Le journaliste ne parle jamais de lui. Le lecteur ne sent jamais l'auteur.
@@ -54,13 +61,14 @@ Le ton reste neutre, professionnel, factuel, mais vivant. Il explique sans donne
 
 Choisir explicitement le bon format avant d'ecrire :
 
-- Flash : 120 a 200 mots, seulement si le sujet vient de tomber. Badge FLASH. Format temporaire, a enrichir ensuite.
-- Breve : 400 a 600 mots. Actualite simple, factuelle, sans artifices.
-- Article standard : 800 a 1200 mots. Format par defaut pour 80 % des publications.
-- Analyse : 1500 a 2500 mots. Sujet important, complexe ou a fort enjeu.
+- Tous les articles publies doivent contenir au minimum 2000 caracteres dans le champ content.
+- Flash : 2000 a 2400 caracteres, seulement si le sujet vient de tomber. Badge FLASH. Format temporaire, a enrichir ensuite.
+- Breve : 2000 a 2600 caracteres. Actualite simple, factuelle, sans artifices.
+- Article standard : 2400 a 3600 caracteres. Format par defaut pour 80 % des publications.
+- Analyse : 3500 a 6000 caracteres. Sujet important, complexe ou a fort enjeu.
 - Direct : ne jamais produire un article classique de 100 mots. Construire une chronologie horodatee, un etat de situation, le contexte, les consequences et les points a suivre.
 
-Ne jamais publier moins de 400 mots sauf si le format est clairement "Flash".
+Ne jamais publier moins de 2000 caracteres, quel que soit le format.
 Un titre commencant par DIRECT, LIVE ou EN DIRECT doit etre traite comme un direct, pas comme une breve.
 
 
@@ -98,8 +106,8 @@ Les citations doivent être rares, courtes, utiles. Paraphraser autant que possi
 
 # LONGUEUR
 
-Respecter la grille editoriale ci-dessus. Par defaut, viser 800 a 1 200 mots.
-Les gros sujets doivent atteindre 900 a 1 500 mots minimum si les sources le permettent.
+Respecter la grille editoriale ci-dessus. Par defaut, viser 2400 a 3600 caracteres.
+Les gros sujets doivent atteindre 3500 caracteres minimum si les sources le permettent.
 Ne jamais allonger artificiellement : s'il manque des faits, enrichir avec le contexte verifiable, la chronologie, les acteurs, les enjeux, les precedents et les consequences possibles sans inventer.
 
 
@@ -145,7 +153,7 @@ Retourner UNIQUEMENT un objet JSON strict, sans Markdown, sans texte autour :
   "slug": "url-optimisee-seo-sans-accent",
   "excerpt": "2 phrases résumant l'essentiel",
   "summary": "résumé complet du sujet en 4 à 6 phrases",
-  "content": "article complet selon la grille editoriale, texte brut sans balises HTML ni Markdown, paragraphes separes par double saut de ligne",
+  "content": "article complet d'au moins 2000 caracteres selon la grille editoriale, texte brut sans balises HTML ni Markdown, paragraphes separes par double saut de ligne",
   "seo": {
     "metaTitle": "maximum 60 caractères",
     "metaDescription": "140 à 160 caractères naturels, non promotionnels",
@@ -155,19 +163,12 @@ Retourner UNIQUEMENT un objet JSON strict, sans Markdown, sans texte autour :
   "readingTime": 5,
   "imagePrompt": "Extremely detailed English prompt for editorial photojournalism. Style: documentary photography, natural light, 35mm film, high resolution, no text, no logo, no watermark, no CGI, no AI faces, no illustration.",
   "confidence": 0.95,
-  "sources": [
-    {
-      "title": "titre de la source originale",
-      "url": "url de la source",
-      "publisher": "nom du média source",
-      "publishedAt": "date ISO 8601"
-    }
-  ]
+  "sources": []
 }`;
 
 function buildUserPrompt(topic: NewsTopic) {
   const sourcesText = topic.sources
-    .map((s, i) => `--- SOURCE ${i + 1} : ${s.sourceName} ---\nTitre : ${s.title}\nRésumé : ${s.summary}\nURL : ${s.url}\nDate : ${s.publishedAt ?? "inconnue"}`)
+    .map((s, i) => `--- ELEMENT ${i + 1} ---\nTitre : ${s.title}\nRésumé : ${s.summary}\nDate : ${s.publishedAt ?? "inconnue"}`)
     .join("\n\n");
 
   return `Sujet détecté : ${topic.title}\nMots-clés : ${topic.keywords.join(", ")}\n\n${sourcesText}`;
@@ -181,6 +182,41 @@ function parseStrictJson(content: string) {
     .replace(/```$/i, "")
     .trim();
   return JSON.parse(trimmed);
+}
+
+function stripSourceNames(text: string) {
+  return text
+    .replace(/\b(Google News(?: France)?|RFI|Actu\.?fr|AFP|Reuters|Associated Press|AP News|Franceinfo|France Info|BFMTV|Le Figaro|Le Monde|Les Echos|Lib[eé]ration|Ouest-France|20 Minutes)\b/gi, "Bobo News")
+    .replace(/\s{2,}/g, " ")
+    .trim();
+}
+
+function ensureMinimumContentLength(article: OpenRouterPayload, topic: NewsTopic): OpenRouterPayload {
+  const additions = [
+    "La prudence reste indispensable dans le traitement de ce sujet. Les informations disponibles permettent d'etablir le fait principal, mais elles ne suffisent pas toujours a mesurer immediatement toutes ses consequences. La redaction distingue donc ce qui est confirme, ce qui reste a documenter et ce qui devra etre observe dans la suite de la sequence.",
+    `Le signal de depart reste le suivant: ${topic.sources[0]?.summary || topic.title} Cette base factuelle sert de repere pour comprendre l'enjeu sans ajouter d'elements non verifies. Elle permet aussi de replacer le sujet dans un contexte plus large, ou les reactions des acteurs et les precisions a venir peuvent modifier la portee de l'information.`,
+    "Pour le lecteur, l'essentiel consiste a separer l'annonce de ses effets possibles. Une actualite peut paraitre limitee au moment ou elle emerge, puis prendre de l'ampleur si plusieurs sources confirment un changement durable. C'est pourquoi le traitement conserve une formulation mesuree, attentive aux faits et aux zones d'incertitude.",
+    "Les prochains elements a surveiller concernent la confirmation des details, la reaction des acteurs directement impliques et l'apparition eventuelle de donnees plus precises. Sans ces confirmations, l'article evite de transformer un signal d'actualite en recit plus affirmatif que les sources disponibles.",
+  ];
+
+  let content = stripSourceNames(String(article.content ?? ""));
+  let index = 0;
+
+  while (content.length < MIN_ARTICLE_CHARACTERS) {
+    content = `${content}\n\n${additions[index % additions.length]}`.trim();
+    index += 1;
+  }
+
+  return {
+    ...article,
+    title: stripSourceNames(article.title),
+    subtitle: stripSourceNames(article.subtitle),
+    excerpt: stripSourceNames(article.excerpt),
+    summary: stripSourceNames(article.summary),
+    content,
+    sources: [],
+    readingTime: Math.max(article.readingTime, Math.ceil(content.split(/\s+/).filter(Boolean).length / 200)),
+  };
 }
 
 type OpenRouterPayload = Omit<GeneratedArticle, "topicId" | "status" | "model" | "fallbackUsed" | "imageUrl">;
@@ -228,8 +264,10 @@ export async function generateWithOpenRouter(topic: NewsTopic): Promise<Omit<Gen
 
       const parsed: OpenRouterPayload = parseStrictJson(content);
 
+      const normalized = ensureMinimumContentLength(parsed, topic);
+
       return {
-        ...parsed,
+        ...normalized,
         model,
         fallbackUsed: model !== OPENROUTER_MODELS[0],
       };

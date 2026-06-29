@@ -92,12 +92,12 @@ function hydrateArticle(article: Article, index: number, suffix = "base"): Edito
     ...article,
     title,
     excerpt,
-    author: cleanArticleText(article.author),
+    author: "Bobo News",
     tags: article.tags.map(cleanArticleText),
     category: cleanArticleText(article.category),
     editorialId: `${article.slug}-${suffix}-${index}`,
     href: `/articles/${article.slug}`,
-    badge: article.breaking ? "Live" : index % 3 === 0 ? "Vérifié sur 8 sources" : index % 3 === 1 ? "Lecture rapide" : undefined,
+    badge: article.breaking ? "Live" : index % 3 === 0 ? "Analyse Bobo News" : index % 3 === 1 ? "Lecture rapide" : undefined,
     score,
     shares: score * 37 + index * 19,
     views: score * 521 + index * 113,
@@ -158,28 +158,30 @@ function rssToArticle(item: SourceSummary, index: number): EditorialArticle {
   const excerpt = createCleanExcerpt(
     title,
     item.summary,
-    "La rédaction suit cette information via Google News France, en croisant les sources disponibles avant de publier un résumé plus complet.",
+    "La redaction suit cette information et la remet en contexte avant publication.",
   );
-  const sourceName = cleanArticleText(item.sourceName);
-  const readTimeMinutes = Math.max(2, Math.min(7, Math.ceil((title.length + excerpt.length) / 260)));
+  const ownedExcerpt = excerpt.includes("Google News")
+    ? "La redaction suit cette information et la remet en contexte avant publication."
+    : excerpt;
+  const readTimeMinutes = Math.max(2, Math.min(7, Math.ceil((title.length + ownedExcerpt.length) / 260)));
 
   return {
     slug: slugify(title),
     title,
-    excerpt,
+    excerpt: ownedExcerpt,
     category,
-    author: sourceName,
+    author: "Bobo News",
     date: formatDate(item.publishedAt),
     readTime: `${readTimeMinutes} min`,
     image: item.image ?? fallbackImages[category] ?? "/logo.jpeg",
     trending: index < 8,
     breaking: index < 5,
-    tags: [category, sourceName],
+    tags: [category],
     sections: [],
     faq: [],
     editorialId: `google-news-${index}-${slugify(title)}`,
     href: item.url,
-    badge: index < 5 ? "Live" : index % 3 === 0 ? "Google News" : "Lecture rapide",
+    badge: index < 5 ? "Live" : "Lecture rapide",
     score: 120 - index,
     shares: (120 - index) * 41,
     views: (120 - index) * 690,
@@ -244,7 +246,7 @@ function buildHomepageEditorial(source: EditorialArticle[]): HomepageEditorial {
     ...article,
     title: cleanArticleText(article.title),
     excerpt: createCleanExcerpt(article.title, article.excerpt),
-    author: cleanArticleText(article.author),
+    author: "Bobo News",
     badge: article.badge ? cleanArticleText(article.badge) : undefined,
     category: cleanArticleText(article.category),
     tags: article.tags.map(cleanArticleText),

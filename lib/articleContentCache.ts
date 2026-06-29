@@ -21,16 +21,18 @@ export type EditorialArticleContent = {
 };
 
 const contentCache = new Map<string, EditorialArticleContent>();
+const MIN_ARTICLE_CHARACTERS = 2000;
 
 const FORMAT_RULES = `
 REGLE DE FORMAT BOBONEWS :
-- Flash : 120 a 200 mots, seulement si le sujet vient de tomber, format explicitement temporaire.
-- Breve : 400 a 600 mots, actualite simple.
-- Article : 800 a 1200 mots, format par defaut.
-- Analyse : 1500 a 2500 mots, sujet important ou complexe.
+- Tous les articles publies doivent contenir au minimum 2000 caracteres dans le texte affiche.
+- Flash : 2000 a 2400 caracteres, seulement si le sujet vient de tomber, format explicitement temporaire.
+- Breve : 2000 a 2600 caracteres, actualite simple.
+- Article : 2400 a 3600 caracteres, format par defaut.
+- Analyse : 3500 a 6000 caracteres, sujet important ou complexe.
 - Direct : jamais un article court. Produire une chronologie, un score ou etat de situation si disponible, puis un resume et du contexte.
 
-Ne jamais publier moins de 400 mots sauf format "flash" assume.
+Ne jamais publier moins de 2000 caracteres, quel que soit le format.
 Pour un titre commencant par DIRECT, LIVE ou EN DIRECT, choisir obligatoirement "live".
 `;
 
@@ -48,6 +50,8 @@ OBJECTIF :
 
 REGLES ABSOLUES :
 - Ne jamais mentionner Google News, RSS, une IA, un modele, une depeche ou "cet article".
+- Ne jamais mentionner le nom d'un media source, d'un site source ou d'un agregateur dans le texte public.
+- Le contenu doit etre ecrit comme une production editoriale Bobo News, sans attribution visible a RFI, Actu.fr, AFP, Reuters, Google News ou tout autre fournisseur.
 - Ne jamais repeter l'accroche telle quelle.
 - Ne jamais ecrire "Selon...", "D'apres...", "Force est de constater", "Dans un monde ou", "En conclusion", "Par ailleurs", "En outre", "Notons que".
 - Chaque section doit apporter une information ou un angle different.
@@ -68,8 +72,15 @@ Retourne UNIQUEMENT un objet JSON strict, sans Markdown, sans texte autour :
   "faq": [
     { "question": "question utile lecteur", "answer": "reponse courte et factuelle" }
   ],
-  "sourceNote": "phrase sobre indiquant que les informations sont verifiees a partir des sources disponibles"
+  "sourceNote": "phrase sobre signee Bobo News, sans nom de source externe"
 }`;
+
+function stripSourceNames(text: string) {
+  return text
+    .replace(/\b(Google News(?: France)?|RFI|Actu\.?fr|AFP|Reuters|Associated Press|AP News|Franceinfo|France Info|BFMTV|Le Figaro|Le Monde|Les Echos|Lib[eé]ration|Ouest-France|20 Minutes)\b/gi, "Bobo News")
+    .replace(/\s{2,}/g, " ")
+    .trim();
+}
 
 function isLiveTitle(title: string) {
   return /^(direct|live|en direct)\b/i.test(title.trim());
@@ -77,6 +88,50 @@ function isLiveTitle(title: string) {
 
 function wordCount(text: string) {
   return text.trim().split(/\s+/).filter(Boolean).length;
+}
+
+function renderedText(content: EditorialArticleContent) {
+  return [
+    content.chapo,
+    ...content.sections.flatMap((section) => section.paragraphs),
+    ...(content.liveUpdates ?? []).map((update) => `${update.title} ${update.body}`),
+  ].join(" ");
+}
+
+function ensureMinimumLength(content: EditorialArticleContent, title: string, description: string) {
+  const cleanDescription = stripSourceNames(description);
+  const additions = [
+    "La prudence reste centrale dans le traitement de ce sujet. Les informations disponibles permettent d'etablir le fait principal, mais elles ne suffisent pas toujours a mesurer immediatement toutes ses consequences. La redaction privilegie donc une lecture progressive: ce qui est acquis, ce qui depend encore de confirmations et ce qui devra etre observe dans les prochaines heures.",
+    `Le point de depart reste clair: ${cleanDescription} Cette base factuelle sert de repere pour comprendre l'enjeu sans ajouter d'elements non verifies. Elle permet aussi de replacer le sujet dans une sequence plus large, ou les decisions des acteurs, les reactions publiques et les donnees de contexte peuvent modifier la portee de l'information.`,
+    "Pour le lecteur, l'essentiel consiste a distinguer l'annonce de ses effets possibles. Une information breve peut avoir une portee limitee, mais elle peut aussi ouvrir une phase de suivi si d'autres elements confirment un changement durable. C'est cette zone d'incertitude qui impose un traitement sobre, attentif aux faits et aux formulations.",
+    "Les prochains elements a surveiller concernent la confirmation des details, la reaction des acteurs directement impliques et l'apparition eventuelle de donnees plus precises. Sans ces confirmations, l'article conserve volontairement une formulation mesuree. Cette approche evite de transformer un signal d'actualite en recit plus affirmatif que les faits disponibles.",
+  ];
+
+  let next = content;
+  let index = 0;
+
+  while (renderedText(next).length < MIN_ARTICLE_CHARACTERS) {
+    const paragraph = additions[index % additions.length];
+    const sections = [...next.sections];
+    const last = sections.at(-1);
+
+    if (last?.heading === "Ce qu'il faut suivre") {
+      sections[sections.length - 1] = {
+        ...last,
+        paragraphs: [...last.paragraphs, paragraph],
+      };
+    } else {
+      sections.push({
+        heading: "Ce qu'il faut suivre",
+        paragraphs: [paragraph],
+      });
+    }
+
+    next = { ...next, sections };
+    index += 1;
+  }
+
+  return next;
 }
 
 function normalizeContent(payload: Partial<EditorialArticleContent>, title: string, description: string): EditorialArticleContent | null {
@@ -108,6 +163,11 @@ function normalizeContent(payload: Partial<EditorialArticleContent>, title: stri
           body: String(update?.body ?? "").trim(),
         }))
         .filter((update) => update.title.length > 2 && update.body.length > 20)
+        .map((update) => ({
+          ...update,
+          title: stripSourceNames(update.title),
+          body: stripSourceNames(update.body),
+        }))
     : undefined;
 
   const faq = Array.isArray(payload.faq)
@@ -117,35 +177,43 @@ function normalizeContent(payload: Partial<EditorialArticleContent>, title: stri
           answer: String(item?.answer ?? "").trim(),
         }))
         .filter((item) => item.question.length > 8 && item.answer.length > 25)
+        .map((item) => ({
+          question: stripSourceNames(item.question),
+          answer: stripSourceNames(item.answer),
+        }))
     : undefined;
 
   const totalWords = wordCount([chapo, ...sections.flatMap((s) => s.paragraphs)].join(" "));
   if (!live && format !== "flash" && totalWords < 350) return null;
   if (live && (!liveUpdates || liveUpdates.length < 2)) return null;
 
-  return {
+  return ensureMinimumLength({
     format,
-    chapo,
-    sections,
+    chapo: stripSourceNames(chapo),
+    sections: sections.map((section) => ({
+      heading: stripSourceNames(section.heading),
+      paragraphs: section.paragraphs.map(stripSourceNames),
+    })),
     liveUpdates,
     faq,
-    sourceNote: String(payload.sourceNote ?? "").trim() || "Les informations sont verifiees et remises en contexte a partir des sources disponibles au moment de la publication.",
-  };
+    sourceNote: "Bobo News verifie les informations disponibles et les remet en contexte avant publication.",
+  }, title, description);
 }
 
 function fallbackContent(title: string, description: string): EditorialArticleContent {
   const live = isLiveTitle(title);
   const cleanTitle = title.replace(/^(direct|live|en direct)\.?\s*/i, "").trim();
+  const cleanDescription = stripSourceNames(description);
 
   if (live) {
-    return {
+    return ensureMinimumLength({
       format: "live",
-      chapo: `${cleanTitle} fait l'objet d'un suivi en direct. Les elements confirmes sont remis en ordre afin de distinguer les faits etablis, le contexte sportif et les points qui restent a preciser.`,
+      chapo: `${stripSourceNames(cleanTitle)} fait l'objet d'un suivi en direct. Les elements confirmes sont remis en ordre afin de distinguer les faits etablis, le contexte et les points qui restent a preciser.`,
       liveUpdates: [
         {
           time: "A retenir",
           title: "Le fait principal",
-          body: description,
+          body: cleanDescription,
         },
         {
           time: "Contexte",
@@ -157,7 +225,7 @@ function fallbackContent(title: string, description: string): EditorialArticleCo
         {
           heading: "Ce que l'on sait",
           paragraphs: [
-            description,
+            cleanDescription,
             "Les informations disponibles restent limitees a ce stade. La redaction privilegie une presentation prudente des faits confirmes plutot qu'un developpement artificiel.",
           ],
         },
@@ -168,30 +236,30 @@ function fallbackContent(title: string, description: string): EditorialArticleCo
           ],
         },
       ],
-      sourceNote: "Les informations seront completees a partir des sources disponibles et verifiees au fil de l'actualite.",
-    };
+      sourceNote: "Bobo News complete et verifie les informations au fil de l'actualite.",
+    }, title, description);
   }
 
-  return {
+  return ensureMinimumLength({
     format: "brief",
-    chapo: `${description} La redaction remet les faits en contexte et distingue les informations confirmees des elements qui restent a preciser.`,
+    chapo: `${cleanDescription} La redaction remet les faits en contexte et distingue les informations confirmees des elements qui restent a preciser.`,
     sections: [
       {
         heading: "Les faits",
         paragraphs: [
-          description,
+          cleanDescription,
           "A ce stade, les elements disponibles ne permettent pas de developper davantage sans risquer d'ajouter des informations non confirmees.",
         ],
       },
       {
         heading: "Ce qu'il faut surveiller",
         paragraphs: [
-          "L'article sera enrichi lorsque plusieurs sources fiables permettront d'etablir une chronologie plus complete, d'ajouter le contexte utile et de preciser les consequences.",
+          "L'article sera enrichi lorsque plusieurs elements fiables permettront d'etablir une chronologie plus complete, d'ajouter le contexte utile et de preciser les consequences.",
         ],
       },
     ],
-    sourceNote: "Les informations sont verifiees a partir des sources disponibles au moment de la publication.",
-  };
+    sourceNote: "Bobo News verifie les informations disponibles avant publication.",
+  }, title, description);
 }
 
 export async function getOrRewriteArticleContent(
@@ -207,8 +275,8 @@ export async function getOrRewriteArticleContent(
   if (!apiKey) return fallbackContent(title, description);
 
   const target = isLiveTitle(title)
-    ? "Format obligatoire : live. Produire au moins 4 entrees de chronologie si les faits fournis le permettent, puis 3 sections de contexte."
-    : "Format attendu : article sauf sujet mineur. Viser 800 a 1200 mots, au minimum 5 sections et aucune repetition.";
+    ? "Format obligatoire : live. Produire au moins 2000 caracteres affichables, 4 entrees de chronologie si les faits fournis le permettent, puis 3 sections de contexte."
+    : "Format attendu : article sauf sujet mineur. Produire au minimum 2000 caracteres affichables, viser 2400 a 3600 caracteres, au minimum 5 sections et aucune repetition.";
 
   const models = [
     "meta-llama/llama-3.1-8b-instruct:free",

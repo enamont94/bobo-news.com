@@ -8,7 +8,6 @@ import {
   Bell,
   Bookmark,
   ChevronRight,
-  Play,
   Search,
   Share2,
   TrendingUp,
@@ -19,13 +18,6 @@ import { getCategoryDefinition } from "@/lib/editorial-taxonomy";
 import type { Article, NewsCategory, NewsDigest } from "@/types/article";
 
 const lockedCategories: NewsCategory[] = ["France", "International", "Tech", "Sport", "Politique", "Science", "Culture"];
-
-const marketSignals = [
-  { label: "CAC 40", value: "7 823", change: "+0,42%", positive: true },
-  { label: "EUR/USD", value: "1,081", change: "-0,11%", positive: false },
-  { label: "BTC", value: "67 420", change: "+2,14%", positive: true },
-  { label: "Or", value: "2 341", change: "+0,88%", positive: true },
-];
 
 function formatDate(value: string) {
   const date = new Date(value);
@@ -308,38 +300,6 @@ function Timeline({ articles }: { articles: Article[] }) {
   );
 }
 
-function MediaSection({ video }: { video: Article }) {
-  return (
-    <section className="bg-[#020617] py-16 text-white md:py-24">
-      <div className="mx-auto grid max-w-[1440px] gap-8 px-5 md:px-8 lg:grid-cols-[minmax(0,1fr)_360px]">
-        <Link href={`/articles/${video.slug}`} className="group overflow-hidden rounded-[20px] border border-white/10 bg-white/5">
-          <div className="relative aspect-video">
-            <ArticleImage article={video} className="absolute inset-0" sizes="(max-width: 1024px) 100vw, 70vw" />
-            <span className="absolute left-6 top-6 grid h-14 w-14 place-items-center rounded-full bg-white text-[#0F172A]">
-              <Play size={22} fill="currentColor" strokeWidth={1.75} />
-            </span>
-          </div>
-          <div className="p-6">
-            <Badge tone="dark">Video</Badge>
-            <h2 className="mt-4 text-[28px] font-bold leading-[1.2] tracking-[-0.03em] text-white group-hover:text-[#DBEAFE]">{video.title}</h2>
-          </div>
-        </Link>
-        <div className="grid content-start gap-5">
-          <div className="grid grid-cols-2 gap-4">
-            {marketSignals.map((signal) => (
-              <div key={signal.label} className="rounded-[20px] border border-white/10 bg-white/5 p-5">
-                <p className="text-[12px] font-semibold uppercase tracking-[0.02em] text-slate-400">{signal.label}</p>
-                <p className="mt-3 text-[22px] font-semibold tabular-nums text-white">{signal.value}</p>
-                <p className={cn("mt-1 text-[13px] font-semibold", signal.positive ? "text-[#22C55E]" : "text-[#EF4444]")}>{signal.change}</p>
-              </div>
-            ))}
-          </div>
-        </div>
-      </div>
-    </section>
-  );
-}
-
 function Footer() {
   const columns = [
     { title: "Categories", links: lockedCategories },
@@ -424,7 +384,6 @@ export function PremiumHomepage({ digest }: { digest: NewsDigest }) {
         <LatestList articles={pool.length > 0 ? pool : [hero]} />
         <CategoryGrid />
         <Timeline articles={latest.length > 0 ? latest : pool} />
-        <MediaSection video={pool[8] ?? pool[0] ?? hero} />
       </main>
       <Footer />
     </>

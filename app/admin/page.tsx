@@ -29,7 +29,7 @@ export default function AdminPage() {
           <thead>
             <tr>
               <th>Article</th>
-              <th>Auteur IA</th>
+              <th>Signature</th>
               <th>Date</th>
               <th>Actions</th>
             </tr>
@@ -38,7 +38,7 @@ export default function AdminPage() {
             {articles.map((article) => (
               <tr key={article.slug}>
                 <td>{article.title}</td>
-                <td>{article.author}</td>
+                <td>Bobo News</td>
                 <td>{article.date}</td>
                 <td>
                   <div className="meta-row">
