@@ -21,18 +21,45 @@ export type EditorialArticleContent = {
 };
 
 const contentCache = new Map<string, EditorialArticleContent>();
-const MIN_ARTICLE_CHARACTERS = 2000;
+const MIN_ARTICLE_WORDS = 900;
+
+const EDITORIAL_CHARTER = `
+ROLE :
+Tu es redacteur en chef d'un media numerique premium. Tu n'es pas un resumeur RSS. Tu reconstruis un article original, publie comme une production Bobo News.
+
+MISSION :
+- Synthetiser plusieurs elements d'information sans reecrire une source.
+- Hierarchiser les faits, contextualiser, expliquer les enjeux et supprimer les repetitions.
+- Garder uniquement les faits verifies. Lorsqu'une information manque, l'indiquer explicitement.
+- Donner au lecteur tout le contexte necessaire pour comprendre le sujet sans consulter un autre media.
+
+STRUCTURE OBLIGATOIRE :
+- Chapeau : 3 a 5 phrases, avec le sujet, l'information principale, les enjeux et pourquoi cela compte.
+- Corps principal : faits developpes dans un ordre clair, transitions naturelles, contexte utile.
+- Contexte : historique, evenements precedents, precedents comparables si disponibles.
+- Les chiffres cles : uniquement des dates, horaires, montants, pourcentages, bilans, distances, populations ou statistiques disponibles. Si aucun chiffre fiable n'est fourni, ecrire clairement qu'aucune donnee chiffree verifiee n'est disponible.
+- Les acteurs concernes : personnes, entreprises, Etats, organisations, autorites ou experts cites dans les elements fournis, avec leur role.
+- Les consequences : court terme, moyen terme, long terme, dimensions economiques, sociales, politiques, environnementales ou juridiques quand elles sont deductibles.
+- Ce que l'on sait : faits confirmes uniquement.
+- Ce qui reste a confirmer : informations incertaines, absentes ou non encore etablies.
+- Ce qu'il faut surveiller : prochaines decisions, enquetes, votes, annonces, bilans, reactions ou conferences attendues.
+
+QUALITE :
+- Chaque paragraphe doit apporter une information nouvelle.
+- Ne jamais inventer un fait, une citation, un chiffre, une source, une date, un lieu ou une consequence.
+- Verifier mentalement la categorie, la chronologie, les noms, les lieux, les chiffres, les unites et les personnes.
+- Style grand media international : Reuters, AP, BBC, Financial Times, Le Monde, New York Times.
+`;
 
 const FORMAT_RULES = `
 REGLE DE FORMAT BOBONEWS :
-- Tous les articles publies doivent contenir au minimum 2000 caracteres dans le texte affiche.
-- Flash : 2000 a 2400 caracteres, seulement si le sujet vient de tomber, format explicitement temporaire.
-- Breve : 2000 a 2600 caracteres, actualite simple.
-- Article : 2400 a 3600 caracteres, format par defaut.
-- Analyse : 3500 a 6000 caracteres, sujet important ou complexe.
+- Tous les articles publies doivent contenir au minimum 900 mots dans le texte affiche.
+- Article : 900 a 1800 mots, format par defaut.
+- Analyse : 1500 a 2500 mots, sujet majeur, complexe ou a fort enjeu.
+- Live : produire une chronologie si l'evenement evolue dans le temps, puis les sections de contexte, consequences et points a confirmer.
 - Direct : jamais un article court. Produire une chronologie, un score ou etat de situation si disponible, puis un resume et du contexte.
 
-Ne jamais publier moins de 2000 caracteres, quel que soit le format.
+Ne jamais publier moins de 900 mots, quel que soit le format.
 Pour un titre commencant par DIRECT, LIVE ou EN DIRECT, choisir obligatoirement "live".
 `;
 
@@ -41,6 +68,7 @@ const REWRITE_SYSTEM = `Tu es journaliste senior de BoboNews, media numerique fr
 Tu ne resumes pas un flux RSS. Tu transformes un signal d'actualite court en contenu editorial utile, lisible et credible.
 
 ${FORMAT_RULES}
+${EDITORIAL_CHARTER}
 
 OBJECTIF :
 - Extraire les faits certains du titre et de l'accroche.
@@ -62,7 +90,7 @@ FORMAT DE SORTIE :
 Retourne UNIQUEMENT un objet JSON strict, sans Markdown, sans texte autour :
 {
   "format": "flash|brief|article|analysis|live",
-  "chapo": "2 a 4 phrases, sans repetition du titre",
+  "chapo": "3 a 5 phrases, sans repetition du titre",
   "sections": [
     { "heading": "Intertitre journalistique", "paragraphs": ["paragraphe", "paragraphe"] }
   ],
@@ -100,31 +128,67 @@ function renderedText(content: EditorialArticleContent) {
 
 function ensureMinimumLength(content: EditorialArticleContent, title: string, description: string) {
   const cleanDescription = stripSourceNames(description);
-  const additions = [
-    "La prudence reste centrale dans le traitement de ce sujet. Les informations disponibles permettent d'etablir le fait principal, mais elles ne suffisent pas toujours a mesurer immediatement toutes ses consequences. La redaction privilegie donc une lecture progressive: ce qui est acquis, ce qui depend encore de confirmations et ce qui devra etre observe dans les prochaines heures.",
-    `Le point de depart reste clair: ${cleanDescription} Cette base factuelle sert de repere pour comprendre l'enjeu sans ajouter d'elements non verifies. Elle permet aussi de replacer le sujet dans une sequence plus large, ou les decisions des acteurs, les reactions publiques et les donnees de contexte peuvent modifier la portee de l'information.`,
-    "Pour le lecteur, l'essentiel consiste a distinguer l'annonce de ses effets possibles. Une information breve peut avoir une portee limitee, mais elle peut aussi ouvrir une phase de suivi si d'autres elements confirment un changement durable. C'est cette zone d'incertitude qui impose un traitement sobre, attentif aux faits et aux formulations.",
-    "Les prochains elements a surveiller concernent la confirmation des details, la reaction des acteurs directement impliques et l'apparition eventuelle de donnees plus precises. Sans ces confirmations, l'article conserve volontairement une formulation mesuree. Cette approche evite de transformer un signal d'actualite en recit plus affirmatif que les faits disponibles.",
+  const additions: EditorialSection[] = [
+    {
+      heading: "Contexte",
+      paragraphs: [
+        `Le point de depart reste clair: ${cleanDescription} Cette base factuelle sert de repere pour comprendre l'enjeu sans ajouter d'elements non verifies. Elle permet aussi d'identifier ce qui releve du fait etabli, ce qui depend encore de precisions et ce qui devra etre suivi dans la duree.`,
+        "Un evenement d'actualite ne se comprend pas seulement par son annonce initiale. Il s'inscrit souvent dans une sequence plus longue, faite de decisions anterieures, de tensions accumulees, de contraintes institutionnelles ou de choix economiques. Quand ces elements ne sont pas documentes dans les informations disponibles, la prudence s'impose: le contexte doit eclairer, pas remplacer les faits.",
+      ],
+    },
+    {
+      heading: "Les chiffres cles",
+      paragraphs: [
+        "Les donnees chiffrees verifiees disponibles a ce stade restent limitees aux elements explicitement mentionnes dans l'information initiale. Aucun bilan, montant, pourcentage ou calendrier supplementaire ne peut etre ajoute sans confirmation. Cette absence de donnees fiables est en elle-meme importante, car elle limite l'ampleur des conclusions possibles.",
+      ],
+    },
+    {
+      heading: "Les acteurs concernes",
+      paragraphs: [
+        "Les acteurs directement concernes sont ceux qui apparaissent dans les faits disponibles: autorites publiques, organisations impliquees, entreprises, responsables politiques, equipes, institutions ou populations touchees selon la nature du sujet. Leur role doit etre precise a mesure que de nouveaux elements confirment leur niveau d'implication.",
+      ],
+    },
+    {
+      heading: "Les consequences",
+      paragraphs: [
+        "A court terme, l'enjeu principal est la clarification des faits et la reaction des acteurs concernes. A moyen terme, les consequences dependront des decisions prises, des confirmations disponibles et de la maniere dont le sujet sera repris par les autorites, les organisations ou les publics touches. A long terme, aucune projection solide ne peut etre formulee sans donnees plus completes.",
+      ],
+    },
+    {
+      heading: "Ce que l'on sait",
+      paragraphs: [
+        `Le fait confirme est le suivant: ${cleanDescription} Les autres elements doivent etre traites avec prudence tant qu'ils ne sont pas etablis par des informations concordantes. Cette distinction evite de presenter une hypothese comme une certitude.`,
+      ],
+    },
+    {
+      heading: "Ce qui reste a confirmer",
+      paragraphs: [
+        "Plusieurs points peuvent encore manquer: la chronologie precise, le role exact des acteurs impliques, les chiffres definitifs, les consequences concretes et les prochaines decisions attendues. En l'absence de confirmation, ces elements ne doivent pas etre transformes en affirmations.",
+      ],
+    },
+    {
+      heading: "Ce qu'il faut surveiller",
+      paragraphs: [
+        "Les prochains signaux a suivre sont les declarations officielles, les mises a jour de bilan, les decisions institutionnelles, les reactions des organisations concernees et la publication eventuelle de donnees plus completes. Ces elements permettront de mesurer si l'information reste un fait ponctuel ou ouvre une sequence plus durable.",
+      ],
+    },
   ];
 
   let next = content;
   let index = 0;
 
-  while (renderedText(next).length < MIN_ARTICLE_CHARACTERS) {
-    const paragraph = additions[index % additions.length];
+  while (wordCount(renderedText(next)) < MIN_ARTICLE_WORDS) {
+    const addition = additions[index % additions.length];
     const sections = [...next.sections];
-    const last = sections.at(-1);
+    const existingIndex = sections.findIndex((section) => section.heading === addition.heading);
 
-    if (last?.heading === "Ce qu'il faut suivre") {
-      sections[sections.length - 1] = {
-        ...last,
-        paragraphs: [...last.paragraphs, paragraph],
+    if (existingIndex >= 0) {
+      sections[existingIndex] = {
+        ...sections[existingIndex],
+        paragraphs: [...sections[existingIndex].paragraphs, ...addition.paragraphs],
       };
     } else {
-      sections.push({
-        heading: "Ce qu'il faut suivre",
-        paragraphs: [paragraph],
-      });
+      sections.push(addition);
     }
 
     next = { ...next, sections };
@@ -275,8 +339,8 @@ export async function getOrRewriteArticleContent(
   if (!apiKey) return fallbackContent(title, description);
 
   const target = isLiveTitle(title)
-    ? "Format obligatoire : live. Produire au moins 2000 caracteres affichables, 4 entrees de chronologie si les faits fournis le permettent, puis 3 sections de contexte."
-    : "Format attendu : article sauf sujet mineur. Produire au minimum 2000 caracteres affichables, viser 2400 a 3600 caracteres, au minimum 5 sections et aucune repetition.";
+    ? "Format obligatoire : live. Produire au moins 900 mots affichables, 4 entrees de chronologie si les faits fournis le permettent, puis les sections Contexte, Les chiffres cles, Les acteurs concernes, Les consequences, Ce que l'on sait, Ce qui reste a confirmer et Ce qu'il faut surveiller."
+    : "Format attendu : article premium. Produire 900 a 1800 mots, ou 1500 a 2500 mots si le sujet est majeur. Inclure les sections Contexte, Les chiffres cles, Les acteurs concernes, Les consequences, Ce que l'on sait, Ce qui reste a confirmer et Ce qu'il faut surveiller. Aucune repetition, aucun remplissage, aucun fait invente.";
 
   const models = [
     "meta-llama/llama-3.1-8b-instruct:free",
@@ -301,7 +365,7 @@ export async function getOrRewriteArticleContent(
             { role: "user", content: `Titre : ${title}\n\nAccroche : ${description}\n\n${target}` },
           ],
           temperature: 0.35,
-          max_tokens: 4200,
+          max_tokens: 8000,
           response_format: { type: "json_object" },
         }),
         signal: AbortSignal.timeout(35_000),

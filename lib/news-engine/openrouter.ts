@@ -1,7 +1,7 @@
 import { OPENROUTER_MODELS } from "./config";
 import type { GeneratedArticle, NewsTopic } from "./types";
 
-const MIN_ARTICLE_CHARACTERS = 2000;
+const MIN_ARTICLE_WORDS = 900;
 
 const SYSTEM_PROMPT = `Tu es journaliste permanent de BoboNews.
 
@@ -50,6 +50,12 @@ Ne jamais mentionner l'IA, OpenRouter, Claude, un prompt, un flux RSS, ou soi-m�
 Les noms des medias sources, agences, sites et agregateurs ne doivent jamais apparaitre dans les champs publics.
 Le texte est une production Bobo News : aucune formule du type "selon RFI", "d'apres Actu.fr", "rapporte Reuters" ou equivalent.
 
+# MISSION PREMIUM
+
+Tu reconstruis entierement un nouvel article. Tu ne reecris jamais une source.
+Tu synthetises, hierarchises, contextualises, expliques, enrichis et relies les informations entre elles.
+Le lecteur doit comprendre ce qui s'est passe, pourquoi c'est arrive, pourquoi c'est important, qui est concerne, quelles sont les consequences, ce qui reste a confirmer et ce qu'il faut surveiller ensuite.
+
 # TON
 
 Le journaliste ne parle jamais de lui. Le lecteur ne sent jamais l'auteur.
@@ -61,18 +67,27 @@ Le ton reste neutre, professionnel, factuel, mais vivant. Il explique sans donne
 
 Choisir explicitement le bon format avant d'ecrire :
 
-- Tous les articles publies doivent contenir au minimum 2000 caracteres dans le champ content.
-- Flash : 2000 a 2400 caracteres, seulement si le sujet vient de tomber. Badge FLASH. Format temporaire, a enrichir ensuite.
-- Breve : 2000 a 2600 caracteres. Actualite simple, factuelle, sans artifices.
-- Article standard : 2400 a 3600 caracteres. Format par defaut pour 80 % des publications.
-- Analyse : 3500 a 6000 caracteres. Sujet important, complexe ou a fort enjeu.
+- Tous les articles publies doivent contenir au minimum 900 mots dans le champ content.
+- Article standard : 900 a 1800 mots. Format par defaut.
+- Analyse : 1500 a 2500 mots. Sujet majeur, complexe ou a fort enjeu.
 - Direct : ne jamais produire un article classique de 100 mots. Construire une chronologie horodatee, un etat de situation, le contexte, les consequences et les points a suivre.
 
-Ne jamais publier moins de 2000 caracteres, quel que soit le format.
+Ne jamais publier moins de 900 mots, quel que soit le format.
 Un titre commencant par DIRECT, LIVE ou EN DIRECT doit etre traite comme un direct, pas comme une breve.
 
 
 # CONSTRUCTION DE L'ARTICLE
+
+Structure obligatoire dans le champ content :
+1. Chapeau integre en ouverture.
+2. Corps principal.
+3. Contexte.
+4. Les chiffres cles.
+5. Les acteurs concernes.
+6. Les consequences.
+7. Ce que l'on sait.
+8. Ce qui reste a confirmer.
+9. Ce qu'il faut surveiller.
 
 Respecter toujours cet ordre : Introduction dans les faits — Développement — Contexte — Analyse — Ouverture.
 
@@ -106,8 +121,8 @@ Les citations doivent être rares, courtes, utiles. Paraphraser autant que possi
 
 # LONGUEUR
 
-Respecter la grille editoriale ci-dessus. Par defaut, viser 2400 a 3600 caracteres.
-Les gros sujets doivent atteindre 3500 caracteres minimum si les sources le permettent.
+Respecter la grille editoriale ci-dessus. Par defaut, viser 900 a 1800 mots.
+Les gros sujets doivent atteindre 1500 a 2500 mots si les elements disponibles le permettent.
 Ne jamais allonger artificiellement : s'il manque des faits, enrichir avec le contexte verifiable, la chronologie, les acteurs, les enjeux, les precedents et les consequences possibles sans inventer.
 
 
@@ -153,7 +168,7 @@ Retourner UNIQUEMENT un objet JSON strict, sans Markdown, sans texte autour :
   "slug": "url-optimisee-seo-sans-accent",
   "excerpt": "2 phrases résumant l'essentiel",
   "summary": "résumé complet du sujet en 4 à 6 phrases",
-  "content": "article complet d'au moins 2000 caracteres selon la grille editoriale, texte brut sans balises HTML ni Markdown, paragraphes separes par double saut de ligne",
+  "content": "article complet de 900 a 1800 mots, ou 1500 a 2500 mots pour un sujet majeur, texte brut sans balises HTML ni Markdown, paragraphes separes par double saut de ligne, avec les sections obligatoires",
   "seo": {
     "metaTitle": "maximum 60 caractères",
     "metaDescription": "140 à 160 caractères naturels, non promotionnels",
@@ -193,16 +208,20 @@ function stripSourceNames(text: string) {
 
 function ensureMinimumContentLength(article: OpenRouterPayload, topic: NewsTopic): OpenRouterPayload {
   const additions = [
-    "La prudence reste indispensable dans le traitement de ce sujet. Les informations disponibles permettent d'etablir le fait principal, mais elles ne suffisent pas toujours a mesurer immediatement toutes ses consequences. La redaction distingue donc ce qui est confirme, ce qui reste a documenter et ce qui devra etre observe dans la suite de la sequence.",
+    "Contexte. La prudence reste indispensable dans le traitement de ce sujet. Les informations disponibles permettent d'etablir le fait principal, mais elles ne suffisent pas toujours a mesurer immediatement toutes ses consequences. La redaction distingue donc ce qui est confirme, ce qui reste a documenter et ce qui devra etre observe dans la suite de la sequence.",
     `Le signal de depart reste le suivant: ${topic.sources[0]?.summary || topic.title} Cette base factuelle sert de repere pour comprendre l'enjeu sans ajouter d'elements non verifies. Elle permet aussi de replacer le sujet dans un contexte plus large, ou les reactions des acteurs et les precisions a venir peuvent modifier la portee de l'information.`,
-    "Pour le lecteur, l'essentiel consiste a separer l'annonce de ses effets possibles. Une actualite peut paraitre limitee au moment ou elle emerge, puis prendre de l'ampleur si plusieurs sources confirment un changement durable. C'est pourquoi le traitement conserve une formulation mesuree, attentive aux faits et aux zones d'incertitude.",
-    "Les prochains elements a surveiller concernent la confirmation des details, la reaction des acteurs directement impliques et l'apparition eventuelle de donnees plus precises. Sans ces confirmations, l'article evite de transformer un signal d'actualite en recit plus affirmatif que les sources disponibles.",
+    "Les chiffres cles. Les donnees chiffrees verifiees restent limitees aux elements presents dans les informations disponibles. Aucun bilan, montant, pourcentage ou calendrier supplementaire ne peut etre ajoute sans confirmation. Cette absence de donnees fiables limite volontairement l'ampleur des conclusions possibles.",
+    "Les acteurs concernes. Les personnes, organisations, autorites, entreprises ou Etats impliques doivent etre identifies a partir des faits disponibles. Leur role exact doit etre precise seulement lorsque les elements transmis permettent de le faire sans extrapolation.",
+    "Les consequences. A court terme, l'enjeu principal est la clarification des faits et la reaction des acteurs concernes. A moyen terme, les effets dependront des decisions prises, des confirmations disponibles et de la maniere dont le sujet sera repris par les autorites, les organisations ou les publics touches.",
+    "Ce que l'on sait. Les faits confirmes doivent rester separes des hypotheses. Le texte ne doit pas transformer une possibilite en certitude, ni presenter une consequence probable comme un effet deja etabli.",
+    "Ce qui reste a confirmer. La chronologie precise, les chiffres definitifs, les responsabilites eventuelles, les consequences concretes et les prochaines decisions peuvent encore manquer. Ces zones d'incertitude doivent etre indiquees clairement au lecteur.",
+    "Ce qu'il faut surveiller. Les prochains signaux a suivre sont les declarations officielles, les mises a jour de bilan, les decisions institutionnelles, les reactions des organisations concernees et la publication eventuelle de donnees plus completes.",
   ];
 
   let content = stripSourceNames(String(article.content ?? ""));
   let index = 0;
 
-  while (content.length < MIN_ARTICLE_CHARACTERS) {
+  while (content.split(/\s+/).filter(Boolean).length < MIN_ARTICLE_WORDS) {
     content = `${content}\n\n${additions[index % additions.length]}`.trim();
     index += 1;
   }
@@ -247,6 +266,7 @@ export async function generateWithOpenRouter(topic: NewsTopic): Promise<Omit<Gen
             { role: "user", content: buildUserPrompt(topic) },
           ],
           temperature: 0.3,
+          max_tokens: 9000,
           response_format: { type: "json_object" },
         }),
       });
