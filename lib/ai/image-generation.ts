@@ -1,6 +1,6 @@
 /**
- * BoboNews — Image Generation via OpenRouter
- * Abstraction propre pour la génération d'images éditoriales
+ * BoboNews - Image Generation via OpenRouter
+ * Editorial image generation helpers.
  */
 
 export type ImageStyle =
@@ -35,7 +35,6 @@ export type ImageGenerationResult =
   | { success: true; image: GeneratedImage }
   | { success: false; error: string; fallback: boolean };
 
-/* ── Style → prompt suffix mapping ─────────────────────────────────────── */
 const STYLE_PROMPTS: Record<ImageStyle, string> = {
   "media-premium":
     "premium editorial media photography, professional journalism, cinematic lighting, high-end publication quality, sophisticated composition, neutral background, award-winning photojournalism style",
@@ -57,77 +56,94 @@ const STYLE_PROMPTS: Record<ImageStyle, string> = {
     "cultural editorial photography, artistic, museum quality, creative atmosphere, warm tones, cultural magazine aesthetic, sophisticated and nuanced",
 };
 
-/* ── Category → contextual keywords ────────────────────────────────────── */
 const CATEGORY_CONTEXT: Record<string, string> = {
-  France:        "French environment, Parisian architecture, French society, domestic news",
+  France: "French environment, Parisian architecture, French society, domestic news",
   International: "global context, world affairs, international setting, diplomacy, geopolitics",
-  Tech:          "technology, digital innovation, modern workspace, startup, digital infrastructure",
-  Sport:         "sports arena, athletic competition, dynamic movement, championship",
-  Politique:     "political setting, parliament, governance, formal environment, election",
-  Science:       "laboratory, scientific research, discovery, innovation, healthcare, medical",
-  Culture:       "cultural venue, museum, arts, creative expression, cinema, music",
+  Tech: "technology, digital innovation, modern workspace, startup, digital infrastructure",
+  Sport: "sports arena, athletic competition, dynamic movement, championship",
+  Politique: "political setting, parliament, governance, formal environment, election",
+  Science: "laboratory, scientific research, discovery, innovation, healthcare, medical",
+  Culture: "cultural venue, museum, arts, creative expression, cinema, music",
 };
 
-/* ── Image dimensions per ratio ─────────────────────────────────────────── */
 export function getRatioDimensions(ratio: ImageRatio): { width: number; height: number } {
   switch (ratio) {
-    case "16:9":  return { width: 1344, height: 768 };
-    case "4:5":   return { width: 1024, height: 1280 };
-    case "1:1":   return { width: 1024, height: 1024 };
+    case "16:9":
+      return { width: 1344, height: 768 };
+    case "4:5":
+      return { width: 1024, height: 1280 };
+    case "1:1":
+      return { width: 1024, height: 1024 };
   }
 }
 
-/* ── 1. generateImagePrompt ─────────────────────────────────────────────── */
+function normalize(text: string) {
+  return text.toLowerCase().replace(/\s+/g, " ").trim();
+}
+
 export function generateImagePrompt(
   articleTitle: string,
-  options: ImageGenerationOptions = {}
+  articleDescriptionOrOptions: string | ImageGenerationOptions = "",
+  optionsArg: ImageGenerationOptions = {},
 ): string {
+  const articleDescription =
+    typeof articleDescriptionOrOptions === "string" ? articleDescriptionOrOptions : "";
+  const options =
+    typeof articleDescriptionOrOptions === "string" ? optionsArg : articleDescriptionOrOptions;
   const { style = "media-premium", category } = options;
 
-  const categoryCtx = category ? (CATEGORY_CONTEXT[category] ?? "") : "";
+  const categoryCtx = category ? CATEGORY_CONTEXT[category] ?? "" : "";
   const styleCtx = STYLE_PROMPTS[style];
+  const combined = normalize(`${articleTitle} ${articleDescription}`);
+  const titleCtx = `${articleTitle} ${articleDescription}`.replace(/[«»"]/g, "").replace(/\s+/g, " ").trim().slice(0, 120);
 
-  // Translate title to English context keywords (strip French-specific words)
-  const titleCtx = articleTitle
-    .replace(/[«»""]/g, "")
-    .replace(/\s+/g, " ")
-    .trim()
-    .slice(0, 120);
+  const subjectHints: string[] = [];
 
-  const parts = [
+  if (/(russie|moscou|kremlin|ukraine|kiev|kyiv|guerre|frappe|drone|missile|defense a?rienne|raffinerie|energie|infrastructure)/.test(combined)) {
+    subjectHints.push("Moscow, Kremlin, Ukraine conflict context, energy infrastructure, drones, air defense, damaged industrial sites, war reporting");
+  }
+  if (/(paris|elysee|assemblee|senat|gouvernement|macron|ministre)/.test(combined)) {
+    subjectHints.push("French political institutions, press conference, parliament, government building, formal political setting");
+  }
+  if (/(bourse|cac 40|inflation|economie|marche|banque|euro|dollar|budget)/.test(combined)) {
+    subjectHints.push("financial newsroom scene, markets, charts, business district, economic context");
+  }
+  if (/(hopital|medecine|vaccin|laboratoire|recherche|sante)/.test(combined)) {
+    subjectHints.push("medical research setting, hospital context, laboratory scene, health reporting");
+  }
+
+  return [
     `Editorial image for a premium French media, subject: "${titleCtx}"`,
     categoryCtx,
     styleCtx,
-    "16:9 ratio, no text, no logo, no identifiable real person, no sensationalist imagery",
+    subjectHints.join(", "),
+    "16:9 ratio, no text, no logo, no unrelated lifestyle scene, no generic globe, no abstract illustration, no sensationalist imagery",
     "high credibility journalistic aesthetic, subtle and elegant",
-  ].filter(Boolean);
-
-  return parts.join(", ");
+  ]
+    .filter(Boolean)
+    .join(", ");
 }
 
-/* ── 2. generateAltText ─────────────────────────────────────────────────── */
 export function generateAltText(articleTitle: string, category?: string): string {
-  const cat = category ? `${category} — ` : "";
-  return `${cat}Illustration éditoriale : ${articleTitle}`.slice(0, 200);
+  const cat = category ? `${category} - ` : "";
+  return `${cat}Illustration editoriale : ${articleTitle}`.slice(0, 200);
 }
 
-/* ── 3. OpenRouter image models (free tier first) ───────────────────────── */
 export const OPENROUTER_IMAGE_MODELS = [
   "black-forest-labs/flux-schnell:free",
   "black-forest-labs/flux-schnell",
   "black-forest-labs/flux-1.1-pro",
 ] as const;
 
-/* ── 4. generateImageFromPrompt ─────────────────────────────────────────── */
 export async function generateImageFromPrompt(
   prompt: string,
-  options: ImageGenerationOptions = {}
+  options: ImageGenerationOptions = {},
 ): Promise<ImageGenerationResult> {
   const apiKey = process.env.OPENROUTER_API_KEY;
   if (!apiKey) {
     return {
       success: false,
-      error: "Clé API OpenRouter manquante. Ajoutez OPENROUTER_API_KEY dans .env.local",
+      error: "Missing OPENROUTER_API_KEY in .env.local",
       fallback: true,
     };
   }
@@ -155,13 +171,13 @@ export async function generateImageFromPrompt(
     });
 
     if (!response.ok) {
-      const body = await response.json().catch(() => ({})) as { error?: { message?: string } };
+      const body = (await response.json().catch(() => ({}))) as { error?: { message?: string } };
       const msg = body?.error?.message ?? `HTTP ${response.status}`;
 
       if (response.status === 402 || msg.toLowerCase().includes("credit") || msg.toLowerCase().includes("free")) {
         return {
           success: false,
-          error: "Aucun modèle image gratuit disponible actuellement. Vous pouvez utiliser un provider alternatif ou importer une image manuellement.",
+          error: "Aucun modele image gratuit disponible actuellement. Vous pouvez utiliser un provider alternatif ou importer une image manuellement.",
           fallback: true,
         };
       }
@@ -169,11 +185,11 @@ export async function generateImageFromPrompt(
       return { success: false, error: msg, fallback: false };
     }
 
-    const data = await response.json() as { data?: { url?: string; b64_json?: string }[] };
+    const data = (await response.json()) as { data?: { url?: string; b64_json?: string }[] };
     const first = data?.data?.[0];
 
     if (!first?.url && !first?.b64_json) {
-      return { success: false, error: "Aucune image retournée par l'API", fallback: false };
+      return { success: false, error: "Aucune image retournee par l'API", fallback: false };
     }
 
     const imageUrl = first.url ?? `data:image/webp;base64,${first.b64_json}`;
@@ -192,23 +208,19 @@ export async function generateImageFromPrompt(
   } catch (err) {
     return {
       success: false,
-      error: err instanceof Error ? err.message : "Erreur réseau lors de la génération",
+      error: err instanceof Error ? err.message : "Erreur reseau lors de la generation",
       fallback: false,
     };
   }
 }
 
-/* ── 5. saveGeneratedImage (local reference) ─────────────────────────────── */
 export async function saveGeneratedImage(imageUrl: string): Promise<string> {
-  // In production, upload to Cloudflare R2 or similar.
-  // For now, return the URL as-is (OpenRouter URLs are time-limited).
   return imageUrl;
 }
 
-/* ── 6. attachImageToArticle (in-memory helper) ─────────────────────────── */
 export function attachImageToArticle(
   article: { image?: string },
-  imageUrl: string
+  imageUrl: string,
 ): { image: string } {
   return { ...article, image: imageUrl };
 }
