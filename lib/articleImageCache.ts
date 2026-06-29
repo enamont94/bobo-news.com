@@ -39,6 +39,7 @@ const CATEGORY_STYLE: Record<NewsCategory, ImageStyle> = {
 export async function getOrGenerateArticleImage(
   slug: string,
   title: string,
+  description: string,
   category: NewsCategory,
   currentImage: string
 ): Promise<string> {
@@ -54,7 +55,7 @@ export async function getOrGenerateArticleImage(
 
   /* Build prompt */
   const style = CATEGORY_STYLE[category] ?? "media-premium";
-  const prompt = generateImagePrompt(title, { style, category });
+  const prompt = generateImagePrompt(title, description, { style, category });
 
   /* Call OpenRouter with a 30s timeout */
   try {
@@ -73,7 +74,7 @@ export async function getOrGenerateArticleImage(
   }
 
   const def = getCategoryDefinition(category);
-  return currentImage || `https://source.unsplash.com/1200x675/?${buildImageQuery(category, title)}&${def.slug}`;
+  return currentImage || `https://source.unsplash.com/1200x675/?${buildImageQuery(category, title, description)}&${def.slug}`;
 }
 
 /* Expose cache for cache-warming (optional) */
