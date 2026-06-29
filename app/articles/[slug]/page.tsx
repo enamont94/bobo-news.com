@@ -51,7 +51,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const article = await getArticleBySlug(slug);
   if (!article) return { title: "Article introuvable" };
 
-  const image = await getOrGenerateArticleImage(slug, article.title, article.category, article.image);
+  const image = await getOrGenerateArticleImage(slug, article.title, article.description, article.category, article.image);
 
   return {
     title: article.title,
@@ -80,13 +80,14 @@ export default async function ArticlePage({ params }: Props) {
   if (!article) notFound();
 
   const [heroImage, editorialContent] = await Promise.all([
-    getOrGenerateArticleImage(slug, article.title, article.category, article.image),
+    getOrGenerateArticleImage(slug, article.title, article.description, article.category, article.image),
     getOrRewriteArticleContent(slug, article.title, article.description),
   ]);
 
   const category = getCategoryDefinition(article.category);
   const brief = buildEditorialBrief(article);
   const accentColor = category.color;
+  const updatedAt = formatDate(digest.generatedAt);
 
   const articleText = [
     editorialContent.chapo,
@@ -109,7 +110,7 @@ export default async function ArticlePage({ params }: Props) {
     description: article.description,
     image: heroImage,
     datePublished: article.publishedAt,
-    dateModified: article.publishedAt,
+    dateModified: digest.generatedAt,
     author: { "@type": "Organization", name: "Bobo News" },
     publisher: { "@type": "Organization", name: "Bobo News", logo: { "@type": "ImageObject", url: "/favicon-96x96.png" } },
     mainEntityOfPage: `/articles/${article.slug}`,
@@ -167,6 +168,11 @@ export default async function ArticlePage({ params }: Props) {
                 <span className="flex items-center gap-1.5">
                   <Calendar size={12} />
                   {formatDate(article.publishedAt)}
+                </span>
+                <span className="text-white/30">-</span>
+                <span className="flex items-center gap-1.5">
+                  <Clock size={12} />
+                  Mis a jour le {updatedAt}
                 </span>
                 <span className="text-white/30">-</span>
                 <span className="flex items-center gap-1.5">
@@ -308,6 +314,11 @@ export default async function ArticlePage({ params }: Props) {
               <div className="rounded-2xl border border-[#E5E7EB] bg-white p-5 shadow-[0_2px_8px_rgba(15,23,42,.04)]">
                 <p className="mb-1.5 text-[10px] font-[800] uppercase tracking-[0.2em] text-[#94A3B8]">Publie le</p>
                 <p className="text-[14px] font-[700] text-[#0F172A]">{formatDate(article.publishedAt)}</p>
+              </div>
+
+              <div className="rounded-2xl border border-[#E5E7EB] bg-white p-5 shadow-[0_2px_8px_rgba(15,23,42,.04)]">
+                <p className="mb-1.5 text-[10px] font-[800] uppercase tracking-[0.2em] text-[#94A3B8]">Mis a jour le</p>
+                <p className="text-[14px] font-[700] text-[#0F172A]">{updatedAt}</p>
               </div>
 
               <div className="rounded-2xl border border-[#E5E7EB] bg-white p-5 shadow-[0_2px_8px_rgba(15,23,42,.04)]">
