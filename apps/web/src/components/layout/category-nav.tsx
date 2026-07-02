@@ -10,8 +10,8 @@ export function CategoryNav() {
   const pathname = usePathname();
 
   return (
-    <nav id="category-navigation" aria-label="Navigation des rubriques" className="border-y border-neutral-200 bg-white">
-      <div className="mx-auto flex max-w-7xl snap-x items-center justify-start gap-1 overflow-x-auto px-[var(--container-pad)] sm:justify-center [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+    <nav id="category-navigation" aria-label="Navigation des rubriques" className="hidden border-y border-neutral-200 bg-white lg:block">
+      <div className="mx-auto flex max-w-7xl items-center justify-center gap-1 px-[var(--container-pad)]">
         {categories.map((category) => {
           const href = routes.category(category.slug);
           const active = pathname === href;
@@ -21,7 +21,7 @@ export function CategoryNav() {
               key={category.slug}
               href={href}
               className={cn(
-                "flex min-h-11 min-w-fit snap-start items-center border-b-2 px-3 text-sm font-semibold text-neutral-900 transition-colors hover:border-neutral-950 sm:h-14 sm:px-4",
+                "flex h-14 min-w-fit items-center border-b-2 px-4 text-sm font-semibold text-neutral-900 transition-colors hover:border-neutral-950",
                 active ? "border-neutral-950" : "border-transparent",
               )}
             >
