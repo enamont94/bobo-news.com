@@ -1,0 +1,54 @@
+import { AdSlot } from "@/components/ads/ad-slot";
+import { ArticleCard } from "@/components/article/article-card";
+import { Container } from "@/components/ui/container";
+import { DossierSection } from "@/components/home/dossier-section";
+import { FeaturedArticles } from "@/components/home/featured-articles";
+import { FeaturedVideos } from "@/components/home/featured-videos";
+import { HomeHero } from "@/components/home/home-hero";
+import { LatestNews } from "@/components/home/latest-news";
+import { LiveFeed } from "@/components/home/live-feed";
+import { dossiers } from "@/data/mock-dossiers";
+import { videos } from "@/data/mock-videos";
+import { getFeaturedArticles, getHomeHeroArticle, getLatestArticles, getLiveFeed } from "@/lib/product-rules";
+
+export default function HomePage() {
+  const hero = getHomeHeroArticle();
+  const featured = getFeaturedArticles(6);
+  const latest = getLatestArticles(6);
+  const live = getLiveFeed(6);
+
+  if (!hero) {
+    return null;
+  }
+
+  const sideArticles = featured.filter((article) => article.id !== hero.id).slice(0, 3);
+
+  return (
+    <Container className="space-y-10 py-8">
+      <HomeHero hero={hero} sideArticles={sideArticles} />
+      <FeaturedArticles articles={featured} />
+      <AdSlot slot="homepage" />
+      <div className="grid gap-10 lg:grid-cols-[0.9fr_1.1fr_0.9fr]">
+        <LatestNews articles={latest.slice(0, 4)} />
+        <section>
+          <h2 className="mb-4 text-2xl font-semibold text-neutral-950">International</h2>
+          <div className="grid gap-4">
+            {featured
+              .filter((article) => article.category === "international")
+              .slice(0, 3)
+              .map((article) => (
+                <ArticleCard key={article.id} article={article} />
+              ))}
+          </div>
+        </section>
+        <FeaturedVideos videos={videos} />
+      </div>
+      <div className="grid gap-10 lg:grid-cols-[1.15fr_0.85fr]">
+        <LatestNews articles={latest} />
+        <LiveFeed articles={live} />
+      </div>
+      <DossierSection dossiers={dossiers} />
+      <AdSlot slot="footer" />
+    </Container>
+  );
+}

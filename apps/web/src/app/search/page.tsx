@@ -1,0 +1,56 @@
+import Link from "next/link";
+import { Search } from "lucide-react";
+import { ArticleCard } from "@/components/article/article-card";
+import { Container } from "@/components/ui/container";
+import { getLatestArticles } from "@/lib/product-rules";
+
+export default async function SearchPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ q?: string | string[] }>;
+}) {
+  const params = await searchParams;
+  const query = Array.isArray(params.q) ? params.q[0] : params.q;
+  const articles = getLatestArticles(6);
+
+  return (
+    <Container className="py-8">
+      <section className="mx-auto max-w-3xl">
+        <h1 className="text-4xl font-bold text-neutral-950">Recherche</h1>
+        <form action="/search" className="mt-6 flex border border-neutral-300">
+          <label className="sr-only" htmlFor="search-page-input">
+            Rechercher
+          </label>
+          <input
+            id="search-page-input"
+            name="q"
+            type="search"
+            defaultValue={query ?? ""}
+            placeholder="Rechercher une actualité"
+            className="h-12 flex-1 px-4 text-base outline-none"
+          />
+          <button className="flex h-12 w-14 items-center justify-center border-l border-neutral-300" aria-label="Rechercher">
+            <Search aria-hidden="true" className="h-5 w-5" />
+          </button>
+        </form>
+        <p className="mt-4 text-sm text-neutral-600">
+          {"Interface visuelle de recherche. Le moteur de recherche réel sera branché lors de l'intégration API."}
+        </p>
+      </section>
+
+      <section className="mt-10">
+        <h2 className="mb-4 text-2xl font-semibold text-neutral-950">
+          {query ? `Suggestions pour "${query}"` : "Dernières actualités"}
+        </h2>
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          {articles.map((article) => (
+            <ArticleCard key={article.id} article={article} />
+          ))}
+        </div>
+        <Link href="/" className="mt-8 inline-flex border border-neutral-950 px-4 py-2 text-sm font-semibold text-neutral-950">
+          {"Retour à l'accueil"}
+        </Link>
+      </section>
+    </Container>
+  );
+}
