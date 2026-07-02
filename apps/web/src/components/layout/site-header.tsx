@@ -1,7 +1,8 @@
 import Image from "next/image";
 import Link from "next/link";
-import { Cloud, Heart, Menu, UserRound } from "lucide-react";
+import { Cloud, Heart, UserRound } from "lucide-react";
 import { CategoryNav } from "./category-nav";
+import { MobileCategoryMenu } from "./mobile-category-menu";
 import { SearchBox } from "./search-box";
 
 export function SiteHeader() {
@@ -37,13 +38,7 @@ export function SiteHeader() {
             <div className="hidden lg:block">
               <SearchBox />
             </div>
-            <a
-              href="#category-navigation"
-              className="touch-target inline-flex items-center justify-center border border-neutral-200 lg:hidden"
-              aria-label="Aller aux rubriques"
-            >
-              <Menu aria-hidden="true" className="h-6 w-6" />
-            </a>
+            <MobileCategoryMenu />
           </div>
         </div>
       </div>
