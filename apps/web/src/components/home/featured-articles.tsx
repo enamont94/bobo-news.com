@@ -10,7 +10,7 @@ export function FeaturedArticles({ articles }: FeaturedArticlesProps) {
   return (
     <section>
       <SectionHeader title="À la une" />
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
+      <div className="grid gap-4 [grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr))]">
         {articles.map((article) => (
           <ArticleCard key={article.id} article={article} compact />
         ))}

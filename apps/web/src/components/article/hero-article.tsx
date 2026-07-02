@@ -11,12 +11,12 @@ type HeroArticleProps = {
 
 export function HeroArticle({ article }: HeroArticleProps) {
   return (
-    <article className="grid gap-6 lg:grid-cols-[1.05fr_0.95fr] lg:items-center">
-      <ImagePlaceholder label={article.imageAlt} className="aspect-[16/10] min-h-72" />
+    <article className="@container grid gap-6 lg:grid-cols-[minmax(0,1.05fr)_minmax(0,0.95fr)] lg:items-center">
+      <ImagePlaceholder label={article.imageAlt} className="aspect-[4/3] min-h-0 @md:aspect-[16/10]" />
       <div>
         <CategoryBadge category={article.category} />
         <Link href={routes.article(article.slug)} className="group">
-          <h1 className="mt-5 max-w-2xl text-3xl font-bold leading-tight text-neutral-950 group-hover:underline sm:text-4xl">
+          <h1 className="mt-5 max-w-2xl text-3xl font-bold leading-tight text-neutral-950 group-hover:underline md:text-4xl">
             {article.title}
           </h1>
         </Link>

@@ -21,17 +21,17 @@ export function CategoryPageView({ category, articles }: CategoryPageViewProps) 
   const categoryDossiers = dossiers.filter((dossier) => dossier.category === category.slug).slice(0, 4);
 
   return (
-    <div className="space-y-10">
-      <section className="grid gap-6 lg:grid-cols-[1fr_520px] lg:items-start">
+    <div className="space-y-[var(--space-section)]">
+      <section className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(280px,520px)] lg:items-start">
         <div>
-          <h1 className="text-4xl font-bold text-neutral-950">{category.label}</h1>
+          <h1 className="text-3xl font-bold text-neutral-950 md:text-4xl">{category.label}</h1>
           <p className="mt-3 max-w-2xl text-base font-medium leading-7 text-neutral-700">{category.description}</p>
         </div>
         <AdSlot slot="category" className="min-h-20" />
       </section>
 
       {hero ? (
-        <section className="grid gap-8 border-b border-neutral-200 pb-8 xl:grid-cols-[1fr_420px]">
+        <section className="grid gap-8 border-b border-neutral-200 pb-8 xl:grid-cols-[minmax(0,1fr)_minmax(300px,420px)]">
           <HeroArticle article={hero} />
           <aside className="divide-y divide-neutral-200">
             {sidebar.map((article) => (
@@ -43,7 +43,7 @@ export function CategoryPageView({ category, articles }: CategoryPageViewProps) 
 
       <section>
         <SectionHeader title="À la une" />
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
+        <div className="grid gap-4 [grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr))]">
           {(featured.length > 0 ? featured : getFeaturedArticles(5)).map((article) => (
             <ArticleCard key={article.id} article={article} compact />
           ))}
@@ -52,7 +52,7 @@ export function CategoryPageView({ category, articles }: CategoryPageViewProps) 
 
       <AdSlot slot="category" />
 
-      <div className="grid gap-10 lg:grid-cols-[1.2fr_0.8fr]">
+      <div className="grid gap-10 lg:grid-cols-[minmax(0,1.2fr)_minmax(0,0.8fr)]">
         <LatestNews articles={getLatestArticles(5)} />
         <LiveFeed articles={getLiveFeed(5)} />
       </div>

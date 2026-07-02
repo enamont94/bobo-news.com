@@ -26,12 +26,12 @@ export default async function ArticlePage({ params }: { params: Promise<{ slug: 
 
   return (
     <>
-      <Container className="py-8">
+      <Container className="py-[var(--space-page-y)]">
         <article className="mx-auto max-w-4xl">
           <div className="space-y-5">
             <CategoryBadge category={article.category} />
-            <h1 className="text-4xl font-bold leading-tight text-neutral-950 sm:text-5xl">{article.title}</h1>
-            <p className="text-xl leading-8 text-neutral-700">{article.excerpt}</p>
+            <h1 className="text-3xl font-bold leading-tight text-neutral-950 md:text-5xl">{article.title}</h1>
+            <p className="text-lg leading-8 text-neutral-700 md:text-xl">{article.excerpt}</p>
             <ArticleMeta article={article} />
           </div>
           <AdSlot slot="article_top" className="my-8" />

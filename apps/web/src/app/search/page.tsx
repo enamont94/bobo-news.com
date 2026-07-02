@@ -14,9 +14,9 @@ export default async function SearchPage({
   const articles = getLatestArticles(6);
 
   return (
-    <Container className="py-8">
+    <Container className="py-[var(--space-page-y)]">
       <section className="mx-auto max-w-3xl">
-        <h1 className="text-4xl font-bold text-neutral-950">Recherche</h1>
+        <h1 className="text-3xl font-bold text-neutral-950 md:text-4xl">Recherche</h1>
         <form action="/search" className="mt-6 flex border border-neutral-300">
           <label className="sr-only" htmlFor="search-page-input">
             Rechercher
@@ -29,7 +29,7 @@ export default async function SearchPage({
             placeholder="Rechercher une actualité"
             className="h-12 flex-1 px-4 text-base outline-none"
           />
-          <button className="flex h-12 w-14 items-center justify-center border-l border-neutral-300" aria-label="Rechercher">
+          <button className="touch-target flex h-12 w-14 items-center justify-center border-l border-neutral-300" aria-label="Rechercher">
             <Search aria-hidden="true" className="h-5 w-5" />
           </button>
         </form>
@@ -42,12 +42,12 @@ export default async function SearchPage({
         <h2 className="mb-4 text-2xl font-semibold text-neutral-950">
           {query ? `Suggestions pour "${query}"` : "Dernières actualités"}
         </h2>
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+        <div className="grid gap-4 [grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr))]">
           {articles.map((article) => (
             <ArticleCard key={article.id} article={article} />
           ))}
         </div>
-        <Link href="/" className="mt-8 inline-flex border border-neutral-950 px-4 py-2 text-sm font-semibold text-neutral-950">
+        <Link href="/" className="touch-target mt-8 inline-flex items-center border border-neutral-950 px-4 py-2 text-sm font-semibold text-neutral-950">
           {"Retour à l'accueil"}
         </Link>
       </section>

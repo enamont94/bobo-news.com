@@ -24,11 +24,11 @@ export default function HomePage() {
   const sideArticles = featured.filter((article) => article.id !== hero.id).slice(0, 3);
 
   return (
-    <Container className="space-y-10 py-8">
+    <Container className="space-y-[var(--space-section)] py-[var(--space-page-y)]">
       <HomeHero hero={hero} sideArticles={sideArticles} />
       <FeaturedArticles articles={featured} />
       <AdSlot slot="homepage" />
-      <div className="grid gap-10 lg:grid-cols-[0.9fr_1.1fr_0.9fr]">
+      <div className="grid gap-10 lg:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)_minmax(0,0.9fr)]">
         <LatestNews articles={latest.slice(0, 4)} />
         <section>
           <h2 className="mb-4 text-2xl font-semibold text-neutral-950">International</h2>
@@ -43,7 +43,7 @@ export default function HomePage() {
         </section>
         <FeaturedVideos videos={videos} />
       </div>
-      <div className="grid gap-10 lg:grid-cols-[1.15fr_0.85fr]">
+      <div className="grid gap-10 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,0.85fr)]">
         <LatestNews articles={latest} />
         <LiveFeed articles={live} />
       </div>

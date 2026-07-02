@@ -15,9 +15,9 @@ export function LatestNews({ articles }: LatestNewsProps) {
       <SectionHeader title="Dernières actualités" />
       <div className="divide-y divide-neutral-200 border-y border-neutral-200">
         {articles.map((article) => (
-          <article key={article.id} className="grid grid-cols-[72px_1fr] gap-4 py-4">
-            <ImagePlaceholder label={article.imageAlt} className="min-h-16" />
-            <div>
+          <article key={article.id} className="grid grid-cols-[64px_minmax(0,1fr)] gap-3 py-4 sm:grid-cols-[72px_minmax(0,1fr)] sm:gap-4">
+            <ImagePlaceholder label={article.imageAlt} className="aspect-square min-h-0" />
+            <div className="min-w-0">
               <Link href={routes.article(article.slug)} className="group">
                 <h3 className="text-sm font-semibold leading-snug text-neutral-950 group-hover:underline">{article.title}</h3>
               </Link>
