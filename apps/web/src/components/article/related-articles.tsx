@@ -1,4 +1,4 @@
-import { ArticleCard } from "./article-card";
+import { ArticleGrid } from "./article-grid";
 import { SectionHeader } from "@/components/ui/section-header";
 import type { Article } from "@/lib/types";
 
@@ -14,11 +14,7 @@ export function RelatedArticles({ articles }: RelatedArticlesProps) {
   return (
     <section className="border-t border-neutral-200 pt-8">
       <SectionHeader title="À lire aussi" />
-      <div className="grid gap-4 sm:grid-cols-3">
-        {articles.map((article) => (
-          <ArticleCard key={article.id} article={article} compact />
-        ))}
-      </div>
+      <ArticleGrid articles={articles} compact minColumnWidth="190px" />
     </section>
   );
 }

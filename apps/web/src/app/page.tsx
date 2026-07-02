@@ -7,31 +7,41 @@ import { FeaturedVideos } from "@/components/home/featured-videos";
 import { HomeHero } from "@/components/home/home-hero";
 import { LatestNews } from "@/components/home/latest-news";
 import { LiveFeed } from "@/components/home/live-feed";
+import { TrendingTopics } from "@/components/home/trending-topics";
 import { dossiers } from "@/data/mock-dossiers";
 import { videos } from "@/data/mock-videos";
-import { getFeaturedArticles, getHomeHeroArticle, getLatestArticles, getLiveFeed } from "@/lib/product-rules";
+import {
+  getFeaturedArticles,
+  getHomeHeroArticle,
+  getLatestArticles,
+  getLiveFeed,
+  getTrendingArticles,
+} from "@/lib/product-rules";
 
 export default function HomePage() {
   const hero = getHomeHeroArticle();
   const featured = getFeaturedArticles(6);
   const latest = getLatestArticles(6);
   const live = getLiveFeed(6);
+  const trending = getTrendingArticles(3);
 
   if (!hero) {
     return null;
   }
 
   const sideArticles = featured.filter((article) => article.id !== hero.id).slice(0, 3);
+  const followArticles = latest.filter((article) => article.id !== hero.id).slice(0, 4);
 
   return (
     <Container className="space-y-[var(--space-section)] py-[var(--space-page-y)]">
       <HomeHero hero={hero} sideArticles={sideArticles} />
+      <FeaturedArticles articles={followArticles} title="À suivre" />
       <FeaturedArticles articles={featured} />
-      <AdSlot slot="homepage" />
+      <AdSlot slot="homepage_middle" />
       <div className="grid gap-10 lg:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)_minmax(0,0.9fr)]">
         <LatestNews articles={latest.slice(0, 4)} />
         <section>
-          <h2 className="mb-4 text-2xl font-semibold text-neutral-950">International</h2>
+          <h2 className="mb-4 text-2xl font-semibold text-neutral-950">Rubriques</h2>
           <div className="grid gap-4">
             {featured
               .filter((article) => article.category === "international")
@@ -41,14 +51,14 @@ export default function HomePage() {
               ))}
           </div>
         </section>
-        <FeaturedVideos videos={videos} />
+        <TrendingTopics articles={trending} />
       </div>
       <div className="grid gap-10 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,0.85fr)]">
-        <LatestNews articles={latest} />
+        <FeaturedVideos videos={videos} />
         <LiveFeed articles={live} />
       </div>
       <DossierSection dossiers={dossiers} />
-      <AdSlot slot="footer" />
+      <AdSlot slot="homepage_top" />
     </Container>
   );
 }

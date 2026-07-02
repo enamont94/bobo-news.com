@@ -9,20 +9,42 @@ export type CategorySlug =
 
 export type ArticleStatus = "draft" | "scheduled" | "published" | "archived";
 
+export type EditorialBadge =
+  | "Nouveau"
+  | "Mis à jour"
+  | "En direct"
+  | "Analyse"
+  | "Flash"
+  | "Exclusif"
+  | "Vidéo";
+
+export type ArticleContent = {
+  context: string[];
+  facts: string[];
+  takeaway: string[];
+};
+
 export type Article = {
   id: string;
   title: string;
   slug: string;
   excerpt: string;
-  content: string[];
+  chapo: string;
+  content: ArticleContent;
   category: CategorySlug;
   status: ArticleStatus;
-  score: number;
-  sourceName: string;
+  score?: number;
+  sourceName?: string;
   sourceUrl?: string;
+  sourceDisplay?: "hidden" | "discreet";
+  imageUrl?: string;
   imageAlt: string;
   publishedAt: string;
+  updatedAt?: string;
   readingTime: number;
+  badge?: EditorialBadge;
+  tags?: string[];
+  relatedArticles?: string[];
   isVideo?: boolean;
 };
 
@@ -48,9 +70,31 @@ export type Video = {
 };
 
 export type AdSlotName =
-  | "homepage"
-  | "category"
+  | "homepage_top"
+  | "homepage_middle"
+  | "homepage_sidebar"
+  | "category_sidebar"
   | "article_top"
   | "article_middle"
-  | "sidebar"
-  | "footer";
+  | "article_bottom";
+
+export type AdSlotFormat = "banner" | "rectangle" | "sidebar" | "inline";
+
+export type AdSlotConfig = {
+  slot: AdSlotName;
+  format: AdSlotFormat;
+  label: string;
+  active: boolean;
+  imageUrl?: string;
+  linkUrl?: string;
+};
+
+export type RawRssItem = {
+  sourceTitle: string;
+  link: string;
+  sourceName: string;
+  publishedAt: string;
+  description: string;
+  imageUrl?: string;
+  estimatedCategory?: CategorySlug;
+};

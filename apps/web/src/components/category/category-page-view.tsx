@@ -27,7 +27,7 @@ export function CategoryPageView({ category, articles }: CategoryPageViewProps) 
           <h1 className="text-3xl font-bold text-neutral-950 md:text-4xl">{category.label}</h1>
           <p className="mt-3 max-w-2xl text-base font-medium leading-7 text-neutral-700">{category.description}</p>
         </div>
-        <AdSlot slot="category" className="min-h-20" />
+        <AdSlot slot="category_sidebar" className="min-h-20" />
       </section>
 
       {hero ? (
@@ -42,7 +42,7 @@ export function CategoryPageView({ category, articles }: CategoryPageViewProps) 
       ) : null}
 
       <section>
-        <SectionHeader title="À la une" />
+        <SectionHeader title="La sélection essentielle" />
         <div className="grid gap-4 [grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr))]">
           {(featured.length > 0 ? featured : getFeaturedArticles(5)).map((article) => (
             <ArticleCard key={article.id} article={article} compact />
@@ -50,7 +50,7 @@ export function CategoryPageView({ category, articles }: CategoryPageViewProps) 
         </div>
       </section>
 
-      <AdSlot slot="category" />
+      <AdSlot slot="category_sidebar" />
 
       <div className="grid gap-10 lg:grid-cols-[minmax(0,1.2fr)_minmax(0,0.8fr)]">
         <LatestNews articles={getLatestArticles(5)} />
