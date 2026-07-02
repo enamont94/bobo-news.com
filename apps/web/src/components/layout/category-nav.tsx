@@ -11,7 +11,7 @@ export function CategoryNav() {
 
   return (
     <nav id="category-navigation" aria-label="Navigation des rubriques" className="border-y border-neutral-200 bg-white">
-      <div className="mx-auto flex max-w-7xl snap-x items-center gap-1 overflow-x-auto px-[var(--container-pad)] [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+      <div className="mx-auto flex max-w-7xl snap-x items-center justify-start gap-1 overflow-x-auto px-[var(--container-pad)] sm:justify-center [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
         {categories.map((category) => {
           const href = routes.category(category.slug);
           const active = pathname === href;
