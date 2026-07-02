@@ -45,6 +45,8 @@ export type Article = {
   badge?: EditorialBadge;
   tags?: string[];
   relatedArticles?: string[];
+  seoTitle?: string;
+  seoDescription?: string;
   isVideo?: boolean;
 };
 
