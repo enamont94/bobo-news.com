@@ -1,6 +1,6 @@
 import Image from "next/image";
 import Link from "next/link";
-import { Cloud, Heart, UserRound } from "lucide-react";
+import { Cloud, Heart } from "lucide-react";
 import { CategoryNav } from "./category-nav";
 import { MobileCategoryMenu } from "./mobile-category-menu";
 import { SearchBox } from "./search-box";
@@ -28,15 +28,8 @@ export function SiteHeader() {
               <span>21°C</span>
             </div>
             <div className="hidden items-center gap-2 text-sm font-medium text-neutral-900 lg:flex">
-              <UserRound aria-hidden="true" className="h-5 w-5" />
-              <span>Se connecter</span>
-            </div>
-            <div className="hidden items-center gap-2 text-sm font-medium text-neutral-900 lg:flex">
               <Heart aria-hidden="true" className="h-5 w-5" />
               <span>Nous aider</span>
-            </div>
-            <div className="hidden lg:block">
-              <SearchBox />
             </div>
             <MobileCategoryMenu />
           </div>
