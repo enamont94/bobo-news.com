@@ -6,8 +6,8 @@ import { LatestNews } from "@/components/home/latest-news";
 import { LiveFeed } from "@/components/home/live-feed";
 import { SectionHeader } from "@/components/ui/section-header";
 import { dossiers } from "@/data/mock-dossiers";
-import { getFeaturedArticles, getLatestArticles, getLiveFeed } from "@/lib/product-rules";
 import type { Article, Category } from "@/lib/types";
+import { getFeaturedArticles, getLatestArticles, getTimelineItems } from "@/services/articles.service";
 
 type CategoryPageViewProps = {
   category: Category;
@@ -54,7 +54,7 @@ export function CategoryPageView({ category, articles }: CategoryPageViewProps) 
 
       <div className="grid gap-10 lg:grid-cols-[minmax(0,1.2fr)_minmax(0,0.8fr)]">
         <LatestNews articles={getLatestArticles(5)} />
-        <LiveFeed articles={getLiveFeed(5)} />
+        <LiveFeed articles={getTimelineItems(5)} />
       </div>
 
       <DossierSection dossiers={categoryDossiers.length > 0 ? categoryDossiers : dossiers} />

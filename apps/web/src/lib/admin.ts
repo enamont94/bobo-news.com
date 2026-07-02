@@ -1,4 +1,4 @@
-import { adminArticles } from "@/data/mock-admin";
+import { getAdminArticles, getArticleById, getPublishedArticles } from "@/services/articles.service";
 import type { Article, ArticleStatus, CategorySlug } from "@/lib/types";
 
 export const adminStatusLabels: Record<ArticleStatus, string> = {
@@ -19,12 +19,14 @@ export const categoryLabels: Record<CategorySlug, string> = {
 };
 
 export function getAdminArticleById(id: string) {
-  return adminArticles.find((article) => article.id === id);
+  return getArticleById(id);
 }
 
 export function getAdminStats() {
+  const adminArticles = getAdminArticles();
+
   return {
-    published: adminArticles.filter((article) => article.status === "published").length,
+    published: getPublishedArticles().length,
     drafts: adminArticles.filter((article) => article.status === "draft").length,
     scheduled: adminArticles.filter((article) => article.status === "scheduled").length,
     total: adminArticles.length,
@@ -32,12 +34,14 @@ export function getAdminStats() {
 }
 
 export function getLatestAdminArticles(limit = 5) {
-  return [...adminArticles]
-    .sort((a, b) => new Date(b.publishedAt).getTime() - new Date(a.publishedAt).getTime())
+  return [...getAdminArticles()]
+    .sort((a, b) => new Date(b.publishedAt ?? 0).getTime() - new Date(a.publishedAt ?? 0).getTime())
     .slice(0, limit);
 }
 
 export function getTopScoredAdminArticles(limit = 5) {
+  const adminArticles = getAdminArticles();
+
   return [...adminArticles].sort((a, b) => (b.score ?? 0) - (a.score ?? 0)).slice(0, limit);
 }
 
@@ -62,12 +66,16 @@ export function articleContentToTextarea(article?: Article) {
 
   return [
     "Contexte",
-    ...article.content.context,
+    ...(article.sections?.context ? [article.sections.context] : []),
     "",
     "Les faits",
-    ...article.content.facts,
+    ...(article.sections?.facts ?? []),
     "",
+    ...(article.sections?.perspective ? ["Perspective", article.sections.perspective, ""] : []),
     "Ce qu'il faut retenir",
-    ...article.content.takeaway,
+    ...(article.sections?.takeaway ?? []),
+    "",
+    "Contenu",
+    article.content,
   ].join("\n");
 }

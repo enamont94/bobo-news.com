@@ -2,7 +2,7 @@ import Link from "next/link";
 import { Search } from "lucide-react";
 import { ArticleCard } from "@/components/article/article-card";
 import { Container } from "@/components/ui/container";
-import { getLatestArticles } from "@/lib/product-rules";
+import { getLatestArticles } from "@/services/articles.service";
 
 export default async function SearchPage({
   searchParams,

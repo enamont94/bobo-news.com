@@ -14,15 +14,15 @@ import {
   getFeaturedArticles,
   getHomeHeroArticle,
   getLatestArticles,
-  getLiveFeed,
+  getTimelineItems,
   getTrendingArticles,
-} from "@/lib/product-rules";
+} from "@/services/articles.service";
 
 export default function HomePage() {
   const hero = getHomeHeroArticle();
   const featured = getFeaturedArticles(6);
   const latest = getLatestArticles(6);
-  const live = getLiveFeed(6);
+  const live = getTimelineItems(6);
   const trending = getTrendingArticles(3);
 
   if (!hero) {

@@ -2,8 +2,8 @@ import { notFound } from "next/navigation";
 import { CategoryPageView } from "@/components/category/category-page-view";
 import { Container } from "@/components/ui/container";
 import { categories, getCategory } from "@/data/mock-categories";
-import { getArticlesByCategory } from "@/lib/product-rules";
 import type { CategorySlug } from "@/lib/types";
+import { getArticlesByCategory } from "@/services/articles.service";
 
 export function generateStaticParams() {
   return categories.map((category) => ({ slug: category.slug }));

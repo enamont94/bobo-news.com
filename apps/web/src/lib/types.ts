@@ -7,7 +7,7 @@ export type CategorySlug =
   | "science"
   | "culture";
 
-export type ArticleStatus = "draft" | "scheduled" | "published" | "archived";
+export type ArticleStatus = "draft" | "published" | "scheduled" | "archived";
 
 export type EditorialBadge =
   | "Nouveau"
@@ -15,13 +15,13 @@ export type EditorialBadge =
   | "En direct"
   | "Analyse"
   | "Flash"
-  | "Exclusif"
   | "Vidéo";
 
-export type ArticleContent = {
-  context: string[];
-  facts: string[];
-  takeaway: string[];
+export type ArticleSections = {
+  context?: string;
+  facts?: string[];
+  perspective?: string;
+  takeaway?: string[];
 };
 
 export type Article = {
@@ -29,24 +29,25 @@ export type Article = {
   title: string;
   slug: string;
   excerpt: string;
-  chapo: string;
-  content: ArticleContent;
+  chapo?: string;
+  content: string;
+  sections?: ArticleSections;
   category: CategorySlug;
-  status: ArticleStatus;
-  score?: number;
+  imageUrl?: string;
+  imageAlt?: string;
   sourceName?: string;
   sourceUrl?: string;
   sourceDisplay?: "hidden" | "discreet";
-  imageUrl?: string;
-  imageAlt: string;
-  publishedAt: string;
+  publishedAt?: string;
   updatedAt?: string;
   readingTime: number;
+  score?: number;
+  status: ArticleStatus;
   badge?: EditorialBadge;
   tags?: string[];
-  relatedArticles?: string[];
   seoTitle?: string;
   seoDescription?: string;
+  relatedArticles?: string[];
   isVideo?: boolean;
 };
 

@@ -1,5 +1,4 @@
 import { adSlots } from "@/data/mock-ads";
-import { articles } from "@/data/mock-articles";
 import type { AdSlotConfig } from "@/lib/types";
 
 export type AdminMedia = {
@@ -21,18 +20,6 @@ export type AdminSettings = {
   rssEnabled: boolean;
   scoringEnabled: boolean;
 };
-
-export const adminArticles = articles.map((article, index) => ({
-  ...article,
-  seoTitle: article.seoTitle ?? `${article.title} - Bobo News`,
-  seoDescription: article.seoDescription ?? article.excerpt,
-  status:
-    index === 10
-      ? "draft"
-      : index === 11
-        ? "scheduled"
-        : article.status,
-}));
 
 export const adminMedia: AdminMedia[] = [
   {

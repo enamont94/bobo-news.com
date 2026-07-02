@@ -2,7 +2,7 @@ import Link from "next/link";
 import { AdminHeader } from "@/components/admin/admin-header";
 import { ArticleFilters } from "@/components/admin/article-filters";
 import { ArticlesTable } from "@/components/admin/articles-table";
-import { adminArticles } from "@/data/mock-admin";
+import { getAdminArticles } from "@/services/articles.service";
 
 export default function AdminArticlesPage() {
   return (
@@ -18,7 +18,7 @@ export default function AdminArticlesPage() {
       />
       <div className="space-y-5">
         <ArticleFilters />
-        <ArticlesTable articles={adminArticles} />
+        <ArticlesTable articles={getAdminArticles()} />
       </div>
     </>
   );
