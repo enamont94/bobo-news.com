@@ -1,0 +1,16 @@
+{
+  "name": "bobo-news.com",
+  "private": true,
+  "workspaces": [
+    "apps/web"
+  ],
+  "scripts": {
+    "dev": "npm --prefix apps/web run dev",
+    "build": "npm --prefix apps/web run build",
+    "lint": "npm --prefix apps/web run lint",
+    "vercel-build": "npm --prefix apps/web run build"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}
