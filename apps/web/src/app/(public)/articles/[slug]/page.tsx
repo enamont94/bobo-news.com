@@ -82,7 +82,16 @@ export default async function ArticlePage({ params }: { params: Promise<{ slug: 
           <AdSlot slot="article_bottom" className="mt-10" />
         </article>
       </Container>
-      <ArticleAssistantPlaceholder />
+      <ArticleAssistantPlaceholder
+        article={{
+          title: article.title,
+          slug: article.slug,
+          excerpt: article.excerpt,
+          content: article.content,
+          category: article.category,
+          sources: article.sources,
+        }}
+      />
     </>
   );
 }

@@ -1,5 +1,17 @@
-import { FloatingArticleAssistantButton } from "./floating-article-assistant-button";
+import { ArticleAssistant } from "./article-assistant";
+import type { ArticleSource, CategorySlug } from "@/lib/types";
 
-export function ArticleAssistantPlaceholder() {
-  return <FloatingArticleAssistantButton />;
+type ArticleAssistantPlaceholderProps = {
+  article: {
+    title: string;
+    slug: string;
+    excerpt: string;
+    content: string;
+    category: CategorySlug;
+    sources?: ArticleSource[];
+  };
+};
+
+export function ArticleAssistantPlaceholder({ article }: ArticleAssistantPlaceholderProps) {
+  return <ArticleAssistant article={article} />;
 }
