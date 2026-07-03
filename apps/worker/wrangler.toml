@@ -1,0 +1,18 @@
+name = "bobonews-automation"
+main = "src/index.ts"
+compatibility_date = "2026-07-03"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "bobonews-db"
+database_id = "REPLACE_WITH_D1_DATABASE_ID"
+
+[[queues.producers]]
+binding = "NEWS_QUEUE"
+queue = "bobonews-news-queue"
+
+[[queues.consumers]]
+queue = "bobonews-news-queue"
+
+[vars]
+OPENROUTER_MODEL = "REPLACE_IN_CLOUDFLARE"

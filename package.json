@@ -2,7 +2,8 @@
   "name": "bobo-news.com",
   "private": true,
   "workspaces": [
-    "apps/web"
+    "apps/web",
+    "apps/worker"
   ],
   "scripts": {
     "dev": "npm --prefix apps/web run dev",
