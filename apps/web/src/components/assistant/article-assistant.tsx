@@ -1,7 +1,7 @@
 "use client";
 
 import type { FormEvent } from "react";
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { MessageCircle, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import type { ArticleSource, CategorySlug } from "@/lib/types";
@@ -17,15 +17,36 @@ type ArticleAssistantProps = {
   };
 };
 
+type AssistantStatus = "idle" | "loading" | "success" | "error";
+
+type AssistantSource = {
+  name: string;
+  url?: string;
+};
+
+type ArticleQuestionResponse = {
+  ok: boolean;
+  answer?: string;
+  error?: string;
+  fallback?: boolean;
+  sources?: AssistantSource[];
+};
+
+const GENERIC_ERROR_MESSAGE = "Impossible de repondre pour le moment. Reessayez plus tard.";
+
 export function ArticleAssistant({ article }: ArticleAssistantProps) {
   const [isOpen, setIsOpen] = useState(false);
   const [question, setQuestion] = useState("");
+  const [status, setStatus] = useState<AssistantStatus>("idle");
   const [submittedQuestion, setSubmittedQuestion] = useState("");
+  const [answer, setAnswer] = useState("");
+  const [errorMessage, setErrorMessage] = useState("");
+  const [responseSources, setResponseSources] = useState<AssistantSource[]>([]);
   const buttonRef = useRef<HTMLButtonElement>(null);
-  const closeButtonRef = useRef<HTMLButtonElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const titleId = useId();
   const descriptionId = useId();
+  const answerId = useId();
 
   useEffect(() => {
     if (!isOpen) {
@@ -61,16 +82,61 @@ export function ArticleAssistant({ article }: ArticleAssistantProps) {
     }
   }, [isOpen]);
 
-  const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
+  const fallbackSources = useMemo(
+    () =>
+      (article.sources ?? [])
+        .map((source) => ({
+          name: source.sourceName ?? source.title ?? source.url ?? "Source",
+          url: source.url,
+        }))
+        .filter((source, index, list) => source.name && list.findIndex((item) => item.name === source.name && item.url === source.url) === index),
+    [article.sources],
+  );
+
+  const visibleSources = responseSources.length > 0 ? responseSources : fallbackSources;
+
+  const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
 
-    if (!question.trim()) {
+    const trimmedQuestion = question.trim();
+
+    if (!trimmedQuestion) {
       textareaRef.current?.focus();
       return;
     }
 
-    setSubmittedQuestion(question.trim());
-    setQuestion("");
+    setStatus("loading");
+    setSubmittedQuestion(trimmedQuestion);
+    setAnswer("");
+    setErrorMessage("");
+
+    try {
+      const response = await fetch("/api/article-question", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          slug: article.slug,
+          question: trimmedQuestion,
+        }),
+      });
+
+      const payload = (await safeJson(response)) as ArticleQuestionResponse | undefined;
+
+      if (!response.ok || !payload?.ok || !payload.answer) {
+        setStatus("error");
+        setErrorMessage(payload?.error ?? GENERIC_ERROR_MESSAGE);
+        return;
+      }
+
+      setStatus("success");
+      setAnswer(payload.answer);
+      setResponseSources(payload.sources ?? []);
+    } catch {
+      setStatus("error");
+      setErrorMessage(GENERIC_ERROR_MESSAGE);
+    }
   };
 
   return (
@@ -111,14 +177,13 @@ export function ArticleAssistant({ article }: ArticleAssistantProps) {
                   {article.title}
                 </h2>
                 <p id={descriptionId} className="mt-2 text-sm leading-6 text-neutral-600">
-                  Posez votre question sur cet article. La réponse automatique arrive bientôt.
+                  Posez votre question sur cet article pour obtenir une reponse courte basee uniquement sur son contenu.
                 </p>
               </div>
               <button
-                ref={closeButtonRef}
                 type="button"
                 className="touch-target inline-flex h-10 w-10 items-center justify-center border border-neutral-200 text-neutral-700"
-                aria-label="Fermer la fenêtre de question"
+                aria-label="Fermer la fenetre de question"
                 onClick={() => setIsOpen(false)}
               >
                 <X aria-hidden="true" className="h-5 w-5" />
@@ -146,45 +211,56 @@ export function ArticleAssistant({ article }: ArticleAssistantProps) {
                   value={question}
                   onChange={(event) => setQuestion(event.target.value)}
                   rows={5}
-                  className="w-full resize-none border border-neutral-200 px-3 py-3 text-sm leading-6 text-neutral-950 outline-none transition focus:border-neutral-950"
-                  placeholder="Exemple : quels sont les éléments clés à retenir ?"
+                  maxLength={500}
+                  disabled={status === "loading"}
+                  className="w-full resize-none border border-neutral-200 px-3 py-3 text-sm leading-6 text-neutral-950 outline-none transition focus:border-neutral-950 disabled:bg-neutral-50"
+                  placeholder="Exemple : quels sont les elements cles a retenir ?"
                 />
                 <div className="flex items-center justify-between gap-3">
-                  <p className="text-xs leading-5 text-neutral-500">Aucun envoi externe n’est effectué dans cette version.</p>
+                  <p className="text-xs leading-5 text-neutral-500">La reponse est generee cote serveur a partir de l&apos;article uniquement.</p>
                   <button
                     type="submit"
-                    className="touch-target border border-neutral-950 bg-neutral-950 px-4 py-2 text-sm font-semibold text-white"
+                    disabled={status === "loading"}
+                    aria-busy={status === "loading"}
+                    className="touch-target border border-neutral-950 bg-neutral-950 px-4 py-2 text-sm font-semibold text-white disabled:cursor-wait disabled:opacity-80"
                   >
-                    Envoyer
+                    {status === "loading" ? "Analyse en cours" : "Envoyer"}
                   </button>
                 </div>
               </form>
 
-              <section className="space-y-3 border border-neutral-200 p-4">
-                <h3 className="text-sm font-semibold text-neutral-950">Réponse</h3>
-                {submittedQuestion ? (
-                  <div className="space-y-3 text-sm leading-6 text-neutral-700">
-                    <p className="font-medium text-neutral-950">Question prise en compte :</p>
-                    <p className="border-l-2 border-neutral-300 pl-3 text-neutral-700">{submittedQuestion}</p>
-                    <p>
-                      La réponse automatique sur cet article arrive bientôt. Votre question a bien été prise en compte côté
-                      interface.
-                    </p>
-                  </div>
-                ) : (
+              <section aria-live="polite" id={answerId} className="space-y-3 border border-neutral-200 p-4">
+                <h3 className="text-sm font-semibold text-neutral-950">Reponse</h3>
+                {status === "idle" ? (
                   <p className="text-sm leading-6 text-neutral-700">
-                    Cette fonctionnalité sera bientôt disponible. En attendant, vous pouvez consulter les sources liées à
-                    l’article.
+                    Posez votre question pour obtenir une synthese courte, neutre et limitee aux faits presents dans cet article.
                   </p>
-                )}
+                ) : null}
+
+                {status === "loading" ? (
+                  <div className="space-y-3 text-sm leading-6 text-neutral-700">
+                    <p className="font-medium text-neutral-950">Question en cours d&apos;analyse :</p>
+                    <p className="border-l-2 border-neutral-300 pl-3">{submittedQuestion}</p>
+                  </div>
+                ) : null}
+
+                {status === "success" ? (
+                  <div className="space-y-3 text-sm leading-6 text-neutral-700">
+                    <p className="font-medium text-neutral-950">Question :</p>
+                    <p className="border-l-2 border-neutral-300 pl-3">{submittedQuestion}</p>
+                    <p>{answer}</p>
+                  </div>
+                ) : null}
+
+                {status === "error" ? <p className="text-sm leading-6 text-neutral-700">{errorMessage}</p> : null}
               </section>
 
-              {article.sources?.length ? (
+              {visibleSources.length > 0 ? (
                 <section className="space-y-3 border border-neutral-200 p-4">
-                  <h3 className="text-sm font-semibold text-neutral-950">Sources liées à l’article</h3>
+                  <h3 className="text-sm font-semibold text-neutral-950">Sources liees</h3>
                   <ul className="space-y-2 text-sm leading-6 text-neutral-700">
-                    {article.sources.map((source, index) => (
-                      <li key={`${source.url ?? source.title ?? "source"}-${index}`}>
+                    {visibleSources.map((source, index) => (
+                      <li key={`${source.url ?? source.name}-${index}`}>
                         {source.url ? (
                           <a
                             href={source.url}
@@ -192,10 +268,10 @@ export function ArticleAssistant({ article }: ArticleAssistantProps) {
                             rel="noreferrer"
                             className="underline decoration-neutral-300 underline-offset-4"
                           >
-                            {source.sourceName ?? source.title ?? source.url}
+                            {source.name}
                           </a>
                         ) : (
-                          <span>{source.sourceName ?? source.title ?? "Source"}</span>
+                          <span>{source.name}</span>
                         )}
                       </li>
                     ))}
@@ -208,4 +284,12 @@ export function ArticleAssistant({ article }: ArticleAssistantProps) {
       ) : null}
     </>
   );
+}
+
+async function safeJson(response: Response) {
+  try {
+    return (await response.json()) as unknown;
+  } catch {
+    return undefined;
+  }
 }
