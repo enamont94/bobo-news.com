@@ -5,7 +5,7 @@ compatibility_date = "2026-07-03"
 [[d1_databases]]
 binding = "DB"
 database_name = "bobonews-db"
-database_id = "REPLACE_WITH_D1_DATABASE_ID"
+database_id = "5c2ed537-da5d-4045-aaf9-41fcad9f44db"
 
 [[queues.producers]]
 binding = "NEWS_QUEUE"
