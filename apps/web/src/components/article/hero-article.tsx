@@ -13,7 +13,12 @@ type HeroArticleProps = {
 export function HeroArticle({ article }: HeroArticleProps) {
   return (
     <article className="@container grid gap-6 lg:grid-cols-[minmax(0,1.05fr)_minmax(0,0.95fr)] lg:items-center">
-      <ImagePlaceholder label={article.imageAlt} className="aspect-[4/3] min-h-0 @md:aspect-[16/10]" />
+      <ImagePlaceholder
+        label={article.imageAlt}
+        category={article.category}
+        src={article.imageUrl}
+        className="aspect-[4/3] min-h-0 @md:aspect-[16/10]"
+      />
       <div>
         <div className="flex flex-wrap items-center gap-2">
           <CategoryBadge category={article.category} />
