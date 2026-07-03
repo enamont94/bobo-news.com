@@ -20,7 +20,12 @@ export function ArticleCard({ article, compact = false, horizontal = false, clas
     return (
       <article className={cn("@container border-b border-neutral-200 py-4", className)}>
         <div className="grid grid-cols-[minmax(72px,88px)_minmax(0,1fr)] gap-3 @md:grid-cols-[112px_minmax(0,1fr)] @md:gap-4">
-          <ImagePlaceholder label={article.imageAlt} className="aspect-square min-h-0 @md:aspect-[4/3]" />
+          <ImagePlaceholder
+            label={article.imageAlt}
+            category={article.category}
+            src={article.imageUrl}
+            className="aspect-square min-h-0 @md:aspect-[4/3]"
+          />
           <div className="min-w-0">
             <div className="mb-2 flex flex-wrap items-center gap-2">
               <CategoryBadge category={article.category} />
@@ -42,7 +47,12 @@ export function ArticleCard({ article, compact = false, horizontal = false, clas
 
   return (
     <article className={cn("@container border border-neutral-200 bg-white", className)}>
-      <ImagePlaceholder label={article.imageAlt} className="aspect-[4/3] min-h-0 border-x-0 border-t-0" />
+      <ImagePlaceholder
+        label={article.imageAlt}
+        category={article.category}
+        src={article.imageUrl}
+        className="aspect-[4/3] min-h-0 border-x-0 border-t-0"
+      />
       <div className="p-4 @lg:p-5">
         <div className="flex flex-wrap items-center gap-2">
           <CategoryBadge category={article.category} />
