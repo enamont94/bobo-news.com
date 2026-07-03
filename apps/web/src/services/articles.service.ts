@@ -73,6 +73,12 @@ export async function getArticleBySlug(slug: string) {
     return apiArticle ?? undefined;
   }
 
+  const apiArticles = await fetchApiArticles();
+
+  if (apiArticles && !apiArticles.some((article) => article.slug === slug)) {
+    return undefined;
+  }
+
   return getPublishedMockArticles().find((article) => article.slug === slug);
 }
 
