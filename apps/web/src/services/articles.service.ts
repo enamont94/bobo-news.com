@@ -38,6 +38,13 @@ type ApiArticle = {
   sources?: ApiArticleSource[];
 };
 
+type ApiArticleResponse = ApiArticle | {
+  ok?: boolean;
+  article?: ApiArticle;
+  data?: ApiArticle;
+  value?: ApiArticle;
+};
+
 type ApiArticleSource = {
   title?: string;
   url?: string;
@@ -55,6 +62,11 @@ export async function getPublishedArticles() {
 }
 
 export async function getArticleBySlug(slug: string) {
+  if (!slug) {
+    warnDev("Article detail requested without a slug.");
+    return undefined;
+  }
+
   const apiArticle = await fetchApiArticleBySlug(slug);
 
   if (apiArticle) {
@@ -200,8 +212,21 @@ async function fetchApiArticles(category?: CategorySlug) {
 }
 
 async function fetchApiArticleBySlug(slug: string) {
-  const payload = await fetchJson<ApiArticle>(`/articles/${encodeURIComponent(slug)}`);
-  return payload ? mapApiArticle(payload) : undefined;
+  const payload = await fetchJson<ApiArticleResponse>(`/articles/${encodeURIComponent(slug)}`);
+  const item = unwrapApiArticle(payload);
+
+  if (!item) {
+    warnDev("Article API returned no usable article payload.", { slug, payload });
+    return undefined;
+  }
+
+  const article = mapApiArticle(item);
+
+  if (!article.content) {
+    warnDev("Article API returned an article without content.", { slug, title: article.title });
+  }
+
+  return article;
 }
 
 async function fetchJson<T>(path: string): Promise<T | undefined> {
@@ -223,6 +248,23 @@ async function fetchJson<T>(path: string): Promise<T | undefined> {
 
 function getApiBaseUrl() {
   return (process.env.NEXT_PUBLIC_BOBONEWS_API_URL ?? process.env.VITE_BOBONEWS_API_URL ?? DEFAULT_API_URL).replace(/\/$/, "");
+}
+
+function unwrapApiArticle(payload?: ApiArticleResponse) {
+  if (!payload) {
+    return undefined;
+  }
+
+  if ("article" in payload || "data" in payload || "value" in payload) {
+    return payload.article ?? payload.data ?? payload.value;
+  }
+
+  return isApiArticle(payload) ? payload : undefined;
+}
+
+function isApiArticle(payload: ApiArticleResponse): payload is ApiArticle {
+  const candidate = payload as ApiArticle;
+  return Boolean(candidate.title || candidate.slug || candidate.content || candidate.excerpt);
 }
 
 function mapApiArticle(item: ApiArticle): Article {
@@ -291,6 +333,12 @@ function normalizeApiDate(value?: string) {
   }
 
   return value.includes("T") ? value : value.replace(" ", "T");
+}
+
+function warnDev(message: string, context?: unknown) {
+  if (process.env.NODE_ENV !== "production") {
+    console.warn(`[Bobo News articles] ${message}`, context ?? "");
+  }
 }
 
 function getPublishedMockArticles() {

@@ -358,7 +358,7 @@ async function listPublishedArticles({ env, url }: RouteContext) {
 
 async function getPublishedArticleBySlug({ env, params }: RouteContext) {
   const article = await env.DB.prepare(`
-    SELECT id, title, slug, excerpt, content, tags, category, quality_score, created_at, updated_at, published_at
+    SELECT id, title, slug, excerpt, content, tags, category, quality_score, created_at, published_at
     FROM article_drafts
     WHERE status = 'published' AND slug = ?
   `).bind(params.slug).first();

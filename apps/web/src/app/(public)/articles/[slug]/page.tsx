@@ -13,6 +13,9 @@ import { Container } from "@/components/ui/container";
 import { getArticleDisplayIntro } from "@/lib/article-utils";
 import { getAllArticles, getArticleBySlug, getRelatedArticles } from "@/services/articles.service";
 
+export const revalidate = 60;
+export const dynamicParams = true;
+
 export async function generateStaticParams() {
   return (await getAllArticles()).map((article) => ({ slug: article.slug }));
 }
