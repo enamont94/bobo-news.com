@@ -1,6 +1,7 @@
 type Env = {
   DB: D1Database;
   NEWS_QUEUE: Queue;
+  ADMIN_SECRET?: string;
   OPENROUTER_API_KEY?: string;
   OPENROUTER_MODEL?: string;
 };
@@ -22,6 +23,16 @@ type Route = {
 };
 
 const allowedCategories = ["France", "International", "Tech", "Sport", "Politique", "Science", "Culture"] as const;
+const protectedPaths = new Set([
+  "/ingest",
+  "/cluster",
+  "/draft",
+  "/publish",
+  "/queue-ingest",
+  "/queue-cluster",
+  "/queue-draft",
+  "/sources/seed",
+]);
 
 const routes: Route[] = [
   route("GET", "/health", health),
@@ -61,6 +72,11 @@ export default {
     }
 
     const url = new URL(request.url);
+
+    if (isProtectedPath(url.pathname) && !isAuthorized(request, env)) {
+      return json({ error: "Unauthorized" }, 401);
+    }
+
     const matched = matchRoute(request.method, url.pathname);
 
     if (!matched) {
@@ -82,6 +98,15 @@ export default {
     }
   },
 };
+
+function isProtectedPath(pathname: string) {
+  return protectedPaths.has(pathname.replace(/\/$/, ""));
+}
+
+function isAuthorized(request: Request, env: Env) {
+  const token = request.headers.get("authorization")?.replace(/^Bearer\s+/i, "").trim();
+  return Boolean(env.ADMIN_SECRET && token && token === env.ADMIN_SECRET);
+}
 
 function health() {
   return json({ ok: true, service: "bobonews-automation" });

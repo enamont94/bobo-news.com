@@ -1,27 +1,28 @@
 # Bobo News Worker
 
-Worker Cloudflare versionné pour l'API et les automatisations Bobo News.
+Worker Cloudflare versionne pour l'API et les automatisations Bobo News.
 
 ## Worker
 
 - Nom Cloudflare : `bobonews-automation`
 - URL actuelle : `https://bobonews-automation.nessimrami123.workers.dev`
-- Entrée : `src/index.ts`
+- Entree : `src/index.ts`
 
 ## Bindings requis
 
-Définis dans `wrangler.toml` :
+Definis dans `wrangler.toml` :
 
 - `DB` : base Cloudflare D1
 - `NEWS_QUEUE` : producer Queue vers `bobonews-news-queue`
 - consumer Queue : `bobonews-news-queue`
 
-Secrets/variables à configurer dans Cloudflare, hors Git :
+Secrets/variables a configurer dans Cloudflare, hors Git :
 
+- `ADMIN_SECRET` : secret Cloudflare requis pour les routes internes
 - `OPENROUTER_API_KEY` : secret Cloudflare
 - `OPENROUTER_MODEL` : variable Cloudflare
 
-Remplacer aussi `database_id = "REPLACE_WITH_D1_DATABASE_ID"` dans `wrangler.toml` avant déploiement.
+Ne jamais commiter les valeurs de secrets dans le repo.
 
 ## Routes disponibles
 
@@ -54,13 +55,34 @@ Remplacer aussi `database_id = "REPLACE_WITH_D1_DATABASE_ID"` dans `wrangler.tom
 - `GET /articles/:slug`
 - `GET /publish/status`
 
+## Protection des routes internes
+
+Les routes internes suivantes exigent le header `Authorization: Bearer <ADMIN_SECRET>` :
+
+- `POST /ingest`
+- `POST /cluster`
+- `POST /draft`
+- `POST /publish`
+- `POST /queue-ingest`
+- `POST /queue-cluster`
+- `POST /queue-draft`
+- `POST /sources/seed`
+
+Sans token valide, elles retournent `401 Unauthorized`.
+
+Les routes publiques suivantes restent accessibles sans token :
+
+- `GET /health`
+- `GET /articles`
+- `GET /articles/:slug`
+
 ## Route articles
 
 `GET /articles` retourne uniquement les articles avec `status = 'published'`.
 
-`GET /articles?category=Science` filtre côté D1 si la catégorie est autorisée.
+`GET /articles?category=Science` filtre cote D1 si la categorie est autorisee.
 
-Catégories autorisées :
+Categories autorisees :
 
 - France
 - International
@@ -88,34 +110,37 @@ npm --prefix apps/worker run typecheck
 npm --prefix apps/worker run deploy
 ```
 
-## Déploiement
+## Deploiement
 
-Ne pas déployer avant authentification :
+Authentification :
 
 ```bash
 npx wrangler login
 ```
 
-Puis :
+Deploiement :
 
 ```bash
 npm --prefix apps/worker run deploy
 ```
 
-## Tests manuels après déploiement
+## Tests manuels apres deploiement
 
 ```bash
+curl https://bobonews-automation.nessimrami123.workers.dev/health
 curl https://bobonews-automation.nessimrami123.workers.dev/articles
 curl "https://bobonews-automation.nessimrami123.workers.dev/articles?category=Science"
 curl "https://bobonews-automation.nessimrami123.workers.dev/articles?category=France"
 curl "https://bobonews-automation.nessimrami123.workers.dev/articles?category=Sport"
 curl "https://bobonews-automation.nessimrami123.workers.dev/articles?category=Tech"
+curl -i https://bobonews-automation.nessimrami123.workers.dev/ingest
 ```
 
-Résultat attendu actuellement :
+Resultat attendu actuellement :
 
 - `/articles` : 4 articles
 - `/articles?category=Science` : 2 articles
 - `/articles?category=France` : 1 article
 - `/articles?category=Sport` : 1 article
 - `/articles?category=Tech` : tableau vide
+- `/ingest` sans token : `401 Unauthorized`
