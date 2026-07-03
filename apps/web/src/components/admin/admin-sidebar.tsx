@@ -6,11 +6,13 @@ import {
   GalleryHorizontalEnd,
   LayoutDashboard,
   Megaphone,
+  Newspaper,
   Settings,
 } from "lucide-react";
 
 const navItems = [
   { href: "/admin", label: "Dashboard", icon: LayoutDashboard },
+  { href: "/admin/editorial", label: "Editorial", icon: Newspaper },
   { href: "/admin/articles", label: "Articles", icon: Files },
   { href: "/admin/articles/new", label: "Nouvel article", icon: FilePlus2 },
   { href: "/admin/media", label: "Médias", icon: GalleryHorizontalEnd },
