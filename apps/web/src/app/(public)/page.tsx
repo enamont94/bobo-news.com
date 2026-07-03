@@ -8,9 +8,10 @@ import { HomeHero } from "@/components/home/home-hero";
 import { LatestNews } from "@/components/home/latest-news";
 import { LiveFeed } from "@/components/home/live-feed";
 import { TrendingTopics } from "@/components/home/trending-topics";
-import { dossiers } from "@/data/mock-dossiers";
+import { getCategoryDossiers } from "@/data/mock-dossiers";
 import { videos } from "@/data/mock-videos";
 import {
+  getArticlesByCategory,
   getFeaturedArticles,
   getHomeHeroArticle,
   getLatestArticles,
@@ -33,6 +34,9 @@ export default async function HomePage() {
 
   const sideArticles = featured.filter((article) => article.id !== hero.id).slice(0, 3);
   const followArticles = latest.filter((article) => article.id !== hero.id).slice(0, 4);
+  const rubricArticles = (await getArticlesByCategory(hero.category)).filter((article) => article.id !== hero.id).slice(0, 3);
+  const rubriques = getCategoryDossiers(hero.category);
+  const rubricHighlights = rubricArticles.length > 0 ? rubricArticles : featured.filter((article) => article.id !== hero.id).slice(0, 3);
 
   return (
     <Container className="space-y-[var(--space-section)] py-[var(--space-page-y)]">
@@ -45,8 +49,7 @@ export default async function HomePage() {
         <section>
           <h2 className="mb-4 text-2xl font-semibold text-neutral-950">Rubriques</h2>
           <div className="grid gap-4">
-            {featured
-              .filter((article) => article.category === "international")
+            {rubricHighlights
               .slice(0, 3)
               .map((article) => (
                 <ArticleCard key={article.id} article={article} />
@@ -59,7 +62,7 @@ export default async function HomePage() {
         <FeaturedVideos videos={videos} />
         <LiveFeed articles={live} />
       </div>
-      <DossierSection dossiers={dossiers} />
+      <DossierSection dossiers={rubriques} />
       <AdSlot slot="homepage_top" />
     </Container>
   );

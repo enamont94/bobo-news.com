@@ -5,7 +5,7 @@ import { DossierSection } from "@/components/home/dossier-section";
 import { LatestNews } from "@/components/home/latest-news";
 import { LiveFeed } from "@/components/home/live-feed";
 import { SectionHeader } from "@/components/ui/section-header";
-import { dossiers } from "@/data/mock-dossiers";
+import { dossiers, getCategoryDossiers } from "@/data/mock-dossiers";
 import type { Article, Category } from "@/lib/types";
 import { getFeaturedArticles, getLatestArticles, getTimelineItems } from "@/services/articles.service";
 
@@ -18,7 +18,7 @@ export async function CategoryPageView({ category, articles }: CategoryPageViewP
   const [hero, ...rest] = articles;
   const sidebar = rest.slice(0, 4);
   const featured = rest.slice(0, 5);
-  const categoryDossiers = dossiers.filter((dossier) => dossier.category === category.slug).slice(0, 4);
+  const rubriques = getCategoryDossiers(category.slug);
   const [fallbackFeatured, latestArticles, timelineItems] = await Promise.all([
     getFeaturedArticles(5),
     getLatestArticles(5),
@@ -69,7 +69,7 @@ export async function CategoryPageView({ category, articles }: CategoryPageViewP
         <LiveFeed articles={timelineItems} />
       </div>
 
-      <DossierSection dossiers={categoryDossiers.length > 0 ? categoryDossiers : dossiers} />
+      <DossierSection dossiers={rubriques.length > 0 ? rubriques : dossiers} />
     </div>
   );
 }

@@ -68,7 +68,12 @@ export default async function ArticlePage({ params }: { params: Promise<{ slug: 
             </div>
           </div>
           <AdSlot slot="article_top" className="my-8" />
-          <ImagePlaceholder label={article.imageAlt ?? article.title} className="aspect-[16/9] min-h-0" />
+          <ImagePlaceholder
+            label={article.imageAlt ?? article.title}
+            category={article.category}
+            src={article.imageUrl}
+            className="aspect-[16/9] min-h-0"
+          />
           <div className="mt-8">
             <ArticleBody article={article} />
           </div>

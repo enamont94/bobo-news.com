@@ -8,7 +8,7 @@ type DossierCardProps = {
 export function DossierCard({ dossier }: DossierCardProps) {
   return (
     <article className="border border-neutral-200 bg-white">
-      <ImagePlaceholder label={dossier.title} className="aspect-[16/9] min-h-0 border-x-0 border-t-0" />
+      <ImagePlaceholder label={dossier.title} category={dossier.category} className="aspect-[16/9] min-h-0 border-x-0 border-t-0" />
       <div className="p-4">
         <h3 className="text-base font-semibold text-neutral-950">{dossier.title}</h3>
         <p className="mt-2 text-sm leading-6 text-neutral-600">{dossier.description}</p>

@@ -1,7 +1,8 @@
 "use client";
 
+import { useEffect, useState } from "react";
+
 const formatter = new Intl.DateTimeFormat("fr-FR", {
-  weekday: "long",
   day: "numeric",
   month: "long",
   year: "numeric",
@@ -9,5 +10,16 @@ const formatter = new Intl.DateTimeFormat("fr-FR", {
 });
 
 export function TopbarDate() {
-  return <span>Paris, {formatter.format(new Date())}</span>;
+  const [dateLabel, setDateLabel] = useState(() => formatter.format(new Date()));
+
+  useEffect(() => {
+    const updateDate = () => setDateLabel(formatter.format(new Date()));
+
+    updateDate();
+    const intervalId = window.setInterval(updateDate, 60_000);
+
+    return () => window.clearInterval(intervalId);
+  }, []);
+
+  return <span suppressHydrationWarning>Paris, {dateLabel}</span>;
 }

@@ -28,6 +28,8 @@ type ApiArticle = {
   slug?: string;
   excerpt?: string;
   content?: string;
+  image_url?: string;
+  imageUrl?: string;
   tags?: string | string[];
   category?: string;
   quality_score?: number;
@@ -312,6 +314,7 @@ function mapApiArticle(item: ApiArticle): Article {
     excerpt: item.excerpt?.trim() || content.split(/\n{2,}/)[0] || "",
     content,
     category: mapApiCategory(item.category),
+    imageUrl: item.image_url ?? item.imageUrl,
     imageAlt: title,
     sourceName: firstSource?.sourceName,
     sourceUrl: firstSource?.url,
