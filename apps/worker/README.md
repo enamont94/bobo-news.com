@@ -85,6 +85,25 @@ Les routes publiques suivantes restent accessibles sans token :
 - `GET /articles`
 - `GET /articles/:slug`
 
+## Automatisation cron
+
+Le Worker declare un Cron Trigger Cloudflare dans `wrangler.toml` :
+
+```toml
+[triggers]
+crons = ["0 */2 * * *"]
+```
+
+Toutes les 2 heures, le handler `scheduled` orchestre uniquement :
+
+- ingestion RSS via message Queue `ingest_rss`
+- clustering des items bruts via message Queue `cluster_raw_items`
+
+Le cron n'appelle pas les routes HTTP protegees et ne lance jamais :
+
+- generation LLM `/draft`
+- publication `/publish`
+
 ## Route articles
 
 `GET /articles` retourne uniquement les articles avec `status = 'published'`.

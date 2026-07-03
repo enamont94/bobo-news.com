@@ -97,6 +97,10 @@ export default {
       message.ack();
     }
   },
+
+  scheduled(event: ScheduledController, env: Env, ctx: ExecutionContext): void {
+    ctx.waitUntil(runScheduledAutomation(env, event.cron));
+  },
 };
 
 function isProtectedPath(pathname: string) {
@@ -110,6 +114,42 @@ function requireAdmin(request: Request, env: Env) {
 
 function health() {
   return json({ ok: true, service: "bobonews-automation" });
+}
+
+async function runScheduledAutomation(env: Env, cron: string) {
+  console.log("[scheduled] start", { cron });
+
+  try {
+    console.log("[scheduled] start ingestion");
+    await runIngest(env, "cron");
+    console.log("[scheduled] finish ingestion");
+
+    console.log("[scheduled] start clustering");
+    await runCluster(env, "cron");
+    console.log("[scheduled] finish clustering");
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "Unexpected scheduled automation error";
+    console.error("[scheduled] error", { message });
+    throw error;
+  }
+}
+
+async function runIngest(env: Env, source: "cron" | "http", payload?: Record<string, unknown>) {
+  await env.NEWS_QUEUE.send({
+    type: "ingest_rss",
+    source,
+    payload,
+    created_at: new Date().toISOString(),
+  });
+}
+
+async function runCluster(env: Env, source: "cron" | "http", payload?: Record<string, unknown>) {
+  await env.NEWS_QUEUE.send({
+    type: "cluster_raw_items",
+    source,
+    payload,
+    created_at: new Date().toISOString(),
+  });
 }
 
 async function dbTest({ env }: RouteContext) {
@@ -175,7 +215,7 @@ async function rawItemsSchema({ env }: RouteContext) {
 
 async function ingest({ request, env }: RouteContext) {
   const body = await readJson<Record<string, unknown>>(request);
-  await env.NEWS_QUEUE.send({ type: "ingest", payload: body, created_at: new Date().toISOString() });
+  await runIngest(env, "http", body);
   return json({ ok: true, queued: true, note: "RSS ingestion is queued; full ingestion logic lives in automation pipeline." });
 }
 
@@ -186,7 +226,7 @@ async function listRawItems({ env, url }: RouteContext) {
 }
 
 async function queueIngest({ env }: RouteContext) {
-  await env.NEWS_QUEUE.send({ type: "ingest", created_at: new Date().toISOString() });
+  await runIngest(env, "http");
   return json({ ok: true, queued: true });
 }
 
@@ -245,7 +285,7 @@ async function articleDraftsSchema({ env }: RouteContext) {
 
 async function cluster({ request, env }: RouteContext) {
   const body = await readJson<Record<string, unknown>>(request);
-  await env.NEWS_QUEUE.send({ type: "cluster", payload: body, created_at: new Date().toISOString() });
+  await runCluster(env, "http", body);
   return json({ ok: true, queued: true });
 }
 
@@ -279,7 +319,7 @@ async function clusterStatus({ env }: RouteContext) {
 }
 
 async function queueCluster({ env }: RouteContext) {
-  await env.NEWS_QUEUE.send({ type: "cluster", created_at: new Date().toISOString() });
+  await runCluster(env, "http");
   return json({ ok: true, queued: true });
 }
 
