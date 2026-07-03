@@ -73,8 +73,8 @@ export default {
 
     const url = new URL(request.url);
 
-    if (isProtectedPath(url.pathname) && !isAuthorized(request, env)) {
-      return json({ error: "Unauthorized" }, 401);
+    if (isProtectedPath(url.pathname) && !requireAdmin(request, env)) {
+      return json({ ok: false, error: "Unauthorized" }, 401);
     }
 
     const matched = matchRoute(request.method, url.pathname);
@@ -103,9 +103,9 @@ function isProtectedPath(pathname: string) {
   return protectedPaths.has(pathname.replace(/\/$/, ""));
 }
 
-function isAuthorized(request: Request, env: Env) {
-  const token = request.headers.get("authorization")?.replace(/^Bearer\s+/i, "").trim();
-  return Boolean(env.ADMIN_SECRET && token && token === env.ADMIN_SECRET);
+function requireAdmin(request: Request, env: Env) {
+  const auth = request.headers.get("Authorization");
+  return Boolean(env.ADMIN_SECRET && auth === `Bearer ${env.ADMIN_SECRET}`);
 }
 
 function health() {

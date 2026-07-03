@@ -18,9 +18,9 @@ Definis dans `wrangler.toml` :
 
 Secrets/variables a configurer dans Cloudflare, hors Git :
 
-- `ADMIN_SECRET` : secret Cloudflare requis pour les routes internes
-- `OPENROUTER_API_KEY` : secret Cloudflare
-- `OPENROUTER_MODEL` : variable Cloudflare
+- `ADMIN_SECRET` : secret Cloudflare requis pour les routes internes (`Authorization: Bearer <ADMIN_SECRET>`)
+- `OPENROUTER_API_KEY` : secret Cloudflare utilise par la generation LLM
+- `OPENROUTER_MODEL` : variable Cloudflare indiquant le modele LLM
 
 Ne jamais commiter les valeurs de secrets dans le repo.
 
@@ -68,7 +68,16 @@ Les routes internes suivantes exigent le header `Authorization: Bearer <ADMIN_SE
 - `POST /queue-draft`
 - `POST /sources/seed`
 
-Sans token valide, elles retournent `401 Unauthorized`.
+Sans token valide, elles retournent :
+
+```json
+{
+  "ok": false,
+  "error": "Unauthorized"
+}
+```
+
+avec le status HTTP `401`.
 
 Les routes publiques suivantes restent accessibles sans token :
 
