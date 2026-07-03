@@ -1,25 +1,30 @@
 const DEFAULT_API_URL = "https://bobonews-automation.nessimrami123.workers.dev";
 
-type WorkerArticle = {
+export type WorkerArticle = {
   id?: string | number;
   title?: string;
   slug?: string;
   category?: string;
   published_at?: string;
+  quality_score?: number;
 };
 
-type WorkerDraft = {
+export type WorkerDraft = {
   id?: string | number;
   cluster_id?: string | number;
   title?: string;
   slug?: string;
+  excerpt?: string;
+  content?: string;
   category?: string;
   status?: string;
   quality_score?: number;
   created_at?: string;
+  updated_at?: string;
+  published_at?: string;
 };
 
-type WorkerCluster = {
+export type WorkerCluster = {
   id?: string | number;
   title?: string;
   category?: string;
@@ -27,8 +32,14 @@ type WorkerCluster = {
   created_at?: string;
 };
 
-type WorkerStatus = Record<string, unknown> & {
+export type WorkerStatus = Record<string, unknown> & {
   ok?: boolean;
+};
+
+export type EditorialMutationResult = {
+  ok: boolean;
+  message: string;
+  changed?: number;
 };
 
 export type EditorialPipelineData = {
@@ -79,8 +90,64 @@ export async function getEditorialPipelineData(): Promise<EditorialPipelineData>
   };
 }
 
+export async function getEditorialDraftById(id: string | number) {
+  const errors: string[] = [];
+  const draft = await fetchAdminWorker<WorkerDraft>(`/drafts/${encodeURIComponent(String(id))}`, errors);
+
+  return {
+    draft,
+    errors,
+  };
+}
+
+export async function publishEditorialDraft(input: { id?: string | number; slug?: string }) {
+  if (!input.id && !input.slug) {
+    return {
+      ok: false,
+      message: "Identifiant de draft manquant.",
+    } satisfies EditorialMutationResult;
+  }
+
+  const payload = {
+    ...(input.id ? { id: Number(input.id) } : {}),
+    ...(input.slug ? { slug: input.slug } : {}),
+  };
+
+  return mutateAdminWorker<{ ok?: boolean; changed?: number }>("/publish", payload, {
+    successMessage: "Le draft a ete publie.",
+    emptyChangeMessage: "Aucun draft n'a ete publie.",
+  });
+}
+
+export async function regenerateEditorialDraft(input: { clusterId?: string | number }) {
+  if (!input.clusterId) {
+    return {
+      ok: false,
+      message: "Cluster manquant pour la regeneration.",
+    } satisfies EditorialMutationResult;
+  }
+
+  const clusterId = String(input.clusterId);
+  return mutateAdminWorker<{ ok?: boolean }>(`/draft?cluster_id=${encodeURIComponent(clusterId)}&force=1`, {
+    cluster_id: clusterId,
+    force: 1,
+  }, {
+    successMessage: "La regeneration du draft a ete demandee.",
+  });
+}
+
 function getApiBaseUrl() {
   return (process.env.NEXT_PUBLIC_BOBONEWS_API_URL ?? process.env.VITE_BOBONEWS_API_URL ?? DEFAULT_API_URL).replace(/\/$/, "");
+}
+
+function getAdminSecret() {
+  const token = process.env.ADMIN_SECRET;
+
+  if (!token) {
+    throw new Error("ADMIN_SECRET absent sur le serveur.");
+  }
+
+  return token;
 }
 
 async function fetchPublicWorker<T>(path: string, errors: string[]) {
@@ -119,6 +186,64 @@ async function fetchWorker<T>(path: string, errors: string[], headers?: HeadersI
   } catch (error) {
     const message = error instanceof Error ? error.message : "Erreur inconnue";
     errors.push(`${path}: ${message}`);
+    return undefined;
+  }
+}
+
+async function mutateAdminWorker<T extends { ok?: boolean; changed?: number }>(
+  path: string,
+  body: Record<string, unknown>,
+  messages: {
+    successMessage: string;
+    emptyChangeMessage?: string;
+  },
+): Promise<EditorialMutationResult> {
+  try {
+    const response = await fetch(`${getApiBaseUrl()}${path}`, {
+      method: "POST",
+      headers: {
+        accept: "application/json",
+        authorization: `Bearer ${getAdminSecret()}`,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify(body),
+      cache: "no-store",
+    });
+
+    const payload = await safeJson<T & { error?: string }>(response);
+
+    if (!response.ok || payload?.ok === false) {
+      return {
+        ok: false,
+        message: payload?.error ?? `Le worker a retourne ${response.status}.`,
+      };
+    }
+
+    if (typeof payload?.changed === "number" && payload.changed < 1) {
+      return {
+        ok: false,
+        message: messages.emptyChangeMessage ?? "Aucune modification n'a ete appliquee.",
+        changed: payload.changed,
+      };
+    }
+
+    return {
+      ok: true,
+      message: messages.successMessage,
+      changed: payload?.changed,
+    };
+  } catch (error) {
+    return {
+      ok: false,
+      message: error instanceof Error ? error.message : "Erreur inconnue.",
+    };
+  }
+}
+
+async function safeJson<T>(response: Response) {
+  try {
+    return (await response.json()) as T;
+  } catch {
     return undefined;
   }
 }

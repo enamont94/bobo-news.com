@@ -1,6 +1,8 @@
 import Link from "next/link";
 import { AdminHeader } from "@/components/admin/admin-header";
+import { EditorialActionButton } from "@/components/admin/editorial-action-button";
 import { StatCard } from "@/components/admin/stat-card";
+import type { WorkerArticle, WorkerCluster, WorkerDraft, WorkerStatus } from "@/services/editorial-admin.service";
 import { getEditorialPipelineData } from "@/services/editorial-admin.service";
 
 export const dynamic = "force-dynamic";
@@ -11,8 +13,8 @@ export default async function EditorialAdminPage() {
   return (
     <>
       <AdminHeader
-        title="Pilotage editorial"
-        description="Suivi interne des articles publies, des drafts et de l'etat du pipeline RSS sans generation ni publication automatique."
+        title="Cockpit editorial"
+        description="Voir les articles exposes, previsualiser les drafts, publier les contenus LLM validables et relancer un fallback de maniere unitaire via des appels serveur securises."
       />
 
       {data.errors.length ? (
@@ -28,21 +30,36 @@ export default async function EditorialAdminPage() {
 
       <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <StatCard label="Articles publies" value={data.articles.length} detail="Disponibles sur le site public" />
-        <StatCard label="Drafts" value={data.drafts.filter((draft) => draft.status === "draft").length} detail="En attente de decision editoriale" />
-        <StatCard label="Drafts LLM" value={data.publishableDrafts.length} detail="Score 70, non publies automatiquement" />
-        <StatCard label="Fallbacks" value={data.fallbackDrafts.length} detail="Score 45, a regenerer manuellement" />
-        <StatCard label="Clusters pending" value={data.pendingClusters.length} detail="Clusters ouverts ou en attente" />
-        <StatCard label="Ingestion" value={formatStatus(data.statuses.ingest)} detail={formatStatusDetail(data.statuses.ingest)} />
-        <StatCard label="Clustering" value={formatStatus(data.statuses.cluster)} detail={formatStatusDetail(data.statuses.cluster)} />
-        <StatCard label="Publication" value={formatStatus(data.statuses.publish)} detail={formatStatusDetail(data.statuses.publish)} />
+        <StatCard label="Drafts LLM publiables" value={data.publishableDrafts.length} detail="Score 70, publication manuelle" />
+        <StatCard label="Fallbacks a regenerer" value={data.fallbackDrafts.length} detail="Score 45, regeneration unitaire" />
+        <StatCard label="Clusters ouverts" value={data.pendingClusters.length} detail="Suivi de pipeline en attente" />
       </section>
 
-      <div className="mt-8 grid gap-6 xl:grid-cols-2">
-        <EditorialPanel title="Drafts LLM publiables" description="Drafts avec score 70. La publication reste manuelle.">
+      <div className="mt-8 grid gap-6 2xl:grid-cols-2">
+        <EditorialPanel
+          title="Articles publies"
+          description="Inventaire des articles actuellement retournes par l'API publique."
+        >
+          {data.articles.length ? <PublishedArticlesTable articles={data.articles} /> : <EmptyState message="Aucun article publie retourne par l'API." />}
+        </EditorialPanel>
+
+        <EditorialPanel
+          title="Etat du pipeline"
+          description="Sante des endpoints internes et clusters restant a traiter."
+        >
+          <PipelinePanel statuses={data.statuses} pendingClusters={data.pendingClusters} />
+        </EditorialPanel>
+      </div>
+
+      <div className="mt-6 grid gap-6 2xl:grid-cols-2">
+        <EditorialPanel
+          title="Drafts LLM publiables"
+          description="Drafts en statut draft avec un quality score de 70. Chaque publication reste volontaire et unitaire."
+        >
           {data.publishableDrafts.length ? (
             <div className="divide-y divide-neutral-200">
               {data.publishableDrafts.map((draft) => (
-                <DraftRow key={String(draft.id ?? draft.slug ?? draft.title)} draft={draft} />
+                <PublishableDraftRow key={String(draft.id ?? draft.slug ?? draft.title)} draft={draft} />
               ))}
             </div>
           ) : (
@@ -50,11 +67,14 @@ export default async function EditorialAdminPage() {
           )}
         </EditorialPanel>
 
-        <EditorialPanel title="Fallbacks a regenerer" description="Drafts fallback avec score 45, a reprendre avant toute publication.">
+        <EditorialPanel
+          title="Fallbacks a regenerer"
+          description="Drafts fallback avec quality score 45. La relance LLM passe uniquement par une route serveur Next.js securisee."
+        >
           {data.fallbackDrafts.length ? (
             <div className="divide-y divide-neutral-200">
               {data.fallbackDrafts.map((draft) => (
-                <FallbackRow key={String(draft.id ?? draft.slug ?? draft.title)} draft={draft} />
+                <FallbackDraftRow key={String(draft.id ?? draft.slug ?? draft.title)} draft={draft} />
               ))}
             </div>
           ) : (
@@ -62,43 +82,6 @@ export default async function EditorialAdminPage() {
           )}
         </EditorialPanel>
       </div>
-
-      <EditorialPanel title="Articles publies" description="Articles actuellement exposes par l'API publique." className="mt-8">
-        {data.articles.length ? (
-          <div className="overflow-x-auto">
-            <table className="min-w-full divide-y divide-neutral-200 text-left text-sm">
-              <thead>
-                <tr className="text-xs uppercase text-neutral-500">
-                  <th className="py-3 pr-4 font-semibold">Titre</th>
-                  <th className="px-4 py-3 font-semibold">Categorie</th>
-                  <th className="px-4 py-3 font-semibold">Publication</th>
-                  <th className="py-3 pl-4 font-semibold">Lien</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-neutral-200">
-                {data.articles.map((article) => (
-                  <tr key={String(article.id ?? article.slug ?? article.title)}>
-                    <td className="max-w-lg py-4 pr-4 font-semibold text-neutral-950">{article.title ?? "Sans titre"}</td>
-                    <td className="px-4 py-4 text-neutral-600">{article.category ?? "-"}</td>
-                    <td className="px-4 py-4 text-neutral-600">{formatDate(article.published_at)}</td>
-                    <td className="py-4 pl-4">
-                      {article.slug ? (
-                        <Link href={`/articles/${article.slug}`} className="font-semibold text-neutral-950 underline-offset-4 hover:underline">
-                          Voir
-                        </Link>
-                      ) : (
-                        <span className="text-neutral-500">Indisponible</span>
-                      )}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        ) : (
-          <EmptyState message="Aucun article publie retourne par l'API." />
-        )}
-      </EditorialPanel>
     </>
   );
 }
@@ -106,57 +89,200 @@ export default async function EditorialAdminPage() {
 function EditorialPanel({
   title,
   description,
-  className,
   children,
 }: {
   title: string;
   description: string;
-  className?: string;
   children: React.ReactNode;
 }) {
   return (
-    <section className={`border border-neutral-200 bg-white p-5 ${className ?? ""}`}>
+    <section className="border border-neutral-200 bg-white p-5">
       <div className="mb-4">
         <h2 className="text-xl font-semibold text-neutral-950">{title}</h2>
-        <p className="mt-1 text-sm text-neutral-600">{description}</p>
+        <p className="mt-1 text-sm leading-6 text-neutral-600">{description}</p>
       </div>
       {children}
     </section>
   );
 }
 
-function DraftRow({ draft }: { draft: { id?: string | number; title?: string; category?: string; status?: string; quality_score?: number; created_at?: string } }) {
+function PublishedArticlesTable({ articles }: { articles: WorkerArticle[] }) {
   return (
-    <article className="py-4">
+    <div className="overflow-x-auto">
+      <table className="min-w-full divide-y divide-neutral-200 text-left text-sm">
+        <thead>
+          <tr className="text-xs uppercase text-neutral-500">
+            <th className="py-3 pr-4 font-semibold">Titre</th>
+            <th className="px-4 py-3 font-semibold">Categorie</th>
+            <th className="px-4 py-3 font-semibold">Slug</th>
+            <th className="px-4 py-3 font-semibold">Publication</th>
+            <th className="px-4 py-3 font-semibold">Score</th>
+            <th className="py-3 pl-4 font-semibold">Article</th>
+          </tr>
+        </thead>
+        <tbody className="divide-y divide-neutral-200">
+          {articles.map((article) => (
+            <tr key={String(article.id ?? article.slug ?? article.title)}>
+              <td className="max-w-lg py-4 pr-4 font-semibold text-neutral-950">{article.title ?? "Sans titre"}</td>
+              <td className="px-4 py-4 text-neutral-600">{article.category ?? "-"}</td>
+              <td className="max-w-[180px] truncate px-4 py-4 text-neutral-600">{article.slug ?? "-"}</td>
+              <td className="px-4 py-4 text-neutral-600">{formatDate(article.published_at)}</td>
+              <td className="px-4 py-4 text-neutral-600">{article.quality_score ?? "-"}</td>
+              <td className="py-4 pl-4">
+                {article.slug ? (
+                  <Link href={`/articles/${article.slug}`} className="font-semibold text-neutral-950 underline-offset-4 hover:underline">
+                    Voir l&apos;article
+                  </Link>
+                ) : (
+                  <span className="text-neutral-500">Indisponible</span>
+                )}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+function PipelinePanel({
+  statuses,
+  pendingClusters,
+}: {
+  statuses: {
+    ingest?: WorkerStatus;
+    cluster?: WorkerStatus;
+    draft?: WorkerStatus;
+    publish?: WorkerStatus;
+  };
+  pendingClusters: WorkerCluster[];
+}) {
+  const statusEntries = [
+    { label: "Ingestion", value: statuses.ingest },
+    { label: "Clustering", value: statuses.cluster },
+    { label: "Draft", value: statuses.draft },
+    { label: "Publication", value: statuses.publish },
+  ];
+
+  return (
+    <div className="space-y-5">
+      <div className="grid gap-4 sm:grid-cols-2">
+        {statusEntries.map((entry) => (
+          <article key={entry.label} className="border border-neutral-200 bg-neutral-50 p-4">
+            <div className="flex items-center justify-between gap-3">
+              <h3 className="font-semibold text-neutral-950">{entry.label}</h3>
+              <span className={`text-xs font-semibold uppercase ${entry.value?.ok === false ? "text-red-700" : "text-emerald-700"}`}>
+                {formatStatus(entry.value)}
+              </span>
+            </div>
+            <p className="mt-2 text-sm leading-6 text-neutral-600">{formatStatusDetail(entry.value)}</p>
+          </article>
+        ))}
+      </div>
+
+      <section className="border border-neutral-200 p-4">
+        <div className="flex items-center justify-between gap-3">
+          <h3 className="font-semibold text-neutral-950">Clusters en attente</h3>
+          <span className="text-sm text-neutral-500">{pendingClusters.length}</span>
+        </div>
+        {pendingClusters.length ? (
+          <div className="mt-4 divide-y divide-neutral-200">
+            {pendingClusters.slice(0, 8).map((cluster) => (
+              <div key={String(cluster.id ?? cluster.title)} className="py-3 text-sm">
+                <p className="font-semibold text-neutral-950">{cluster.title ?? `Cluster ${cluster.id ?? "-"}`}</p>
+                <p className="mt-1 text-neutral-600">
+                  {cluster.category ?? "Categorie inconnue"} · {String(cluster.status ?? "open")} · {formatDate(cluster.created_at)}
+                </p>
+              </div>
+            ))}
+          </div>
+        ) : (
+          <p className="mt-4 text-sm text-neutral-600">Aucun cluster en attente detecte.</p>
+        )}
+      </section>
+    </div>
+  );
+}
+
+function PublishableDraftRow({ draft }: { draft: WorkerDraft }) {
+  const canPublish = Boolean(draft.id || draft.slug);
+  const previewHref = draft.id ? `/admin/editorial/drafts/${draft.id}` : undefined;
+
+  return (
+    <article className="space-y-4 py-4">
       <div className="flex flex-wrap items-center gap-2 text-xs font-semibold text-neutral-500">
         <span>{draft.category ?? "Categorie inconnue"}</span>
+        <span>Cluster {draft.cluster_id ?? "-"}</span>
         <span>Score {draft.quality_score ?? "-"}</span>
-        <span>{draft.status ?? "status inconnu"}</span>
+        <span>{draft.status ?? "draft"}</span>
       </div>
-      <h3 className="mt-2 font-semibold text-neutral-950">{draft.title ?? "Draft sans titre"}</h3>
-      <p className="mt-1 text-sm text-neutral-600">Cree le {formatDate(draft.created_at)}</p>
-      <p className="mt-2 text-sm text-neutral-500">Voir draft #{String(draft.id ?? "-")}</p>
+
+      <div>
+        <h3 className="text-lg font-semibold text-neutral-950">{draft.title ?? "Draft sans titre"}</h3>
+        <p className="mt-1 text-sm text-neutral-600">Cree le {formatDate(draft.created_at)}</p>
+      </div>
+
+      <p className="text-sm leading-6 text-neutral-700">{draft.excerpt ?? "Aucun extrait disponible."}</p>
+
+      <div className="flex flex-wrap items-start gap-3">
+        {previewHref ? (
+          <Link href={previewHref} className="inline-flex border border-neutral-200 bg-white px-3 py-2 text-sm font-semibold text-neutral-950">
+            Previsualiser
+          </Link>
+        ) : (
+          <span className="inline-flex border border-neutral-200 bg-neutral-50 px-3 py-2 text-sm text-neutral-500">Previsualisation indisponible</span>
+        )}
+
+        <EditorialActionButton
+          endpoint="/api/admin/publish"
+          payload={{
+            ...(draft.id ? { id: String(draft.id) } : {}),
+            ...(draft.slug ? { slug: draft.slug } : {}),
+          }}
+          idleLabel="Publier"
+          loadingLabel="Publication..."
+          variant="primary"
+          disabled={!canPublish}
+        />
+      </div>
     </article>
   );
 }
 
-function FallbackRow({
-  draft,
-}: {
-  draft: { id?: string | number; cluster_id?: string | number; title?: string; category?: string; status?: string; quality_score?: number };
-}) {
+function FallbackDraftRow({ draft }: { draft: WorkerDraft }) {
   const clusterId = draft.cluster_id ? String(draft.cluster_id) : undefined;
 
   return (
-    <article className="py-4">
+    <article className="space-y-4 py-4">
       <div className="flex flex-wrap items-center gap-2 text-xs font-semibold text-neutral-500">
         <span>{draft.category ?? "Categorie inconnue"}</span>
-        <span>Score {draft.quality_score ?? "-"}</span>
         <span>Cluster {clusterId ?? "-"}</span>
+        <span>Score {draft.quality_score ?? "-"}</span>
+        <span>{draft.status ?? "draft"}</span>
       </div>
-      <h3 className="mt-2 font-semibold text-neutral-950">{draft.title ?? "Fallback sans titre"}</h3>
-      <p className="mt-2 font-mono text-xs text-neutral-500">{clusterId ? `/draft?cluster_id=${clusterId}&force=1` : "/draft?cluster_id=ID&force=1"}</p>
-      <p className="mt-1 text-sm text-neutral-600">Action manuelle uniquement, avec token admin.</p>
+
+      <div>
+        <h3 className="text-lg font-semibold text-neutral-950">{draft.title ?? "Fallback sans titre"}</h3>
+        <p className="mt-1 text-sm text-neutral-600">Raison : fallback extractif.</p>
+      </div>
+
+      <p className="text-sm leading-6 text-neutral-700">{draft.excerpt ?? "Aucun extrait disponible."}</p>
+
+      <div className="flex flex-wrap items-start gap-3">
+        {draft.id ? (
+          <Link href={`/admin/editorial/drafts/${draft.id}`} className="inline-flex border border-neutral-200 bg-white px-3 py-2 text-sm font-semibold text-neutral-950">
+            Previsualiser
+          </Link>
+        ) : null}
+
+        <EditorialActionButton
+          endpoint="/api/admin/regenerate-draft"
+          payload={clusterId ? { clusterId } : { clusterId: "" }}
+          idleLabel="Regenerer avec LLM"
+          loadingLabel="Regeneration..."
+          disabled={!clusterId}
+        />
+      </div>
     </article>
   );
 }
@@ -175,14 +301,14 @@ function formatStatus(status?: Record<string, unknown>) {
 
 function formatStatusDetail(status?: Record<string, unknown>) {
   if (!status) {
-    return "Statut non charge";
+    return "Statut non charge.";
   }
 
   const details = Object.entries(status)
     .filter(([key]) => key !== "ok")
     .map(([key, value]) => `${key}: ${String(value)}`);
 
-  return details.length ? details.join(" - ") : "Endpoint disponible";
+  return details.length ? details.join(" - ") : "Endpoint disponible.";
 }
 
 function formatDate(value?: string) {
