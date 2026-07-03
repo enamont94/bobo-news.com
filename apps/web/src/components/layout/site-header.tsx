@@ -4,6 +4,7 @@ import { Cloud, Heart } from "lucide-react";
 import { CategoryNav } from "./category-nav";
 import { MobileCategoryMenu } from "./mobile-category-menu";
 import { SearchBox } from "./search-box";
+import { TopbarDate } from "./topbar-date";
 
 export function SiteHeader() {
   return (
@@ -16,7 +17,9 @@ export function SiteHeader() {
       </a>
       <div className="border-b border-neutral-200">
         <div className="mx-auto grid max-w-7xl grid-cols-[1fr_auto_1fr] items-center gap-3 px-[var(--container-pad)] py-3 sm:gap-4 sm:py-4">
-          <p className="hidden text-sm font-medium text-neutral-900 sm:col-start-1 sm:block">Paris, 2 juillet 2026</p>
+          <p className="hidden text-sm font-medium text-neutral-900 sm:col-start-1 sm:block">
+            <TopbarDate />
+          </p>
           <div className="col-start-2 flex justify-center">
             <Link href="/" aria-label="Accueil Bobo News">
               <Image src="/logo.svg" alt="Bobo News" width={76} height={80} priority className="h-14 w-auto sm:h-16" />
