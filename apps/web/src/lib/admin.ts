@@ -22,25 +22,25 @@ export function getAdminArticleById(id: string) {
   return getArticleById(id);
 }
 
-export function getAdminStats() {
-  const adminArticles = getAdminArticles();
+export async function getAdminStats() {
+  const adminArticles = await getAdminArticles();
 
   return {
-    published: getPublishedArticles().length,
+    published: (await getPublishedArticles()).length,
     drafts: adminArticles.filter((article) => article.status === "draft").length,
     scheduled: adminArticles.filter((article) => article.status === "scheduled").length,
     total: adminArticles.length,
   };
 }
 
-export function getLatestAdminArticles(limit = 5) {
-  return [...getAdminArticles()]
+export async function getLatestAdminArticles(limit = 5) {
+  return [...(await getAdminArticles())]
     .sort((a, b) => new Date(b.publishedAt ?? 0).getTime() - new Date(a.publishedAt ?? 0).getTime())
     .slice(0, limit);
 }
 
-export function getTopScoredAdminArticles(limit = 5) {
-  const adminArticles = getAdminArticles();
+export async function getTopScoredAdminArticles(limit = 5) {
+  const adminArticles = await getAdminArticles();
 
   return [...adminArticles].sort((a, b) => (b.score ?? 0) - (a.score ?? 0)).slice(0, limit);
 }

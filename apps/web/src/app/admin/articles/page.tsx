@@ -4,7 +4,9 @@ import { ArticleFilters } from "@/components/admin/article-filters";
 import { ArticlesTable } from "@/components/admin/articles-table";
 import { getAdminArticles } from "@/services/articles.service";
 
-export default function AdminArticlesPage() {
+export default async function AdminArticlesPage() {
+  const articles = await getAdminArticles();
+
   return (
     <>
       <AdminHeader
@@ -18,7 +20,7 @@ export default function AdminArticlesPage() {
       />
       <div className="space-y-5">
         <ArticleFilters />
-        <ArticlesTable articles={getAdminArticles()} />
+        <ArticlesTable articles={articles} />
       </div>
     </>
   );

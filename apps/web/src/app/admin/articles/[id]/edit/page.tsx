@@ -5,7 +5,7 @@ import { getAdminArticleById } from "@/lib/admin";
 
 export default async function EditAdminArticlePage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  const article = getAdminArticleById(id);
+  const article = await getAdminArticleById(id);
 
   if (!article) {
     notFound();

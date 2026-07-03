@@ -14,11 +14,16 @@ type CategoryPageViewProps = {
   articles: Article[];
 };
 
-export function CategoryPageView({ category, articles }: CategoryPageViewProps) {
+export async function CategoryPageView({ category, articles }: CategoryPageViewProps) {
   const [hero, ...rest] = articles;
   const sidebar = rest.slice(0, 4);
   const featured = rest.slice(0, 5);
   const categoryDossiers = dossiers.filter((dossier) => dossier.category === category.slug).slice(0, 4);
+  const [fallbackFeatured, latestArticles, timelineItems] = await Promise.all([
+    getFeaturedArticles(5),
+    getLatestArticles(5),
+    getTimelineItems(5),
+  ]);
 
   return (
     <div className="space-y-[var(--space-section)]">
@@ -39,12 +44,19 @@ export function CategoryPageView({ category, articles }: CategoryPageViewProps) 
             ))}
           </aside>
         </section>
-      ) : null}
+      ) : (
+        <section className="border border-neutral-200 bg-neutral-50 p-6">
+          <h2 className="text-lg font-semibold text-neutral-950">Aucun article publié dans cette rubrique</h2>
+          <p className="mt-2 text-sm leading-6 text-neutral-600">
+            Les prochains articles publiés dans cette catégorie apparaîtront ici automatiquement.
+          </p>
+        </section>
+      )}
 
       <section>
         <SectionHeader title="La sélection essentielle" />
         <div className="grid gap-4 [grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr))]">
-          {(featured.length > 0 ? featured : getFeaturedArticles(5)).map((article) => (
+          {(featured.length > 0 ? featured : fallbackFeatured).map((article) => (
             <ArticleCard key={article.id} article={article} compact />
           ))}
         </div>
@@ -53,8 +65,8 @@ export function CategoryPageView({ category, articles }: CategoryPageViewProps) 
       <AdSlot slot="category_sidebar" />
 
       <div className="grid gap-10 lg:grid-cols-[minmax(0,1.2fr)_minmax(0,0.8fr)]">
-        <LatestNews articles={getLatestArticles(5)} />
-        <LiveFeed articles={getTimelineItems(5)} />
+        <LatestNews articles={latestArticles} />
+        <LiveFeed articles={timelineItems} />
       </div>
 
       <DossierSection dossiers={categoryDossiers.length > 0 ? categoryDossiers : dossiers} />

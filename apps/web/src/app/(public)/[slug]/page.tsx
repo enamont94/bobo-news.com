@@ -17,7 +17,7 @@ export default async function RootCategoryPage({ params }: { params: Promise<{ s
     notFound();
   }
 
-  const articles = getArticlesByCategory(slug as CategorySlug);
+  const articles = await getArticlesByCategory(slug as CategorySlug);
 
   return (
     <Container className="py-8">

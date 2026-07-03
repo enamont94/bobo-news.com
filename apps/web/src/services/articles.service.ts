@@ -1,65 +1,127 @@
 import { articlesMock } from "@/data/articles.mock";
 import { calculateReadingTime, generateSlug, normalizeArticleStatus, normalizeBadge, normalizeCategory } from "@/lib/article-utils";
-import type { Article, CategorySlug } from "@/lib/types";
+import type { Article, ArticleSource, CategorySlug } from "@/lib/types";
 
-const NOW = new Date("2026-07-02T12:00:00+02:00").getTime();
+const DEFAULT_API_URL = "https://bobonews-automation.nessimrami123.workers.dev";
+const NOW = new Date("2026-07-03T12:00:00+02:00").getTime();
 
-let articlesStore: Article[] = articlesMock.map(normalizeArticle);
+const categoryApiLabels: Record<CategorySlug, string> = {
+  france: "France",
+  international: "International",
+  tech: "Tech",
+  sport: "Sport",
+  politique: "Politique",
+  science: "Science",
+  culture: "Culture",
+};
+
+const mockArticlesStore: Article[] = articlesMock.map(normalizeArticle).filter((article) => article.status === "published");
 
 export type ArticleWriteInput = Partial<Omit<Article, "id" | "readingTime">> & {
   id?: string;
   title: string;
 };
 
-export function getAllArticles() {
-  return [...articlesStore];
+type ApiArticle = {
+  id?: string | number;
+  title?: string;
+  slug?: string;
+  excerpt?: string;
+  content?: string;
+  tags?: string | string[];
+  category?: string;
+  quality_score?: number;
+  score?: number;
+  created_at?: string;
+  published_at?: string;
+  updated_at?: string;
+  sources?: ApiArticleSource[];
+};
+
+type ApiArticleSource = {
+  title?: string;
+  url?: string;
+  published_at?: string;
+  source_name?: string;
+};
+
+export async function getAllArticles() {
+  const apiArticles = await fetchApiArticles();
+  return apiArticles ?? getPublishedMockArticles();
 }
 
-export function getPublishedArticles() {
-  return getAllArticles().filter((article) => article.status === "published");
+export async function getPublishedArticles() {
+  return (await getAllArticles()).filter((article) => article.status === "published");
 }
 
-export function getArticleBySlug(slug: string) {
-  return getPublishedArticles().find((article) => article.slug === slug);
+export async function getArticleBySlug(slug: string) {
+  const apiArticle = await fetchApiArticleBySlug(slug);
+
+  if (apiArticle) {
+    return apiArticle;
+  }
+
+  return getPublishedMockArticles().find((article) => article.slug === slug);
 }
 
-export function getArticleById(id: string) {
-  return getAllArticles().find((article) => article.id === id);
+export async function getArticleById(id: string) {
+  return (await getAllArticles()).find((article) => article.id === id);
 }
 
-export function getArticlesByCategory(category: CategorySlug) {
-  return getPublishedArticles()
+export async function getArticlesByCategory(category: CategorySlug) {
+  const apiArticles = await fetchApiArticles(category);
+  const source = apiArticles ?? getPublishedMockArticles();
+
+  return source
     .filter((article) => article.category === category)
     .sort(byScoreThenFreshness);
 }
 
-export function getHomeHeroArticle() {
-  return getPublishedArticles()
-    .filter((article) => (article.score ?? 0) >= 85 && hoursSince(article) <= 12)
+export async function searchArticles(query: string) {
+  const normalizedQuery = query.trim().toLocaleLowerCase("fr-FR");
+
+  if (!normalizedQuery) {
+    return getLatestArticles(6);
+  }
+
+  return (await getPublishedArticles())
+    .filter((article) => {
+      const haystack = [article.title, article.excerpt, article.content, article.category, ...(article.tags ?? [])]
+        .join(" ")
+        .toLocaleLowerCase("fr-FR");
+
+      return haystack.includes(normalizedQuery);
+    })
+    .sort(byFreshness);
+}
+
+export async function getHomeHeroArticle() {
+  return (await getPublishedArticles())
+    .filter((article) => (article.score ?? 0) >= 70 && hoursSince(article) <= 48)
     .sort(byScoreThenFreshness)[0];
 }
 
-export function getFeaturedArticles(limit = 6) {
-  return getPublishedArticles()
-    .filter((article) => (article.score ?? 0) >= 80)
+export async function getFeaturedArticles(limit = 6) {
+  return (await getPublishedArticles())
+    .filter((article) => (article.score ?? 0) >= 70)
     .sort(byScoreThenFreshness)
     .slice(0, limit);
 }
 
-export function getLatestArticles(limit = 10) {
-  return getPublishedArticles().sort(byFreshness).slice(0, limit);
+export async function getLatestArticles(limit = 10) {
+  return (await getPublishedArticles()).sort(byFreshness).slice(0, limit);
 }
 
-export function getTimelineItems(limit = 7) {
-  return getPublishedArticles()
-    .filter((article) => hoursSince(article) <= 24)
+export async function getTimelineItems(limit = 7) {
+  return (await getPublishedArticles())
+    .filter((article) => hoursSince(article) <= 48)
     .sort(byFreshness)
     .slice(0, limit);
 }
 
-export function getTrendingArticles(limit = 4) {
-  return getPublishedArticles()
-    .filter((article) => (article.score ?? 0) >= 80)
+export async function getTrendingArticles(limit = 4) {
+  return (await getPublishedArticles())
+    .filter((article) => (article.score ?? 0) >= 70)
     .sort((a, b) => {
       const tagDelta = (b.tags?.length ?? 0) - (a.tags?.length ?? 0);
       return tagDelta || byScoreThenFreshness(a, b);
@@ -67,35 +129,34 @@ export function getTrendingArticles(limit = 4) {
     .slice(0, limit);
 }
 
-export function getRelatedArticles(articleId: string, limit = 3) {
-  const article = getArticleById(articleId);
+export async function getRelatedArticles(articleId: string, limit = 3) {
+  const article = await getArticleById(articleId);
 
   if (!article) {
     return [];
   }
 
   if (article.relatedArticles?.length) {
-    const relatedBySlug = article.relatedArticles
-      .map((slug) => getArticleBySlug(slug))
-      .filter((candidate): candidate is Article => Boolean(candidate));
+    const related = await Promise.all(article.relatedArticles.map((slug) => getArticleBySlug(slug)));
+    const relatedBySlug = related.filter((candidate): candidate is Article => Boolean(candidate));
 
     if (relatedBySlug.length >= limit) {
       return relatedBySlug.slice(0, limit);
     }
   }
 
-  return getPublishedArticles()
+  return (await getPublishedArticles())
     .filter((candidate) => candidate.id !== article.id && candidate.category === article.category)
     .sort(byScoreThenFreshness)
     .slice(0, limit);
 }
 
-export function getAdminArticles() {
+export async function getAdminArticles() {
   return getAllArticles();
 }
 
 export function createArticleMock(data: ArticleWriteInput) {
-  const article = normalizeArticle({
+  return normalizeArticle({
     ...data,
     id: data.id ?? `mock-${Date.now()}`,
     slug: data.slug ?? generateSlug(data.title),
@@ -107,31 +168,133 @@ export function createArticleMock(data: ArticleWriteInput) {
     publishedAt: data.publishedAt,
     readingTime: calculateReadingTime(data.content),
   } as Article);
-
-  articlesStore = [article, ...articlesStore];
-  return article;
 }
 
 export function updateArticleMock(id: string, data: Partial<Article>) {
-  let updated: Article | undefined;
+  const existing = getPublishedMockArticles().find((article) => article.id === id);
 
-  articlesStore = articlesStore.map((article) => {
-    if (article.id !== id) {
-      return article;
-    }
+  if (!existing) {
+    return undefined;
+  }
 
-    updated = normalizeArticle({
-      ...article,
-      ...data,
-      id: article.id,
-      slug: data.slug ?? article.slug,
-      readingTime: calculateReadingTime(data.content ?? article.content, article.readingTime),
+  return normalizeArticle({
+    ...existing,
+    ...data,
+    id: existing.id,
+    slug: data.slug ?? existing.slug,
+    readingTime: calculateReadingTime(data.content ?? existing.content, existing.readingTime),
+  });
+}
+
+async function fetchApiArticles(category?: CategorySlug) {
+  const searchParams = category ? `?category=${encodeURIComponent(categoryApiLabels[category])}` : "";
+  const payload = await fetchJson<ApiArticle[] | { value?: ApiArticle[]; articles?: ApiArticle[]; data?: ApiArticle[] }>(`/articles${searchParams}`);
+
+  if (!payload) {
+    return undefined;
+  }
+
+  const items = Array.isArray(payload) ? payload : payload?.articles ?? payload?.data ?? payload?.value ?? [];
+
+  return items.map(mapApiArticle).filter((article) => article.status === "published");
+}
+
+async function fetchApiArticleBySlug(slug: string) {
+  const payload = await fetchJson<ApiArticle>(`/articles/${encodeURIComponent(slug)}`);
+  return payload ? mapApiArticle(payload) : undefined;
+}
+
+async function fetchJson<T>(path: string): Promise<T | undefined> {
+  try {
+    const response = await fetch(`${getApiBaseUrl()}${path}`, {
+      headers: { accept: "application/json" },
+      next: { revalidate: 60 },
     });
 
-    return updated;
-  });
+    if (!response.ok) {
+      return undefined;
+    }
 
-  return updated;
+    return (await response.json()) as T;
+  } catch {
+    return undefined;
+  }
+}
+
+function getApiBaseUrl() {
+  return (process.env.NEXT_PUBLIC_BOBONEWS_API_URL ?? process.env.VITE_BOBONEWS_API_URL ?? DEFAULT_API_URL).replace(/\/$/, "");
+}
+
+function mapApiArticle(item: ApiArticle): Article {
+  const title = item.title?.trim() || "Article sans titre";
+  const content = item.content?.trim() || item.excerpt?.trim() || "";
+  const sources = mapApiSources(item.sources) ?? [];
+  const firstSource = sources[0];
+
+  return normalizeArticle({
+    id: String(item.id ?? item.slug ?? generateSlug(title)),
+    title,
+    slug: item.slug || generateSlug(title),
+    excerpt: item.excerpt?.trim() || content.split(/\n{2,}/)[0] || "",
+    content,
+    category: mapApiCategory(item.category),
+    imageAlt: title,
+    sourceName: firstSource?.sourceName,
+    sourceUrl: firstSource?.url,
+    sourceDisplay: firstSource ? "discreet" : undefined,
+    sources: sources.length ? sources : undefined,
+    publishedAt: normalizeApiDate(item.published_at ?? item.created_at),
+    updatedAt: normalizeApiDate(item.updated_at),
+    readingTime: calculateReadingTime(content),
+    score: item.quality_score ?? item.score,
+    status: "published",
+    tags: normalizeTags(item.tags),
+    seoTitle: `${title} - Bobo News`,
+    seoDescription: item.excerpt,
+  });
+}
+
+function mapApiSources(sources?: ApiArticleSource[]): ArticleSource[] | undefined {
+  if (!sources?.length) {
+    return undefined;
+  }
+
+  return sources.map((source) => ({
+    title: source.title,
+    url: source.url,
+    sourceName: source.source_name,
+    publishedAt: normalizeApiDate(source.published_at),
+  }));
+}
+
+function normalizeTags(tags?: string | string[]) {
+  if (Array.isArray(tags)) {
+    return tags.map((tag) => tag.trim()).filter(Boolean);
+  }
+
+  return tags?.split(",").map((tag) => tag.trim()).filter(Boolean) ?? [];
+}
+
+function mapApiCategory(category?: string): CategorySlug {
+  const normalized = category
+    ?.normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLocaleLowerCase("fr-FR");
+
+  const match = Object.entries(categoryApiLabels).find(([, label]) => label.toLocaleLowerCase("fr-FR") === normalized);
+  return (match?.[0] as CategorySlug | undefined) ?? normalizeCategory(normalized);
+}
+
+function normalizeApiDate(value?: string) {
+  if (!value) {
+    return undefined;
+  }
+
+  return value.includes("T") ? value : value.replace(" ", "T");
+}
+
+function getPublishedMockArticles() {
+  return [...mockArticlesStore];
 }
 
 function normalizeArticle(article: Article): Article {

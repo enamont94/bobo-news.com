@@ -2,7 +2,7 @@ import Link from "next/link";
 import { Search } from "lucide-react";
 import { ArticleCard } from "@/components/article/article-card";
 import { Container } from "@/components/ui/container";
-import { getLatestArticles } from "@/services/articles.service";
+import { getLatestArticles, searchArticles } from "@/services/articles.service";
 
 export default async function SearchPage({
   searchParams,
@@ -11,7 +11,7 @@ export default async function SearchPage({
 }) {
   const params = await searchParams;
   const query = Array.isArray(params.q) ? params.q[0] : params.q;
-  const articles = getLatestArticles(6);
+  const articles = query ? await searchArticles(query) : await getLatestArticles(6);
 
   return (
     <Container className="py-[var(--space-page-y)]">

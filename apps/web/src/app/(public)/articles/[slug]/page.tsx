@@ -13,13 +13,13 @@ import { Container } from "@/components/ui/container";
 import { getArticleDisplayIntro } from "@/lib/article-utils";
 import { getAllArticles, getArticleBySlug, getRelatedArticles } from "@/services/articles.service";
 
-export function generateStaticParams() {
-  return getAllArticles().map((article) => ({ slug: article.slug }));
+export async function generateStaticParams() {
+  return (await getAllArticles()).map((article) => ({ slug: article.slug }));
 }
 
 export async function generateMetadata({ params }: { params: Promise<{ slug: string }> }): Promise<Metadata> {
   const { slug } = await params;
-  const article = getArticleBySlug(slug);
+  const article = await getArticleBySlug(slug);
 
   if (!article) {
     return {};
@@ -40,13 +40,13 @@ export async function generateMetadata({ params }: { params: Promise<{ slug: str
 
 export default async function ArticlePage({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
-  const article = getArticleBySlug(slug);
+  const article = await getArticleBySlug(slug);
 
   if (!article) {
     notFound();
   }
 
-  const related = getRelatedArticles(article.id);
+  const related = await getRelatedArticles(article.id);
 
   return (
     <>

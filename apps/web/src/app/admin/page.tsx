@@ -5,10 +5,12 @@ import { StatCard } from "@/components/admin/stat-card";
 import { StatusBadge } from "@/components/admin/status-badge";
 import { categoryLabels, formatAdminDate, getAdminStats, getLatestAdminArticles, getTopScoredAdminArticles } from "@/lib/admin";
 
-export default function AdminDashboardPage() {
-  const stats = getAdminStats();
-  const latestArticles = getLatestAdminArticles(5);
-  const topArticles = getTopScoredAdminArticles(5);
+export default async function AdminDashboardPage() {
+  const [stats, latestArticles, topArticles] = await Promise.all([
+    getAdminStats(),
+    getLatestAdminArticles(5),
+    getTopScoredAdminArticles(5),
+  ]);
 
   return (
     <>
