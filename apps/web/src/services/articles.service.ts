@@ -69,8 +69,8 @@ export async function getArticleBySlug(slug: string) {
 
   const apiArticle = await fetchApiArticleBySlug(slug);
 
-  if (apiArticle) {
-    return apiArticle;
+  if (apiArticle !== undefined) {
+    return apiArticle ?? undefined;
   }
 
   return getPublishedMockArticles().find((article) => article.slug === slug);
@@ -212,7 +212,12 @@ async function fetchApiArticles(category?: CategorySlug) {
 }
 
 async function fetchApiArticleBySlug(slug: string) {
-  const payload = await fetchJson<ApiArticleResponse>(`/articles/${encodeURIComponent(slug)}`);
+  const payload = await fetchArticleDetailPayload(slug);
+
+  if (payload === null) {
+    return null;
+  }
+
   const item = unwrapApiArticle(payload);
 
   if (!item) {
@@ -227,6 +232,27 @@ async function fetchApiArticleBySlug(slug: string) {
   }
 
   return article;
+}
+
+async function fetchArticleDetailPayload(slug: string): Promise<ApiArticleResponse | null | undefined> {
+  try {
+    const response = await fetch(`${getApiBaseUrl()}/articles/${encodeURIComponent(slug)}`, {
+      headers: { accept: "application/json" },
+      next: { revalidate: 60 },
+    });
+
+    if (response.status === 404) {
+      return null;
+    }
+
+    if (!response.ok) {
+      return undefined;
+    }
+
+    return (await response.json()) as ApiArticleResponse;
+  } catch {
+    return undefined;
+  }
 }
 
 async function fetchJson<T>(path: string): Promise<T | undefined> {
