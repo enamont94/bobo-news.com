@@ -22,6 +22,51 @@ type Route = {
   handler: Handler;
 };
 
+type QueueJob = {
+  type?: string;
+  cluster_id?: number | string;
+  force?: boolean | number | string;
+  created_at?: string;
+};
+
+type ClusterDraftRow = {
+  id?: number;
+  cluster_id?: number;
+  title?: string;
+  slug?: string;
+  excerpt?: string;
+  content?: string;
+  tags?: string;
+  category?: string;
+  quality_score?: number;
+  status?: string;
+};
+
+type ClusterSourceRow = {
+  raw_item_id: number;
+  title?: string;
+  url?: string;
+  excerpt?: string;
+  category?: string;
+  published_at?: string;
+  source_name?: string;
+};
+
+type GeneratedDraftPayload = {
+  title: string;
+  excerpt: string;
+  content: string;
+  tags: string[];
+};
+
+type GenerateDraftResult = {
+  ok: boolean;
+  message: string;
+  draftId?: number;
+  qualityScore?: number;
+  fallbackKept?: boolean;
+};
+
 const allowedCategories = ["France", "International", "Tech", "Sport", "Politique", "Science", "Culture"] as const;
 const protectedPaths = new Set([
   "/ingest",
@@ -93,8 +138,22 @@ export default {
 
   async queue(batch: MessageBatch, env: Env): Promise<void> {
     for (const message of batch.messages) {
-      await recordQueueEvent(env, message.body);
-      message.ack();
+      const job = normalizeQueueJob(message.body);
+
+      await recordQueueEvent(env, job);
+
+      try {
+        await processQueueJob(env, job);
+      } catch (error) {
+        const messageText = error instanceof Error ? error.message : "Unexpected queue error";
+        console.error("[queue] job failed", {
+          type: job.type ?? "unknown",
+          cluster_id: job.cluster_id ?? null,
+          error: messageText,
+        });
+      } finally {
+        message.ack();
+      }
     }
   },
 
@@ -152,6 +211,35 @@ async function runCluster(env: Env, source: "cron" | "http", payload?: Record<st
   });
 }
 
+async function processQueueJob(env: Env, job: QueueJob) {
+  switch (job.type) {
+    case "draft": {
+      const clusterId = numberFromUnknown(job.cluster_id);
+
+      if (!clusterId) {
+        console.warn("[queue] draft job skipped: missing cluster_id");
+        return;
+      }
+
+      const result = await generateDraftForCluster(env, clusterId, {
+        force: booleanFromUnknown(job.force),
+      });
+
+      if (!result.ok) {
+        console.warn("[queue] draft job completed without LLM update", {
+          cluster_id: clusterId,
+          message: result.message,
+          quality_score: result.qualityScore ?? null,
+        });
+      }
+
+      return;
+    }
+    default:
+      return;
+  }
+}
+
 async function dbTest({ env }: RouteContext) {
   const result = await env.DB.prepare("SELECT 1 AS ok").first();
   return json({ ok: true, db: result });
@@ -203,7 +291,7 @@ async function rawItemsSchema({ env }: RouteContext) {
       source_id INTEGER,
       title TEXT NOT NULL,
       url TEXT NOT NULL UNIQUE,
-      excerpt TEXT,
+      description TEXT,
       category TEXT,
       published_at TEXT,
       created_at TEXT DEFAULT CURRENT_TIMESTAMP
@@ -266,6 +354,7 @@ async function articleDraftsSchema({ env }: RouteContext) {
   await env.DB.prepare(`
     CREATE TABLE IF NOT EXISTS article_drafts (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
+      cluster_id INTEGER,
       title TEXT NOT NULL,
       slug TEXT NOT NULL UNIQUE,
       excerpt TEXT,
@@ -275,7 +364,6 @@ async function articleDraftsSchema({ env }: RouteContext) {
       quality_score INTEGER,
       status TEXT DEFAULT 'draft',
       created_at TEXT DEFAULT CURRENT_TIMESTAMP,
-      updated_at TEXT,
       published_at TEXT
     )
   `).run();
@@ -325,8 +413,23 @@ async function queueCluster({ env }: RouteContext) {
 
 async function draft({ request, env }: RouteContext) {
   const body = await readJson<Record<string, unknown>>(request);
-  await env.NEWS_QUEUE.send({ type: "draft", payload: body, created_at: new Date().toISOString() });
-  return json({ ok: true, queued: true, note: "Draft generation requires OPENROUTER_API_KEY in Cloudflare secrets." });
+  const requestUrl = new URL(request.url);
+  const clusterId = numberFromUnknown(body.cluster_id ?? body.clusterId ?? requestUrl.searchParams.get("cluster_id"));
+  const force = booleanFromUnknown(body.force ?? requestUrl.searchParams.get("force"));
+
+  await env.NEWS_QUEUE.send({
+    type: "draft",
+    ...(clusterId ? { cluster_id: clusterId } : {}),
+    ...(force ? { force: true } : {}),
+    created_at: new Date().toISOString(),
+  } satisfies QueueJob);
+
+  return json({
+    ok: true,
+    queued: true,
+    cluster_id: clusterId ?? null,
+    message: "La regeneration du draft a ete mise en file d'attente.",
+  });
 }
 
 async function listDrafts({ env, url }: RouteContext) {
@@ -351,8 +454,8 @@ async function draftStatus({ env }: RouteContext) {
 }
 
 async function queueDraft({ env }: RouteContext) {
-  await env.NEWS_QUEUE.send({ type: "draft", created_at: new Date().toISOString() });
-  return json({ ok: true, queued: true });
+  await env.NEWS_QUEUE.send({ type: "draft", created_at: new Date().toISOString() } satisfies QueueJob);
+  return json({ ok: true, queued: true, message: "Le job de draft a ete mis en file d'attente." });
 }
 
 async function publish({ request, env }: RouteContext) {
@@ -363,8 +466,8 @@ async function publish({ request, env }: RouteContext) {
   }
 
   const result = body.id
-    ? await env.DB.prepare("UPDATE article_drafts SET status = 'published', published_at = COALESCE(published_at, CURRENT_TIMESTAMP), updated_at = CURRENT_TIMESTAMP WHERE id = ?").bind(body.id).run()
-    : await env.DB.prepare("UPDATE article_drafts SET status = 'published', published_at = COALESCE(published_at, CURRENT_TIMESTAMP), updated_at = CURRENT_TIMESTAMP WHERE slug = ?").bind(body.slug).run();
+    ? await env.DB.prepare("UPDATE article_drafts SET status = 'published', published_at = COALESCE(published_at, CURRENT_TIMESTAMP) WHERE id = ?").bind(body.id).run()
+    : await env.DB.prepare("UPDATE article_drafts SET status = 'published', published_at = COALESCE(published_at, CURRENT_TIMESTAMP) WHERE slug = ?").bind(body.slug).run();
 
   return json({ ok: true, changed: result.meta.changes });
 }
@@ -414,6 +517,348 @@ async function getPublishedArticleBySlug({ env, params }: RouteContext) {
 async function publishStatus({ env }: RouteContext) {
   const published = await env.DB.prepare("SELECT COUNT(*) AS count FROM article_drafts WHERE status = 'published'").first<{ count: number }>();
   return json({ ok: true, published: published?.count ?? 0 });
+}
+
+async function generateDraftForCluster(
+  env: Env,
+  clusterId: number,
+  options: { force?: boolean } = {},
+): Promise<GenerateDraftResult> {
+  const [cluster, items, existingDraft] = await Promise.all([
+    env.DB.prepare("SELECT * FROM clusters WHERE id = ?").bind(clusterId).first<{ id: number; title?: string; category?: string }>(),
+    getClusterSourceItems(env, clusterId),
+    getExistingDraftForCluster(env, clusterId),
+  ]);
+
+  if (!cluster) {
+    return {
+      ok: false,
+      message: `Cluster ${clusterId} introuvable.`,
+    };
+  }
+
+  if (!items.length) {
+    return {
+      ok: false,
+      message: `Cluster ${clusterId} sans sources exploitables.`,
+    };
+  }
+
+  if (existingDraft?.status === "published") {
+    return {
+      ok: false,
+      message: `Le draft du cluster ${clusterId} est deja publie et ne sera pas ecrase.`,
+      draftId: existingDraft.id,
+      qualityScore: existingDraft.quality_score,
+    };
+  }
+
+  if (existingDraft && !options.force) {
+    return {
+      ok: false,
+      message: `Un draft existe deja pour le cluster ${clusterId}.`,
+      draftId: existingDraft.id,
+      qualityScore: existingDraft.quality_score,
+    };
+  }
+
+  const category = normalizeCategoryValue(cluster.category ?? existingDraft?.category ?? items[0]?.category);
+  const generatedDraft = await generateLlmDraft(env, {
+    clusterId,
+    category,
+    clusterTitle: decodeHtmlEntities(cluster.title ?? existingDraft?.title ?? items[0]?.title ?? `Cluster ${clusterId}`),
+    items,
+  });
+
+  if (!generatedDraft) {
+    if (existingDraft) {
+      return {
+        ok: false,
+        message: `OpenRouter indisponible pour le cluster ${clusterId}. Fallback conserve.`,
+        draftId: existingDraft.id,
+        qualityScore: existingDraft.quality_score ?? 45,
+        fallbackKept: true,
+      };
+    }
+
+    const fallbackDraft = buildFallbackDraft(clusterId, category, cluster.title, items);
+    const draftId = await upsertDraft(env, {
+      clusterId,
+      existingDraftId: undefined,
+      category,
+      qualityScore: 45,
+      draft: fallbackDraft,
+    });
+
+    return {
+      ok: false,
+      message: `OpenRouter indisponible pour le cluster ${clusterId}. Fallback cree.`,
+      draftId,
+      qualityScore: 45,
+      fallbackKept: true,
+    };
+  }
+
+  const draftId = await upsertDraft(env, {
+    clusterId,
+    existingDraftId: existingDraft?.id,
+    category,
+    qualityScore: 70,
+    draft: generatedDraft,
+  });
+
+  return {
+    ok: true,
+    message: `Draft regenere pour le cluster ${clusterId}.`,
+    draftId,
+    qualityScore: 70,
+  };
+}
+
+async function getClusterSourceItems(env: Env, clusterId: number) {
+  const result = await env.DB.prepare(`
+    SELECT
+      raw_items.id AS raw_item_id,
+      raw_items.title,
+      raw_items.url,
+      raw_items.description AS excerpt,
+      raw_items.category,
+      raw_items.published_at,
+      sources.name AS source_name
+    FROM cluster_items
+    JOIN raw_items ON raw_items.id = cluster_items.raw_item_id
+    LEFT JOIN sources ON sources.id = raw_items.source_id
+    WHERE cluster_items.cluster_id = ?
+    ORDER BY COALESCE(raw_items.published_at, raw_items.created_at) DESC, raw_items.id DESC
+  `).bind(clusterId).all<ClusterSourceRow>();
+
+  return (result.results ?? []).map((item) => ({
+    ...item,
+    title: decodeHtmlEntities(item.title ?? ""),
+    excerpt: decodeHtmlEntities(item.excerpt ?? ""),
+    source_name: decodeHtmlEntities(item.source_name ?? ""),
+  }));
+}
+
+async function getExistingDraftForCluster(env: Env, clusterId: number) {
+  try {
+    return await env.DB.prepare("SELECT * FROM article_drafts WHERE cluster_id = ? ORDER BY id DESC LIMIT 1").bind(clusterId).first<ClusterDraftRow>();
+  } catch (error) {
+    console.error("[draft] existing draft lookup failed", {
+      cluster_id: clusterId,
+      error: error instanceof Error ? error.message : "Unknown error",
+    });
+    return undefined;
+  }
+}
+
+async function generateLlmDraft(
+  env: Env,
+  input: {
+    clusterId: number;
+    category: string;
+    clusterTitle: string;
+    items: ClusterSourceRow[];
+  },
+): Promise<GeneratedDraftPayload | null> {
+  if (!env.OPENROUTER_API_KEY) {
+    console.warn("[draft] OPENROUTER_API_KEY missing", { cluster_id: input.clusterId });
+    return null;
+  }
+
+  try {
+    const response = await fetch("https://openrouter.ai/api/v1/chat/completions", {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${env.OPENROUTER_API_KEY}`,
+        "Content-Type": "application/json",
+        "HTTP-Referer": "https://bobo-news.com",
+        "X-Title": "Bobo News Worker",
+      },
+      body: JSON.stringify({
+        model: getOpenRouterModel(env),
+        temperature: 0.2,
+        max_tokens: 900,
+        messages: [
+          {
+            role: "system",
+            content:
+              "Tu rediges un brouillon d'article d'actualite pour Bobo News. Reponds uniquement en JSON valide avec les cles title, excerpt, content, tags. Reste neutre, factuel, en francais, sans speculation. Le contenu doit tenir en 3 a 5 paragraphes et s'appuyer uniquement sur les elements fournis.",
+          },
+          {
+            role: "user",
+            content: buildDraftPrompt(input),
+          },
+        ],
+      }),
+      signal: AbortSignal.timeout(45_000),
+    });
+
+    if (!response.ok) {
+      console.error("[draft] OpenRouter request failed", {
+        cluster_id: input.clusterId,
+        status: response.status,
+      });
+      return null;
+    }
+
+    const payload = (await response.json()) as {
+      choices?: Array<{
+        message?: {
+          content?: string | Array<{ type?: string; text?: string }>;
+        };
+      }>;
+    };
+
+    const content = getOpenRouterText(payload.choices?.[0]?.message?.content);
+
+    if (!content) {
+      console.error("[draft] OpenRouter returned empty content", { cluster_id: input.clusterId });
+      return null;
+    }
+
+    return parseGeneratedDraft(content, input.clusterId);
+  } catch (error) {
+    console.error("[draft] OpenRouter exception", {
+      cluster_id: input.clusterId,
+      error: error instanceof Error ? error.message : "Unknown error",
+    });
+    return null;
+  }
+}
+
+function buildDraftPrompt(input: { clusterId: number; category: string; clusterTitle: string; items: ClusterSourceRow[] }) {
+  const sources = input.items
+    .slice(0, 8)
+    .map((item, index) => {
+      const excerpt = item.excerpt ? `Extrait : ${item.excerpt}` : "Extrait : non fourni";
+      const sourceName = item.source_name ? `Source : ${item.source_name}` : "Source : non precisee";
+      const url = item.url ? `URL : ${item.url}` : "URL : non fournie";
+      return `${index + 1}. Titre : ${item.title}\n${excerpt}\n${sourceName}\n${url}`;
+    })
+    .join("\n\n");
+
+  return `Cluster ID : ${input.clusterId}
+Categorie : ${input.category}
+Titre de travail : ${input.clusterTitle}
+
+Sources du cluster :
+${sources}
+
+Retourne uniquement un JSON valide de la forme :
+{
+  "title": "titre propre",
+  "excerpt": "2 phrases maximum",
+  "content": "3 a 5 paragraphes separes par des lignes vides",
+  "tags": ["tag1", "tag2", "tag3"]
+}`;
+}
+
+function parseGeneratedDraft(content: string, clusterId: number): GeneratedDraftPayload | null {
+  const jsonBlock = extractJsonObject(content);
+
+  if (!jsonBlock) {
+    console.error("[draft] generated content is not valid JSON", { cluster_id: clusterId });
+    return null;
+  }
+
+  try {
+    const parsed = JSON.parse(jsonBlock) as {
+      title?: unknown;
+      excerpt?: unknown;
+      content?: unknown;
+      tags?: unknown;
+    };
+
+    const title = normalizeDraftText(parsed.title);
+    const excerpt = normalizeDraftText(parsed.excerpt);
+    const articleContent = normalizeDraftContent(parsed.content);
+    const tags = normalizeDraftTags(parsed.tags);
+
+    if (!title || !excerpt || !articleContent) {
+      console.error("[draft] generated JSON missing required fields", { cluster_id: clusterId });
+      return null;
+    }
+
+    return {
+      title,
+      excerpt,
+      content: articleContent,
+      tags,
+    };
+  } catch (error) {
+    console.error("[draft] JSON parse failed", {
+      cluster_id: clusterId,
+      error: error instanceof Error ? error.message : "Unknown error",
+    });
+    return null;
+  }
+}
+
+function buildFallbackDraft(clusterId: number, category: string, clusterTitle: string | undefined, items: ClusterSourceRow[]): GeneratedDraftPayload {
+  const cleanedTitle = decodeHtmlEntities(clusterTitle ?? items[0]?.title ?? `Cluster ${clusterId}`);
+  const leadTitles = items
+    .slice(0, 5)
+    .map((item) => item.title)
+    .filter(Boolean)
+    .join(" | ");
+
+  return {
+    title: cleanedTitle,
+    excerpt: `Plusieurs sources rapportent des informations concernant : ${cleanedTitle}. Ce sujet est couvert par ${items.length} article(s) de la categorie ${category}.`,
+    content: `${cleanedTitle}\n\nD'apres plusieurs sources, ce sujet concerne la categorie ${category}.\n\n${items.length} articles ont ete regroupes sur ce theme.\n\nPrincipaux titres : ${leadTitles}\n\nInformation partielle, sources en cours d'analyse.\n\nCe qui reste a preciser : Des informations complementaires pourraient etre disponibles selon l'evolution de la situation.`,
+    tags: deriveTagsFromItems(items),
+  };
+}
+
+async function upsertDraft(
+  env: Env,
+  input: {
+    clusterId: number;
+    existingDraftId?: number;
+    category: string;
+    qualityScore: number;
+    draft: GeneratedDraftPayload;
+  },
+) {
+  const slug = createDraftSlug(input.draft.title, input.clusterId);
+  const tags = input.draft.tags.join(",");
+
+  if (input.existingDraftId) {
+    await env.DB.prepare(`
+      UPDATE article_drafts
+      SET cluster_id = ?, title = ?, slug = ?, excerpt = ?, content = ?, tags = ?, category = ?, quality_score = ?, status = 'draft'
+      WHERE id = ?
+    `).bind(
+      input.clusterId,
+      input.draft.title,
+      slug,
+      input.draft.excerpt,
+      input.draft.content,
+      tags,
+      input.category,
+      input.qualityScore,
+      input.existingDraftId,
+    ).run();
+
+    return input.existingDraftId;
+  }
+
+  const result = await env.DB.prepare(`
+    INSERT INTO article_drafts (cluster_id, title, slug, excerpt, content, tags, category, quality_score, status, created_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'draft', CURRENT_TIMESTAMP)
+  `).bind(
+    input.clusterId,
+    input.draft.title,
+    slug,
+    input.draft.excerpt,
+    input.draft.content,
+    tags,
+    input.category,
+    input.qualityScore,
+  ).run();
+
+  return Number(result.meta.last_row_id);
 }
 
 async function getArticleSources(env: Env, articleId: number) {
@@ -507,6 +952,190 @@ function isAllowedCategory(category: string): category is (typeof allowedCategor
 function limitFromUrl(url: URL, fallback = 100) {
   const rawLimit = Number(url.searchParams.get("limit") ?? fallback);
   return Math.min(Math.max(Number.isFinite(rawLimit) ? rawLimit : fallback, 1), 100);
+}
+
+function normalizeQueueJob(body: unknown): QueueJob {
+  if (!body || typeof body !== "object") {
+    return {};
+  }
+
+  const candidate = body as Record<string, unknown>;
+  return {
+    type: typeof candidate.type === "string" ? candidate.type : undefined,
+    cluster_id: numberFromUnknown(candidate.cluster_id ?? candidate.clusterId ?? getNestedValue(candidate.payload, "cluster_id") ?? getNestedValue(candidate.payload, "clusterId")),
+    force: booleanFromUnknown(candidate.force ?? getNestedValue(candidate.payload, "force")),
+    created_at: typeof candidate.created_at === "string" ? candidate.created_at : undefined,
+  };
+}
+
+function getNestedValue(value: unknown, key: string) {
+  if (!value || typeof value !== "object") {
+    return undefined;
+  }
+
+  return (value as Record<string, unknown>)[key];
+}
+
+function numberFromUnknown(value: unknown) {
+  if (typeof value === "number" && Number.isFinite(value)) {
+    return value;
+  }
+
+  if (typeof value === "string" && value.trim()) {
+    const parsed = Number(value);
+    return Number.isFinite(parsed) ? parsed : undefined;
+  }
+
+  return undefined;
+}
+
+function booleanFromUnknown(value: unknown) {
+  if (typeof value === "boolean") {
+    return value;
+  }
+
+  if (typeof value === "number") {
+    return value > 0;
+  }
+
+  if (typeof value === "string") {
+    return ["1", "true", "yes", "on"].includes(value.trim().toLowerCase());
+  }
+
+  return false;
+}
+
+function normalizeCategoryValue(value?: string) {
+  if (!value) {
+    return "International";
+  }
+
+  const cleaned = decodeHtmlEntities(value).trim().toLowerCase();
+  const match = allowedCategories.find((category) => category.toLowerCase() === cleaned);
+  return match ?? "International";
+}
+
+function getOpenRouterModel(env: Env) {
+  const model = env.OPENROUTER_MODEL?.trim();
+
+  if (!model || model === "REPLACE_IN_CLOUDFLARE") {
+    return "openai/gpt-oss-20b:free";
+  }
+
+  return model;
+}
+
+function createDraftSlug(title: string, clusterId: number) {
+  const base = decodeHtmlEntities(title)
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/&[^;\s]+;/g, " ")
+    .replace(/[^a-zA-Z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .replace(/-{2,}/g, "-")
+    .toLowerCase();
+
+  return `${base || "draft"}-${clusterId}`.slice(0, 140);
+}
+
+function normalizeDraftText(value: unknown) {
+  if (typeof value !== "string") {
+    return "";
+  }
+
+  return decodeHtmlEntities(value).replace(/\s+/g, " ").trim();
+}
+
+function normalizeDraftContent(value: unknown) {
+  if (typeof value !== "string") {
+    return "";
+  }
+
+  return decodeHtmlEntities(value)
+    .replace(/\r/g, "")
+    .split("\n")
+    .map((line) => line.trim())
+    .join("\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}
+
+function normalizeDraftTags(value: unknown) {
+  const rawTags = Array.isArray(value)
+    ? value
+    : typeof value === "string"
+      ? value.split(",")
+      : [];
+
+  const tags = rawTags
+    .map((tag) => normalizeDraftText(tag))
+    .filter(Boolean)
+    .map((tag) => tag.toLowerCase())
+    .filter((tag, index, list) => list.indexOf(tag) === index);
+
+  return tags.length > 0 ? tags.slice(0, 6) : ["actualite"];
+}
+
+function deriveTagsFromItems(items: ClusterSourceRow[]) {
+  const tags = items
+    .flatMap((item) => decodeHtmlEntities(item.title ?? "").split(/[^a-zA-Z0-9]+/))
+    .map((token) => token.trim().toLowerCase())
+    .filter((token) => token.length >= 4)
+    .filter((token) => !["cette", "dans", "avec", "pour", "plusieurs", "ainsi", "leurs", "chez"].includes(token))
+    .filter((token, index, list) => list.indexOf(token) === index);
+
+  return tags.slice(0, 6);
+}
+
+function getOpenRouterText(content: string | Array<{ type?: string; text?: string }> | undefined) {
+  if (typeof content === "string") {
+    return content.trim();
+  }
+
+  if (Array.isArray(content)) {
+    return content
+      .map((item) => (typeof item.text === "string" ? item.text.trim() : ""))
+      .filter(Boolean)
+      .join("\n")
+      .trim();
+  }
+
+  return "";
+}
+
+function extractJsonObject(content: string) {
+  const start = content.indexOf("{");
+  const end = content.lastIndexOf("}");
+
+  if (start < 0 || end < 0 || end <= start) {
+    return null;
+  }
+
+  return content.slice(start, end + 1);
+}
+
+function decodeHtmlEntities(value: string) {
+  const namedEntities: Record<string, string> = {
+    amp: "&",
+    apos: "'",
+    quot: "\"",
+    nbsp: " ",
+    lt: "<",
+    gt: ">",
+    eacute: "e",
+    egrave: "e",
+    ecirc: "e",
+    agrave: "a",
+    rsquo: "'",
+    lsquo: "'",
+    ndash: "-",
+    mdash: "-",
+  };
+
+  return value
+    .replace(/&#(\d+);/g, (_, code: string) => String.fromCodePoint(Number(code)))
+    .replace(/&#x([0-9a-f]+);/gi, (_, code: string) => String.fromCodePoint(Number.parseInt(code, 16)))
+    .replace(/&([a-z]+);/gi, (_, entity: string) => namedEntities[entity.toLowerCase()] ?? " ");
 }
 
 function json(data: unknown, status = 200) {
