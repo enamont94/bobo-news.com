@@ -4,7 +4,7 @@ import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 
 type EditorialActionButtonProps = {
-  endpoint: "/api/admin/publish" | "/api/admin/regenerate-draft";
+  endpoint: "/api/admin/publish" | "/api/admin/regenerate-draft" | "/api/admin/generate-draft";
   payload: Record<string, string | number>;
   idleLabel: string;
   loadingLabel: string;

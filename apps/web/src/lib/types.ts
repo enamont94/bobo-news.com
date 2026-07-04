@@ -42,6 +42,9 @@ export type Article = {
   category: CategorySlug;
   imageUrl?: string;
   imageAlt?: string;
+  imageCredit?: string;
+  imageSource?: string;
+  imageKind?: "specific" | "source" | "stock" | "generated" | "fallback";
   sourceName?: string;
   sourceUrl?: string;
   sourceDisplay?: "hidden" | "discreet";
@@ -99,8 +102,45 @@ export type AdSlotConfig = {
   placeholder: string;
   active: boolean;
   partnerName?: string;
+  mediaUrl?: string;
+  mediaType?: "image" | "gif";
+  altText?: string;
+  targetUrl?: string;
   imageUrl?: string;
   linkUrl?: string;
+};
+
+export type ConsentPreferences = {
+  analytics: boolean;
+  adsMeasurement: boolean;
+};
+
+export type AnalyticsEventType = "page_view" | "impression" | "click" | "consent";
+
+export type AnalyticsDeviceType = "desktop" | "mobile" | "tablet" | "unknown";
+
+export type AnalyticsBrowser = "Chrome" | "Firefox" | "Safari" | "Edge" | "Opera" | "Other";
+
+export type AnalyticsEventPayload = {
+  eventType: AnalyticsEventType;
+  pagePath?: string;
+  articleSlug?: string;
+  category?: string;
+  slotId?: AdSlotName;
+  targetUrl?: string;
+  referrer?: string;
+  utmSource?: string;
+  utmMedium?: string;
+  utmCampaign?: string;
+  consentAnalytics?: boolean;
+  consentAds?: boolean;
+  visitorId?: string | null;
+  sessionId?: string | null;
+  deviceType?: AnalyticsDeviceType;
+  browser?: AnalyticsBrowser;
+  country?: string;
+  region?: string;
+  city?: string;
 };
 
 export type RawRssItem = {

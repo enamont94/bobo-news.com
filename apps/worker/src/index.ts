@@ -40,6 +40,11 @@ type ClusterDraftRow = {
   category?: string;
   quality_score?: number;
   status?: string;
+  image_url?: string;
+  image_alt?: string;
+  image_credit?: string;
+  image_source?: string;
+  image_kind?: string;
 };
 
 type ClusterSourceRow = {
@@ -50,6 +55,10 @@ type ClusterSourceRow = {
   category?: string;
   published_at?: string;
   source_name?: string;
+  image_url?: string;
+  image_alt?: string;
+  image_source?: string;
+  image_kind?: string;
 };
 
 type GeneratedDraftPayload = {
@@ -57,6 +66,11 @@ type GeneratedDraftPayload = {
   excerpt: string;
   content: string;
   tags: string[];
+  imageUrl?: string;
+  imageAlt?: string;
+  imageCredit?: string;
+  imageSource?: string;
+  imageKind?: string;
 };
 
 type GenerateDraftResult = {
@@ -80,6 +94,8 @@ type ParsedFeedItem = {
   url: string;
   description: string;
   publishedAt?: string;
+  imageUrl?: string;
+  imageAlt?: string;
 };
 
 type RawItemRow = {
@@ -90,6 +106,10 @@ type RawItemRow = {
   category?: string;
   published_at?: string;
   created_at?: string;
+  image_url?: string;
+  image_alt?: string;
+  image_source?: string;
+  image_kind?: string;
 };
 
 type ClusterRow = {
@@ -97,9 +117,12 @@ type ClusterRow = {
   title?: string;
   main_title?: string;
   category?: string;
+  score?: number;
+  item_count?: number;
 };
 
 const allowedCategories = ["France", "International", "Tech", "Sport", "Politique", "Science", "Culture"] as const;
+let editorialMediaSchemaPromise: Promise<void> | null = null;
 const protectedPaths = new Set([
   "/ingest",
   "/cluster",
@@ -282,7 +305,99 @@ async function processQueueJob(env: Env, job: QueueJob) {
   }
 }
 
+async function ensureEditorialMediaSchema(env: Env) {
+  if (!editorialMediaSchemaPromise) {
+    editorialMediaSchemaPromise = (async () => {
+      await env.DB.prepare(`
+        CREATE TABLE IF NOT EXISTS raw_items (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          source_id INTEGER,
+          title TEXT NOT NULL,
+          url TEXT NOT NULL UNIQUE,
+          description TEXT,
+          category TEXT,
+          language TEXT DEFAULT 'fr',
+          status TEXT DEFAULT 'raw',
+          published_at TEXT,
+          created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+          image_url TEXT,
+          image_alt TEXT,
+          image_source TEXT,
+          image_kind TEXT DEFAULT 'fallback'
+        )
+      `).run();
+
+      await env.DB.prepare(`
+        CREATE TABLE IF NOT EXISTS article_drafts (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          cluster_id INTEGER,
+          title TEXT NOT NULL,
+          slug TEXT NOT NULL UNIQUE,
+          excerpt TEXT,
+          content TEXT,
+          tags TEXT,
+          category TEXT,
+          quality_score INTEGER,
+          status TEXT DEFAULT 'draft',
+          created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+          published_at TEXT,
+          image_url TEXT,
+          image_alt TEXT,
+          image_credit TEXT,
+          image_source TEXT,
+          image_kind TEXT DEFAULT 'fallback'
+        )
+      `).run();
+
+      const rawItemColumns = await getTableColumns(env, "raw_items");
+      await ensureColumn(env, "raw_items", rawItemColumns, "image_url", "TEXT");
+      await ensureColumn(env, "raw_items", rawItemColumns, "image_alt", "TEXT");
+      await ensureColumn(env, "raw_items", rawItemColumns, "image_source", "TEXT");
+      await ensureColumn(env, "raw_items", rawItemColumns, "image_kind", "TEXT DEFAULT 'fallback'");
+
+      const draftColumns = await getTableColumns(env, "article_drafts");
+      await ensureColumn(env, "article_drafts", draftColumns, "image_url", "TEXT");
+      await ensureColumn(env, "article_drafts", draftColumns, "image_alt", "TEXT");
+      await ensureColumn(env, "article_drafts", draftColumns, "image_credit", "TEXT");
+      await ensureColumn(env, "article_drafts", draftColumns, "image_source", "TEXT");
+      await ensureColumn(env, "article_drafts", draftColumns, "image_kind", "TEXT DEFAULT 'fallback'");
+    })().catch((error) => {
+      editorialMediaSchemaPromise = null;
+      throw error;
+    });
+  }
+
+  await editorialMediaSchemaPromise;
+}
+
+async function getTableColumns(env: Env, table: string) {
+  try {
+    const result = await env.DB.prepare(`PRAGMA table_info(${table})`).all<{ name?: string }>();
+    return new Set((result.results ?? []).map((row) => row.name).filter((name): name is string => Boolean(name)));
+  } catch {
+    return new Set<string>();
+  }
+}
+
+async function ensureColumn(env: Env, table: string, columns: Set<string>, name: string, definition: string) {
+  if (columns.has(name)) {
+    return;
+  }
+
+  try {
+    await env.DB.prepare(`ALTER TABLE ${table} ADD COLUMN ${name} ${definition}`).run();
+  } catch (error) {
+    console.warn("[schema] unable to add column", {
+      table,
+      column: name,
+      error: error instanceof Error ? error.message : "Unknown error",
+    });
+  }
+}
+
 async function ingestActiveSources(env: Env) {
+  await ensureEditorialMediaSchema(env);
+
   const sourcesResult = await env.DB.prepare(`
     SELECT id, name, url, category, active
     FROM sources
@@ -317,26 +432,34 @@ async function ingestActiveSources(env: Env) {
 
       for (const item of items) {
         const result = await env.DB.prepare(`
-          INSERT OR IGNORE INTO raw_items (
-            source_id,
-            title,
-            url,
-            description,
-            category,
-            language,
-            status,
-            published_at,
-            created_at
-          )
-          VALUES (?, ?, ?, ?, ?, 'fr', 'raw', ?, CURRENT_TIMESTAMP)
-        `).bind(
-          source.id,
-          item.title,
-          item.url,
-          item.description,
-          normalizeCategoryValue(source.category),
-          item.publishedAt ?? null,
-        ).run();
+        INSERT OR IGNORE INTO raw_items (
+          source_id,
+          title,
+          url,
+          description,
+          category,
+          language,
+          status,
+          published_at,
+          image_url,
+          image_alt,
+          image_source,
+          image_kind,
+          created_at
+        )
+        VALUES (?, ?, ?, ?, ?, 'fr', 'raw', ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+      `).bind(
+        source.id,
+        item.title,
+        item.url,
+        item.description,
+        normalizeCategoryValue(source.category),
+        item.publishedAt ?? null,
+        item.imageUrl ?? null,
+        item.imageAlt ?? item.title,
+        source.name ?? null,
+        item.imageUrl ? "source" : "fallback",
+      ).run();
 
         inserted += Number(result.meta.changes ?? 0);
       }
@@ -542,7 +665,11 @@ async function rawItemsSchema({ env }: RouteContext) {
       language TEXT DEFAULT 'fr',
       status TEXT DEFAULT 'raw',
       published_at TEXT,
-      created_at TEXT DEFAULT CURRENT_TIMESTAMP
+      created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+      image_url TEXT,
+      image_alt TEXT,
+      image_source TEXT,
+      image_kind TEXT DEFAULT 'fallback'
     )
   `).run();
 
@@ -613,7 +740,12 @@ async function articleDraftsSchema({ env }: RouteContext) {
       quality_score INTEGER,
       status TEXT DEFAULT 'draft',
       created_at TEXT DEFAULT CURRENT_TIMESTAMP,
-      published_at TEXT
+      published_at TEXT,
+      image_url TEXT,
+      image_alt TEXT,
+      image_credit TEXT,
+      image_source TEXT,
+      image_kind TEXT DEFAULT 'fallback'
     )
   `).run();
 
@@ -682,12 +814,14 @@ async function draft({ request, env }: RouteContext) {
 }
 
 async function listDrafts({ env, url }: RouteContext) {
+  await ensureEditorialMediaSchema(env);
   const limit = limitFromUrl(url);
   const result = await env.DB.prepare("SELECT * FROM article_drafts ORDER BY created_at DESC LIMIT ?").bind(limit).all();
   return json(result.results ?? []);
 }
 
 async function getDraft({ env, params }: RouteContext) {
+  await ensureEditorialMediaSchema(env);
   const draftId = Number(params.id);
   const result = await env.DB.prepare("SELECT * FROM article_drafts WHERE id = ?").bind(draftId).first();
 
@@ -708,6 +842,7 @@ async function queueDraft({ env }: RouteContext) {
 }
 
 async function publish({ request, env }: RouteContext) {
+  await ensureEditorialMediaSchema(env);
   const body = await readJson<{ id?: number; slug?: string }>(request);
 
   if (!body.id && !body.slug) {
@@ -722,12 +857,13 @@ async function publish({ request, env }: RouteContext) {
 }
 
 async function listPublishedArticles({ env, url }: RouteContext) {
+  await ensureEditorialMediaSchema(env);
   const category = url.searchParams.get("category");
   const limit = limitFromUrl(url, 50);
   const params: Array<string | number> = [];
 
   let query = `
-    SELECT id, title, slug, excerpt, tags, category, quality_score, created_at, published_at
+    SELECT id, title, slug, excerpt, tags, category, quality_score, created_at, published_at, image_url, image_alt, image_credit, image_source, image_kind
     FROM article_drafts
     WHERE status = 'published'
   `;
@@ -749,8 +885,9 @@ async function listPublishedArticles({ env, url }: RouteContext) {
 }
 
 async function getPublishedArticleBySlug({ env, params }: RouteContext) {
+  await ensureEditorialMediaSchema(env);
   const article = await env.DB.prepare(`
-    SELECT id, title, slug, excerpt, content, tags, category, quality_score, created_at, published_at
+    SELECT id, title, slug, excerpt, content, tags, category, quality_score, created_at, published_at, image_url, image_alt, image_credit, image_source, image_kind
     FROM article_drafts
     WHERE status = 'published' AND slug = ?
   `).bind(params.slug).first();
@@ -773,6 +910,8 @@ async function generateDraftForCluster(
   clusterId: number,
   options: { force?: boolean } = {},
 ): Promise<GenerateDraftResult> {
+  await ensureEditorialMediaSchema(env);
+
   const [cluster, items, existingDraft] = await Promise.all([
     env.DB.prepare("SELECT * FROM clusters WHERE id = ?").bind(clusterId).first<ClusterRow>(),
     getClusterSourceItems(env, clusterId),
@@ -792,6 +931,8 @@ async function generateDraftForCluster(
       message: `Cluster ${clusterId} sans sources exploitables.`,
     };
   }
+
+  const bestImage = selectBestClusterImage(items);
 
   if (existingDraft?.status === "published") {
     return {
@@ -836,7 +977,7 @@ async function generateDraftForCluster(
       existingDraftId: undefined,
       category,
       qualityScore: 45,
-      draft: fallbackDraft,
+      draft: { ...fallbackDraft, ...bestImage },
     });
 
     return {
@@ -853,7 +994,7 @@ async function generateDraftForCluster(
     existingDraftId: existingDraft?.id,
     category,
     qualityScore: 70,
-    draft: generatedDraft,
+    draft: { ...generatedDraft, ...bestImage },
   });
 
   return {
@@ -873,7 +1014,11 @@ async function getClusterSourceItems(env: Env, clusterId: number) {
       raw_items.description AS excerpt,
       raw_items.category,
       raw_items.published_at,
-      sources.name AS source_name
+      sources.name AS source_name,
+      raw_items.image_url,
+      raw_items.image_alt,
+      raw_items.image_source,
+      raw_items.image_kind
     FROM cluster_items
     JOIN raw_items ON raw_items.id = cluster_items.raw_item_id
     LEFT JOIN sources ON sources.id = raw_items.source_id
@@ -886,6 +1031,8 @@ async function getClusterSourceItems(env: Env, clusterId: number) {
     title: decodeHtmlEntities(item.title ?? ""),
     excerpt: decodeHtmlEntities(item.excerpt ?? ""),
     source_name: decodeHtmlEntities(item.source_name ?? ""),
+    image_alt: decodeHtmlEntities(item.image_alt ?? ""),
+    image_source: decodeHtmlEntities(item.image_source ?? ""),
   }));
 }
 
@@ -1060,6 +1207,25 @@ function buildFallbackDraft(clusterId: number, category: string, clusterTitle: s
   };
 }
 
+function selectBestClusterImage(items: ClusterSourceRow[]) {
+  const imageItem = items.find((item) => isValidImageUrl(item.image_url));
+
+  if (!imageItem?.image_url) {
+    return {};
+  }
+
+  return {
+    imageUrl: imageItem.image_url,
+    imageAlt: imageItem.image_alt?.trim() || imageItem.title?.trim() || "Illustration éditoriale",
+    imageSource: imageItem.image_source?.trim() || imageItem.source_name?.trim() || "RSS",
+    imageKind: imageItem.image_kind?.trim() || "source",
+  };
+}
+
+function isValidImageUrl(value?: string) {
+  return Boolean(value && /^https:\/\//i.test(value.trim()));
+}
+
 async function upsertDraft(
   env: Env,
   input: {
@@ -1076,7 +1242,7 @@ async function upsertDraft(
   if (input.existingDraftId) {
     await env.DB.prepare(`
       UPDATE article_drafts
-      SET cluster_id = ?, title = ?, slug = ?, excerpt = ?, content = ?, tags = ?, category = ?, quality_score = ?, status = 'draft'
+      SET cluster_id = ?, title = ?, slug = ?, excerpt = ?, content = ?, tags = ?, category = ?, quality_score = ?, status = 'draft', image_url = ?, image_alt = ?, image_credit = ?, image_source = ?, image_kind = ?
       WHERE id = ?
     `).bind(
       input.clusterId,
@@ -1087,6 +1253,11 @@ async function upsertDraft(
       tags,
       input.category,
       input.qualityScore,
+      input.draft.imageUrl ?? null,
+      input.draft.imageAlt ?? null,
+      input.draft.imageCredit ?? null,
+      input.draft.imageSource ?? null,
+      input.draft.imageKind ?? null,
       input.existingDraftId,
     ).run();
 
@@ -1094,8 +1265,8 @@ async function upsertDraft(
   }
 
   const result = await env.DB.prepare(`
-    INSERT INTO article_drafts (cluster_id, title, slug, excerpt, content, tags, category, quality_score, status, created_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'draft', CURRENT_TIMESTAMP)
+    INSERT INTO article_drafts (cluster_id, title, slug, excerpt, content, tags, category, quality_score, status, image_url, image_alt, image_credit, image_source, image_kind, created_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'draft', ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
   `).bind(
     input.clusterId,
     input.draft.title,
@@ -1105,6 +1276,11 @@ async function upsertDraft(
     tags,
     input.category,
     input.qualityScore,
+    input.draft.imageUrl ?? null,
+    input.draft.imageAlt ?? null,
+    input.draft.imageCredit ?? null,
+    input.draft.imageSource ?? null,
+    input.draft.imageKind ?? null,
   ).run();
 
   return Number(result.meta.last_row_id);
@@ -1397,12 +1573,13 @@ function parseFeedItems(xml: string): ParsedFeedItem[] {
       const url = cleanFeedText(firstXmlValue(block, ["link"]));
       const description = sanitizeFeedDescription(firstXmlValue(block, ["description", "content:encoded"]));
       const publishedAt = normalizePublishedAt(firstXmlValue(block, ["pubDate", "dc:date", "published"]));
+      const image = extractFeedImage(block, description, title);
 
       if (!title || !url) {
         continue;
       }
 
-      parsedItems.push({ title, url, description, publishedAt });
+      parsedItems.push({ title, url, description, publishedAt, ...image });
     }
 
     return parsedItems;
@@ -1415,12 +1592,13 @@ function parseFeedItems(xml: string): ParsedFeedItem[] {
       const url = cleanFeedText(firstXmlAttribute(block, "link", "href") ?? firstXmlValue(block, ["link"]));
       const description = sanitizeFeedDescription(firstXmlValue(block, ["summary", "content"]));
       const publishedAt = normalizePublishedAt(firstXmlValue(block, ["published", "updated"]));
+      const image = extractFeedImage(block, description, title);
 
       if (!title || !url) {
         continue;
       }
 
-      parsedEntries.push({ title, url, description, publishedAt });
+      parsedEntries.push({ title, url, description, publishedAt, ...image });
   }
 
   return parsedEntries;
@@ -1428,6 +1606,39 @@ function parseFeedItems(xml: string): ParsedFeedItem[] {
 
 function cleanFeedText(value?: string | null) {
   return decodeHtmlEntities(value ?? "").replace(/\s+/g, " ").trim();
+}
+
+function extractFeedImage(xml: string, description: string, title: string) {
+  const candidates = [
+    firstXmlAttribute(xml, "media:content", "url"),
+    firstXmlAttribute(xml, "media:thumbnail", "url"),
+    firstXmlAttribute(xml, "enclosure", "url"),
+    firstXmlAttribute(xml, "itunes:image", "href"),
+    firstXmlAttribute(xml, "image", "href"),
+    extractMetaContent(xml, "og:image"),
+    extractImageFromHtml(description),
+  ];
+
+  const imageUrl = candidates.map((value) => cleanFeedText(value)).find((candidate) => isValidImageUrl(candidate));
+
+  if (!imageUrl) {
+    return {};
+  }
+
+  return {
+    imageUrl,
+    imageAlt: title || "Illustration d'actualité",
+  };
+}
+
+function extractImageFromHtml(value: string) {
+  const match = /<img[^>]+src="([^"]+)"/i.exec(value);
+  return match?.[1] ?? "";
+}
+
+function extractMetaContent(xml: string, propertyName: string) {
+  const pattern = new RegExp(`<meta\\b[^>]*property="${escapeRegex(propertyName)}"[^>]*content="([^"]+)"[^>]*\\/?>`, "i");
+  return pattern.exec(xml)?.[1] ?? "";
 }
 
 function sanitizeFeedDescription(value: string) {

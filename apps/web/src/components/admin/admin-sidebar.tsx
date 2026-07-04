@@ -1,6 +1,7 @@
 import Link from "next/link";
 import {
   ArrowLeft,
+  BarChart3,
   FilePlus2,
   Files,
   GalleryHorizontalEnd,
@@ -17,6 +18,7 @@ const navItems = [
   { href: "/admin/articles/new", label: "Nouvel article", icon: FilePlus2 },
   { href: "/admin/media", label: "Médias", icon: GalleryHorizontalEnd },
   { href: "/admin/ads", label: "Publicités", icon: Megaphone },
+  { href: "/admin/traffic", label: "Traffic", icon: BarChart3 },
   { href: "/admin/settings", label: "Paramètres", icon: Settings },
 ];
 

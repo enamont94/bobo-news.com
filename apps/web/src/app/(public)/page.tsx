@@ -1,4 +1,5 @@
 import { AdSlot } from "@/components/ads/ad-slot";
+import { AnalyticsBeacon } from "@/components/analytics/analytics-beacon";
 import { ArticleCard } from "@/components/article/article-card";
 import { Container } from "@/components/ui/container";
 import { DossierSection } from "@/components/home/dossier-section";
@@ -40,10 +41,11 @@ export default async function HomePage() {
 
   return (
     <Container className="space-y-[var(--space-section)] py-[var(--space-page-y)]">
+      <AnalyticsBeacon eventType="page_view" pagePath="/" category={hero.category} />
       <HomeHero hero={hero} sideArticles={sideArticles} />
       <FeaturedArticles articles={followArticles} title="À suivre" />
       <FeaturedArticles articles={featured} />
-      <AdSlot slot="homepage_middle" />
+      <AdSlot slot="homepage_middle" pagePath="/" />
       <div className="grid gap-10 lg:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)_minmax(0,0.9fr)]">
         <LatestNews articles={latest.slice(0, 4)} />
         <section>
@@ -63,7 +65,7 @@ export default async function HomePage() {
         <LiveFeed articles={live} />
       </div>
       <DossierSection dossiers={rubriques} />
-      <AdSlot slot="homepage_top" />
+      <AdSlot slot="homepage_top" pagePath="/" />
     </Container>
   );
 }

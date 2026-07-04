@@ -2,6 +2,7 @@ import Link from "next/link";
 import { AdminHeader } from "@/components/admin/admin-header";
 import { EditorialActionButton } from "@/components/admin/editorial-action-button";
 import { StatCard } from "@/components/admin/stat-card";
+import { categories } from "@/data/mock-categories";
 import type { WorkerArticle, WorkerCluster, WorkerDraft, WorkerStatus } from "@/services/editorial-admin.service";
 import { getEditorialPipelineData } from "@/services/editorial-admin.service";
 
@@ -34,6 +35,45 @@ export default async function EditorialAdminPage() {
         <StatCard label="Fallbacks a regenerer" value={data.fallbackDrafts.length} detail="Score 45, regeneration unitaire" />
         <StatCard label="Clusters ouverts" value={data.pendingClusters.length} detail="Suivi de pipeline en attente" />
       </section>
+
+      <EditorialPanel
+        title="Objectifs du jour"
+        description="Vise 5 articles publiables par catégorie sans publication automatique. Le bouton ci-dessous demande un seul nouveau draft par catégorie."
+      >
+        <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+          {buildDailyTargets(data).map((entry) => (
+            <article key={entry.slug} className="border border-neutral-200 bg-neutral-50 p-4">
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <h3 className="text-base font-semibold text-neutral-950">{entry.label}</h3>
+                  <p className="mt-1 text-sm text-neutral-600">Publié aujourd&apos;hui : {entry.publishedToday}/5</p>
+                </div>
+                <span className="text-xs font-semibold uppercase tracking-[0.08em] text-neutral-500">
+                  {entry.missing} à produire
+                </span>
+              </div>
+
+              <div className="mt-4 grid grid-cols-2 gap-3 text-sm">
+                <MiniStat label="Drafts prêts" value={String(entry.readyDrafts)} />
+                <MiniStat label="Fallbacks" value={String(entry.fallbacks)} />
+                <MiniStat label="Clusters" value={String(entry.clustersAvailable)} />
+                <MiniStat label="Manque" value={String(entry.missing)} />
+              </div>
+
+              <div className="mt-4 flex items-center justify-between gap-3">
+                <p className="text-xs leading-5 text-neutral-500">Objectif cible : 5 articles publiables par jour.</p>
+                <EditorialActionButton
+                  endpoint="/api/admin/generate-draft"
+                  payload={{ category: entry.label, limit: 1 }}
+                  idleLabel="Générer 1 draft"
+                  loadingLabel="Generation..."
+                  disabled={!entry.canGenerate}
+                />
+              </div>
+            </article>
+          ))}
+        </div>
+      </EditorialPanel>
 
       <div className="mt-8 grid gap-6 2xl:grid-cols-2">
         <EditorialPanel
@@ -83,6 +123,85 @@ export default async function EditorialAdminPage() {
         </EditorialPanel>
       </div>
     </>
+  );
+}
+
+function buildDailyTargets(data: Awaited<ReturnType<typeof getEditorialPipelineData>>) {
+  const publishedTodayByCategory = countPublishedTodayByCategory(data.articles);
+  const readyDraftsByCategory = countDraftsByCategory(data.publishableDrafts);
+  const fallbackDraftsByCategory = countDraftsByCategory(data.fallbackDrafts);
+  const clustersByCategory = countClustersByCategory(data.clusters);
+
+  return categories.map((category) => {
+    const publishedToday = publishedTodayByCategory[category.slug] ?? 0;
+    const readyDrafts = readyDraftsByCategory[category.label] ?? 0;
+    const fallbacks = fallbackDraftsByCategory[category.label] ?? 0;
+    const clustersAvailable = clustersByCategory[category.label] ?? 0;
+    const missing = Math.max(0, 5 - publishedToday - readyDrafts);
+
+    return {
+      slug: category.slug,
+      label: category.label,
+      publishedToday,
+      readyDrafts,
+      fallbacks,
+      clustersAvailable,
+      missing,
+      canGenerate: clustersAvailable > 0 && missing > 0,
+    };
+  });
+}
+
+function countPublishedTodayByCategory(articles: WorkerArticle[]) {
+  const todayKey = getParisDateKey(new Date());
+
+  return articles.reduce<Record<string, number>>((accumulator, article) => {
+    const category = normalizeCategoryLabel(article.category);
+    const publishedAt = article.published_at ? getParisDateKey(new Date(article.published_at.includes("T") ? article.published_at : article.published_at.replace(" ", "T"))) : null;
+
+    if (publishedAt === todayKey) {
+      accumulator[category] = (accumulator[category] ?? 0) + 1;
+    }
+
+    return accumulator;
+  }, {});
+}
+
+function countDraftsByCategory(drafts: WorkerDraft[]) {
+  return drafts.reduce<Record<string, number>>((accumulator, draft) => {
+    const category = normalizeCategoryLabel(draft.category);
+    accumulator[category] = (accumulator[category] ?? 0) + 1;
+    return accumulator;
+  }, {});
+}
+
+function countClustersByCategory(clusters: WorkerCluster[]) {
+  return clusters.reduce<Record<string, number>>((accumulator, cluster) => {
+    const category = normalizeCategoryLabel(cluster.category);
+    accumulator[category] = (accumulator[category] ?? 0) + 1;
+    return accumulator;
+  }, {});
+}
+
+function normalizeCategoryLabel(category?: string) {
+  return category ? category.charAt(0).toUpperCase() + category.slice(1).toLowerCase() : "Inconnu";
+}
+
+function getParisDateKey(date: Date) {
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Europe/Paris",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(date);
+}
+
+function MiniStat({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="border border-neutral-200 bg-white p-3">
+      <p className="text-xs font-semibold uppercase tracking-[0.08em] text-neutral-500">{label}</p>
+      <p className="mt-1 text-base font-semibold text-neutral-950">{value}</p>
+    </div>
   );
 }
 

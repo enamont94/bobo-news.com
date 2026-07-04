@@ -1,4 +1,5 @@
 import { articlesMock } from "@/data/articles.mock";
+import { categoryImages } from "@/data/category-images";
 import { calculateReadingTime, generateSlug, normalizeArticleStatus, normalizeBadge, normalizeCategory } from "@/lib/article-utils";
 import type { Article, ArticleSource, CategorySlug } from "@/lib/types";
 
@@ -30,6 +31,14 @@ type ApiArticle = {
   content?: string;
   image_url?: string;
   imageUrl?: string;
+  image_alt?: string;
+  imageAlt?: string;
+  image_credit?: string;
+  imageCredit?: string;
+  image_source?: string;
+  imageSource?: string;
+  image_kind?: Article["imageKind"];
+  imageKind?: Article["imageKind"];
   tags?: string | string[];
   category?: string;
   quality_score?: number;
@@ -306,6 +315,10 @@ function mapApiArticle(item: ApiArticle): Article {
   const content = item.content?.trim() || item.excerpt?.trim() || "";
   const sources = mapApiSources(item.sources) ?? [];
   const firstSource = sources[0];
+  const category = mapApiCategory(item.category);
+  const fallbackImage = categoryImages[category];
+  const imageUrl = item.image_url ?? item.imageUrl ?? fallbackImage.imageUrl;
+  const imageAlt = item.image_alt ?? item.imageAlt ?? (item.image_url || item.imageUrl ? title : fallbackImage.alt);
 
   return normalizeArticle({
     id: String(item.id ?? item.slug ?? generateSlug(title)),
@@ -313,9 +326,12 @@ function mapApiArticle(item: ApiArticle): Article {
     slug: item.slug || generateSlug(title),
     excerpt: item.excerpt?.trim() || content.split(/\n{2,}/)[0] || "",
     content,
-    category: mapApiCategory(item.category),
-    imageUrl: item.image_url ?? item.imageUrl,
-    imageAlt: title,
+    category,
+    imageUrl,
+    imageAlt,
+    imageCredit: item.image_credit ?? item.imageCredit,
+    imageSource: item.image_source ?? item.imageSource ?? (item.image_url || item.imageUrl ? "rss" : "fallback"),
+    imageKind: item.image_kind ?? item.imageKind ?? (item.image_url || item.imageUrl ? "source" : "fallback"),
     sourceName: firstSource?.sourceName,
     sourceUrl: firstSource?.url,
     sourceDisplay: firstSource ? "discreet" : undefined,

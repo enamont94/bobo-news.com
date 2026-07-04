@@ -8,6 +8,8 @@ export const adSlots: Record<AdSlotName, AdSlotConfig> = {
     label: "Bobo News x partenaire",
     placeholder: "Emplacement partenaire",
     active: false,
+    mediaType: "image",
+    altText: "Publicite partenaire",
   },
   homepage_middle: {
     slot: "homepage_middle",
@@ -16,6 +18,8 @@ export const adSlots: Record<AdSlotName, AdSlotConfig> = {
     label: "Bobo News x partenaire",
     placeholder: "Emplacement partenaire",
     active: false,
+    mediaType: "image",
+    altText: "Publicite partenaire",
   },
   homepage_sidebar: {
     slot: "homepage_sidebar",
@@ -24,6 +28,8 @@ export const adSlots: Record<AdSlotName, AdSlotConfig> = {
     label: "Bobo News x partenaire",
     placeholder: "Emplacement partenaire",
     active: false,
+    mediaType: "image",
+    altText: "Publicite partenaire",
   },
   category_sidebar: {
     slot: "category_sidebar",
@@ -32,6 +38,8 @@ export const adSlots: Record<AdSlotName, AdSlotConfig> = {
     label: "Bobo News x partenaire",
     placeholder: "Emplacement partenaire",
     active: false,
+    mediaType: "image",
+    altText: "Publicite partenaire",
   },
   article_top: {
     slot: "article_top",
@@ -40,6 +48,8 @@ export const adSlots: Record<AdSlotName, AdSlotConfig> = {
     label: "Bobo News x partenaire",
     placeholder: "Emplacement partenaire",
     active: false,
+    mediaType: "image",
+    altText: "Publicite partenaire",
   },
   article_middle: {
     slot: "article_middle",
@@ -48,6 +58,8 @@ export const adSlots: Record<AdSlotName, AdSlotConfig> = {
     label: "Bobo News x partenaire",
     placeholder: "Emplacement partenaire",
     active: false,
+    mediaType: "image",
+    altText: "Publicite partenaire",
   },
   article_bottom: {
     slot: "article_bottom",
@@ -56,6 +68,8 @@ export const adSlots: Record<AdSlotName, AdSlotConfig> = {
     label: "Bobo News x partenaire",
     placeholder: "Emplacement partenaire",
     active: false,
+    mediaType: "image",
+    altText: "Publicite partenaire",
   },
 };
 

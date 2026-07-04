@@ -7,6 +7,10 @@ export type WorkerArticle = {
   category?: string;
   published_at?: string;
   quality_score?: number;
+  image_url?: string;
+  image_alt?: string;
+  image_source?: string;
+  image_kind?: string;
 };
 
 export type WorkerDraft = {
@@ -22,13 +26,21 @@ export type WorkerDraft = {
   created_at?: string;
   updated_at?: string;
   published_at?: string;
+  image_url?: string;
+  image_alt?: string;
+  image_credit?: string;
+  image_source?: string;
+  image_kind?: string;
 };
 
 export type WorkerCluster = {
   id?: string | number;
   title?: string;
+  main_title?: string;
   category?: string;
   status?: string;
+  score?: number;
+  item_count?: number;
   created_at?: string;
 };
 
@@ -134,6 +146,32 @@ export async function regenerateEditorialDraft(input: { clusterId?: string | num
   }, {
     successMessage: "La regeneration du draft a ete demandee.",
   });
+}
+
+export async function generateEditorialDraft(input: { category: string; limit?: number }) {
+  const pipeline = await getEditorialPipelineData();
+  const limit = Math.max(1, Math.min(input.limit ?? 1, 1));
+  const cluster = pickBestClusterForCategory(pipeline.clusters, pipeline.drafts, input.category);
+
+  if (!cluster) {
+    return {
+      ok: false,
+      message: `Aucun cluster disponible pour ${input.category}.`,
+    } satisfies EditorialMutationResult;
+  }
+
+  return mutateAdminWorker<{ ok?: boolean; queued?: boolean; cluster_id?: number }>(
+    `/draft?cluster_id=${encodeURIComponent(String(cluster.id))}&force=1`,
+    {
+      cluster_id: String(cluster.id),
+      force: 1,
+      category: input.category,
+      limit,
+    },
+    {
+      successMessage: `Un draft a ete mis en file d'attente pour ${input.category}.`,
+    },
+  );
 }
 
 function getApiBaseUrl() {
@@ -246,4 +284,30 @@ async function safeJson<T>(response: Response) {
   } catch {
     return undefined;
   }
+}
+
+function pickBestClusterForCategory(clusters: WorkerCluster[], drafts: WorkerDraft[], category: string) {
+  const normalizedCategory = category.toLowerCase();
+  const draftedClusterIds = new Set(
+    drafts
+      .map((draft) => Number(draft.cluster_id))
+      .filter((clusterId) => Number.isFinite(clusterId)),
+  );
+
+  return [...clusters]
+    .filter((cluster) => (cluster.category ?? "").toLowerCase() === normalizedCategory)
+    .filter((cluster) => !draftedClusterIds.has(Number(cluster.id)))
+    .sort((left, right) => {
+      const itemDelta = (right.item_count ?? 0) - (left.item_count ?? 0);
+      if (itemDelta !== 0) {
+        return itemDelta;
+      }
+
+      const scoreDelta = (right.score ?? 0) - (left.score ?? 0);
+      if (scoreDelta !== 0) {
+        return scoreDelta;
+      }
+
+      return new Date(String(right.created_at ?? 0)).getTime() - new Date(String(left.created_at ?? 0)).getTime();
+    })[0];
 }
