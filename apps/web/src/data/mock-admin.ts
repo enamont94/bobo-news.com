@@ -1,4 +1,4 @@
-import { adSlots } from "@/data/mock-ads";
+import { adSlotsList } from "@/data/ad-slots";
 import type { AdSlotConfig } from "@/lib/types";
 
 export type AdminMedia = {
@@ -60,7 +60,7 @@ export const adminMedia: AdminMedia[] = [
   },
 ];
 
-export const adminAdSlots: AdSlotConfig[] = Object.values(adSlots);
+export const adminAdSlots: AdSlotConfig[] = adSlotsList.map((slot) => ({ ...slot }));
 
 export const adminSettings: AdminSettings = {
   siteName: "Bobo News",

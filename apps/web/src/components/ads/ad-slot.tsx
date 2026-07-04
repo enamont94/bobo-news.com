@@ -1,5 +1,5 @@
 import type { AdSlotConfig, AdSlotFormat, AdSlotName } from "@/lib/types";
-import { adSlots } from "@/data/mock-ads";
+import { adSlots } from "@/data/ad-slots";
 import { cn } from "@/lib/utils";
 
 type AdSlotProps = {
@@ -29,6 +29,10 @@ export function AdSlot({ slot, format, label, active, imageUrl, linkUrl, classNa
     linkUrl: linkUrl ?? adSlots[slot].linkUrl,
   };
 
+  const displayText = config.active
+    ? [config.partnerName, config.label].filter(Boolean).join(" - ") || config.label
+    : config.placeholder;
+
   const content = (
     <div
       className={cn(
@@ -38,12 +42,7 @@ export function AdSlot({ slot, format, label, active, imageUrl, linkUrl, classNa
       )}
       aria-label={`Emplacement publicitaire ${slot}`}
     >
-      {config.active && config.imageUrl ? (
-        // Future paid placements can render an image here.
-        <span>{config.label}</span>
-      ) : (
-        <span>{config.label}</span>
-      )}
+      {config.active && config.imageUrl ? <span>{displayText}</span> : <span>{displayText}</span>}
     </div>
   );
 

@@ -6,8 +6,8 @@ export default function AdminAdsPage() {
   return (
     <>
       <AdminHeader
-        title="Publicités"
-        description="Visualisation des emplacements publicitaires prévus, sans régie ni diffusion réelle pour ce MVP."
+        title="Publicites"
+        description="Pilotage local des emplacements publicitaires internes, sans regie tierce ni diffusion externe."
       />
       <AdSlotsTable slots={adminAdSlots} />
     </>

@@ -93,9 +93,12 @@ export type AdSlotFormat = "banner" | "rectangle" | "sidebar" | "inline";
 
 export type AdSlotConfig = {
   slot: AdSlotName;
+  location: "homepage" | "category" | "article";
   format: AdSlotFormat;
   label: string;
+  placeholder: string;
   active: boolean;
+  partnerName?: string;
   imageUrl?: string;
   linkUrl?: string;
 };
