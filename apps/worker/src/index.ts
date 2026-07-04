@@ -67,6 +67,38 @@ type GenerateDraftResult = {
   fallbackKept?: boolean;
 };
 
+type SourceRow = {
+  id: number;
+  name?: string;
+  url?: string;
+  category?: string;
+  active?: number;
+};
+
+type ParsedFeedItem = {
+  title: string;
+  url: string;
+  description: string;
+  publishedAt?: string;
+};
+
+type RawItemRow = {
+  id: number;
+  title?: string;
+  url?: string;
+  description?: string;
+  category?: string;
+  published_at?: string;
+  created_at?: string;
+};
+
+type ClusterRow = {
+  id: number;
+  title?: string;
+  main_title?: string;
+  category?: string;
+};
+
 const allowedCategories = ["France", "International", "Tech", "Sport", "Politique", "Science", "Culture"] as const;
 const protectedPaths = new Set([
   "/ingest",
@@ -213,6 +245,16 @@ async function runCluster(env: Env, source: "cron" | "http", payload?: Record<st
 
 async function processQueueJob(env: Env, job: QueueJob) {
   switch (job.type) {
+    case "ingest_rss": {
+      const result = await ingestActiveSources(env);
+      console.log("[queue] ingest job completed", result);
+      return;
+    }
+    case "cluster_raw_items": {
+      const result = await clusterPendingRawItems(env);
+      console.log("[queue] cluster job completed", result);
+      return;
+    }
     case "draft": {
       const clusterId = numberFromUnknown(job.cluster_id);
 
@@ -240,6 +282,208 @@ async function processQueueJob(env: Env, job: QueueJob) {
   }
 }
 
+async function ingestActiveSources(env: Env) {
+  const sourcesResult = await env.DB.prepare(`
+    SELECT id, name, url, category, active
+    FROM sources
+    WHERE COALESCE(active, 1) = 1
+    ORDER BY id ASC
+  `).all<SourceRow>();
+
+  const sources = sourcesResult.results ?? [];
+  let inserted = 0;
+  const failedSourceIds: number[] = [];
+
+  for (const source of sources) {
+    if (!source.url) {
+      continue;
+    }
+
+    try {
+      const response = await fetch(source.url, {
+        headers: {
+          "User-Agent": "Bobo News Worker/1.0",
+          Accept: "application/rss+xml, application/atom+xml, text/xml, application/xml;q=0.9, */*;q=0.8",
+        },
+        redirect: "follow",
+      });
+
+      if (!response.ok) {
+        throw new Error(`Feed request failed with status ${response.status}`);
+      }
+
+      const xml = await response.text();
+      const items = parseFeedItems(xml).slice(0, 25);
+
+      for (const item of items) {
+        const result = await env.DB.prepare(`
+          INSERT OR IGNORE INTO raw_items (
+            source_id,
+            title,
+            url,
+            description,
+            category,
+            language,
+            status,
+            published_at,
+            created_at
+          )
+          VALUES (?, ?, ?, ?, ?, 'fr', 'raw', ?, CURRENT_TIMESTAMP)
+        `).bind(
+          source.id,
+          item.title,
+          item.url,
+          item.description,
+          normalizeCategoryValue(source.category),
+          item.publishedAt ?? null,
+        ).run();
+
+        inserted += Number(result.meta.changes ?? 0);
+      }
+    } catch (error) {
+      failedSourceIds.push(source.id);
+      console.error("[ingest] source fetch failed", {
+        source_id: source.id,
+        source_name: source.name ?? "Unknown source",
+        error: error instanceof Error ? error.message : "Unknown error",
+      });
+    }
+  }
+
+  return {
+    source_count: sources.length,
+    inserted,
+    failed_source_ids: failedSourceIds,
+  };
+}
+
+async function clusterPendingRawItems(env: Env) {
+  const result = await env.DB.prepare(`
+    SELECT
+      raw_items.id,
+      raw_items.title,
+      raw_items.url,
+      raw_items.description,
+      raw_items.category,
+      raw_items.published_at,
+      raw_items.created_at
+    FROM raw_items
+    LEFT JOIN cluster_items ON cluster_items.raw_item_id = raw_items.id
+    WHERE cluster_items.raw_item_id IS NULL
+    ORDER BY COALESCE(raw_items.published_at, raw_items.created_at) DESC, raw_items.id DESC
+    LIMIT 250
+  `).all<RawItemRow>();
+
+  const items = result.results ?? [];
+  if (!items.length) {
+    return { cluster_count: 0, clustered_items: 0 };
+  }
+
+  const groups: Array<{
+    category: string;
+    items: RawItemRow[];
+    tokens: Set<string>;
+  }> = [];
+
+  for (const item of items) {
+    const title = decodeHtmlEntities(item.title ?? "").trim();
+    const tokens = tokenizeForClustering(title);
+    const category = normalizeCategoryValue(item.category);
+
+    let bestGroup:
+      | {
+          group: {
+            category: string;
+            items: RawItemRow[];
+            tokens: Set<string>;
+          };
+          overlap: number;
+          similarity: number;
+        }
+      | undefined;
+
+    for (const group of groups) {
+      if (group.category !== category) {
+        continue;
+      }
+
+      const overlap = countTokenOverlap(tokens, group.tokens);
+      const union = new Set([...tokens, ...group.tokens]).size;
+      const similarity = union > 0 ? overlap / union : 0;
+
+      if (
+        overlap >= 3
+        || (overlap >= 2 && similarity >= 0.25)
+        || (overlap >= 1 && tokens.length <= 4 && similarity >= 0.34)
+      ) {
+        if (!bestGroup || overlap > bestGroup.overlap || similarity > bestGroup.similarity) {
+          bestGroup = { group, overlap, similarity };
+        }
+      }
+    }
+
+    if (bestGroup) {
+      bestGroup.group.items.push(item);
+      for (const token of tokens) {
+        bestGroup.group.tokens.add(token);
+      }
+    } else {
+      groups.push({
+        category,
+        items: [item],
+        tokens: new Set(tokens),
+      });
+    }
+  }
+
+  let clusterCount = 0;
+  let clusteredItems = 0;
+
+  for (const group of groups) {
+    const sortedItems = [...group.items].sort((left, right) => {
+      const leftDate = Date.parse(left.published_at ?? left.created_at ?? "") || 0;
+      const rightDate = Date.parse(right.published_at ?? right.created_at ?? "") || 0;
+      return rightDate - leftDate;
+    });
+
+    const title = decodeHtmlEntities(sortedItems[0]?.title ?? `Cluster ${clusterCount + 1}`);
+    const score = Math.min(100, 35 + group.items.length * 15 + Math.min(group.tokens.size, 7) * 2);
+
+    const clusterInsert = await env.DB.prepare(`
+      INSERT INTO clusters (main_title, category, score, item_count, status, created_at)
+      VALUES (?, ?, ?, ?, 'clustered', CURRENT_TIMESTAMP)
+    `).bind(
+      title,
+      group.category,
+      score,
+      group.items.length,
+    ).run();
+
+    const clusterId = Number(clusterInsert.meta.last_row_id);
+
+    for (const item of group.items) {
+      await env.DB.prepare(`
+        INSERT OR IGNORE INTO cluster_items (cluster_id, raw_item_id)
+        VALUES (?, ?)
+      `).bind(clusterId, item.id).run();
+
+      await env.DB.prepare(`
+        UPDATE raw_items
+        SET status = 'clustered'
+        WHERE id = ?
+      `).bind(item.id).run();
+    }
+
+    clusterCount += 1;
+    clusteredItems += group.items.length;
+  }
+
+  return {
+    cluster_count: clusterCount,
+    clustered_items: clusteredItems,
+  };
+}
+
 async function dbTest({ env }: RouteContext) {
   const result = await env.DB.prepare("SELECT 1 AS ok").first();
   return json({ ok: true, db: result });
@@ -257,7 +501,9 @@ async function sourcesSchema({ env }: RouteContext) {
       name TEXT NOT NULL,
       url TEXT NOT NULL UNIQUE,
       category TEXT,
+      language TEXT DEFAULT 'fr',
       active INTEGER DEFAULT 1,
+      trust_score INTEGER DEFAULT 50,
       created_at TEXT DEFAULT CURRENT_TIMESTAMP
     )
   `).run();
@@ -293,6 +539,8 @@ async function rawItemsSchema({ env }: RouteContext) {
       url TEXT NOT NULL UNIQUE,
       description TEXT,
       category TEXT,
+      language TEXT DEFAULT 'fr',
+      status TEXT DEFAULT 'raw',
       published_at TEXT,
       created_at TEXT DEFAULT CURRENT_TIMESTAMP
     )
@@ -304,7 +552,7 @@ async function rawItemsSchema({ env }: RouteContext) {
 async function ingest({ request, env }: RouteContext) {
   const body = await readJson<Record<string, unknown>>(request);
   await runIngest(env, "http", body);
-  return json({ ok: true, queued: true, note: "RSS ingestion is queued; full ingestion logic lives in automation pipeline." });
+  return json({ ok: true, queued: true, message: "L'ingestion RSS a ete mise en file d'attente." });
 }
 
 async function listRawItems({ env, url }: RouteContext) {
@@ -327,9 +575,11 @@ async function clustersSchema({ env }: RouteContext) {
   await env.DB.prepare(`
     CREATE TABLE IF NOT EXISTS clusters (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
-      title TEXT NOT NULL,
+      main_title TEXT NOT NULL,
       category TEXT,
-      status TEXT DEFAULT 'open',
+      score INTEGER DEFAULT 0,
+      item_count INTEGER DEFAULT 0,
+      status TEXT DEFAULT 'clustered',
       created_at TEXT DEFAULT CURRENT_TIMESTAMP
     )
   `).run();
@@ -342,8 +592,7 @@ async function clusterItemsSchema({ env }: RouteContext) {
     CREATE TABLE IF NOT EXISTS cluster_items (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       cluster_id INTEGER NOT NULL,
-      raw_item_id INTEGER NOT NULL,
-      created_at TEXT DEFAULT CURRENT_TIMESTAMP
+      raw_item_id INTEGER NOT NULL
     )
   `).run();
 
@@ -525,7 +774,7 @@ async function generateDraftForCluster(
   options: { force?: boolean } = {},
 ): Promise<GenerateDraftResult> {
   const [cluster, items, existingDraft] = await Promise.all([
-    env.DB.prepare("SELECT * FROM clusters WHERE id = ?").bind(clusterId).first<{ id: number; title?: string; category?: string }>(),
+    env.DB.prepare("SELECT * FROM clusters WHERE id = ?").bind(clusterId).first<ClusterRow>(),
     getClusterSourceItems(env, clusterId),
     getExistingDraftForCluster(env, clusterId),
   ]);
@@ -566,7 +815,7 @@ async function generateDraftForCluster(
   const generatedDraft = await generateLlmDraft(env, {
     clusterId,
     category,
-    clusterTitle: decodeHtmlEntities(cluster.title ?? existingDraft?.title ?? items[0]?.title ?? `Cluster ${clusterId}`),
+    clusterTitle: getClusterDisplayTitle(cluster) ?? decodeHtmlEntities(existingDraft?.title ?? items[0]?.title ?? `Cluster ${clusterId}`),
     items,
   });
 
@@ -581,7 +830,7 @@ async function generateDraftForCluster(
       };
     }
 
-    const fallbackDraft = buildFallbackDraft(clusterId, category, cluster.title, items);
+    const fallbackDraft = buildFallbackDraft(clusterId, category, getClusterDisplayTitle(cluster), items);
     const draftId = await upsertDraft(env, {
       clusterId,
       existingDraftId: undefined,
@@ -1136,6 +1385,132 @@ function decodeHtmlEntities(value: string) {
     .replace(/&#(\d+);/g, (_, code: string) => String.fromCodePoint(Number(code)))
     .replace(/&#x([0-9a-f]+);/gi, (_, code: string) => String.fromCodePoint(Number.parseInt(code, 16)))
     .replace(/&([a-z]+);/gi, (_, entity: string) => namedEntities[entity.toLowerCase()] ?? " ");
+}
+
+function parseFeedItems(xml: string): ParsedFeedItem[] {
+  const rssItems = matchXmlBlocks(xml, "item");
+  if (rssItems.length > 0) {
+    const parsedItems: ParsedFeedItem[] = [];
+
+    for (const block of rssItems) {
+      const title = cleanFeedText(firstXmlValue(block, ["title"]));
+      const url = cleanFeedText(firstXmlValue(block, ["link"]));
+      const description = sanitizeFeedDescription(firstXmlValue(block, ["description", "content:encoded"]));
+      const publishedAt = normalizePublishedAt(firstXmlValue(block, ["pubDate", "dc:date", "published"]));
+
+      if (!title || !url) {
+        continue;
+      }
+
+      parsedItems.push({ title, url, description, publishedAt });
+    }
+
+    return parsedItems;
+  }
+
+  const parsedEntries: ParsedFeedItem[] = [];
+
+  for (const block of matchXmlBlocks(xml, "entry")) {
+      const title = cleanFeedText(firstXmlValue(block, ["title"]));
+      const url = cleanFeedText(firstXmlAttribute(block, "link", "href") ?? firstXmlValue(block, ["link"]));
+      const description = sanitizeFeedDescription(firstXmlValue(block, ["summary", "content"]));
+      const publishedAt = normalizePublishedAt(firstXmlValue(block, ["published", "updated"]));
+
+      if (!title || !url) {
+        continue;
+      }
+
+      parsedEntries.push({ title, url, description, publishedAt });
+  }
+
+  return parsedEntries;
+}
+
+function cleanFeedText(value?: string | null) {
+  return decodeHtmlEntities(value ?? "").replace(/\s+/g, " ").trim();
+}
+
+function sanitizeFeedDescription(value: string) {
+  return cleanFeedText(value.replace(/<[^>]+>/g, " "));
+}
+
+function normalizePublishedAt(value: string) {
+  const trimmed = value.trim();
+  if (!trimmed) {
+    return undefined;
+  }
+
+  const parsed = Date.parse(trimmed);
+  return Number.isFinite(parsed) ? new Date(parsed).toISOString() : trimmed;
+}
+
+function matchXmlBlocks(xml: string, tagName: string) {
+  const pattern = new RegExp(`<${escapeRegex(tagName)}\\b[^>]*>([\\s\\S]*?)</${escapeRegex(tagName)}>`, "gi");
+  const blocks: string[] = [];
+
+  for (const match of xml.matchAll(pattern)) {
+    const block = match[1]?.trim();
+    if (block) {
+      blocks.push(block);
+    }
+  }
+
+  return blocks;
+}
+
+function firstXmlValue(xml: string, tagNames: string[]) {
+  for (const tagName of tagNames) {
+    const pattern = new RegExp(`<${escapeRegex(tagName)}\\b[^>]*>([\\s\\S]*?)</${escapeRegex(tagName)}>`, "i");
+    const match = pattern.exec(xml);
+
+    if (match?.[1]) {
+      return stripCdata(match[1]);
+    }
+  }
+
+  return "";
+}
+
+function firstXmlAttribute(xml: string, tagName: string, attributeName: string) {
+  const pattern = new RegExp(`<${escapeRegex(tagName)}\\b[^>]*\\s${escapeRegex(attributeName)}="([^"]+)"[^>]*\\/?>`, "i");
+  return pattern.exec(xml)?.[1] ?? "";
+}
+
+function stripCdata(value: string) {
+  return value.replace(/^<!\[CDATA\[/, "").replace(/\]\]>$/, "");
+}
+
+function escapeRegex(value: string) {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function tokenizeForClustering(value: string) {
+  return value
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .split(/[^a-z0-9]+/i)
+    .map((token) => token.trim())
+    .filter((token) => token.length >= 4)
+    .filter((token) => !["avec", "pour", "dans", "face", "contre", "direct", "apres", "avant", "leurs", "cette"].includes(token));
+}
+
+function countTokenOverlap(left: string[], right: Set<string>) {
+  let overlap = 0;
+  for (const token of left) {
+    if (right.has(token)) {
+      overlap += 1;
+    }
+  }
+  return overlap;
+}
+
+function getClusterDisplayTitle(cluster?: ClusterRow | null) {
+  if (!cluster) {
+    return undefined;
+  }
+
+  return decodeHtmlEntities(cluster.main_title ?? cluster.title ?? "").trim() || undefined;
 }
 
 function json(data: unknown, status = 200) {
