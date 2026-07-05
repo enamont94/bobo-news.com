@@ -8,7 +8,6 @@ import { LiveFeed } from "@/components/home/live-feed";
 import { SectionHeader } from "@/components/ui/section-header";
 import { dossiers, getCategoryDossiers } from "@/data/mock-dossiers";
 import type { Article, Category } from "@/lib/types";
-import { getFeaturedArticles, getLatestArticles, getTimelineItems } from "@/services/articles.service";
 
 type CategoryPageViewProps = {
   category: Category;
@@ -16,15 +15,15 @@ type CategoryPageViewProps = {
 };
 
 export async function CategoryPageView({ category, articles }: CategoryPageViewProps) {
-  const [hero, ...rest] = articles;
-  const sidebar = rest.slice(0, 4);
-  const featured = rest.slice(0, 5);
+  const categoryArticles = rankCategoryArticles(articles.filter((article) => article.category === category.slug));
+  const hero = pickHeroArticle(category.slug, categoryArticles);
+  const heroId = hero?.id;
+  const remainingAfterHero = takeUnique(categoryArticles.filter((article) => article.id !== heroId), 10);
+  const selectionArticles = remainingAfterHero.slice(0, 4);
+  const remainingAfterSelection = remainingAfterHero.slice(selectionArticles.length);
+  const followArticles = remainingAfterSelection.slice(0, 4);
+  const timelineArticles = remainingAfterSelection.slice(followArticles.length, followArticles.length + 4);
   const rubriques = getCategoryDossiers(category.slug);
-  const [fallbackFeatured, latestArticles, timelineItems] = await Promise.all([
-    getFeaturedArticles(5),
-    getLatestArticles(5),
-    getTimelineItems(5),
-  ]);
 
   return (
     <div className="space-y-[var(--space-section)]">
@@ -40,38 +39,111 @@ export async function CategoryPageView({ category, articles }: CategoryPageViewP
       {hero ? (
         <section className="grid gap-8 border-b border-neutral-200 pb-8 xl:grid-cols-[minmax(0,1fr)_minmax(300px,420px)]">
           <HeroArticle article={hero} />
-          <aside className="divide-y divide-neutral-200">
-            {sidebar.map((article) => (
-              <ArticleCard key={article.id} article={article} horizontal />
-            ))}
+          <aside className="space-y-4">
+            {selectionArticles.length ? (
+              <section>
+                <SectionHeader title="La sélection essentielle" />
+                <div className="grid gap-4">
+                  {selectionArticles.map((article) => (
+                    <ArticleCard key={article.id} article={article} compact />
+                  ))}
+                </div>
+              </section>
+            ) : (
+              <EmptyState
+                title={category.slug === "sport" ? "La rubrique Sport est en cours d'actualisation" : "Aucune sélection disponible"}
+                description={
+                  category.slug === "sport"
+                    ? "Les derniers résultats et analyses seront publiés prochainement."
+                    : "Les prochains articles publiés dans cette rubrique apparaîtront ici automatiquement."
+                }
+              />
+            )}
           </aside>
         </section>
+      ) : category.slug === "sport" && categoryArticles.length > 0 ? (
+        <EmptyState
+          title="La rubrique Sport est en cours d'actualisation"
+          description="Les derniers résultats et analyses seront publiés prochainement."
+        />
       ) : (
-        <section className="border border-neutral-200 bg-neutral-50 p-6">
-          <h2 className="text-lg font-semibold text-neutral-950">Aucun article publié dans cette rubrique</h2>
-          <p className="mt-2 text-sm leading-6 text-neutral-600">
-            Les prochains articles publiés dans cette catégorie apparaîtront ici automatiquement.
-          </p>
-        </section>
+        <EmptyState
+          title="Aucun article publié dans cette rubrique"
+          description="Les prochains articles publiés dans cette catégorie apparaîtront ici automatiquement."
+        />
       )}
 
-      <section>
-        <SectionHeader title="La sélection essentielle" />
-        <div className="grid gap-4 [grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr))]">
-          {(featured.length > 0 ? featured : fallbackFeatured).map((article) => (
-            <ArticleCard key={article.id} article={article} compact />
-          ))}
-        </div>
-      </section>
+      {followArticles.length ? (
+        <section>
+          <SectionHeader title="À suivre" />
+          <LatestNews articles={followArticles} />
+        </section>
+      ) : (
+        <EmptyState
+          title="Aucun autre article publié pour le moment"
+          description={category.slug === "sport" ? "La rubrique Sport sera enrichie au fil des prochaines publications." : "De nouveaux articles viendront compléter cette rubrique prochainement."}
+        />
+      )}
 
-      <AdSlot slot="category_sidebar" pagePath={`/${category.slug}`} />
-
-      <div className="grid gap-10 lg:grid-cols-[minmax(0,1.2fr)_minmax(0,0.8fr)]">
-        <LatestNews articles={latestArticles} />
-        <LiveFeed articles={timelineItems} />
-      </div>
+      {timelineArticles.length ? (
+        <section>
+          <SectionHeader title="En continu" />
+          <LiveFeed articles={timelineArticles} />
+        </section>
+      ) : null}
 
       <DossierSection dossiers={rubriques.length > 0 ? rubriques : dossiers} />
+
+      <AdSlot slot="category_sidebar" pagePath={`/${category.slug}`} />
     </div>
+  );
+}
+
+function pickHeroArticle(categorySlug: Category["slug"], articles: Article[]) {
+  if (categorySlug === "sport") {
+    return articles.find((article) => !article.isStale) ?? undefined;
+  }
+
+  return articles[0];
+}
+
+function rankCategoryArticles(articles: Article[]) {
+  return [...articles].sort((a, b) => {
+    const freshnessDelta = (b.freshnessScore ?? 0) - (a.freshnessScore ?? 0);
+
+    if (freshnessDelta !== 0) {
+      return freshnessDelta;
+    }
+
+    return new Date(b.publishedAt ?? 0).getTime() - new Date(a.publishedAt ?? 0).getTime();
+  });
+}
+
+function takeUnique(articles: Article[], limit: number) {
+  const seen = new Set<string>();
+  const output: Article[] = [];
+
+  for (const article of articles) {
+    if (seen.has(article.id)) {
+      continue;
+    }
+
+    seen.add(article.id);
+    output.push(article);
+
+    if (output.length >= limit) {
+      break;
+    }
+  }
+
+  return output;
+}
+
+function EmptyState({ title, description }: { title: string; description: string }) {
+  return (
+    <section className="border border-neutral-200 bg-neutral-50 p-6">
+      <h2 className="text-lg font-semibold text-neutral-950">{title}</h2>
+      <p className="mt-2 text-sm leading-6 text-neutral-600">{description}</p>
+    </section>
   );
 }

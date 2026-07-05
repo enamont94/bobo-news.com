@@ -45,6 +45,9 @@ export type Article = {
   imageCredit?: string;
   imageSource?: string;
   imageKind?: "specific" | "source" | "stock" | "generated" | "fallback";
+  eventStatus?: "upcoming" | "live" | "finished" | "analysis" | "evergreen";
+  freshnessScore?: number;
+  isStale?: boolean;
   sourceName?: string;
   sourceUrl?: string;
   sourceDisplay?: "hidden" | "discreet";

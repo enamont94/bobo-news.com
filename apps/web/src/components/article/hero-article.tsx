@@ -17,7 +17,7 @@ export function HeroArticle({ article }: HeroArticleProps) {
         label={article.imageAlt}
         category={article.category}
         src={article.imageUrl}
-        className="aspect-[4/3] min-h-0 @md:aspect-[16/10]"
+        className="aspect-[16/9] max-h-[260px] min-h-0 @md:aspect-[16/10] @md:max-h-none"
       />
       <div>
         <div className="flex flex-wrap items-center gap-2">

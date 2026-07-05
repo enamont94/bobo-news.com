@@ -1,6 +1,13 @@
 import { articlesMock } from "@/data/articles.mock";
 import { categoryImages } from "@/data/category-images";
-import { calculateReadingTime, generateSlug, normalizeArticleStatus, normalizeBadge, normalizeCategory } from "@/lib/article-utils";
+import {
+  calculateReadingTime,
+  generateSlug,
+  getArticleEditorialSignals,
+  normalizeArticleStatus,
+  normalizeBadge,
+  normalizeCategory,
+} from "@/lib/article-utils";
 import type { Article, ArticleSource, CategorySlug } from "@/lib/types";
 
 const DEFAULT_API_URL = "https://bobonews-automation.nessimrami123.workers.dev";
@@ -103,7 +110,7 @@ export async function getArticlesByCategory(category: CategorySlug) {
 
   return source
     .filter((article) => article.category === category)
-    .sort(byScoreThenFreshness);
+    .sort(byEditorialRelevance);
 }
 
 export async function searchArticles(query: string) {
@@ -319,6 +326,17 @@ function mapApiArticle(item: ApiArticle): Article {
   const fallbackImage = categoryImages[category];
   const imageUrl = item.image_url ?? item.imageUrl ?? fallbackImage.imageUrl;
   const imageAlt = item.image_alt ?? item.imageAlt ?? (item.image_url || item.imageUrl ? title : fallbackImage.alt);
+  const editorialSignals = getArticleEditorialSignals({
+    id: String(item.id ?? item.slug ?? generateSlug(title)),
+    title,
+    slug: item.slug || generateSlug(title),
+    excerpt: item.excerpt?.trim() || content.split(/\n{2,}/)[0] || "",
+    content,
+    category,
+    publishedAt: normalizeApiDate(item.published_at ?? item.created_at),
+    readingTime: calculateReadingTime(content),
+    status: "published",
+  } as Article);
 
   return normalizeArticle({
     id: String(item.id ?? item.slug ?? generateSlug(title)),
@@ -344,6 +362,7 @@ function mapApiArticle(item: ApiArticle): Article {
     tags: normalizeTags(item.tags),
     seoTitle: `${title} - Bobo News`,
     seoDescription: item.excerpt,
+    ...editorialSignals,
   });
 }
 
@@ -397,6 +416,8 @@ function getPublishedMockArticles() {
 }
 
 function normalizeArticle(article: Article): Article {
+  const editorialSignals = getArticleEditorialSignals(article);
+
   return {
     ...article,
     slug: article.slug || generateSlug(article.title),
@@ -407,6 +428,7 @@ function normalizeArticle(article: Article): Article {
     readingTime: article.readingTime || calculateReadingTime(article.content),
     seoTitle: article.seoTitle ?? `${article.title} - Bobo News`,
     seoDescription: article.seoDescription ?? article.excerpt,
+    ...editorialSignals,
   };
 }
 
@@ -431,4 +453,22 @@ function byScoreThenFreshness(a: Article, b: Article) {
   }
 
   return byFreshness(a, b);
+}
+
+function byEditorialRelevance(a: Article, b: Article) {
+  const scoreA = editorialRelevanceScore(a);
+  const scoreB = editorialRelevanceScore(b);
+
+  if (scoreB !== scoreA) {
+    return scoreB - scoreA;
+  }
+
+  return byScoreThenFreshness(a, b);
+}
+
+function editorialRelevanceScore(article: Article) {
+  const freshness = article.freshnessScore ?? 0;
+  const stalePenalty = article.category === "sport" && article.isStale ? 120 : 0;
+
+  return freshness - stalePenalty;
 }

@@ -1,3 +1,6 @@
+"use client";
+
+import { useMemo, useState } from "react";
 import { categoryImages } from "@/data/category-images";
 import type { CategorySlug } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -11,20 +14,23 @@ type ImagePlaceholderProps = {
 
 export function ImagePlaceholder({ label = "Image", className, category = "france", src }: ImagePlaceholderProps) {
   const fallback = categoryImages[category];
-  const backgroundImage = src ?? fallback.imageUrl;
+  const resolvedSrc = useMemo(() => getSafeImageSource(src), [src]);
+  const [imageSrc, setImageSrc] = useState<string | undefined>(resolvedSrc);
+
+  const showFallback = !imageSrc;
 
   return (
     <div
       className={cn(
         "relative flex min-h-32 overflow-hidden border border-neutral-200 bg-gradient-to-br text-neutral-950",
-        src ? "bg-neutral-100 bg-cover bg-center" : cn(fallback.className, "bg-cover bg-center"),
+        showFallback ? cn(fallback.className, "bg-cover bg-center") : "bg-neutral-100",
         className,
       )}
-      style={{ backgroundImage: `url("${backgroundImage}")` }}
+      style={showFallback ? { backgroundImage: `url("${fallback.imageUrl}")` } : undefined}
       role="img"
       aria-label={label}
     >
-      {!src ? (
+      {showFallback ? (
         <>
           <div className="absolute inset-x-0 top-0 h-px bg-white/80" />
           <div className="absolute -right-8 -top-8 h-28 w-28 rounded-full border border-white/70 bg-white/30" />
@@ -37,8 +43,34 @@ export function ImagePlaceholder({ label = "Image", className, category = "franc
           </div>
         </>
       ) : (
-        <div className="absolute inset-0 bg-gradient-to-t from-black/10 to-transparent" aria-hidden="true" />
+        <>
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img
+            src={imageSrc}
+            alt={label}
+            className="absolute inset-0 h-full w-full object-cover"
+            loading="lazy"
+            onError={() => setImageSrc(undefined)}
+          />
+          <div className="absolute inset-0 bg-gradient-to-t from-black/10 to-transparent" aria-hidden="true" />
+        </>
       )}
     </div>
   );
+}
+
+function getSafeImageSource(src?: string) {
+  if (!src) {
+    return undefined;
+  }
+
+  if (src.startsWith("data:image/")) {
+    return src;
+  }
+
+  if (src.startsWith("https://")) {
+    return src;
+  }
+
+  return undefined;
 }

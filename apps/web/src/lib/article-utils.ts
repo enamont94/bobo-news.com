@@ -63,3 +63,57 @@ export function getArticleContentParagraphs(article: Article) {
     .map((paragraph) => paragraph.trim())
     .filter(Boolean);
 }
+
+export function getArticleEditorialSignals(article: Article) {
+  const normalizedText = [article.title, article.excerpt, article.chapo, article.content, ...(article.tags ?? [])]
+    .filter(Boolean)
+    .join(" ")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase();
+  const ageHours = getArticleAgeHours(article);
+
+  if (article.category !== "sport") {
+    return {
+      eventStatus: "evergreen" as const,
+      freshnessScore: Math.max(50, 100 - Math.min(ageHours, 120) * 0.5),
+      isStale: false,
+    };
+  }
+
+  const isAnalysis = /analyse|bilan|ce quil faut retenir|ce qu il faut retenir|retour sur|apres match|apres la course|debrief|debriefing/.test(normalizedText);
+  const isFinished = /remporte|s impose|victoire|a battu|a gagne|confirme|a confirme|qualifie|elimine|termine|finale|classement|resultat/.test(normalizedText);
+  const isLiveOrUpcoming = /en direct|live|suivez|a suivre|avant match|avant le match|preview|a venir|prochainement|ce soir|demain/.test(normalizedText);
+
+  let eventStatus: "upcoming" | "live" | "finished" | "analysis" | "evergreen" = "evergreen";
+
+  if (isAnalysis) {
+    eventStatus = "analysis";
+  } else if (isLiveOrUpcoming && ageHours <= 6) {
+    eventStatus = "live";
+  } else if (isLiveOrUpcoming) {
+    eventStatus = "upcoming";
+  } else if (isFinished || ageHours > 24) {
+    eventStatus = isFinished ? "finished" : "analysis";
+  }
+
+  const recencyScore = Math.max(0, 100 - Math.min(ageHours, 96) * 3);
+  const statusPenalty =
+    eventStatus === "analysis" ? 5 : eventStatus === "finished" ? 12 : eventStatus === "upcoming" ? 18 : eventStatus === "live" ? 10 : 0;
+  const freshnessScore = Math.max(0, Math.min(100, recencyScore - statusPenalty));
+  const isStale = (eventStatus === "upcoming" || eventStatus === "live") ? ageHours > 12 : eventStatus !== "evergreen" ? ageHours > 24 : false;
+
+  return {
+    eventStatus,
+    freshnessScore,
+    isStale,
+  };
+}
+
+export function getArticleAgeHours(article: Article) {
+  if (!article.publishedAt) {
+    return Number.POSITIVE_INFINITY;
+  }
+
+  return (Date.now() - new Date(article.publishedAt).getTime()) / 3_600_000;
+}
