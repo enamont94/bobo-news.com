@@ -15,6 +15,7 @@ export function ArticlesTable({ articles }: { articles: Article[] }) {
               <th className="px-4 py-3">Catégorie</th>
               <th className="px-4 py-3">Statut</th>
               <th className="px-4 py-3">Publication</th>
+              <th className="px-4 py-3">Longueur</th>
               <th className="px-4 py-3">Score</th>
               <th className="px-4 py-3">Source</th>
               <th className="px-4 py-3 text-right">Actions</th>
@@ -32,6 +33,11 @@ export function ArticlesTable({ articles }: { articles: Article[] }) {
                   <StatusBadge status={article.status} />
                 </td>
                 <td className="px-4 py-4 text-neutral-600">{formatAdminDate(article.publishedAt)}</td>
+                <td className="px-4 py-4 text-neutral-600">
+                  <span className={article.content.trim().length < 5000 ? "font-semibold text-amber-700" : "text-neutral-700"}>
+                    {article.content.trim().length}
+                  </span>
+                </td>
                 <td className="px-4 py-4">
                   <span className="font-semibold text-neutral-950">{article.score ?? "-"}</span>
                   <span className="text-neutral-500">/100</span>

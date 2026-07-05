@@ -68,7 +68,7 @@ function getSafeImageSource(src?: string) {
     return src;
   }
 
-  if (src.startsWith("https://")) {
+  if (src.startsWith("https://") || src.startsWith("/")) {
     return src;
   }
 

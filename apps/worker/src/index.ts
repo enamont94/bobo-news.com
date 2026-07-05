@@ -46,6 +46,9 @@ type ClusterDraftRow = {
   image_source?: string;
   image_kind?: string;
   image_query?: string;
+  image_prompt?: string;
+  content_length?: number;
+  publication_blocked_reason?: string;
 };
 
 type ClusterSourceRow = {
@@ -68,12 +71,15 @@ type GeneratedDraftPayload = {
   content: string;
   tags: string[];
   imageQuery?: string;
+  imagePrompt?: string;
   imageUrl?: string;
   imageAlt?: string;
   imageCredit?: string;
   imageSource?: string;
   imageKind?: string;
   qualityScore?: number;
+  contentLength?: number;
+  publicationBlockedReason?: string;
 };
 
 type GenerateDraftResult = {
@@ -126,6 +132,61 @@ type ClusterRow = {
 };
 
 const allowedCategories = ["France", "International", "Tech", "Sport", "Politique", "Science", "Culture"] as const;
+const STRICT_DRAFT_SYSTEM_PROMPT = `Tu es redacteur pour Bobo News, un media d'actualite francais.
+
+Ta mission :
+Rediger un article complet, fiable, structure et publiable a partir des sources fournies.
+
+Regles absolues :
+- Ecris uniquement en francais.
+- Ne copie jamais les sources mot pour mot.
+- Ne cree aucune information absente des sources.
+- Ne donne pas d'opinion personnelle.
+- Ne fais pas de sensationnalisme.
+- Ne transforme jamais une hypothese en fait.
+- Si une information est incertaine, indique clairement qu'elle reste a confirmer.
+- N'invente jamais de score sportif, de citation, de chiffre, de date ou de nom.
+- N'ajoute pas de fausse precision.
+- Utilise les sources uniquement comme matiere premiere.
+- Reformule integralement.
+- Le resultat doit ressembler a un vrai article media, pas a une breve.
+
+Longueur obligatoire :
+- Minimum absolu : 5 000 caracteres.
+- Cible : 5 000 a 8 000 caracteres.
+- Si les sources sont insuffisantes pour atteindre 5 000 caracteres sans inventer, produis un draft non publiable avec quality_score=45 et explique que les sources sont insuffisantes.
+
+L'article doit couvrir les faits principaux, le contexte, les acteurs concernes, les chiffres disponibles, ce qui s'est passe avant, les enjeux, les consequences possibles, les reactions mentionnees dans les sources, ce qui reste incertain, ce qu'il faut surveiller ensuite et une conclusion.
+
+Pour un article sportif : indique si l'evenement est a venir, en cours ou termine uniquement si les sources le permettent, et n'invente jamais le score.
+Pour un article politique : distingue faits, reactions et interpretations, sans favoriser un camp.
+Pour un article science/tech : explique les notions importantes simplement, ajoute le contexte et precise les limites.
+
+Format de sortie JSON strict :
+{
+  "title": "...",
+  "slug": "...",
+  "excerpt": "...",
+  "content": "...",
+  "category": "...",
+  "tags": ["..."],
+  "image_query": "...",
+  "image_prompt": "...",
+  "image_alt": "...",
+  "quality_score": 70
+}
+
+Regles qualite :
+- Si content < 5000 caracteres : quality_score doit etre 45.
+- Si les sources sont insuffisantes : quality_score doit etre 45.
+- Si l'article est un simple resume : quality_score doit etre 45.
+- Si l'article est complet, structure, source et superieur a 5000 caracteres : quality_score peut etre 70.
+
+Regles image_prompt :
+- Scene editoriale coherente avec le sujet.
+- Pas de texte dans l'image, pas de logo, pas de watermark.
+- Evite les fausses photos realistes de personnes publiques reconnaissables si ce n'est pas necessaire.
+- Cadrage horizontal, style presse moderne.`;
 let editorialMediaSchemaPromise: Promise<void> | null = null;
 let analyticsSchemaPromise: Promise<void> | null = null;
 const protectedPaths = new Set([
@@ -358,7 +419,10 @@ async function ensureEditorialMediaSchema(env: Env) {
           image_credit TEXT,
           image_source TEXT,
           image_query TEXT,
-          image_kind TEXT DEFAULT 'fallback'
+          image_prompt TEXT,
+          image_kind TEXT DEFAULT 'fallback',
+          content_length INTEGER DEFAULT 0,
+          publication_blocked_reason TEXT
         )
       `).run();
 
@@ -376,6 +440,9 @@ async function ensureEditorialMediaSchema(env: Env) {
       await ensureColumn(env, "article_drafts", draftColumns, "image_source", "TEXT");
       await ensureColumn(env, "article_drafts", draftColumns, "image_kind", "TEXT DEFAULT 'fallback'");
       await ensureColumn(env, "article_drafts", draftColumns, "image_query", "TEXT");
+      await ensureColumn(env, "article_drafts", draftColumns, "image_prompt", "TEXT");
+      await ensureColumn(env, "article_drafts", draftColumns, "content_length", "INTEGER DEFAULT 0");
+      await ensureColumn(env, "article_drafts", draftColumns, "publication_blocked_reason", "TEXT");
     })().catch((error) => {
       editorialMediaSchemaPromise = null;
       throw error;
@@ -473,7 +540,7 @@ async function ingestActiveSources(env: Env) {
         item.imageUrl ?? null,
         item.imageAlt ?? item.title,
         source.name ?? null,
-        item.imageUrl ? "source" : "fallback",
+        item.imageUrl ? "rss" : "fallback",
       ).run();
 
         inserted += Number(result.meta.changes ?? 0);
@@ -762,7 +829,10 @@ async function articleDraftsSchema({ env }: RouteContext) {
       image_credit TEXT,
       image_source TEXT,
       image_query TEXT,
-      image_kind TEXT DEFAULT 'fallback'
+      image_prompt TEXT,
+      image_kind TEXT DEFAULT 'fallback',
+      content_length INTEGER DEFAULT 0,
+      publication_blocked_reason TEXT
     )
   `).run();
 
@@ -1103,7 +1173,8 @@ async function getDraft({ env, params }: RouteContext) {
     return json({ error: "Draft not found" }, 404);
   }
 
-  return json(result);
+  const sources = await getArticleSources(env, Number((result as { id?: number }).id));
+  return json({ ...result, sources });
 }
 
 async function draftStatus({ env }: RouteContext) {
@@ -1123,6 +1194,23 @@ async function publish({ request, env }: RouteContext) {
     return json({ error: "Missing id or slug" }, 400);
   }
 
+  const draft = body.id
+    ? await env.DB.prepare("SELECT * FROM article_drafts WHERE id = ?").bind(body.id).first<ClusterDraftRow>()
+    : await env.DB.prepare("SELECT * FROM article_drafts WHERE slug = ?").bind(body.slug).first<ClusterDraftRow>();
+
+  if (!draft?.id) {
+    return json({ error: "Draft not found" }, 404);
+  }
+
+  const validation = await validateDraftForPublication(env, draft);
+
+  if (!validation.ok) {
+    await env.DB.prepare("UPDATE article_drafts SET publication_blocked_reason = ?, content_length = ? WHERE id = ?")
+      .bind(validation.reason, validation.contentLength, draft.id)
+      .run();
+    return json({ ok: false, error: validation.reason, content_length: validation.contentLength }, 400);
+  }
+
   const result = body.id
     ? await env.DB.prepare("UPDATE article_drafts SET status = 'published', published_at = COALESCE(published_at, CURRENT_TIMESTAMP) WHERE id = ?").bind(body.id).run()
     : await env.DB.prepare("UPDATE article_drafts SET status = 'published', published_at = COALESCE(published_at, CURRENT_TIMESTAMP) WHERE slug = ?").bind(body.slug).run();
@@ -1137,7 +1225,7 @@ async function listPublishedArticles({ env, url }: RouteContext) {
   const params: Array<string | number> = [];
 
   let query = `
-    SELECT id, title, slug, excerpt, tags, category, quality_score, created_at, published_at, image_url, image_alt, image_credit, image_source, image_query, image_kind
+    SELECT id, title, slug, excerpt, tags, category, quality_score, created_at, published_at, image_url, image_alt, image_credit, image_source, image_query, image_prompt, image_kind, content_length, publication_blocked_reason
     FROM article_drafts
     WHERE status = 'published'
   `;
@@ -1161,7 +1249,7 @@ async function listPublishedArticles({ env, url }: RouteContext) {
 async function getPublishedArticleBySlug({ env, params }: RouteContext) {
   await ensureEditorialMediaSchema(env);
   const article = await env.DB.prepare(`
-    SELECT id, title, slug, excerpt, content, tags, category, quality_score, created_at, published_at, image_url, image_alt, image_credit, image_source, image_query, image_kind
+    SELECT id, title, slug, excerpt, content, tags, category, quality_score, created_at, published_at, image_url, image_alt, image_credit, image_source, image_query, image_prompt, image_kind, content_length, publication_blocked_reason
     FROM article_drafts
     WHERE status = 'published' AND slug = ?
   `).bind(params.slug).first();
@@ -1177,6 +1265,46 @@ async function getPublishedArticleBySlug({ env, params }: RouteContext) {
 async function publishStatus({ env }: RouteContext) {
   const published = await env.DB.prepare("SELECT COUNT(*) AS count FROM article_drafts WHERE status = 'published'").first<{ count: number }>();
   return json({ ok: true, published: published?.count ?? 0 });
+}
+
+async function validateDraftForPublication(env: Env, draft: ClusterDraftRow) {
+  const contentLength = (draft.content ?? "").trim().length;
+
+  if ((draft.quality_score ?? 0) < 70 || draft.quality_score === 45) {
+    return {
+      ok: false,
+      reason: "Ce draft n'est pas publiable : il s'agit d'un fallback ou d'un contenu editorial insuffisant.",
+      contentLength,
+    };
+  }
+
+  if (contentLength < 5000) {
+    return {
+      ok: false,
+      reason: `Article trop court : ${contentLength} caracteres. Minimum requis : 5 000 caracteres.`,
+      contentLength,
+    };
+  }
+
+  if (!draft.category || !isAllowedCategory(draft.category)) {
+    return { ok: false, reason: "Categorie incorrecte ou absente.", contentLength };
+  }
+
+  const sources = await getArticleSources(env, Number(draft.id));
+
+  if (!sources.length) {
+    return { ok: false, reason: "Sources absentes : publication bloquee.", contentLength };
+  }
+
+  if (!isValidImageUrl(draft.image_url) || !draft.image_alt?.trim() || draft.image_kind === "fallback") {
+    return {
+      ok: false,
+      reason: "Image article absente, fallback ou alt manquant : publication bloquee.",
+      contentLength,
+    };
+  }
+
+  return { ok: true, reason: undefined, contentLength };
 }
 
 async function generateDraftForCluster(
@@ -1245,13 +1373,13 @@ async function generateDraftForCluster(
       };
     }
 
-    const fallbackDraft = buildFallbackDraft(clusterId, category, getClusterDisplayTitle(cluster), items);
+    const fallbackDraft = finalizeDraftForStorage({ ...buildFallbackDraft(clusterId, category, getClusterDisplayTitle(cluster), items), ...bestImage }, items.length);
     const draftId = await upsertDraft(env, {
       clusterId,
       existingDraftId: undefined,
       category,
       qualityScore: 45,
-      draft: { ...fallbackDraft, ...bestImage },
+      draft: fallbackDraft,
     });
 
     return {
@@ -1263,13 +1391,14 @@ async function generateDraftForCluster(
     };
   }
 
-  const qualityScore = normalizeQualityScore(generatedDraft.qualityScore ?? 70);
+  const mergedDraft = finalizeDraftForStorage({ ...generatedDraft, ...bestImage }, items.length);
+  const qualityScore = normalizeQualityScore(mergedDraft.qualityScore ?? 70);
   const draftId = await upsertDraft(env, {
     clusterId,
     existingDraftId: existingDraft?.id,
     category,
     qualityScore,
-    draft: { ...generatedDraft, ...bestImage },
+    draft: mergedDraft,
   });
 
   return {
@@ -1349,12 +1478,11 @@ async function generateLlmDraft(
       body: JSON.stringify({
         model: getOpenRouterModel(env),
         temperature: 0.2,
-        max_tokens: 1400,
+        max_tokens: 4200,
         messages: [
           {
             role: "system",
-            content:
-              "Tu es redacteur pour Bobo News, un media d'actualite francais. Reponds uniquement en JSON valide. Redige un article complet, neutre, structuré et fiable a partir des sources fournies. Ne copie jamais les sources mot pour mot, ne devine pas les faits manquants et n'invente aucun score. Le texte doit etre plus long qu'une breve, avec introduction, contexte, faits principaux, enjeux, limites et suite possible. Longueur minimale 2000 caracteres, cible 3500 a 5000 caracteres. Si les sources sont insuffisantes, produis quand meme un draft prudent et marque-le implicitement comme faible par la qualite du contenu.",
+            content: STRICT_DRAFT_SYSTEM_PROMPT,
           },
           {
             role: "user",
@@ -1362,7 +1490,7 @@ async function generateLlmDraft(
           },
         ],
       }),
-      signal: AbortSignal.timeout(45_000),
+      signal: AbortSignal.timeout(60_000),
     });
 
     if (!response.ok) {
@@ -1414,12 +1542,13 @@ Categorie : ${input.category}
 Titre de travail : ${input.clusterTitle}
 
 Consignes editoriales :
-- minimum 2000 caracteres
-- cible 3500 a 5000 caracteres
-- article complet, utile, neutre et structuré
+- minimum absolu 5000 caracteres
+- cible 5000 a 8000 caracteres
+- article complet, utile, neutre, dense et structure
+- couvre introduction, faits, contexte, acteurs, chiffres disponibles, antecedents, enjeux, consequences, reactions sourcees, incertitudes, suite a surveiller et conclusion
 - si le sujet est sportif et semble termine, privilegie un angle bilan ou analyse
 - n'invente jamais de score si les sources ne le donnent pas
-- si les sources sont insuffisantes pour un article long, redige quand meme un draft prudent et dense
+- si les sources sont insuffisantes pour 5000 caracteres sans inventer, retourne un draft non publiable avec quality_score=45
 
 Sources du cluster :
 ${sources}
@@ -1431,11 +1560,11 @@ Retourne uniquement un JSON valide de la forme :
   "content": "article developpe en plusieurs paragraphes",
   "tags": ["tag1", "tag2", "tag3"],
   "image_query": "requete image concise et exploitable",
+  "image_prompt": "prompt image editorial sans texte, sans logo, sans watermark",
   "image_alt": "alt descriptif court",
   "quality_score": 70
 }`;
 }
-
 function parseGeneratedDraft(content: string, clusterId: number): GeneratedDraftPayload | null {
   const jsonBlock = extractJsonObject(content);
 
@@ -1451,6 +1580,7 @@ function parseGeneratedDraft(content: string, clusterId: number): GeneratedDraft
       content?: unknown;
       tags?: unknown;
       image_query?: unknown;
+      image_prompt?: unknown;
       image_alt?: unknown;
       image_credit?: unknown;
       image_source?: unknown;
@@ -1462,6 +1592,7 @@ function parseGeneratedDraft(content: string, clusterId: number): GeneratedDraft
     const articleContent = normalizeDraftContent(parsed.content);
     const tags = normalizeDraftTags(parsed.tags);
     const imageQuery = normalizeDraftText(parsed.image_query);
+    const imagePrompt = normalizeDraftText(parsed.image_prompt);
     const imageAlt = normalizeDraftText(parsed.image_alt);
     const imageCredit = normalizeDraftText(parsed.image_credit);
     const imageSource = normalizeDraftText(parsed.image_source);
@@ -1473,7 +1604,15 @@ function parseGeneratedDraft(content: string, clusterId: number): GeneratedDraft
     }
 
     const contentLength = articleContent.trim().length;
-    const adjustedQualityScore = contentLength < 2000 ? Math.min(qualityScore ?? 45, 45) : qualityScore ?? 70;
+    const publicationBlockedReason = getDraftBlockedReason({
+      contentLength,
+      qualityScore,
+      sourceCount: undefined,
+      imageUrl: undefined,
+      imageAlt,
+      imageKind: imageSource ? "source" : undefined,
+    });
+    const adjustedQualityScore = publicationBlockedReason ? 45 : qualityScore ?? 70;
 
     return {
       title,
@@ -1481,11 +1620,14 @@ function parseGeneratedDraft(content: string, clusterId: number): GeneratedDraft
       content: articleContent,
       tags,
       imageQuery: imageQuery || undefined,
+      imagePrompt: imagePrompt || undefined,
       imageAlt: imageAlt || undefined,
       imageCredit: imageCredit || undefined,
       imageSource: imageSource || undefined,
       imageKind: imageSource ? "source" : undefined,
       qualityScore: adjustedQualityScore,
+      contentLength,
+      publicationBlockedReason,
     };
   } catch (error) {
     console.error("[draft] JSON parse failed", {
@@ -1510,9 +1652,58 @@ function buildFallbackDraft(clusterId: number, category: string, clusterTitle: s
     content: `${cleanedTitle}\n\nD'apres plusieurs sources, ce sujet concerne la categorie ${category}.\n\n${items.length} articles ont ete regroupes sur ce theme.\n\nPrincipaux titres : ${leadTitles}\n\nInformation partielle, sources en cours d'analyse.\n\nCe qui reste a preciser : Des informations complementaires pourraient etre disponibles selon l'evolution de la situation.`,
     tags: deriveTagsFromItems(items),
     imageQuery: `${category} illustration editoriale ${cleanedTitle}`.trim(),
+    imagePrompt: `Scene editoriale coherente avec la categorie ${category} sur le sujet ${cleanedTitle}, cadrage horizontal, style presse moderne, sans texte, sans logo, sans watermark.`,
     imageAlt: `Illustration editoriale de la rubrique ${category}`,
     imageKind: "fallback",
+    contentLength: 0,
+    publicationBlockedReason: "Ce draft n'est pas publiable : il s'agit d'un fallback ou d'un contenu editorial insuffisant.",
   };
+}
+
+function finalizeDraftForStorage(draft: GeneratedDraftPayload, sourceCount: number): GeneratedDraftPayload {
+  const contentLength = draft.content.trim().length;
+  const publicationBlockedReason = getDraftBlockedReason({
+    contentLength,
+    qualityScore: draft.qualityScore,
+    sourceCount,
+    imageUrl: draft.imageUrl,
+    imageAlt: draft.imageAlt,
+    imageKind: draft.imageKind,
+  });
+
+  return {
+    ...draft,
+    contentLength,
+    publicationBlockedReason,
+    qualityScore: publicationBlockedReason ? 45 : normalizeQualityScore(draft.qualityScore ?? 70),
+  };
+}
+
+function getDraftBlockedReason(input: {
+  contentLength: number;
+  qualityScore?: number;
+  sourceCount?: number;
+  imageUrl?: string;
+  imageAlt?: string;
+  imageKind?: string;
+}) {
+  if (input.contentLength < 5000) {
+    return `Article trop court : ${input.contentLength} caracteres. Minimum requis : 5 000 caracteres.`;
+  }
+
+  if ((input.qualityScore ?? 70) < 70 || input.qualityScore === 45) {
+    return "Ce draft n'est pas publiable : il s'agit d'un fallback ou d'un contenu editorial insuffisant.";
+  }
+
+  if (typeof input.sourceCount === "number" && input.sourceCount < 1) {
+    return "Sources absentes : publication bloquee.";
+  }
+
+  if (input.imageUrl !== undefined && (!isValidImageUrl(input.imageUrl) || !input.imageAlt?.trim() || input.imageKind === "fallback")) {
+    return "Image article absente, fallback ou alt manquant : publication bloquee.";
+  }
+
+  return undefined;
 }
 
 function selectBestClusterImage(items: ClusterSourceRow[]) {
@@ -1526,12 +1717,26 @@ function selectBestClusterImage(items: ClusterSourceRow[]) {
     imageUrl: imageItem.image_url,
     imageAlt: imageItem.image_alt?.trim() || imageItem.title?.trim() || "Illustration éditoriale",
     imageSource: imageItem.image_source?.trim() || imageItem.source_name?.trim() || "RSS",
-    imageKind: imageItem.image_kind?.trim() || "source",
+    imageKind: imageItem.image_kind?.trim() || "rss",
   };
 }
 
 function isValidImageUrl(value?: string) {
-  return Boolean(value && /^https:\/\//i.test(value.trim()));
+  if (!value) {
+    return false;
+  }
+
+  const trimmed = value.trim();
+
+  if (!/^https:\/\//i.test(trimmed)) {
+    return false;
+  }
+
+  if (/(pixel|tracking|spacer|blank|logo)(\b|[_-])/i.test(trimmed)) {
+    return false;
+  }
+
+  return /\.(jpe?g|png|webp|gif)(\?.*)?$/i.test(trimmed);
 }
 
 function normalizeQualityScore(value?: unknown) {
@@ -1661,7 +1866,7 @@ async function upsertDraft(
   if (input.existingDraftId) {
     await env.DB.prepare(`
       UPDATE article_drafts
-      SET cluster_id = ?, title = ?, slug = ?, excerpt = ?, content = ?, tags = ?, category = ?, quality_score = ?, status = 'draft', image_url = ?, image_alt = ?, image_credit = ?, image_source = ?, image_query = ?, image_kind = ?
+      SET cluster_id = ?, title = ?, slug = ?, excerpt = ?, content = ?, tags = ?, category = ?, quality_score = ?, status = 'draft', image_url = ?, image_alt = ?, image_credit = ?, image_source = ?, image_query = ?, image_prompt = ?, image_kind = ?, content_length = ?, publication_blocked_reason = ?
       WHERE id = ?
     `).bind(
       input.clusterId,
@@ -1677,7 +1882,10 @@ async function upsertDraft(
       input.draft.imageCredit ?? null,
       input.draft.imageSource ?? null,
       input.draft.imageQuery ?? null,
+      input.draft.imagePrompt ?? null,
       input.draft.imageKind ?? null,
+      input.draft.contentLength ?? input.draft.content.trim().length,
+      input.draft.publicationBlockedReason ?? null,
       input.existingDraftId,
     ).run();
 
@@ -1685,8 +1893,8 @@ async function upsertDraft(
   }
 
   const result = await env.DB.prepare(`
-    INSERT INTO article_drafts (cluster_id, title, slug, excerpt, content, tags, category, quality_score, status, image_url, image_alt, image_credit, image_source, image_query, image_kind, created_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'draft', ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+    INSERT INTO article_drafts (cluster_id, title, slug, excerpt, content, tags, category, quality_score, status, image_url, image_alt, image_credit, image_source, image_query, image_prompt, image_kind, content_length, publication_blocked_reason, created_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'draft', ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
   `).bind(
     input.clusterId,
     input.draft.title,
@@ -1701,7 +1909,10 @@ async function upsertDraft(
     input.draft.imageCredit ?? null,
     input.draft.imageSource ?? null,
     input.draft.imageQuery ?? null,
+    input.draft.imagePrompt ?? null,
     input.draft.imageKind ?? null,
+    input.draft.contentLength ?? input.draft.content.trim().length,
+    input.draft.publicationBlockedReason ?? null,
   ).run();
 
   return Number(result.meta.last_row_id);

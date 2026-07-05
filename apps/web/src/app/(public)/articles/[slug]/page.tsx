@@ -65,7 +65,7 @@ export default async function ArticlePage({ params }: { params: Promise<{ slug: 
             <h1 className="text-3xl font-bold leading-tight text-neutral-950 md:text-5xl">{article.title}</h1>
             <p className="text-lg leading-8 text-neutral-700 md:text-xl">{getArticleDisplayIntro(article)}</p>
             <div className="space-y-1">
-              <ArticleMeta article={article} />
+              <ArticleMeta article={article} mode="article" />
               <ArticleSource article={article} />
             </div>
           </div>

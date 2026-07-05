@@ -98,11 +98,39 @@ export function ArticleForm({ article, mode }: ArticleFormProps) {
         <section className="border border-neutral-200 bg-white p-5">
           <h2 className="text-lg font-semibold text-neutral-950">Image et source</h2>
           <div className="mt-5 grid gap-4">
+            {article?.imageUrl ? (
+              <div className="overflow-hidden border border-neutral-200 bg-neutral-50">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src={article.imageUrl} alt={article.imageAlt ?? article.title} className="h-44 w-full object-cover" />
+              </div>
+            ) : null}
             <Field label="Image principale">
               <input name="imageUrl" defaultValue={article?.imageUrl} placeholder="/media/image.jpg" className={inputClassName} />
             </Field>
             <Field label="Alt image">
               <input name="imageAlt" defaultValue={article?.imageAlt} className={inputClassName} />
+            </Field>
+            <Field label="Credit image">
+              <input name="imageCredit" defaultValue={article?.imageCredit} className={inputClassName} />
+            </Field>
+            <Field label="Source image">
+              <input name="imageSource" defaultValue={article?.imageSource} className={inputClassName} />
+            </Field>
+            <Field label="Type image">
+              <select name="imageKind" defaultValue={article?.imageKind ?? "fallback"} className={inputClassName}>
+                <option value="rss">RSS</option>
+                <option value="opengraph">OpenGraph</option>
+                <option value="licensed">Licenciee</option>
+                <option value="generated">Generee</option>
+                <option value="manual">Manuelle</option>
+                <option value="fallback">Fallback</option>
+              </select>
+            </Field>
+            <Field label="Image query">
+              <input name="imageQuery" placeholder="Sujet image coherent" className={inputClassName} />
+            </Field>
+            <Field label="Image prompt">
+              <textarea name="imagePrompt" rows={4} placeholder="Scene editoriale sans texte, sans logo, sans watermark" className={textareaClassName} />
             </Field>
             <Field label="Source name">
               <input name="sourceName" defaultValue={article?.sourceName} className={inputClassName} />
@@ -110,6 +138,14 @@ export function ArticleForm({ article, mode }: ArticleFormProps) {
             <Field label="Source URL">
               <input name="sourceUrl" defaultValue={article?.sourceUrl} className={inputClassName} />
             </Field>
+            <div className="grid gap-3">
+              <button type="button" className="border border-neutral-300 bg-neutral-50 px-4 py-2 text-sm font-semibold text-neutral-500" disabled>
+                Remplacer l&apos;image
+              </button>
+              <button type="button" className="border border-neutral-300 bg-neutral-50 px-4 py-2 text-sm font-semibold text-neutral-500" disabled>
+                Utiliser fallback categorie
+              </button>
+            </div>
           </div>
         </section>
 

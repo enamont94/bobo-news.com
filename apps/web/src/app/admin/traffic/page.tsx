@@ -84,7 +84,7 @@ export default async function AdminTrafficPage() {
           {categories.map((category) => (
             <div key={category.slug} className="border border-neutral-200 bg-neutral-50 p-4 text-sm">
               <p className="font-semibold text-neutral-950">{category.label}</p>
-              <p className="mt-1 text-neutral-600">Objectif : 5 articles publiables par jour.</p>
+              <p className="mt-1 text-neutral-600">Objectif : 5 articles publies par categorie.</p>
             </div>
           ))}
         </div>
