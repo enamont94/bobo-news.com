@@ -1,10 +1,9 @@
-import Image from "next/image";
-import Link from "next/link";
 import { Cloud, Heart } from "lucide-react";
 import { CategoryNav } from "./category-nav";
 import { MobileCategoryMenu } from "./mobile-category-menu";
 import { SearchBox } from "./search-box";
 import { TopbarDate } from "./topbar-date";
+import { SiteLogo } from "./site-logo";
 
 export function SiteHeader() {
   return (
@@ -21,9 +20,7 @@ export function SiteHeader() {
             <TopbarDate />
           </p>
           <div className="col-start-2 flex justify-center">
-            <Link href="/" aria-label="Accueil Bobo News">
-              <Image src="/logo.svg" alt="Bobo News" width={64} height={64} priority className="h-12 w-auto object-contain" />
-            </Link>
+            <SiteLogo variant="header" href="/" />
           </div>
           <div className="col-start-3 flex items-center justify-end gap-4 justify-self-end">
             <div className="hidden items-center gap-2 text-sm font-medium text-neutral-900 md:flex">
