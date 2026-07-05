@@ -8,7 +8,7 @@ import { TopbarDate } from "./topbar-date";
 
 export function SiteHeader() {
   return (
-    <header className="bg-white">
+    <header className="bg-white w-full">
       <a
         href="#main-content"
         className="sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-4 focus:z-50 focus:bg-white focus:px-4 focus:py-2 focus:text-sm focus:font-semibold"
@@ -22,7 +22,7 @@ export function SiteHeader() {
           </p>
           <div className="col-start-2 flex justify-center">
             <Link href="/" aria-label="Accueil Bobo News">
-              <Image src="/logo.svg" alt="Bobo News" width={76} height={80} priority className="h-14 w-auto sm:h-16" />
+              <Image src="/logo.svg" alt="Bobo News" width={64} height={64} priority className="h-12 w-auto object-contain" />
             </Link>
           </div>
           <div className="col-start-3 flex items-center justify-end gap-4 justify-self-end">
