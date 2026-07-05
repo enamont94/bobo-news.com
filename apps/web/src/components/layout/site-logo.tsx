@@ -2,15 +2,14 @@ import Image from "next/image";
 
 type SiteLogoProps = {
   variant?: "header" | "footer" | "admin";
-  href?: string;
 };
 
-export function SiteLogo({ variant = "header", href }: SiteLogoProps) {
+export function SiteLogo({ variant = "header" }: SiteLogoProps) {
   const sizeConfig = {
     header: {
-      width: 76,
-      height: 80,
-      className: "h-16 w-auto",
+      width: 64,
+      height: 64,
+      className: "h-12 w-auto object-contain",
     },
     footer: {
       width: 70,
@@ -28,7 +27,7 @@ export function SiteLogo({ variant = "header", href }: SiteLogoProps) {
   const src = "/logo.svg";
   const alt = "Bobo News";
 
-  const logoElement = (
+  return (
     <Image
       src={src}
       alt={alt}
@@ -38,20 +37,4 @@ export function SiteLogo({ variant = "header", href }: SiteLogoProps) {
       className={config.className}
     />
   );
-
-  const content = variant === "header" ? (
-    <div className="flex justify-center">
-      {logoElement}
-    </div>
-  ) : logoElement;
-
-  if (href) {
-    return (
-      <a href={href} aria-label="Accueil Bobo News">
-        {content}
-      </a>
-    );
-  }
-
-  return content;
 }
