@@ -1,66 +1,83 @@
+"use client";
+
 import Link from "next/link";
-import {
-  ArrowLeft,
-  BarChart3,
-  FilePlus2,
-  Files,
-  GalleryHorizontalEnd,
-  LayoutDashboard,
-  Megaphone,
-  Newspaper,
-  Settings,
-} from "lucide-react";
+import { usePathname } from "next/navigation";
+import { cn } from "@/lib/utils";
+import { adminNavItems, adminQuickLinks, getActiveAdminItem } from "@/components/admin/admin-nav";
 
-const navItems = [
-  { href: "/admin", label: "Dashboard", icon: LayoutDashboard },
-  { href: "/admin/editorial", label: "Editorial", icon: Newspaper },
-  { href: "/admin/articles", label: "Articles", icon: Files },
-  { href: "/admin/articles/new", label: "Nouvel article", icon: FilePlus2 },
-  { href: "/admin/media", label: "Médias", icon: GalleryHorizontalEnd },
-  { href: "/admin/ads", label: "Publicités", icon: Megaphone },
-  { href: "/admin/traffic", label: "Traffic", icon: BarChart3 },
-  { href: "/admin/settings", label: "Paramètres", icon: Settings },
-];
+type AdminSidebarProps = {
+  className?: string;
+  onNavigate?: () => void;
+};
 
-export function AdminSidebar() {
+export function AdminNavList({ onNavigate }: AdminSidebarProps) {
+  const pathname = usePathname();
+  const activeItem = getActiveAdminItem(pathname);
+
   return (
-    <aside className="border-b border-neutral-200 bg-neutral-950 text-white lg:min-h-screen lg:w-72 lg:border-b-0 lg:border-r">
-      <div className="flex items-center justify-between gap-4 px-5 py-5 lg:block">
-        <Link href="/admin" className="block">
-          <span className="block text-lg font-semibold">Bobo News</span>
-          <span className="text-sm text-neutral-400">Administration</span>
-        </Link>
-        <Link
-          href="/"
-          className="inline-flex items-center gap-2 border border-neutral-700 px-3 py-2 text-sm font-medium text-neutral-200 lg:hidden"
-        >
-          <ArrowLeft className="h-4 w-4" />
-          Site
-        </Link>
-      </div>
-      <nav className="flex gap-2 overflow-x-auto px-5 pb-5 lg:block lg:space-y-1 lg:overflow-visible">
-        {navItems.map((item) => {
+    <nav className="space-y-1">
+      {adminNavItems.map((item) => {
+        const Icon = item.icon;
+        const isActive = activeItem?.href === item.href;
+
+        return (
+          <Link
+            key={item.href}
+            href={item.href}
+            onClick={onNavigate}
+            aria-current={isActive ? "page" : undefined}
+            className={cn(
+              "flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium transition-colors",
+              isActive
+                ? "bg-neutral-900 text-white"
+                : "text-neutral-200 hover:bg-neutral-900 hover:text-white",
+            )}
+          >
+            <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
+            <span>{item.label}</span>
+          </Link>
+        );
+      })}
+
+      <div className="pt-4">
+        {adminQuickLinks.map((item) => {
           const Icon = item.icon;
 
           return (
             <Link
               key={item.href}
               href={item.href}
-              className="inline-flex shrink-0 items-center gap-3 px-3 py-2 text-sm font-medium text-neutral-200 hover:bg-neutral-900 hover:text-white lg:flex"
+              onClick={onNavigate}
+              className="flex items-center gap-3 rounded-lg border border-neutral-700 px-3 py-2 text-sm font-medium text-neutral-200 transition-colors hover:bg-neutral-900 hover:text-white"
             >
-              <Icon className="h-4 w-4" aria-hidden="true" />
-              {item.label}
+              <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
+              <span>{item.label}</span>
             </Link>
           );
         })}
-        <Link
-          href="/"
-          className="mt-6 hidden items-center gap-3 border border-neutral-700 px-3 py-2 text-sm font-medium text-neutral-200 hover:bg-neutral-900 lg:flex"
-        >
-          <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-          Retour au site
+      </div>
+    </nav>
+  );
+}
+
+export function AdminSidebar({ className }: AdminSidebarProps) {
+  return (
+    <aside
+      className={cn(
+        "hidden min-h-screen w-72 shrink-0 border-r border-neutral-800 bg-neutral-950 text-white lg:flex lg:flex-col",
+        className,
+      )}
+    >
+      <div className="px-5 py-5">
+        <Link href="/admin" className="block">
+          <span className="block text-lg font-semibold">Bobo News</span>
+          <span className="text-sm text-neutral-400">Administration</span>
         </Link>
-      </nav>
+      </div>
+
+      <div className="flex-1 overflow-y-auto px-5 pb-6">
+        <AdminNavList />
+      </div>
     </aside>
   );
 }

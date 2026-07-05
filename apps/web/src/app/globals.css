@@ -28,11 +28,6 @@ input {
   outline-offset: 3px;
 }
 
-button,
-a {
-  touch-action: manipulation;
-}
-
 img,
 svg,
 video,
@@ -43,6 +38,7 @@ canvas {
 .touch-target {
   min-height: 44px;
   min-width: 44px;
+  touch-action: manipulation;
 }
 
 .prose-news {
