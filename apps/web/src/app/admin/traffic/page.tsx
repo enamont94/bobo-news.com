@@ -12,18 +12,19 @@ export default async function AdminTrafficPage() {
     <>
       <AdminHeader
         title="Traffic"
-        description="Vue first-party des pages vues, sessions, articles, sources et emplacements partenaires. Les données restent agrégées et ne profilent pas les visiteurs."
+        description="Vue first-party des pages vues, sessions, articles, sources et emplacements partenaires. Les donnees restent agregees et ne profilent pas les visiteurs."
       />
 
-      <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-5">
         <StatCard label="Pages vues" value={summary?.totals?.pageViews ?? 0} detail="7 derniers jours" />
-        <StatCard label="Sessions" value={summary?.totals?.sessions ?? 0} detail="Sessions agrégées" />
+        <StatCard label="Sessions" value={summary?.totals?.sessions ?? 0} detail="Sessions agregees" />
+        <StatCard label="Visiteurs consentis" value={summary?.totals?.consentedVisitors ?? 0} detail="Analytics ou mesure ads" />
         <StatCard label="Impressions pub" value={summary?.totals?.adImpressions ?? 0} detail="Slots suivis" />
         <StatCard label="Clics pub" value={summary?.totals?.adClicks ?? 0} detail={`CTR ${summary?.totals?.ctr?.toFixed(1) ?? "0.0"}%`} />
       </section>
 
       <div className="mt-8 grid gap-6 2xl:grid-cols-2">
-        <Panel title="Sources de trafic" description="Les referrers et campagnes UTM les plus visibles sur la période.">
+        <Panel title="Sources de trafic" description="Referrers et campagnes UTM les plus visibles sur la periode.">
           <SummaryList
             items={(summary?.trafficSources ?? []).slice(0, 8).map((item) => ({
               label: item.source ?? "Source inconnue",
@@ -32,54 +33,69 @@ export default async function AdminTrafficPage() {
           />
         </Panel>
 
-        <Panel title="Géographie approximative" description="Pays, régions et villes agrégées côté serveur.">
+        <Panel title="Geographie approximative" description="Pays, regions et villes agreges cote serveur.">
           <SummaryList
             items={(summary?.geo ?? []).slice(0, 8).map((item) => ({
-              label: [item.country, item.region, item.city].filter(Boolean).join(" · ") || "Géographie inconnue",
-              value: `${item.sessions ?? 0} sessions`,
+              label: [item.country, item.region, item.city].filter(Boolean).join(" - ") || "Geographie inconnue",
+              value: `${item.sessions ?? 0} sessions - ${item.pageViews ?? 0} vues`,
             }))}
           />
         </Panel>
       </div>
 
       <div className="mt-6 grid gap-6 2xl:grid-cols-2">
-        <Panel title="Pages et articles" description="Les contenus qui attirent le plus de lectures.">
+        <Panel title="Pages et articles" description="Contenus qui attirent le plus de lectures et de clics publicitaires.">
           <SummaryList
             items={(
-              (summary?.topArticles ?? summary?.topPages ?? []) as Array<{
+              (summary?.topPages?.length ? summary.topPages : summary?.topArticles ?? []) as Array<{
                 title?: string;
                 pagePath?: string;
                 articleSlug?: string;
                 views?: number;
+                clicks?: number;
               }>
             )
               .slice(0, 8)
               .map((item) => ({
                 label: item.title ?? item.pagePath ?? item.articleSlug ?? "Contenu inconnu",
-                value: `${item.views ?? 0} vues`,
+                value: `${item.views ?? 0} vues - ${item.clicks ?? 0} clics pub`,
               }))}
           />
         </Panel>
 
-        <Panel title="Emplacements partenaires" description="Impressions et clics par slot publicitaire.">
+        <Panel title="Emplacements partenaires" description="Impressions, clics et CTR par slot publicitaire.">
           <SummaryList
             items={(summary?.ads ?? []).slice(0, 8).map((item) => ({
               label: item.slotId ?? "Slot inconnu",
-              value: `${item.impressions ?? 0} impressions · ${item.clicks ?? 0} clics`,
+              value: `${item.impressions ?? 0} impressions - ${item.clicks ?? 0} clics - ${item.ctr?.toFixed(2) ?? "0.00"}% CTR`,
             }))}
           />
         </Panel>
       </div>
 
-      <section className="mt-6 border border-neutral-200 bg-white p-5">
-        <h2 className="text-lg font-semibold text-neutral-950">Profil audience</h2>
-        <p className="mt-2 text-sm leading-6 text-neutral-600">
-          Données âge/genre non collectées. Disponible plus tard via sondage volontaire conforme RGPD.
-        </p>
-      </section>
+      <div className="mt-6 grid gap-6 2xl:grid-cols-2">
+        <Panel title="Appareils" description="Types d'appareils et navigateurs detectes de maniere agregee.">
+          <SummaryList
+            items={(summary?.devices ?? []).slice(0, 8).map((item) => ({
+              label: [item.deviceType, item.browser].filter(Boolean).join(" - ") || "Appareil inconnu",
+              value: `${item.sessions ?? 0} sessions - ${item.pageViews ?? 0} vues`,
+            }))}
+          />
+        </Panel>
+
+        <Panel title="Consentement et audience" description="Collecte volontaire et strictement limitee.">
+          <SummaryList
+            items={[
+              { label: "Analytics", value: `${summary?.consent?.analytics ?? 0} sessions consenties` },
+              { label: "Ads measurement", value: `${summary?.consent?.ads ?? 0} visiteurs consentis` },
+              { label: "Age et genre", value: summary?.audience?.ageGender ?? "Non collectes" },
+            ]}
+          />
+        </Panel>
+      </div>
 
       <section className="mt-6 border border-neutral-200 bg-white p-5">
-        <h2 className="text-lg font-semibold text-neutral-950">Cible éditoriale</h2>
+        <h2 className="text-lg font-semibold text-neutral-950">Cible editoriale</h2>
         <div className="mt-4 grid gap-3 md:grid-cols-2 xl:grid-cols-3">
           {categories.map((category) => (
             <div key={category.slug} className="border border-neutral-200 bg-neutral-50 p-4 text-sm">
@@ -115,7 +131,7 @@ function Panel({
 
 function SummaryList({ items }: { items: Array<{ label: string; value: string }> }) {
   if (!items.length) {
-    return <p className="border border-dashed border-neutral-300 bg-neutral-50 p-4 text-sm text-neutral-600">Aucune donnée disponible.</p>;
+    return <p className="border border-dashed border-neutral-300 bg-neutral-50 p-4 text-sm text-neutral-600">Pas encore assez de donnees trafic.</p>;
   }
 
   return (
@@ -123,7 +139,7 @@ function SummaryList({ items }: { items: Array<{ label: string; value: string }>
       {items.map((item) => (
         <div key={`${item.label}-${item.value}`} className="flex items-center justify-between gap-4 bg-neutral-50 px-4 py-3 text-sm">
           <span className="font-medium text-neutral-950">{item.label}</span>
-          <span className="text-neutral-600">{item.value}</span>
+          <span className="text-right text-neutral-600">{item.value}</span>
         </div>
       ))}
     </div>
