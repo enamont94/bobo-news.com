@@ -39,6 +39,7 @@ export function AdSlotsTable({ slots }: AdSlotsTableProps) {
   const [draft, setDraft] = useState<AdSlotConfig | null>(null);
   const [feedback, setFeedback] = useState<FeedbackState>(null);
   const [editorError, setEditorError] = useState<string | null>(null);
+  const [uploadLabel, setUploadLabel] = useState<string | null>(null);
   const [isReady, setIsReady] = useState(false);
 
   const activeCount = useMemo(() => items.filter((slot) => slot.active).length, [items]);
@@ -48,12 +49,14 @@ export function AdSlotsTable({ slots }: AdSlotsTableProps) {
     setDraft({ ...slot });
     setFeedback(null);
     setEditorError(null);
+    setUploadLabel(null);
   };
 
   function handleCancel() {
     setEditingSlot(null);
     setDraft(null);
     setEditorError(null);
+    setUploadLabel(null);
   }
 
   useEffect(() => {
@@ -127,6 +130,47 @@ export function AdSlotsTable({ slots }: AdSlotsTableProps) {
       setDraft({ ...draft, [field]: value });
     };
 
+  const handleMediaUpload = async (event: ChangeEvent<HTMLInputElement>) => {
+    if (!draft) {
+      return;
+    }
+
+    const file = event.target.files?.[0];
+
+    if (!file) {
+      return;
+    }
+
+    if (!file.type.startsWith("image/")) {
+      setEditorError("Veuillez importer une image valide.");
+      event.target.value = "";
+      return;
+    }
+
+    if (file.size > 2 * 1024 * 1024) {
+      setEditorError("L'image ne doit pas depasser 2 Mo.");
+      event.target.value = "";
+      return;
+    }
+
+    try {
+      const dataUrl = await readFileAsDataUrl(file);
+      setDraft({
+        ...draft,
+        mediaUrl: dataUrl,
+        imageUrl: dataUrl,
+        mediaType: "image",
+        altText: draft.altText?.trim() || draft.label.trim() || "Publicite partenaire",
+      });
+      setEditorError(null);
+      setUploadLabel(file.name);
+    } catch {
+      setEditorError("Impossible de lire le fichier selectionne.");
+    } finally {
+      event.target.value = "";
+    }
+  };
+
   const handleSave = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
 
@@ -138,6 +182,8 @@ export function AdSlotsTable({ slots }: AdSlotsTableProps) {
     const nextPlaceholder = draft.placeholder.trim();
     const nextPartnerName = draft.partnerName?.trim() || undefined;
     const nextLinkUrl = draft.linkUrl?.trim() || undefined;
+    const nextMediaUrl = draft.mediaUrl?.trim() || undefined;
+    const nextAltText = draft.altText?.trim() || (nextMediaUrl ? nextLabel : undefined);
 
     if (!nextLabel || !nextPlaceholder) {
       setEditorError("Le label affiche et le placeholder sont obligatoires.");
@@ -159,6 +205,10 @@ export function AdSlotsTable({ slots }: AdSlotsTableProps) {
       placeholder: nextPlaceholder,
       partnerName: nextPartnerName,
       linkUrl: nextLinkUrl,
+      mediaUrl: nextMediaUrl,
+      imageUrl: nextMediaUrl,
+      mediaType: nextMediaUrl ? "image" : draft.mediaType,
+      altText: nextAltText,
     };
 
     const nextItems = items.map((slot) => (slot.slot === nextSlot.slot ? nextSlot : slot));
@@ -352,10 +402,62 @@ export function AdSlotsTable({ slots }: AdSlotsTableProps) {
                 </Field>
               </div>
 
+              {draft.format === "banner" ? (
+                <section className="space-y-3 border border-neutral-200 bg-white p-4">
+                  <div className="space-y-1">
+                    <p className="text-sm font-semibold text-neutral-950">Photo du banner</p>
+                    <p className="text-sm leading-6 text-neutral-600">
+                      Importez une image JPG, PNG ou WEBP. Le fichier est enregistré localement dans ce navigateur.
+                    </p>
+                  </div>
+                  <input
+                    type="file"
+                    accept="image/jpeg,image/png,image/webp"
+                    onChange={handleMediaUpload}
+                    className="block w-full text-sm text-neutral-700 file:mr-4 file:border-0 file:bg-neutral-950 file:px-4 file:py-2 file:text-sm file:font-semibold file:text-white"
+                  />
+                  <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center">
+                    <Field label="URL image">
+                      <input
+                        value={draft.mediaUrl ?? ""}
+                        onChange={handleDraftChange("mediaUrl")}
+                        className="w-full border border-neutral-300 px-3 py-2 text-sm text-neutral-950 outline-none focus:border-neutral-950"
+                        placeholder="data:image/... ou https://..."
+                      />
+                    </Field>
+                    <div className="text-sm text-neutral-600">
+                      {uploadLabel ? <p>Fichier : {uploadLabel}</p> : <p>Aucun fichier importe.</p>}
+                    </div>
+                  </div>
+                </section>
+              ) : null}
+
               <section className="border border-neutral-200 bg-neutral-50 p-4">
                 <p className="text-sm font-semibold text-neutral-950">Apercu</p>
-                <div className="mt-3 flex min-h-20 items-center justify-center border border-dashed border-neutral-300 bg-white px-4 text-center text-sm text-neutral-600">
-                  {previewText}
+                <div className="mt-3 overflow-hidden border border-dashed border-neutral-300 bg-white">
+                  {draft.mediaUrl ? (
+                    <div className="relative aspect-[16/9] w-full bg-neutral-100">
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img
+                        src={draft.mediaUrl}
+                        alt={draft.altText ?? draft.label}
+                        className="absolute inset-0 h-full w-full object-cover"
+                      />
+                      <div className="absolute inset-0 bg-gradient-to-t from-black/25 via-black/0 to-transparent" />
+                      <div className="absolute inset-x-0 bottom-0 flex items-end justify-between gap-3 bg-gradient-to-t from-black/70 via-black/35 to-transparent px-4 py-3 text-left text-white">
+                        <span className="line-clamp-2 text-xs font-semibold uppercase tracking-[0.08em]">
+                          {draft.partnerName?.trim() || draft.label.trim()}
+                        </span>
+                        <span className="shrink-0 rounded-full border border-white/30 px-2 py-1 text-[10px] font-semibold uppercase tracking-[0.08em]">
+                          Banner
+                        </span>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="flex min-h-20 items-center justify-center px-4 py-8 text-center text-sm text-neutral-600">
+                      {previewText}
+                    </div>
+                  )}
                 </div>
               </section>
 
@@ -377,6 +479,22 @@ export function AdSlotsTable({ slots }: AdSlotsTableProps) {
       ) : null}
     </div>
   );
+}
+
+function readFileAsDataUrl(file: File) {
+  return new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === "string") {
+        resolve(reader.result);
+        return;
+      }
+
+      reject(new Error("Invalid file result"));
+    };
+    reader.onerror = () => reject(reader.error ?? new Error("File read error"));
+    reader.readAsDataURL(file);
+  });
 }
 
 function Field({ label, children }: { label: string; children: ReactNode }) {

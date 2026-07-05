@@ -45,6 +45,7 @@ type ClusterDraftRow = {
   image_credit?: string;
   image_source?: string;
   image_kind?: string;
+  image_query?: string;
 };
 
 type ClusterSourceRow = {
@@ -66,11 +67,13 @@ type GeneratedDraftPayload = {
   excerpt: string;
   content: string;
   tags: string[];
+  imageQuery?: string;
   imageUrl?: string;
   imageAlt?: string;
   imageCredit?: string;
   imageSource?: string;
   imageKind?: string;
+  qualityScore?: number;
 };
 
 type GenerateDraftResult = {
@@ -110,6 +113,7 @@ type RawItemRow = {
   image_alt?: string;
   image_source?: string;
   image_kind?: string;
+  image_query?: string;
 };
 
 type ClusterRow = {
@@ -123,11 +127,15 @@ type ClusterRow = {
 
 const allowedCategories = ["France", "International", "Tech", "Sport", "Politique", "Science", "Culture"] as const;
 let editorialMediaSchemaPromise: Promise<void> | null = null;
+let analyticsSchemaPromise: Promise<void> | null = null;
 const protectedPaths = new Set([
   "/ingest",
   "/cluster",
   "/draft",
   "/publish",
+  "/analytics/event",
+  "/analytics/summary",
+  "/ads/click",
   "/queue-ingest",
   "/queue-cluster",
   "/queue-draft",
@@ -160,6 +168,9 @@ const routes: Route[] = [
   route("GET", "/draft/status", draftStatus),
   route("POST", "/queue-draft", queueDraft),
   route("POST", "/publish", publish),
+  route("POST", "/analytics/event", analyticsEvent),
+  route("GET", "/analytics/summary", analyticsSummary),
+  route("POST", "/ads/click", adClick),
   route("GET", "/articles", listPublishedArticles),
   route("GET", "/articles/:slug", getPublishedArticleBySlug),
   route("GET", "/publish/status", publishStatus),
@@ -323,6 +334,7 @@ async function ensureEditorialMediaSchema(env: Env) {
           image_url TEXT,
           image_alt TEXT,
           image_source TEXT,
+          image_query TEXT,
           image_kind TEXT DEFAULT 'fallback'
         )
       `).run();
@@ -345,6 +357,7 @@ async function ensureEditorialMediaSchema(env: Env) {
           image_alt TEXT,
           image_credit TEXT,
           image_source TEXT,
+          image_query TEXT,
           image_kind TEXT DEFAULT 'fallback'
         )
       `).run();
@@ -353,6 +366,7 @@ async function ensureEditorialMediaSchema(env: Env) {
       await ensureColumn(env, "raw_items", rawItemColumns, "image_url", "TEXT");
       await ensureColumn(env, "raw_items", rawItemColumns, "image_alt", "TEXT");
       await ensureColumn(env, "raw_items", rawItemColumns, "image_source", "TEXT");
+      await ensureColumn(env, "raw_items", rawItemColumns, "image_query", "TEXT");
       await ensureColumn(env, "raw_items", rawItemColumns, "image_kind", "TEXT DEFAULT 'fallback'");
 
       const draftColumns = await getTableColumns(env, "article_drafts");
@@ -361,6 +375,7 @@ async function ensureEditorialMediaSchema(env: Env) {
       await ensureColumn(env, "article_drafts", draftColumns, "image_credit", "TEXT");
       await ensureColumn(env, "article_drafts", draftColumns, "image_source", "TEXT");
       await ensureColumn(env, "article_drafts", draftColumns, "image_kind", "TEXT DEFAULT 'fallback'");
+      await ensureColumn(env, "article_drafts", draftColumns, "image_query", "TEXT");
     })().catch((error) => {
       editorialMediaSchemaPromise = null;
       throw error;
@@ -669,6 +684,7 @@ async function rawItemsSchema({ env }: RouteContext) {
       image_url TEXT,
       image_alt TEXT,
       image_source TEXT,
+      image_query TEXT,
       image_kind TEXT DEFAULT 'fallback'
     )
   `).run();
@@ -745,11 +761,269 @@ async function articleDraftsSchema({ env }: RouteContext) {
       image_alt TEXT,
       image_credit TEXT,
       image_source TEXT,
+      image_query TEXT,
       image_kind TEXT DEFAULT 'fallback'
     )
   `).run();
 
   return json({ ok: true, table: "article_drafts" });
+}
+
+async function analyticsEvent({ request, env }: RouteContext) {
+  await analyticsSchema(env);
+
+  const body = await readJson<Record<string, unknown>>(request);
+  const eventType = normalizeEventType(body?.eventType);
+
+  if (!eventType) {
+    return json({ ok: false, error: "eventType manquant." }, 400);
+  }
+
+  await env.DB.prepare(`
+    INSERT INTO traffic_events (
+      event_type,
+      page_path,
+      article_slug,
+      category,
+      referrer_domain,
+      utm_source,
+      utm_medium,
+      utm_campaign,
+      country,
+      region,
+      city,
+      device_type,
+      browser,
+      session_id,
+      visitor_id,
+      consent_analytics,
+      consent_ads
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `).bind(
+    eventType,
+    sanitizeText(body?.pagePath, 200) ?? "/",
+    sanitizeText(body?.articleSlug, 120) ?? null,
+    sanitizeText(body?.category, 80) ?? null,
+    toDomain(body?.referrer),
+    sanitizeText(body?.utmSource, 80) ?? null,
+    sanitizeText(body?.utmMedium, 80) ?? null,
+    sanitizeText(body?.utmCampaign, 120) ?? null,
+    sanitizeText(body?.country, 80) ?? null,
+    sanitizeText(body?.region, 80) ?? null,
+    sanitizeText(body?.city, 80) ?? null,
+    sanitizeText(body?.deviceType, 40) ?? null,
+    sanitizeText(body?.browser, 40) ?? null,
+    sanitizeText(body?.sessionId, 120) ?? null,
+    sanitizeText(body?.visitorId, 120) ?? null,
+    booleanToInt(body?.consentAnalytics),
+    booleanToInt(body?.consentAds),
+  ).run();
+
+  return json({ ok: true, queued: true });
+}
+
+async function analyticsSummary({ env, url }: RouteContext) {
+  await analyticsSchema(env);
+
+  const range = url.searchParams.get("range") ?? "7d";
+  const days = rangeToDays(range);
+  const since = `-${days} days`;
+
+  const [totals, topPages, topArticles, trafficSources, geo, devices, ads] = await Promise.all([
+    env.DB.prepare(`
+      SELECT
+        COUNT(*) AS pageViews,
+        COUNT(DISTINCT CASE WHEN consent_analytics = 1 THEN session_id END) AS sessions,
+        COUNT(DISTINCT CASE WHEN consent_analytics = 1 OR consent_ads = 1 THEN visitor_id END) AS consentedVisitors
+      FROM traffic_events
+      WHERE created_at >= datetime('now', ?)
+    `).bind(since).first<{ pageViews?: number; sessions?: number; consentedVisitors?: number }>(),
+    env.DB.prepare(`
+      SELECT page_path AS pagePath, article_slug AS articleSlug, COUNT(*) AS views
+      FROM traffic_events
+      WHERE created_at >= datetime('now', ?)
+      GROUP BY page_path, article_slug
+      ORDER BY views DESC
+      LIMIT 10
+    `).bind(since).all(),
+    env.DB.prepare(`
+      SELECT article_slug AS articleSlug, article_slug AS title, COUNT(*) AS views
+      FROM traffic_events
+      WHERE created_at >= datetime('now', ?) AND article_slug IS NOT NULL
+      GROUP BY article_slug
+      ORDER BY views DESC
+      LIMIT 10
+    `).bind(since).all(),
+    env.DB.prepare(`
+      SELECT COALESCE(referrer_domain, 'Direct') AS source, COUNT(*) AS visits
+      FROM traffic_events
+      WHERE created_at >= datetime('now', ?)
+      GROUP BY source
+      ORDER BY visits DESC
+      LIMIT 10
+    `).bind(since).all(),
+    env.DB.prepare(`
+      SELECT country, region, city, COUNT(*) AS sessions, COUNT(*) AS pageViews
+      FROM traffic_events
+      WHERE created_at >= datetime('now', ?)
+      GROUP BY country, region, city
+      ORDER BY sessions DESC
+      LIMIT 10
+    `).bind(since).all(),
+    env.DB.prepare(`
+      SELECT device_type AS deviceType, browser, COUNT(*) AS sessions, COUNT(*) AS pageViews
+      FROM traffic_events
+      WHERE created_at >= datetime('now', ?)
+      GROUP BY device_type, browser
+      ORDER BY sessions DESC
+      LIMIT 10
+    `).bind(since).all(),
+    env.DB.prepare(`
+      SELECT slot_id AS slotId, COUNT(*) AS impressions,
+             SUM(CASE WHEN event_type = 'click' THEN 1 ELSE 0 END) AS clicks,
+             CASE WHEN COUNT(*) > 0 THEN ROUND(100.0 * SUM(CASE WHEN event_type = 'click' THEN 1 ELSE 0 END) / COUNT(*), 2) ELSE 0 END AS ctr
+      FROM ad_events
+      WHERE created_at >= datetime('now', ?)
+      GROUP BY slot_id
+      ORDER BY impressions DESC
+      LIMIT 10
+    `).bind(since).all(),
+  ]);
+
+  return json({
+    ok: true,
+    range,
+    totals: {
+      pageViews: totals?.pageViews ?? 0,
+      sessions: totals?.sessions ?? 0,
+      consentedVisitors: totals?.consentedVisitors ?? 0,
+      adImpressions: ads.results?.reduce((sum, item) => sum + Number((item as { impressions?: number }).impressions ?? 0), 0) ?? 0,
+      adClicks: ads.results?.reduce((sum, item) => sum + Number((item as { clicks?: number }).clicks ?? 0), 0) ?? 0,
+      ctr: calculateCtr(ads.results as Array<{ impressions?: number; clicks?: number }> | undefined),
+    },
+    topPages: mapResults(topPages.results),
+    topArticles: mapResults(topArticles.results, "title"),
+    trafficSources: mapResults(trafficSources.results, "source"),
+    geo: mapResults(geo.results),
+    devices: mapResults(devices.results),
+    ads: mapResults(ads.results),
+  });
+}
+
+async function adClick({ request, env, url }: RouteContext) {
+  await analyticsSchema(env);
+
+  const body = request.method === "POST" ? await readJson<Record<string, unknown>>(request) : undefined;
+  const targetUrl = sanitizeUrl(body?.targetUrl ?? url.searchParams.get("target"));
+
+  if (!targetUrl) {
+    return json({ ok: false, error: "target manquant." }, 400);
+  }
+
+  await env.DB.prepare(`
+    INSERT INTO ad_events (
+      event_type,
+      slot_id,
+      page_path,
+      article_slug,
+      referrer_domain,
+      utm_source,
+      utm_medium,
+      utm_campaign,
+      country,
+      region,
+      city,
+      device_type,
+      browser,
+      session_id,
+      visitor_id,
+      target_url
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `).bind(
+    "click",
+    sanitizeText(body?.slotId, 80) ?? "unknown",
+    sanitizeText(body?.pagePath, 200) ?? null,
+    sanitizeText(body?.articleSlug, 120) ?? null,
+    toDomain(body?.referrer),
+    sanitizeText(body?.utmSource, 80) ?? null,
+    sanitizeText(body?.utmMedium, 80) ?? null,
+    sanitizeText(body?.utmCampaign, 120) ?? null,
+    sanitizeText(body?.country, 80) ?? null,
+    sanitizeText(body?.region, 80) ?? null,
+    sanitizeText(body?.city, 80) ?? null,
+    sanitizeText(body?.deviceType, 40) ?? null,
+    sanitizeText(body?.browser, 40) ?? null,
+    sanitizeText(body?.sessionId, 120) ?? null,
+    sanitizeText(body?.visitorId, 120) ?? null,
+    targetUrl,
+  ).run();
+
+  return Response.redirect(targetUrl, 302);
+}
+
+async function analyticsSchema(env: Env) {
+  if (!analyticsSchemaPromise) {
+    analyticsSchemaPromise = (async () => {
+      await env.DB.prepare(`
+        CREATE TABLE IF NOT EXISTS traffic_events (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          event_type TEXT NOT NULL,
+          page_path TEXT NOT NULL,
+          article_slug TEXT,
+          category TEXT,
+          referrer_domain TEXT,
+          utm_source TEXT,
+          utm_medium TEXT,
+          utm_campaign TEXT,
+          country TEXT,
+          region TEXT,
+          city TEXT,
+          device_type TEXT,
+          browser TEXT,
+          session_id TEXT,
+          visitor_id TEXT,
+          consent_analytics INTEGER DEFAULT 0,
+          consent_ads INTEGER DEFAULT 0,
+          created_at TEXT DEFAULT CURRENT_TIMESTAMP
+        )
+      `).run();
+
+      await env.DB.prepare(`
+        CREATE TABLE IF NOT EXISTS ad_events (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          event_type TEXT NOT NULL,
+          slot_id TEXT NOT NULL,
+          page_path TEXT,
+          article_slug TEXT,
+          referrer_domain TEXT,
+          utm_source TEXT,
+          utm_medium TEXT,
+          utm_campaign TEXT,
+          country TEXT,
+          region TEXT,
+          city TEXT,
+          device_type TEXT,
+          browser TEXT,
+          session_id TEXT,
+          visitor_id TEXT,
+          target_url TEXT,
+          created_at TEXT DEFAULT CURRENT_TIMESTAMP
+        )
+      `).run();
+
+      const trafficColumns = await getTableColumns(env, "traffic_events");
+      await ensureColumn(env, "traffic_events", trafficColumns, "consent_analytics", "INTEGER DEFAULT 0");
+      await ensureColumn(env, "traffic_events", trafficColumns, "consent_ads", "INTEGER DEFAULT 0");
+
+      const adColumns = await getTableColumns(env, "ad_events");
+      await ensureColumn(env, "ad_events", adColumns, "target_url", "TEXT");
+    })().catch((error) => {
+      analyticsSchemaPromise = null;
+      throw error;
+    });
+  }
+
+  await analyticsSchemaPromise;
 }
 
 async function cluster({ request, env }: RouteContext) {
@@ -863,7 +1137,7 @@ async function listPublishedArticles({ env, url }: RouteContext) {
   const params: Array<string | number> = [];
 
   let query = `
-    SELECT id, title, slug, excerpt, tags, category, quality_score, created_at, published_at, image_url, image_alt, image_credit, image_source, image_kind
+    SELECT id, title, slug, excerpt, tags, category, quality_score, created_at, published_at, image_url, image_alt, image_credit, image_source, image_query, image_kind
     FROM article_drafts
     WHERE status = 'published'
   `;
@@ -887,7 +1161,7 @@ async function listPublishedArticles({ env, url }: RouteContext) {
 async function getPublishedArticleBySlug({ env, params }: RouteContext) {
   await ensureEditorialMediaSchema(env);
   const article = await env.DB.prepare(`
-    SELECT id, title, slug, excerpt, content, tags, category, quality_score, created_at, published_at, image_url, image_alt, image_credit, image_source, image_kind
+    SELECT id, title, slug, excerpt, content, tags, category, quality_score, created_at, published_at, image_url, image_alt, image_credit, image_source, image_query, image_kind
     FROM article_drafts
     WHERE status = 'published' AND slug = ?
   `).bind(params.slug).first();
@@ -989,11 +1263,12 @@ async function generateDraftForCluster(
     };
   }
 
+  const qualityScore = normalizeQualityScore(generatedDraft.qualityScore ?? 70);
   const draftId = await upsertDraft(env, {
     clusterId,
     existingDraftId: existingDraft?.id,
     category,
-    qualityScore: 70,
+    qualityScore,
     draft: { ...generatedDraft, ...bestImage },
   });
 
@@ -1001,7 +1276,7 @@ async function generateDraftForCluster(
     ok: true,
     message: `Draft regenere pour le cluster ${clusterId}.`,
     draftId,
-    qualityScore: 70,
+    qualityScore,
   };
 }
 
@@ -1074,12 +1349,12 @@ async function generateLlmDraft(
       body: JSON.stringify({
         model: getOpenRouterModel(env),
         temperature: 0.2,
-        max_tokens: 900,
+        max_tokens: 1400,
         messages: [
           {
             role: "system",
             content:
-              "Tu rediges un brouillon d'article d'actualite pour Bobo News. Reponds uniquement en JSON valide avec les cles title, excerpt, content, tags. Reste neutre, factuel, en francais, sans speculation. Le contenu doit tenir en 3 a 5 paragraphes et s'appuyer uniquement sur les elements fournis.",
+              "Tu es redacteur pour Bobo News, un media d'actualite francais. Reponds uniquement en JSON valide. Redige un article complet, neutre, structuré et fiable a partir des sources fournies. Ne copie jamais les sources mot pour mot, ne devine pas les faits manquants et n'invente aucun score. Le texte doit etre plus long qu'une breve, avec introduction, contexte, faits principaux, enjeux, limites et suite possible. Longueur minimale 2000 caracteres, cible 3500 a 5000 caracteres. Si les sources sont insuffisantes, produis quand meme un draft prudent et marque-le implicitement comme faible par la qualite du contenu.",
           },
           {
             role: "user",
@@ -1138,6 +1413,14 @@ function buildDraftPrompt(input: { clusterId: number; category: string; clusterT
 Categorie : ${input.category}
 Titre de travail : ${input.clusterTitle}
 
+Consignes editoriales :
+- minimum 2000 caracteres
+- cible 3500 a 5000 caracteres
+- article complet, utile, neutre et structuré
+- si le sujet est sportif et semble termine, privilegie un angle bilan ou analyse
+- n'invente jamais de score si les sources ne le donnent pas
+- si les sources sont insuffisantes pour un article long, redige quand meme un draft prudent et dense
+
 Sources du cluster :
 ${sources}
 
@@ -1145,8 +1428,11 @@ Retourne uniquement un JSON valide de la forme :
 {
   "title": "titre propre",
   "excerpt": "2 phrases maximum",
-  "content": "3 a 5 paragraphes separes par des lignes vides",
-  "tags": ["tag1", "tag2", "tag3"]
+  "content": "article developpe en plusieurs paragraphes",
+  "tags": ["tag1", "tag2", "tag3"],
+  "image_query": "requete image concise et exploitable",
+  "image_alt": "alt descriptif court",
+  "quality_score": 70
 }`;
 }
 
@@ -1164,23 +1450,42 @@ function parseGeneratedDraft(content: string, clusterId: number): GeneratedDraft
       excerpt?: unknown;
       content?: unknown;
       tags?: unknown;
+      image_query?: unknown;
+      image_alt?: unknown;
+      image_credit?: unknown;
+      image_source?: unknown;
+      quality_score?: unknown;
     };
 
     const title = normalizeDraftText(parsed.title);
     const excerpt = normalizeDraftText(parsed.excerpt);
     const articleContent = normalizeDraftContent(parsed.content);
     const tags = normalizeDraftTags(parsed.tags);
+    const imageQuery = normalizeDraftText(parsed.image_query);
+    const imageAlt = normalizeDraftText(parsed.image_alt);
+    const imageCredit = normalizeDraftText(parsed.image_credit);
+    const imageSource = normalizeDraftText(parsed.image_source);
+    const qualityScore = normalizeQualityScore(parsed.quality_score);
 
     if (!title || !excerpt || !articleContent) {
       console.error("[draft] generated JSON missing required fields", { cluster_id: clusterId });
       return null;
     }
 
+    const contentLength = articleContent.trim().length;
+    const adjustedQualityScore = contentLength < 2000 ? Math.min(qualityScore ?? 45, 45) : qualityScore ?? 70;
+
     return {
       title,
       excerpt,
       content: articleContent,
       tags,
+      imageQuery: imageQuery || undefined,
+      imageAlt: imageAlt || undefined,
+      imageCredit: imageCredit || undefined,
+      imageSource: imageSource || undefined,
+      imageKind: imageSource ? "source" : undefined,
+      qualityScore: adjustedQualityScore,
     };
   } catch (error) {
     console.error("[draft] JSON parse failed", {
@@ -1204,6 +1509,9 @@ function buildFallbackDraft(clusterId: number, category: string, clusterTitle: s
     excerpt: `Plusieurs sources rapportent des informations concernant : ${cleanedTitle}. Ce sujet est couvert par ${items.length} article(s) de la categorie ${category}.`,
     content: `${cleanedTitle}\n\nD'apres plusieurs sources, ce sujet concerne la categorie ${category}.\n\n${items.length} articles ont ete regroupes sur ce theme.\n\nPrincipaux titres : ${leadTitles}\n\nInformation partielle, sources en cours d'analyse.\n\nCe qui reste a preciser : Des informations complementaires pourraient etre disponibles selon l'evolution de la situation.`,
     tags: deriveTagsFromItems(items),
+    imageQuery: `${category} illustration editoriale ${cleanedTitle}`.trim(),
+    imageAlt: `Illustration editoriale de la rubrique ${category}`,
+    imageKind: "fallback",
   };
 }
 
@@ -1226,6 +1534,117 @@ function isValidImageUrl(value?: string) {
   return Boolean(value && /^https:\/\//i.test(value.trim()));
 }
 
+function normalizeQualityScore(value?: unknown) {
+  const score = typeof value === "number" ? value : Number(value);
+
+  if (!Number.isFinite(score)) {
+    return 70;
+  }
+
+  return Math.max(0, Math.min(100, Math.round(score)));
+}
+
+function normalizeEventType(value?: unknown) {
+  const type = typeof value === "string" ? value.trim() : "";
+
+  if (["page_view", "session_start", "impression", "click", "consent"].includes(type)) {
+    return type;
+  }
+
+  return undefined;
+}
+
+function sanitizeText(value: unknown, maxLength = 120) {
+  if (typeof value !== "string") {
+    return undefined;
+  }
+
+  const text = decodeHtmlEntities(value).replace(/\s+/g, " ").trim();
+
+  return text ? text.slice(0, maxLength) : undefined;
+}
+
+function sanitizeUrl(value: unknown) {
+  const text = sanitizeText(value, 500);
+
+  if (!text) {
+    return undefined;
+  }
+
+  try {
+    const url = new URL(text);
+    return url.protocol === "https:" ? url.toString() : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function toDomain(value: unknown) {
+  if (typeof value !== "string" || !value.trim()) {
+    return undefined;
+  }
+
+  try {
+    const url = new URL(value);
+    return url.hostname;
+  } catch {
+    return sanitizeText(value, 120);
+  }
+}
+
+function booleanToInt(value: unknown) {
+  return value ? 1 : 0;
+}
+
+function rangeToDays(range: string) {
+  const match = /^(\d+)([dh])$/i.exec(range.trim());
+
+  if (!match) {
+    return 7;
+  }
+
+  const amount = Number(match[1]);
+  const unit = match[2].toLowerCase();
+
+  if (!Number.isFinite(amount) || amount < 1) {
+    return 7;
+  }
+
+  return unit === "d" ? amount : Math.max(1, Math.ceil(amount / 24));
+}
+
+function calculateCtr(items?: Array<{ impressions?: number; clicks?: number }>) {
+  const totals = (items ?? []).reduce<{ impressions: number; clicks: number }>(
+    (accumulator, item) => {
+      accumulator.impressions += Number(item.impressions ?? 0);
+      accumulator.clicks += Number(item.clicks ?? 0);
+      return accumulator;
+    },
+    { impressions: 0, clicks: 0 },
+  );
+
+  if (!totals.impressions) {
+    return 0;
+  }
+
+  return Number(((totals.clicks / totals.impressions) * 100).toFixed(2));
+}
+
+function mapResults<T extends Record<string, unknown>>(rows?: T[], labelKey?: string) {
+  return (rows ?? []).map((row) => {
+    const record = { ...row } as Record<string, unknown>;
+
+    if (labelKey && !record[labelKey]) {
+      const altKey = Object.keys(record).find((key) => key !== "views" && key !== "clicks" && key !== "ctr" && record[key]);
+      if (altKey) {
+        record[labelKey] = record[altKey];
+      }
+    }
+
+    return record;
+  });
+}
+
 async function upsertDraft(
   env: Env,
   input: {
@@ -1242,7 +1661,7 @@ async function upsertDraft(
   if (input.existingDraftId) {
     await env.DB.prepare(`
       UPDATE article_drafts
-      SET cluster_id = ?, title = ?, slug = ?, excerpt = ?, content = ?, tags = ?, category = ?, quality_score = ?, status = 'draft', image_url = ?, image_alt = ?, image_credit = ?, image_source = ?, image_kind = ?
+      SET cluster_id = ?, title = ?, slug = ?, excerpt = ?, content = ?, tags = ?, category = ?, quality_score = ?, status = 'draft', image_url = ?, image_alt = ?, image_credit = ?, image_source = ?, image_query = ?, image_kind = ?
       WHERE id = ?
     `).bind(
       input.clusterId,
@@ -1257,6 +1676,7 @@ async function upsertDraft(
       input.draft.imageAlt ?? null,
       input.draft.imageCredit ?? null,
       input.draft.imageSource ?? null,
+      input.draft.imageQuery ?? null,
       input.draft.imageKind ?? null,
       input.existingDraftId,
     ).run();
@@ -1265,8 +1685,8 @@ async function upsertDraft(
   }
 
   const result = await env.DB.prepare(`
-    INSERT INTO article_drafts (cluster_id, title, slug, excerpt, content, tags, category, quality_score, status, image_url, image_alt, image_credit, image_source, image_kind, created_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'draft', ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+    INSERT INTO article_drafts (cluster_id, title, slug, excerpt, content, tags, category, quality_score, status, image_url, image_alt, image_credit, image_source, image_query, image_kind, created_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'draft', ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
   `).bind(
     input.clusterId,
     input.draft.title,
@@ -1280,6 +1700,7 @@ async function upsertDraft(
     input.draft.imageAlt ?? null,
     input.draft.imageCredit ?? null,
     input.draft.imageSource ?? null,
+    input.draft.imageQuery ?? null,
     input.draft.imageKind ?? null,
   ).run();
 

@@ -337,6 +337,7 @@ function mapApiArticle(item: ApiArticle): Article {
     readingTime: calculateReadingTime(content),
     status: "published",
   } as Article);
+  const contentLength = content.trim().length;
 
   return normalizeArticle({
     id: String(item.id ?? item.slug ?? generateSlug(title)),
@@ -362,6 +363,8 @@ function mapApiArticle(item: ApiArticle): Article {
     tags: normalizeTags(item.tags),
     seoTitle: `${title} - Bobo News`,
     seoDescription: item.excerpt,
+    contentLength,
+    editorialDepthScore: calculateEditorialDepthScore(contentLength, sources.length, content),
     ...editorialSignals,
   });
 }
@@ -428,6 +431,9 @@ function normalizeArticle(article: Article): Article {
     readingTime: article.readingTime || calculateReadingTime(article.content),
     seoTitle: article.seoTitle ?? `${article.title} - Bobo News`,
     seoDescription: article.seoDescription ?? article.excerpt,
+    contentLength: article.contentLength ?? article.content.trim().length,
+    editorialDepthScore:
+      article.editorialDepthScore ?? calculateEditorialDepthScore(article.contentLength ?? article.content.trim().length, article.sources?.length ?? 0, article.content),
     ...editorialSignals,
   };
 }
@@ -471,4 +477,13 @@ function editorialRelevanceScore(article: Article) {
   const stalePenalty = article.category === "sport" && article.isStale ? 120 : 0;
 
   return freshness - stalePenalty;
+}
+
+function calculateEditorialDepthScore(contentLength: number, sourceCount: number, content: string) {
+  const paragraphs = content.split(/\n{2,}/).map((paragraph) => paragraph.trim()).filter(Boolean).length;
+  const lengthScore = Math.min(60, Math.round((contentLength / 5000) * 60));
+  const sourceScore = Math.min(20, sourceCount * 5);
+  const structureScore = Math.min(20, paragraphs * 4);
+
+  return Math.max(0, Math.min(100, lengthScore + sourceScore + structureScore));
 }

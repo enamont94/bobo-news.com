@@ -324,7 +324,8 @@ function PipelinePanel({
 }
 
 function PublishableDraftRow({ draft }: { draft: WorkerDraft }) {
-  const canPublish = Boolean(draft.id || draft.slug);
+  const contentLength = (draft.content ?? "").trim().length;
+  const canPublish = Boolean((draft.id || draft.slug) && (draft.quality_score ?? 0) >= 70 && contentLength >= 2000);
   const previewHref = draft.id ? `/admin/editorial/drafts/${draft.id}` : undefined;
 
   return (
@@ -342,6 +343,9 @@ function PublishableDraftRow({ draft }: { draft: WorkerDraft }) {
       </div>
 
       <p className="text-sm leading-6 text-neutral-700">{draft.excerpt ?? "Aucun extrait disponible."}</p>
+      <p className="text-xs uppercase tracking-[0.08em] text-neutral-500">
+        Longueur {contentLength} caracteres
+      </p>
 
       <div className="flex flex-wrap items-start gap-3">
         {previewHref ? (
@@ -370,6 +374,7 @@ function PublishableDraftRow({ draft }: { draft: WorkerDraft }) {
 
 function FallbackDraftRow({ draft }: { draft: WorkerDraft }) {
   const clusterId = draft.cluster_id ? String(draft.cluster_id) : undefined;
+  const contentLength = (draft.content ?? "").trim().length;
 
   return (
     <article className="space-y-4 py-4">
@@ -386,6 +391,7 @@ function FallbackDraftRow({ draft }: { draft: WorkerDraft }) {
       </div>
 
       <p className="text-sm leading-6 text-neutral-700">{draft.excerpt ?? "Aucun extrait disponible."}</p>
+      <p className="text-xs uppercase tracking-[0.08em] text-neutral-500">Longueur {contentLength} caracteres</p>
 
       <div className="flex flex-wrap items-start gap-3">
         {draft.id ? (

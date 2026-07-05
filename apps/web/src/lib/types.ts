@@ -38,6 +38,8 @@ export type Article = {
   excerpt: string;
   chapo?: string;
   content: string;
+  contentLength?: number;
+  editorialDepthScore?: number;
   sections?: ArticleSections;
   category: CategorySlug;
   imageUrl?: string;

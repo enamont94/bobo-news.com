@@ -20,6 +20,7 @@ export type WorkerDraft = {
   slug?: string;
   excerpt?: string;
   content?: string;
+  tags?: string;
   category?: string;
   status?: string;
   quality_score?: number;
@@ -30,6 +31,7 @@ export type WorkerDraft = {
   image_alt?: string;
   image_credit?: string;
   image_source?: string;
+  image_query?: string;
   image_kind?: string;
 };
 
@@ -117,6 +119,20 @@ export async function publishEditorialDraft(input: { id?: string | number; slug?
     return {
       ok: false,
       message: "Identifiant de draft manquant.",
+    } satisfies EditorialMutationResult;
+  }
+
+  const draftLookup = input.id ? await getEditorialDraftById(input.id) : undefined;
+  const draft = draftLookup?.draft;
+  const contentLength = draft?.content?.trim().length ?? 0;
+
+  if (draft && (draft.quality_score === 45 || contentLength < 2000)) {
+    return {
+      ok: false,
+      message:
+        draft.quality_score === 45
+          ? "Ce draft est un fallback extractif. Regénérez-le avec LLM avant publication."
+          : "Article trop court pour publication. Minimum recommande : 2 000 caracteres.",
     } satisfies EditorialMutationResult;
   }
 
