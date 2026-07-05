@@ -223,6 +223,7 @@ const routes: Route[] = [
   route("GET", "/clusters/:id", getCluster),
   route("GET", "/cluster/status", clusterStatus),
   route("POST", "/queue-cluster", queueCluster),
+  route("GET", "/draft", draft),
   route("POST", "/draft", draft),
   route("GET", "/drafts", listDrafts),
   route("GET", "/drafts/:id", getDraft),
@@ -271,6 +272,7 @@ export default {
 
       try {
         await processQueueJob(env, job);
+        message.ack();
       } catch (error) {
         const messageText = error instanceof Error ? error.message : "Unexpected queue error";
         console.error("[queue] job failed", {
@@ -278,8 +280,7 @@ export default {
           cluster_id: job.cluster_id ?? null,
           error: messageText,
         });
-      } finally {
-        message.ack();
+        message.retry();
       }
     }
   },
@@ -909,13 +910,23 @@ async function analyticsSummary({ env, url }: RouteContext) {
       WHERE created_at >= datetime('now', ?)
     `).bind(since).first<{ pageViews?: number; sessions?: number; consentedVisitors?: number }>(),
     env.DB.prepare(`
-      SELECT page_path AS pagePath, article_slug AS articleSlug, COUNT(*) AS views
+      SELECT
+        traffic_events.page_path AS pagePath,
+        traffic_events.article_slug AS articleSlug,
+        COUNT(*) AS views,
+        (
+          SELECT COUNT(*)
+          FROM ad_events
+          WHERE ad_events.page_path = traffic_events.page_path
+            AND ad_events.event_type = 'click'
+            AND ad_events.created_at >= datetime('now', ?)
+        ) AS clicks
       FROM traffic_events
-      WHERE created_at >= datetime('now', ?)
-      GROUP BY page_path, article_slug
+      WHERE traffic_events.created_at >= datetime('now', ?)
+      GROUP BY traffic_events.page_path, traffic_events.article_slug
       ORDER BY views DESC
       LIMIT 10
-    `).bind(since).all(),
+    `).bind(since, since).all(),
     env.DB.prepare(`
       SELECT article_slug AS articleSlug, article_slug AS title, COUNT(*) AS views
       FROM traffic_events
@@ -977,6 +988,13 @@ async function analyticsSummary({ env, url }: RouteContext) {
     geo: mapResults(geo.results),
     devices: mapResults(devices.results),
     ads: mapResults(ads.results),
+    consent: {
+      analytics: totals?.sessions ?? 0,
+      ads: totals?.consentedVisitors ?? 0,
+    },
+    audience: {
+      ageGender: "Age et genre non collectes. Disponible plus tard via sondage volontaire.",
+    },
   });
 }
 
@@ -1087,6 +1105,11 @@ async function analyticsSchema(env: Env) {
 
       const adColumns = await getTableColumns(env, "ad_events");
       await ensureColumn(env, "ad_events", adColumns, "target_url", "TEXT");
+
+      await env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_traffic_events_created ON traffic_events(created_at)").run();
+      await env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_traffic_events_page ON traffic_events(page_path)").run();
+      await env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_ad_events_slot_created ON ad_events(slot_id, created_at)").run();
+      await env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_ad_events_type_created ON ad_events(event_type, created_at)").run();
     })().catch((error) => {
       analyticsSchemaPromise = null;
       throw error;
