@@ -97,12 +97,14 @@ export type AdSlotName =
   | "article_middle"
   | "article_bottom";
 
-export type AdSlotFormat = "banner" | "rectangle" | "sidebar" | "inline";
+export type AdSlotFormat = "leaderboard" | "large_banner" | "medium_rectangle" | "mobile_banner" | "inline" | "banner" | "rectangle" | "sidebar";
 
 export type AdSlotConfig = {
+  id?: AdSlotName;
   slot: AdSlotName;
   location: "homepage" | "category" | "article";
   format: AdSlotFormat;
+  status?: "active" | "inactive";
   label: string;
   placeholder: string;
   active: boolean;
@@ -113,6 +115,9 @@ export type AdSlotConfig = {
   targetUrl?: string;
   imageUrl?: string;
   linkUrl?: string;
+  width: number;
+  height: number;
+  aspectRatio: string;
 };
 
 export type ConsentPreferences = {

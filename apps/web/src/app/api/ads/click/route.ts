@@ -1,21 +1,39 @@
 import { NextResponse } from "next/server";
-import { forwardAdClick } from "@/services/ads.service";
+import { forwardAdClick, getPublicAdSlot } from "@/services/ads.service";
+import type { AdSlotName } from "@/lib/types";
+
+const validSlotIds: AdSlotName[] = [
+  "homepage_top",
+  "homepage_middle",
+  "homepage_sidebar",
+  "category_sidebar",
+  "article_top",
+  "article_middle",
+  "article_bottom",
+];
 
 export async function GET(request: Request) {
   const url = new URL(request.url);
-  const target = url.searchParams.get("target");
+  const slotId = url.searchParams.get("slotId");
 
-  if (!target) {
-    return NextResponse.json({ ok: false, error: "target manquant." }, { status: 400 });
+  if (!isValidSlotId(slotId)) {
+    return NextResponse.redirect(new URL("/", request.url), 302);
   }
 
   try {
-    const targetUrl = new URL(target);
+    const slot = await getPublicAdSlot(slotId);
+    const configuredTarget = slot.targetUrl ?? slot.linkUrl;
+
+    if (!slot.active || !configuredTarget) {
+      return NextResponse.redirect(new URL("/", request.url), 302);
+    }
+
+    const targetUrl = new URL(configuredTarget);
     if (targetUrl.protocol !== "https:") {
       throw new Error("target invalide");
     }
     const payload = {
-      slotId: url.searchParams.get("slotId") ?? "unknown",
+      slotId,
       pagePath: url.searchParams.get("pagePath") ?? undefined,
       articleSlug: url.searchParams.get("articleSlug") ?? undefined,
       targetUrl: targetUrl.toString(),
@@ -32,6 +50,10 @@ export async function GET(request: Request) {
 
     return NextResponse.redirect(targetUrl, 302);
   } catch {
-    return NextResponse.json({ ok: false, error: "target invalide." }, { status: 400 });
+    return NextResponse.redirect(new URL("/", request.url), 302);
   }
+}
+
+function isValidSlotId(value: string | null): value is AdSlotName {
+  return Boolean(value && validSlotIds.includes(value as AdSlotName));
 }

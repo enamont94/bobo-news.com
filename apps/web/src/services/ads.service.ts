@@ -27,6 +27,9 @@ type WorkerAdSlot = {
   active?: number | boolean;
   imageUrl?: string;
   linkUrl?: string;
+  width?: number;
+  height?: number;
+  aspectRatio?: string;
 };
 
 type WorkerAdSlotListResponse = WorkerAdSlot[] | { slots?: WorkerAdSlot[] };
@@ -78,21 +81,28 @@ function hasAdminSecret() {
 function normalizeAdSlot(slot: WorkerAdSlot | AdSlotConfig): AdSlotConfig {
   const resolvedSlot = (slot.slot ?? slot.id ?? "homepage_top") as AdSlotName;
   const workerSlot = slot as WorkerAdSlot;
+  const fallbackSlot = adSlots[resolvedSlot] ?? adSlots.homepage_top;
+  const active = typeof slot.active === "boolean" ? slot.active : Number(slot.active ?? 0) > 0 || slot.status === "active";
 
   return {
-    ...adSlots[resolvedSlot],
+    ...fallbackSlot,
     ...slot,
+    id: resolvedSlot,
     slot: resolvedSlot,
-    label: slot.label ?? adSlots[resolvedSlot].label,
-    placeholder: slot.placeholder ?? adSlots[resolvedSlot].placeholder,
-    active: typeof slot.active === "boolean" ? slot.active : Number(slot.active ?? 0) > 0,
+    label: slot.label ?? fallbackSlot.label,
+    placeholder: slot.placeholder ?? fallbackSlot.placeholder,
+    active,
+    status: active ? "active" : "inactive",
     partnerName: slot.partnerName ?? workerSlot.partner_name,
     mediaUrl: slot.mediaUrl ?? workerSlot.media_url ?? workerSlot.imageUrl,
     mediaType: slot.mediaType ?? workerSlot.media_type ?? (workerSlot.imageUrl ? "image" : undefined),
-    altText: slot.altText ?? workerSlot.alt_text ?? adSlots[resolvedSlot].altText,
+    altText: slot.altText ?? workerSlot.alt_text ?? fallbackSlot.altText,
     targetUrl: slot.targetUrl ?? workerSlot.target_url ?? workerSlot.linkUrl,
     imageUrl: slot.mediaUrl ?? workerSlot.media_url ?? workerSlot.imageUrl,
     linkUrl: slot.targetUrl ?? workerSlot.target_url ?? workerSlot.linkUrl,
+    width: slot.width ?? fallbackSlot.width,
+    height: slot.height ?? fallbackSlot.height,
+    aspectRatio: slot.aspectRatio ?? fallbackSlot.aspectRatio,
   };
 }
 

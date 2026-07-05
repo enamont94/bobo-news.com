@@ -1,8 +1,7 @@
 "use client";
 
-import type { ChangeEvent, FormEvent } from "react";
+import type { ChangeEvent, FormEvent, ReactNode } from "react";
 import { useEffect, useMemo, useState } from "react";
-import type { ReactNode } from "react";
 import type { AdSlotConfig } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
@@ -24,18 +23,14 @@ const locationLabels: Record<AdSlotConfig["location"], string> = {
   article: "Article",
 };
 
-type AdSlotsTableProps = {
-  slots: AdSlotConfig[];
-};
-
 type FeedbackState =
   | { tone: "success"; message: string }
   | { tone: "error"; message: string }
   | null;
 
-export function AdSlotsTable({ slots }: AdSlotsTableProps) {
+export function AdSlotsTable({ slots }: { slots: AdSlotConfig[] }) {
   const [items, setItems] = useState(slots);
-  const [editingSlot, setEditingSlot] = useState<AdSlotConfig | null>(null);
+  const [selectedSlot, setSelectedSlot] = useState<AdSlotConfig | null>(null);
   const [draft, setDraft] = useState<AdSlotConfig | null>(null);
   const [feedback, setFeedback] = useState<FeedbackState>(null);
   const [editorError, setEditorError] = useState<string | null>(null);
@@ -44,48 +39,19 @@ export function AdSlotsTable({ slots }: AdSlotsTableProps) {
 
   const activeCount = useMemo(() => items.filter((slot) => slot.active).length, [items]);
 
-  const handleEdit = (slot: AdSlotConfig) => {
-    setEditingSlot(slot);
-    setDraft({ ...slot });
-    setFeedback(null);
-    setEditorError(null);
-    setUploadLabel(null);
-  };
-
-  function handleCancel() {
-    setEditingSlot(null);
-    setDraft(null);
-    setEditorError(null);
-    setUploadLabel(null);
-  }
-
   useEffect(() => {
     const timeoutId = window.setTimeout(() => {
       try {
         const rawValue = window.localStorage.getItem(STORAGE_KEY);
+        const storedValue = rawValue ? (JSON.parse(rawValue) as Partial<AdSlotConfig>[]) : [];
 
-        if (!rawValue) {
-          setIsReady(true);
-          return;
+        if (Array.isArray(storedValue)) {
+          setItems(slots.map((slot) => ({ ...slot, ...storedValue.find((candidate) => candidate.slot === slot.slot) })));
         }
-
-        const storedValue = JSON.parse(rawValue) as Partial<AdSlotConfig>[] | undefined;
-
-        if (!Array.isArray(storedValue)) {
-          setIsReady(true);
-          return;
-        }
-
-        const mergedSlots = slots.map((slot) => {
-          const storedSlot = storedValue.find((candidate) => candidate.slot === slot.slot);
-          return storedSlot ? { ...slot, ...storedSlot } : slot;
-        });
-
-        setItems(mergedSlots);
       } catch {
         setFeedback({
           tone: "error",
-          message: "Impossible de relire la configuration locale. Les valeurs par defaut sont utilisees.",
+          message: "Impossible de relire la configuration locale. Les valeurs serveur sont utilisees.",
         });
       } finally {
         setIsReady(true);
@@ -98,39 +64,64 @@ export function AdSlotsTable({ slots }: AdSlotsTableProps) {
   }, [slots]);
 
   useEffect(() => {
-    if (!editingSlot) {
+    if (!selectedSlot) {
       return;
     }
 
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
         event.preventDefault();
-        handleCancel();
+        closeEditor();
       }
     };
 
-    document.addEventListener("keydown", handleKeyDown);
     const originalOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
+    document.addEventListener("keydown", handleKeyDown);
 
     return () => {
-      document.removeEventListener("keydown", handleKeyDown);
       document.body.style.overflow = originalOverflow;
+      document.removeEventListener("keydown", handleKeyDown);
     };
-  }, [editingSlot]);
+  }, [selectedSlot]);
 
-  const handleDraftChange =
-    (field: keyof AdSlotConfig) =>
-    (event: ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) => {
+  function openEditor(slot: AdSlotConfig) {
+    setSelectedSlot(slot);
+    setDraft({
+      ...slot,
+      id: slot.slot,
+      status: slot.active ? "active" : "inactive",
+      targetUrl: slot.targetUrl ?? slot.linkUrl,
+      mediaUrl: slot.mediaUrl ?? slot.imageUrl,
+    });
+    setFeedback(null);
+    setEditorError(null);
+    setUploadLabel(null);
+  }
+
+  function closeEditor() {
+    setSelectedSlot(null);
+    setDraft(null);
+    setEditorError(null);
+    setUploadLabel(null);
+  }
+
+  function handleDraftChange(field: keyof AdSlotConfig) {
+    return (event: ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) => {
       if (!draft) {
         return;
       }
 
       const value = field === "active" ? event.target.value === "true" : event.target.value;
-      setDraft({ ...draft, [field]: value });
+      setDraft({
+        ...draft,
+        [field]: value,
+        ...(field === "active" ? { status: value ? "active" : "inactive" } : {}),
+      });
     };
+  }
 
-  const handleMediaUpload = async (event: ChangeEvent<HTMLInputElement>) => {
+  function handleMediaUpload(event: ChangeEvent<HTMLInputElement>) {
     if (!draft) {
       return;
     }
@@ -141,8 +132,10 @@ export function AdSlotsTable({ slots }: AdSlotsTableProps) {
       return;
     }
 
-    if (!file.type.startsWith("image/")) {
-      setEditorError("Veuillez importer une image valide.");
+    const extension = file.name.split(".").pop()?.toLowerCase() ?? "";
+
+    if (!["jpg", "jpeg", "png", "webp", "gif"].includes(extension) || !file.type.startsWith("image/")) {
+      setEditorError("Formats acceptes : JPG, PNG, WEBP ou GIF.");
       event.target.value = "";
       return;
     }
@@ -153,63 +146,46 @@ export function AdSlotsTable({ slots }: AdSlotsTableProps) {
       return;
     }
 
-    try {
-      const dataUrl = await readFileAsDataUrl(file);
-      setDraft({
-        ...draft,
-        mediaUrl: dataUrl,
-        imageUrl: dataUrl,
-        mediaType: "image",
-        altText: draft.altText?.trim() || draft.label.trim() || "Publicite partenaire",
-      });
-      setEditorError(null);
-      setUploadLabel(file.name);
-    } catch {
-      setEditorError("Impossible de lire le fichier selectionne.");
-    } finally {
-      event.target.value = "";
-    }
-  };
+    const publicPath = `/ads/${file.name.replace(/\s+/g, "-")}`;
+    setDraft({
+      ...draft,
+      mediaUrl: publicPath,
+      imageUrl: publicPath,
+      mediaType: extension === "gif" ? "gif" : "image",
+      altText: draft.altText?.trim() || draft.label.trim() || "Publicite partenaire",
+    });
+    setEditorError(`Chemin renseigne : ${publicPath}. Placez ce fichier dans apps/web/public/ads pour une diffusion publique apres deploy.`);
+    setUploadLabel(file.name);
+    event.target.value = "";
+  }
 
-  const handleSave = (event: FormEvent<HTMLFormElement>) => {
+  function handleSave(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
 
     if (!draft) {
       return;
     }
 
-    const nextLabel = draft.label.trim();
-    const nextPlaceholder = draft.placeholder.trim();
-    const nextPartnerName = draft.partnerName?.trim() || undefined;
-    const nextLinkUrl = draft.linkUrl?.trim() || undefined;
-    const nextMediaUrl = draft.mediaUrl?.trim() || undefined;
-    const nextAltText = draft.altText?.trim() || (nextMediaUrl ? nextLabel : undefined);
-
-    if (!nextLabel || !nextPlaceholder) {
-      setEditorError("Le label affiche et le placeholder sont obligatoires.");
-      return;
-    }
-
-    if (nextLinkUrl) {
-      try {
-        new URL(nextLinkUrl);
-      } catch {
-        setEditorError("L'URL partenaire doit etre valide.");
-        return;
-      }
-    }
-
     const nextSlot: AdSlotConfig = {
       ...draft,
-      label: nextLabel,
-      placeholder: nextPlaceholder,
-      partnerName: nextPartnerName,
-      linkUrl: nextLinkUrl,
-      mediaUrl: nextMediaUrl,
-      imageUrl: nextMediaUrl,
-      mediaType: nextMediaUrl ? "image" : draft.mediaType,
-      altText: nextAltText,
+      id: draft.slot,
+      label: draft.label.trim(),
+      placeholder: draft.placeholder.trim(),
+      partnerName: draft.partnerName?.trim() || undefined,
+      targetUrl: (draft.targetUrl ?? draft.linkUrl)?.trim() || undefined,
+      linkUrl: (draft.targetUrl ?? draft.linkUrl)?.trim() || undefined,
+      mediaUrl: (draft.mediaUrl ?? draft.imageUrl)?.trim() || undefined,
+      imageUrl: (draft.mediaUrl ?? draft.imageUrl)?.trim() || undefined,
+      altText: draft.altText?.trim() || undefined,
+      status: draft.active ? "active" : "inactive",
     };
+
+    const validationError = validateDraft(nextSlot);
+
+    if (validationError) {
+      setEditorError(validationError);
+      return;
+    }
 
     const nextItems = items.map((slot) => (slot.slot === nextSlot.slot ? nextSlot : slot));
 
@@ -223,18 +199,10 @@ export function AdSlotsTable({ slots }: AdSlotsTableProps) {
     setItems(nextItems);
     setFeedback({
       tone: "success",
-      message: "Modifications enregistrees localement dans ce navigateur.",
+      message: "Modifications enregistrees localement. Pour diffuser en production, reportez ces valeurs dans la config versionnee ou le stockage ads.",
     });
-    setEditorError(null);
-    setEditingSlot(null);
-    setDraft(null);
-  };
-
-  const previewText = draft
-    ? draft.active
-      ? [draft.partnerName?.trim(), draft.label.trim()].filter(Boolean).join(" - ") || draft.label.trim()
-      : draft.placeholder.trim()
-    : "";
+    closeEditor();
+  }
 
   return (
     <div className="space-y-6">
@@ -243,8 +211,8 @@ export function AdSlotsTable({ slots }: AdSlotsTableProps) {
           <div className="space-y-2">
             <h2 className="text-lg font-semibold text-neutral-950">Configuration des emplacements</h2>
             <p className="max-w-3xl text-sm leading-6 text-neutral-600">
-              Mode MVP local : les modifications sont sauvegardees dans ce navigateur uniquement. Le rendu public continue
-              d&apos;utiliser la configuration versionnee du projet.
+              Mode MVP local : les modifications sont sauvegardees dans ce navigateur uniquement. La diffusion publique
+              utilise la configuration versionnee ou le stockage ads branche cote serveur.
             </p>
           </div>
           <div className="grid grid-cols-2 gap-3 text-sm sm:w-fit">
@@ -296,14 +264,23 @@ export function AdSlotsTable({ slots }: AdSlotsTableProps) {
             <dl className="mt-4 grid gap-3 text-sm text-neutral-600 sm:grid-cols-2">
               <MetaBlock label="Emplacement" value={locationLabels[slot.location]} />
               <MetaBlock label="Format" value={slot.format} />
-              <MetaBlock label="Texte affiche" value={slot.label} />
-              <MetaBlock label="Placeholder" value={slot.placeholder} />
+              <MetaBlock label="Dimensions" value={`${slot.width} x ${slot.height} px`} />
+              <MetaBlock label="Label" value={slot.label} />
               <MetaBlock label="Partenaire" value={slot.partnerName ?? "Aucun"} />
-              <MetaBlock label="URL" value={slot.linkUrl ?? "Aucune"} />
+              <MetaBlock label="URL" value={slot.targetUrl ?? slot.linkUrl ?? "Aucune"} />
             </dl>
 
-            <div className="mt-4 flex min-h-24 items-center justify-center border border-dashed border-neutral-300 bg-neutral-50 px-4 text-center text-sm text-neutral-500">
-              {slot.active ? [slot.partnerName, slot.label].filter(Boolean).join(" - ") || slot.label : slot.placeholder}
+            <div className="mt-4 overflow-hidden border border-dashed border-neutral-300 bg-neutral-50">
+              {slot.mediaUrl ? (
+                <div className="relative w-full" style={{ aspectRatio: slot.aspectRatio.replace(" / ", "/") }}>
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img src={slot.mediaUrl} alt={slot.altText ?? slot.label} className="absolute inset-0 h-full w-full object-contain" />
+                </div>
+              ) : (
+                <div className="flex min-h-24 items-center justify-center px-4 text-center text-sm text-neutral-500">
+                  {slot.active ? [slot.partnerName, slot.label].filter(Boolean).join(" - ") || slot.label : slot.placeholder}
+                </div>
+              )}
             </div>
 
             <div className="mt-4 flex items-center justify-between gap-4">
@@ -311,7 +288,7 @@ export function AdSlotsTable({ slots }: AdSlotsTableProps) {
               <button
                 type="button"
                 className="border border-neutral-300 px-3 py-2 text-sm font-semibold text-neutral-700"
-                onClick={() => handleEdit(slot)}
+                onClick={() => openEditor(slot)}
               >
                 Modifier
               </button>
@@ -320,181 +297,212 @@ export function AdSlotsTable({ slots }: AdSlotsTableProps) {
         ))}
       </div>
 
-      {editingSlot && draft ? (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-neutral-950/35 p-4">
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="ad-slot-editor-title"
-            className="w-full max-w-2xl border border-neutral-200 bg-white shadow-xl"
-          >
-            <div className="flex items-start justify-between gap-4 border-b border-neutral-200 px-5 py-4">
-              <div>
-                <p className="text-xs font-semibold uppercase tracking-[0.08em] text-neutral-500">Edition</p>
-                <h3 id="ad-slot-editor-title" className="mt-1 text-lg font-semibold text-neutral-950">
-                  {editingSlot.slot}
-                </h3>
-                <p className="mt-2 text-sm leading-6 text-neutral-600">
-                  {placementLabels[editingSlot.slot]} · {locationLabels[editingSlot.location]} · {editingSlot.format}
-                </p>
-              </div>
-              <button
-                type="button"
-                className="border border-neutral-300 px-3 py-2 text-sm font-semibold text-neutral-700"
-                onClick={handleCancel}
-              >
-                Annuler
-              </button>
-            </div>
-
-            <form className="space-y-6 px-5 py-5" onSubmit={handleSave}>
-              {editorError ? (
-                <p className="border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-900">{editorError}</p>
-              ) : null}
-              <div className="grid gap-4 sm:grid-cols-2">
-                <Field label="Label affiche">
-                  <input
-                    value={draft.label}
-                    onChange={handleDraftChange("label")}
-                    className="w-full border border-neutral-300 px-3 py-2 text-sm text-neutral-950 outline-none focus:border-neutral-950"
-                  />
-                </Field>
-                <Field label="Statut">
-                  <select
-                    value={draft.active ? "true" : "false"}
-                    onChange={handleDraftChange("active")}
-                    className="w-full border border-neutral-300 px-3 py-2 text-sm text-neutral-950 outline-none focus:border-neutral-950"
-                  >
-                    <option value="false">Inactif</option>
-                    <option value="true">Actif</option>
-                  </select>
-                </Field>
-                <Field label="Placeholder">
-                  <textarea
-                    value={draft.placeholder}
-                    onChange={handleDraftChange("placeholder")}
-                    rows={3}
-                    className="w-full border border-neutral-300 px-3 py-2 text-sm text-neutral-950 outline-none focus:border-neutral-950"
-                  />
-                </Field>
-                <Field label="Nom partenaire">
-                  <input
-                    value={draft.partnerName ?? ""}
-                    onChange={handleDraftChange("partnerName")}
-                    className="w-full border border-neutral-300 px-3 py-2 text-sm text-neutral-950 outline-none focus:border-neutral-950"
-                    placeholder="Exemple : Partenaire media"
-                  />
-                </Field>
-                <Field label="URL partenaire">
-                  <input
-                    value={draft.linkUrl ?? ""}
-                    onChange={handleDraftChange("linkUrl")}
-                    className="w-full border border-neutral-300 px-3 py-2 text-sm text-neutral-950 outline-none focus:border-neutral-950"
-                    placeholder="https://exemple.com"
-                  />
-                </Field>
-                <Field label="Format">
-                  <input
-                    value={draft.format}
-                    readOnly
-                    className="w-full border border-neutral-200 bg-neutral-50 px-3 py-2 text-sm text-neutral-600"
-                  />
-                </Field>
-              </div>
-
-              {draft.format === "banner" ? (
-                <section className="space-y-3 border border-neutral-200 bg-white p-4">
-                  <div className="space-y-1">
-                    <p className="text-sm font-semibold text-neutral-950">Photo du banner</p>
-                    <p className="text-sm leading-6 text-neutral-600">
-                      Importez une image JPG, PNG ou WEBP. Le fichier est enregistré localement dans ce navigateur.
-                    </p>
-                  </div>
-                  <input
-                    type="file"
-                    accept="image/jpeg,image/png,image/webp"
-                    onChange={handleMediaUpload}
-                    className="block w-full text-sm text-neutral-700 file:mr-4 file:border-0 file:bg-neutral-950 file:px-4 file:py-2 file:text-sm file:font-semibold file:text-white"
-                  />
-                  <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center">
-                    <Field label="URL image">
-                      <input
-                        value={draft.mediaUrl ?? ""}
-                        onChange={handleDraftChange("mediaUrl")}
-                        className="w-full border border-neutral-300 px-3 py-2 text-sm text-neutral-950 outline-none focus:border-neutral-950"
-                        placeholder="data:image/... ou https://..."
-                      />
-                    </Field>
-                    <div className="text-sm text-neutral-600">
-                      {uploadLabel ? <p>Fichier : {uploadLabel}</p> : <p>Aucun fichier importe.</p>}
-                    </div>
-                  </div>
-                </section>
-              ) : null}
-
-              <section className="border border-neutral-200 bg-neutral-50 p-4">
-                <p className="text-sm font-semibold text-neutral-950">Apercu</p>
-                <div className="mt-3 overflow-hidden border border-dashed border-neutral-300 bg-white">
-                  {draft.mediaUrl ? (
-                    <div className="relative aspect-[16/9] w-full bg-neutral-100">
-                      {/* eslint-disable-next-line @next/next/no-img-element */}
-                      <img
-                        src={draft.mediaUrl}
-                        alt={draft.altText ?? draft.label}
-                        className="absolute inset-0 h-full w-full object-cover"
-                      />
-                      <div className="absolute inset-0 bg-gradient-to-t from-black/25 via-black/0 to-transparent" />
-                      <div className="absolute inset-x-0 bottom-0 flex items-end justify-between gap-3 bg-gradient-to-t from-black/70 via-black/35 to-transparent px-4 py-3 text-left text-white">
-                        <span className="line-clamp-2 text-xs font-semibold uppercase tracking-[0.08em]">
-                          {draft.partnerName?.trim() || draft.label.trim()}
-                        </span>
-                        <span className="shrink-0 rounded-full border border-white/30 px-2 py-1 text-[10px] font-semibold uppercase tracking-[0.08em]">
-                          Banner
-                        </span>
-                      </div>
-                    </div>
-                  ) : (
-                    <div className="flex min-h-20 items-center justify-center px-4 py-8 text-center text-sm text-neutral-600">
-                      {previewText}
-                    </div>
-                  )}
-                </div>
-              </section>
-
-              <div className="flex items-center justify-end gap-3">
-                <button
-                  type="button"
-                  className="border border-neutral-300 px-4 py-2 text-sm font-semibold text-neutral-700"
-                  onClick={handleCancel}
-                >
-                  Annuler
-                </button>
-                <button type="submit" className="border border-neutral-950 bg-neutral-950 px-4 py-2 text-sm font-semibold text-white">
-                  Enregistrer
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
+      {selectedSlot && draft ? (
+        <AdSlotEditorModal
+          draft={draft}
+          error={editorError}
+          uploadLabel={uploadLabel}
+          onChange={handleDraftChange}
+          onUpload={handleMediaUpload}
+          onClose={closeEditor}
+          onSave={handleSave}
+        />
       ) : null}
     </div>
   );
 }
 
-function readFileAsDataUrl(file: File) {
-  return new Promise<string>((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === "string") {
-        resolve(reader.result);
-        return;
-      }
+function AdSlotEditorModal({
+  draft,
+  error,
+  uploadLabel,
+  onChange,
+  onUpload,
+  onClose,
+  onSave,
+}: {
+  draft: AdSlotConfig;
+  error: string | null;
+  uploadLabel: string | null;
+  onChange: (field: keyof AdSlotConfig) => (event: ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) => void;
+  onUpload: (event: ChangeEvent<HTMLInputElement>) => void;
+  onClose: () => void;
+  onSave: (event: FormEvent<HTMLFormElement>) => void;
+}) {
+  const previewText = draft.active
+    ? [draft.partnerName?.trim(), draft.label.trim()].filter(Boolean).join(" - ") || draft.label.trim()
+    : draft.placeholder.trim();
 
-      reject(new Error("Invalid file result"));
-    };
-    reader.onerror = () => reject(reader.error ?? new Error("File read error"));
-    reader.readAsDataURL(file);
-  });
+  return (
+    <div className="fixed inset-0 z-50 overflow-y-auto bg-neutral-950/35 p-4">
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="ad-slot-editor-title"
+        className="mx-auto my-6 flex max-h-[calc(100vh-48px)] w-full max-w-3xl flex-col overflow-hidden border border-neutral-200 bg-white shadow-xl"
+      >
+        <div className="flex items-start justify-between gap-4 border-b border-neutral-200 px-5 py-4">
+          <div>
+            <p className="text-xs font-semibold uppercase tracking-[0.08em] text-neutral-500">Edition</p>
+            <h3 id="ad-slot-editor-title" className="mt-1 text-lg font-semibold text-neutral-950">
+              {draft.slot}
+            </h3>
+            <p className="mt-2 text-sm leading-6 text-neutral-600">
+              {placementLabels[draft.slot]} - {locationLabels[draft.location]} - {draft.format}
+            </p>
+          </div>
+          <button type="button" className="border border-neutral-300 px-3 py-2 text-sm font-semibold text-neutral-700" onClick={onClose}>
+            Annuler
+          </button>
+        </div>
+
+        <form className="flex min-h-0 flex-1 flex-col" onSubmit={onSave}>
+          <div className="min-h-0 flex-1 space-y-6 overflow-y-auto px-5 py-5">
+            {error ? <p className="border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">{error}</p> : null}
+
+            <div className="grid gap-4 sm:grid-cols-2">
+              <Field label="ID emplacement">
+                <input value={draft.slot} readOnly className={readOnlyInputClassName} />
+              </Field>
+              <Field label="Emplacement">
+                <input value={locationLabels[draft.location]} readOnly className={readOnlyInputClassName} />
+              </Field>
+              <Field label="Label">
+                <input value={draft.label} onChange={onChange("label")} className={inputClassName} />
+              </Field>
+              <Field label="Statut">
+                <select value={draft.active ? "true" : "false"} onChange={onChange("active")} className={inputClassName}>
+                  <option value="false">Inactif</option>
+                  <option value="true">Actif</option>
+                </select>
+              </Field>
+              <Field label="Placeholder">
+                <textarea value={draft.placeholder} onChange={onChange("placeholder")} rows={3} className={textareaClassName} />
+              </Field>
+              <Field label="Nom partenaire">
+                <input value={draft.partnerName ?? ""} onChange={onChange("partnerName")} className={inputClassName} />
+              </Field>
+              <Field label="URL partenaire">
+                <input value={draft.targetUrl ?? draft.linkUrl ?? ""} onChange={onChange("targetUrl")} className={inputClassName} placeholder="https://exemple.com" />
+              </Field>
+              <Field label="Format">
+                <input value={draft.format} readOnly className={readOnlyInputClassName} />
+              </Field>
+              <Field label="Dimensions attendues">
+                <input value={`${draft.width} x ${draft.height} px`} readOnly className={readOnlyInputClassName} />
+              </Field>
+              <Field label="Alt text image">
+                <input value={draft.altText ?? ""} onChange={onChange("altText")} className={inputClassName} placeholder="Description courte de la publicite" />
+              </Field>
+            </div>
+
+            <section className="space-y-3 border border-neutral-200 bg-white p-4">
+              <div className="space-y-1">
+                <p className="text-sm font-semibold text-neutral-950">Image ou GIF publicitaire</p>
+                <p className="text-sm leading-6 text-neutral-600">
+                  URL acceptee : /ads/nom-image.webp ou https://... Formats : JPG, PNG, WEBP, GIF. Poids conseille : moins de 500 Ko, maximum 2 Mo.
+                </p>
+              </div>
+              <input
+                type="file"
+                accept="image/jpeg,image/png,image/webp,image/gif"
+                onChange={onUpload}
+                className="block w-full text-sm text-neutral-700 file:mr-4 file:border-0 file:bg-neutral-950 file:px-4 file:py-2 file:text-sm file:font-semibold file:text-white"
+              />
+              <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end">
+                <Field label="URL image">
+                  <input value={draft.mediaUrl ?? ""} onChange={onChange("mediaUrl")} className={inputClassName} placeholder="/ads/banner.webp ou https://..." />
+                </Field>
+                <p className="text-sm text-neutral-600">{uploadLabel ? `Fichier : ${uploadLabel}` : "Aucun fichier selectionne."}</p>
+              </div>
+            </section>
+
+            <section className="border border-neutral-200 bg-neutral-50 p-4">
+              <p className="text-sm font-semibold text-neutral-950">Apercu</p>
+              <div className="mt-3 overflow-hidden border border-dashed border-neutral-300 bg-white">
+                {draft.mediaUrl ? (
+                  <div className="relative w-full bg-neutral-100" style={{ aspectRatio: draft.aspectRatio.replace(" / ", "/") }}>
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img src={draft.mediaUrl} alt={draft.altText ?? draft.label} className="absolute inset-0 h-full w-full object-contain" />
+                  </div>
+                ) : (
+                  <div className="flex min-h-24 items-center justify-center px-4 py-8 text-center text-sm text-neutral-600">{previewText}</div>
+                )}
+              </div>
+              <p className="mt-2 text-xs text-neutral-500">
+                Dimensions recommandees : {draft.width} x {draft.height} px.
+              </p>
+            </section>
+          </div>
+
+          <div className="flex shrink-0 items-center justify-end gap-3 border-t border-neutral-200 bg-white px-5 py-4">
+            <button type="button" className="border border-neutral-300 px-4 py-2 text-sm font-semibold text-neutral-700" onClick={onClose}>
+              Annuler
+            </button>
+            <button type="submit" className="border border-neutral-950 bg-neutral-950 px-4 py-2 text-sm font-semibold text-white">
+              Enregistrer
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  );
+}
+
+function validateDraft(draft: AdSlotConfig) {
+  if (!draft.label.trim() || !draft.placeholder.trim()) {
+    return "Le label et le placeholder sont obligatoires.";
+  }
+
+  if (draft.active) {
+    if (!draft.targetUrl?.trim()) {
+      return "URL partenaire obligatoire pour une publicite active.";
+    }
+
+    if (!draft.mediaUrl?.trim()) {
+      return "URL image obligatoire pour une publicite active.";
+    }
+
+    if (!draft.altText?.trim()) {
+      return "Alt text image obligatoire pour une publicite active.";
+    }
+  }
+
+  if (draft.targetUrl && !isSafeHttpsUrl(draft.targetUrl)) {
+    return "Utilisez une URL securisee en https:// pour une publicite active.";
+  }
+
+  if (draft.mediaUrl && !isValidMediaUrl(draft.mediaUrl)) {
+    return "URL image invalide. Utilisez /ads/nom-image.webp ou une URL https:// en JPG, PNG, WEBP ou GIF.";
+  }
+
+  return null;
+}
+
+function isSafeHttpsUrl(value: string) {
+  try {
+    return new URL(value).protocol === "https:";
+  } catch {
+    return false;
+  }
+}
+
+function isValidMediaUrl(value: string) {
+  const trimmed = value.trim();
+
+  if (/^(javascript|data):/i.test(trimmed) || !/\.(jpe?g|png|webp|gif)(\?.*)?$/i.test(trimmed)) {
+    return false;
+  }
+
+  if (trimmed.startsWith("/ads/")) {
+    return true;
+  }
+
+  try {
+    return new URL(trimmed).protocol === "https:";
+  } catch {
+    return false;
+  }
 }
 
 function Field({ label, children }: { label: string; children: ReactNode }) {
@@ -523,3 +531,7 @@ function StatPill({ label, value }: { label: string; value: string }) {
     </div>
   );
 }
+
+const inputClassName = "w-full border border-neutral-300 px-3 py-2 text-sm text-neutral-950 outline-none focus:border-neutral-950";
+const textareaClassName = "w-full resize-y border border-neutral-300 px-3 py-2 text-sm text-neutral-950 outline-none focus:border-neutral-950";
+const readOnlyInputClassName = "w-full border border-neutral-200 bg-neutral-50 px-3 py-2 text-sm text-neutral-600";
