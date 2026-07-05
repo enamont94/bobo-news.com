@@ -60,8 +60,8 @@ export default async function EditorialDraftPreviewPage({ params }: { params: Pr
         </section>
       ) : null}
 
-      <section className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_320px]">
-        <article className="border border-neutral-200 bg-white p-6">
+      <section className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,320px)]">
+        <article className="border border-neutral-200 bg-white p-4 sm:p-6">
           <div className="flex flex-wrap items-center gap-2 text-xs font-semibold uppercase tracking-[0.08em] text-neutral-500">
             <span>{draft.category ?? "Categorie inconnue"}</span>
             <span>Score {draft.quality_score ?? "-"}</span>

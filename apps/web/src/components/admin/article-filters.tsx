@@ -6,7 +6,7 @@ const statuses = Object.keys(adminStatusLabels) as ArticleStatus[];
 
 export function ArticleFilters() {
   return (
-    <form className="grid gap-3 border border-neutral-200 bg-white p-4 lg:grid-cols-[minmax(180px,1.4fr)_repeat(4,minmax(120px,1fr))]">
+    <form className="grid gap-3 border border-neutral-200 bg-white p-4 sm:grid-cols-2 lg:grid-cols-[minmax(180px,1.4fr)_repeat(4,minmax(120px,1fr))]">
       <label className="text-sm font-medium text-neutral-700">
         Recherche
         <input

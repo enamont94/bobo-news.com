@@ -12,11 +12,11 @@ type ArticleFormProps = {
 
 export function ArticleForm({ article, mode }: ArticleFormProps) {
   return (
-    <form className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_320px]">
+    <form className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,320px)]">
       <div className="space-y-6">
-        <section className="border border-neutral-200 bg-white p-5">
+        <section className="border border-neutral-200 bg-white p-4 sm:p-5">
           <h2 className="text-lg font-semibold text-neutral-950">Contenu éditorial</h2>
-          <div className="mt-5 grid gap-4">
+          <div className="mt-4 grid gap-4 sm:mt-5">
             <Field label="Titre">
               <input name="title" defaultValue={article?.title} className={inputClassName} />
             </Field>
@@ -30,7 +30,7 @@ export function ArticleForm({ article, mode }: ArticleFormProps) {
               <textarea
                 name="content"
                 defaultValue={articleContentToTextarea(article)}
-                rows={16}
+                rows={12}
                 placeholder="Contexte&#10;...&#10;&#10;Les faits&#10;...&#10;&#10;Ce qu'il faut retenir&#10;..."
                 className={textareaClassName}
               />
@@ -38,7 +38,7 @@ export function ArticleForm({ article, mode }: ArticleFormProps) {
           </div>
         </section>
 
-        <section className="border border-neutral-200 bg-white p-5">
+        <section className="border border-neutral-200 bg-white p-4 sm:p-5">
           <h2 className="text-lg font-semibold text-neutral-950">SEO</h2>
           <div className="mt-5 grid gap-4">
             <Field label="Meta title">
@@ -55,9 +55,9 @@ export function ArticleForm({ article, mode }: ArticleFormProps) {
       </div>
 
       <aside className="space-y-6">
-        <section className="border border-neutral-200 bg-white p-5">
-          <h2 className="text-lg font-semibold text-neutral-950">Publication</h2>
-          <div className="mt-5 grid gap-4">
+        <section className="border border-neutral-200 bg-white p-4 sm:p-5">
+          <h2 className="text-base font-semibold text-neutral-950 sm:text-lg">Publication</h2>
+          <div className="mt-4 grid gap-4 sm:mt-5">
             <Field label="Catégorie">
               <select name="category" defaultValue={article?.category ?? "france"} className={inputClassName}>
                 {categories.map((category) => (
@@ -95,9 +95,9 @@ export function ArticleForm({ article, mode }: ArticleFormProps) {
           </div>
         </section>
 
-        <section className="border border-neutral-200 bg-white p-5">
-          <h2 className="text-lg font-semibold text-neutral-950">Image et source</h2>
-          <div className="mt-5 grid gap-4">
+        <section className="border border-neutral-200 bg-white p-4 sm:p-5">
+          <h2 className="text-base font-semibold text-neutral-950 sm:text-lg">Image et source</h2>
+          <div className="mt-4 grid gap-4 sm:mt-5">
             {article?.imageUrl ? (
               <div className="overflow-hidden border border-neutral-200 bg-neutral-50">
                 {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -149,11 +149,11 @@ export function ArticleForm({ article, mode }: ArticleFormProps) {
           </div>
         </section>
 
-        <div className="border border-neutral-200 bg-white p-5">
+        <div className="border border-neutral-200 bg-white p-4 sm:p-5">
           <p className="text-sm leading-6 text-neutral-600">
             Enregistrement mocké pour ce MVP. Le formulaire prépare la future persistance base de données.
           </p>
-          <button type="button" className="mt-4 w-full bg-neutral-950 px-4 py-3 text-sm font-semibold text-white">
+          <button type="button" className="mt-4 w-full bg-neutral-950 px-4 py-3 text-sm font-semibold text-white touch-target">
             {mode === "create" ? "Créer l'article" : "Enregistrer les modifications"}
           </button>
         </div>

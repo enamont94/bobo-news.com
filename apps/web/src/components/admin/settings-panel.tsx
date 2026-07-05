@@ -3,8 +3,8 @@ import type { AdminSettings } from "@/data/mock-admin";
 
 export function SettingsPanel({ settings }: { settings: AdminSettings }) {
   return (
-    <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_360px]">
-      <section className="border border-neutral-200 bg-white p-5">
+    <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,360px)]">
+      <section className="border border-neutral-200 bg-white p-4 sm:p-5">
         <h2 className="text-lg font-semibold text-neutral-950">Paramètres généraux</h2>
         <div className="mt-5 grid gap-4">
           <ReadOnlyField label="Nom du site" value={settings.siteName} />
@@ -15,7 +15,7 @@ export function SettingsPanel({ settings }: { settings: AdminSettings }) {
       </section>
 
       <aside className="space-y-6">
-        <section className="border border-neutral-200 bg-white p-5">
+        <section className="border border-neutral-200 bg-white p-4 sm:p-5">
           <h2 className="text-lg font-semibold text-neutral-950">Catégories fixes</h2>
           <div className="mt-4 flex flex-wrap gap-2">
             {categories.map((category) => (

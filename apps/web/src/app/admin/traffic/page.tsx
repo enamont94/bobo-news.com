@@ -15,7 +15,7 @@ export default async function AdminTrafficPage() {
         description="Vue first-party des pages vues, sessions, articles, sources et emplacements partenaires. Les donnees restent agregees et ne profilent pas les visiteurs."
       />
 
-      <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-5">
+      <section className="grid gap-3 sm:grid-cols-2 sm:gap-4 xl:grid-cols-5">
         <StatCard label="Pages vues" value={summary?.totals?.pageViews ?? 0} detail="7 derniers jours" />
         <StatCard label="Sessions" value={summary?.totals?.sessions ?? 0} detail="Sessions agregees" />
         <StatCard label="Visiteurs consentis" value={summary?.totals?.consentedVisitors ?? 0} detail="Analytics ou mesure ads" />
@@ -94,9 +94,9 @@ export default async function AdminTrafficPage() {
         </Panel>
       </div>
 
-      <section className="mt-6 border border-neutral-200 bg-white p-5">
-        <h2 className="text-lg font-semibold text-neutral-950">Cible editoriale</h2>
-        <div className="mt-4 grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+      <section className="mt-6 border border-neutral-200 bg-white p-4 sm:p-5">
+        <h2 className="text-base font-semibold text-neutral-950 sm:text-lg">Cible editoriale</h2>
+        <div className="mt-3 grid gap-3 sm:grid-cols-2 sm:mt-4 xl:grid-cols-3">
           {categories.map((category) => (
             <div key={category.slug} className="border border-neutral-200 bg-neutral-50 p-4 text-sm">
               <p className="font-semibold text-neutral-950">{category.label}</p>
@@ -119,9 +119,9 @@ function Panel({
   children: React.ReactNode;
 }) {
   return (
-    <section className="border border-neutral-200 bg-white p-5">
-      <div className="mb-4">
-        <h2 className="text-xl font-semibold text-neutral-950">{title}</h2>
+    <section className="border border-neutral-200 bg-white p-4 sm:p-5">
+      <div className="mb-3 sm:mb-4">
+        <h2 className="text-base font-semibold text-neutral-950 sm:text-xl">{title}</h2>
         <p className="mt-1 text-sm leading-6 text-neutral-600">{description}</p>
       </div>
       {children}

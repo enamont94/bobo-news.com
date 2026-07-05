@@ -18,8 +18,8 @@ type ArticleCardProps = {
 export function ArticleCard({ article, compact = false, horizontal = false, className }: ArticleCardProps) {
   if (horizontal) {
     return (
-      <article className={cn("@container border-b border-neutral-200 py-4", className)}>
-        <div className="grid grid-cols-[minmax(72px,88px)_minmax(0,1fr)] gap-3 @md:grid-cols-[112px_minmax(0,1fr)] @md:gap-4">
+      <article className={cn("@container border-b border-neutral-200 py-3 sm:py-4", className)}>
+        <div className="grid grid-cols-[60px_minmax(0,1fr)] gap-2 @md:grid-cols-[88px_minmax(0,1fr)] @md:gap-3 @lg:grid-cols-[112px_minmax(0,1fr)] @lg:gap-4">
           <ImagePlaceholder
             label={article.imageAlt}
             category={article.category}

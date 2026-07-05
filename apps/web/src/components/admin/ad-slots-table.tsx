@@ -243,7 +243,7 @@ export function AdSlotsTable({ slots }: { slots: AdSlotConfig[] }) {
 
       <div className="grid gap-4 lg:grid-cols-2">
         {items.map((slot) => (
-          <article key={slot.slot} className="border border-neutral-200 bg-white p-5">
+          <article key={slot.slot} className="border border-neutral-200 bg-white p-4 sm:p-5">
             <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
               <div>
                 <h2 className="font-semibold text-neutral-950">{slot.slot}</h2>
@@ -287,7 +287,7 @@ export function AdSlotsTable({ slots }: { slots: AdSlotConfig[] }) {
               <p className="text-sm text-neutral-600">Edition locale persistante</p>
               <button
                 type="button"
-                className="border border-neutral-300 px-3 py-2 text-sm font-semibold text-neutral-700"
+                className="touch-target border border-neutral-300 px-3 py-2 text-sm font-semibold text-neutral-700"
                 onClick={() => openEditor(slot)}
               >
                 Modifier
@@ -341,8 +341,8 @@ function AdSlotEditorModal({
         aria-labelledby="ad-slot-editor-title"
         className="mx-auto my-6 flex max-h-[calc(100vh-48px)] w-full max-w-3xl flex-col overflow-hidden border border-neutral-200 bg-white shadow-xl"
       >
-        <div className="flex items-start justify-between gap-4 border-b border-neutral-200 px-5 py-4">
-          <div>
+        <div className="flex items-start justify-between gap-4 border-b border-neutral-200 px-4 py-4 sm:px-5">
+          <div className="min-w-0">
             <p className="text-xs font-semibold uppercase tracking-[0.08em] text-neutral-500">Edition</p>
             <h3 id="ad-slot-editor-title" className="mt-1 text-lg font-semibold text-neutral-950">
               {draft.slot}
@@ -351,13 +351,13 @@ function AdSlotEditorModal({
               {placementLabels[draft.slot]} - {locationLabels[draft.location]} - {draft.format}
             </p>
           </div>
-          <button type="button" className="border border-neutral-300 px-3 py-2 text-sm font-semibold text-neutral-700" onClick={onClose}>
+          <button type="button" className="touch-target shrink-0 border border-neutral-300 px-3 py-2 text-sm font-semibold text-neutral-700" onClick={onClose}>
             Annuler
           </button>
         </div>
 
         <form className="flex min-h-0 flex-1 flex-col" onSubmit={onSave}>
-          <div className="min-h-0 flex-1 space-y-6 overflow-y-auto px-5 py-5">
+          <div className="min-h-0 flex-1 space-y-6 overflow-y-auto px-4 py-4 sm:px-5 sm:py-5">
             {error ? <p className="border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">{error}</p> : null}
 
             <div className="grid gap-4 sm:grid-cols-2">
@@ -435,11 +435,11 @@ function AdSlotEditorModal({
             </section>
           </div>
 
-          <div className="flex shrink-0 items-center justify-end gap-3 border-t border-neutral-200 bg-white px-5 py-4">
-            <button type="button" className="border border-neutral-300 px-4 py-2 text-sm font-semibold text-neutral-700" onClick={onClose}>
+          <div className="flex shrink-0 items-center justify-end gap-3 border-t border-neutral-200 bg-white px-4 py-4 sm:px-5">
+            <button type="button" className="touch-target border border-neutral-300 px-4 py-2 text-sm font-semibold text-neutral-700" onClick={onClose}>
               Annuler
             </button>
-            <button type="submit" className="border border-neutral-950 bg-neutral-950 px-4 py-2 text-sm font-semibold text-white">
+            <button type="submit" className="touch-target border border-neutral-950 bg-neutral-950 px-4 py-2 text-sm font-semibold text-white">
               Enregistrer
             </button>
           </div>

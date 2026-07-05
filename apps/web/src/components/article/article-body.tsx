@@ -14,14 +14,17 @@ export function ArticleBody({ article }: ArticleBodyProps) {
 
   if (!article.sections) {
     return (
-      <div className="prose-news">
-        <EditorialSection title="Article" paragraphs={contentParagraphs} />
+      <div className="@container">
+        <div className="prose-news">
+          <EditorialSection title="Article" paragraphs={contentParagraphs} />
+        </div>
       </div>
     );
   }
 
   return (
-    <div className="prose-news">
+    <div className="@container">
+      <div className="prose-news">
       <EditorialSection title="Contexte" paragraphs={context} />
       <EditorialSection title="Les faits" paragraphs={facts} />
       <EditorialSection title="Perspective" paragraphs={perspective} />
@@ -37,6 +40,7 @@ export function ArticleBody({ article }: ArticleBodyProps) {
         </aside>
       ) : null}
     </div>
+      </div>
   );
 }
 

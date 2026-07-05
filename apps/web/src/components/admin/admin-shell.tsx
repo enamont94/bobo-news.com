@@ -73,7 +73,7 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
             <p className="truncate text-xs font-medium uppercase tracking-[0.24em] text-neutral-500">
               {currentSection}
             </p>
-            <p className="text-xs text-neutral-500">Glisse verticalement pour lire</p>
+            <p className="hidden text-xs text-neutral-500 sm:block">Glisse verticalement pour lire</p>
           </div>
         </header>
 

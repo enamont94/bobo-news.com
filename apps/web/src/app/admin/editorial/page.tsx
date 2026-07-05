@@ -29,7 +29,7 @@ export default async function EditorialAdminPage() {
         </section>
       ) : null}
 
-      <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      <section className="grid gap-3 sm:grid-cols-2 sm:gap-4 xl:grid-cols-4">
         <StatCard label="Articles publies" value={data.articles.length} detail="Disponibles sur le site public" />
         <StatCard label="Drafts LLM publiables" value={data.publishableDrafts.length} detail="Score 70, 5 000 caracteres, image" />
         <StatCard label="Fallbacks a regenerer" value={data.fallbackDrafts.length} detail="Score 45, regeneration unitaire" />
@@ -199,9 +199,9 @@ function EditorialPanel({
   children: React.ReactNode;
 }) {
   return (
-    <section className="border border-neutral-200 bg-white p-5">
-      <div className="mb-4">
-        <h2 className="text-xl font-semibold text-neutral-950">{title}</h2>
+    <section className="border border-neutral-200 bg-white p-4 sm:p-5">
+      <div className="mb-3 sm:mb-4">
+        <h2 className="text-base font-semibold text-neutral-950 sm:text-xl">{title}</h2>
         <p className="mt-1 text-sm leading-6 text-neutral-600">{description}</p>
       </div>
       {children}

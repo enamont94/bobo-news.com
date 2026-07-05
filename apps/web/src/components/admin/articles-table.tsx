@@ -44,28 +44,28 @@ export function ArticlesTable({ articles }: { articles: Article[] }) {
                 </td>
                 <td className="px-4 py-4 text-neutral-600">{article.sourceName ?? "Bobo News"}</td>
                 <td className="px-4 py-4">
-                  <div className="flex justify-end gap-2">
+                  <div className="flex flex-wrap justify-end gap-1.5">
                     <Link
                       href={`/admin/articles/${article.id}/edit`}
-                      className="flex h-9 w-9 items-center justify-center border border-neutral-300 text-neutral-700 hover:border-neutral-950"
+                      className="touch-target flex items-center justify-center border border-neutral-300 text-neutral-700 hover:border-neutral-950"
                       aria-label="Modifier"
                     >
                       <Pencil className="h-4 w-4" />
                     </Link>
                     <Link
                       href={`/articles/${article.slug}`}
-                      className="flex h-9 w-9 items-center justify-center border border-neutral-300 text-neutral-700 hover:border-neutral-950"
+                      className="touch-target flex items-center justify-center border border-neutral-300 text-neutral-700 hover:border-neutral-950"
                       aria-label="Prévisualiser"
                     >
                       <Eye className="h-4 w-4" />
                     </Link>
-                    <button className="flex h-9 w-9 items-center justify-center border border-neutral-300 text-neutral-700" aria-label="Publier en mock">
+                    <button className="touch-target flex items-center justify-center border border-neutral-300 text-neutral-700" aria-label="Publier en mock">
                       <UploadCloud className="h-4 w-4" />
                     </button>
-                    <button className="flex h-9 w-9 items-center justify-center border border-neutral-300 text-neutral-700" aria-label="Archiver en mock">
+                    <button className="touch-target flex items-center justify-center border border-neutral-300 text-neutral-700" aria-label="Archiver en mock">
                       <Archive className="h-4 w-4" />
                     </button>
-                    <button className="flex h-9 w-9 items-center justify-center border border-neutral-300 text-neutral-700" aria-label="Supprimer en mock">
+                    <button className="touch-target flex items-center justify-center border border-neutral-300 text-neutral-700" aria-label="Supprimer en mock">
                       <Trash2 className="h-4 w-4" />
                     </button>
                   </div>

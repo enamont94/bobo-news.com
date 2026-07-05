@@ -10,7 +10,7 @@ export default function AdminMediaPage() {
         title="Médias"
         description="Première médiathèque visuelle mockée. Cloudflare R2 sera branché plus tard."
         action={
-          <button type="button" className="inline-flex items-center gap-2 bg-neutral-950 px-4 py-3 text-sm font-semibold text-white">
+          <button type="button" className="touch-target inline-flex items-center gap-2 bg-neutral-950 px-4 py-3 text-sm font-semibold text-white">
             <Plus className="h-4 w-4" />
             Ajouter un média
           </button>
