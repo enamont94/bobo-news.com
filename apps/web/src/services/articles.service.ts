@@ -1,6 +1,6 @@
 import { articlesMock } from "@/data/articles.mock";
 import { isValidArticleImageUrl, normalizeArticleImageKind, normalizeArticleImageUrl } from "@/lib/article-image";
-import { isArticleLongEnough } from "@/lib/editorial-rules";
+import { isArticleLongEnough, isArticlePublishable } from "@/lib/editorial-rules";
 import {
   calculateReadingTime,
   generateSlug,
@@ -24,7 +24,8 @@ const categoryApiLabels: Record<CategorySlug, string> = {
   culture: "Culture",
 };
 
-const mockArticlesStore: Article[] = articlesMock.map(normalizeArticle).filter((article) => article.status === "published");
+// Ne conserve côté public que les articles réellement publiables (>= 10 000 caractères, image, etc.).
+const mockArticlesStore: Article[] = articlesMock.map(normalizeArticle).filter(isArticlePublishable);
 
 export type ArticleWriteInput = Partial<Omit<Article, "id" | "readingTime">> & {
   id?: string;
@@ -78,7 +79,7 @@ export async function getAllArticles() {
 }
 
 export async function getPublishedArticles() {
-  return (await getAllArticles()).filter((article) => article.status === "published");
+  return (await getAllArticles()).filter(isArticlePublishable);
 }
 
 export async function getArticleBySlug(slug: string) {
@@ -250,7 +251,9 @@ async function fetchApiArticles(category?: CategorySlug) {
 
   const items = Array.isArray(payload) ? payload : payload?.articles ?? payload?.data ?? payload?.value ?? [];
 
-  return items.map(mapApiArticle).filter((article) => article.status === "published");
+  // Filtrage public : on n'expose jamais un article non conforme (trop court, etc.),
+  // même s'il est marqué `published` côté base.
+  return items.map(mapApiArticle).filter(isArticlePublishable);
 }
 
 async function fetchApiArticleBySlug(slug: string) {
@@ -271,6 +274,12 @@ async function fetchApiArticleBySlug(slug: string) {
 
   if (!article.content) {
     warnDev("Article API returned an article without content.", { slug, title: article.title });
+  }
+
+  // Un article non conforme (trop court, etc.) ne doit pas être exposé publiquement :
+  // on le traite comme introuvable pour déclencher une 404 propre sur la page article.
+  if (!isArticlePublishable(article)) {
+    return null;
   }
 
   return article;

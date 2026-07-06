@@ -27,6 +27,11 @@ export type EditorialImageTheme =
   | "literature"
   | "art"
   | "politics"
+  | "politics-reform"
+  | "politics-parliament"
+  | "politics-budget"
+  | "politics-election"
+  | "social-dialogue"
   | "society"
   | "media";
 
@@ -40,6 +45,11 @@ type ThemeInput = {
 
 // Ordre = priorité. Les thèmes très spécifiques d'abord.
 const themeKeywords: Array<{ theme: EditorialImageTheme; keywords: string[] }> = [
+  { theme: "social-dialogue", keywords: ["concertation", "dialogue social", "partenaires sociaux", "negociation sociale", "négociation sociale", "table ronde", "syndicat", "patronat", "medef", "cgt", "cfdt"] },
+  { theme: "politics-reform", keywords: ["retraite", "reforme", "réforme", "pension", "penibilite", "pénibilité", "carrieres longues", "carrières longues"] },
+  { theme: "politics-budget", keywords: ["budget", "bercy", "deficit", "déficit", "finances publiques", "impot", "impôt", "loi de finances", "credits", "crédits"] },
+  { theme: "politics-election", keywords: ["election", "élection", "scrutin", "campagne electorale", "campagne électorale", "urne", "candidat", "second tour"] },
+  { theme: "politics-parliament", keywords: ["assemblee", "assemblée", "parlement", "senat", "sénat", "hemicycle", "hémicycle", "depute", "député", "motion"] },
   { theme: "defense", keywords: ["otan", "nato", "defense", "défense", "militaire", "armee", "armée", "guerre", "missile", "char", "soldat", "troupes", "frappe"] },
   { theme: "diplomacy", keywords: ["diplomat", "sommet", "traite", "traité", "accord", "onu", "ambassad", "negociation", "négociation", "bilateral", "g7", "g20"] },
   { theme: "geopolitics", keywords: ["frontiere", "frontière", "sanction", "geopolit", "géopolit", "annexion", "territoire", "conflit"] },

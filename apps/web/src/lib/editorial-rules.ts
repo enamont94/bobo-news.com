@@ -1,5 +1,6 @@
-import type { Article } from "@/lib/types";
+import type { Article, CategorySlug } from "@/lib/types";
 import { isValidArticleImageUrl } from "@/lib/article-image";
+import { CATEGORY_SLUGS } from "@/lib/article-utils";
 
 /**
  * Regle editoriale bloquante Bobo News : un article publie doit faire au minimum
@@ -44,4 +45,70 @@ export function getArticlePublicationIssues(
 
 export function formatMinCharacters() {
   return MIN_PUBLISHED_ARTICLE_CHARACTERS.toLocaleString("fr-FR");
+}
+
+/**
+ * Une zone image est toujours affichable côté public : `ArticleImage` rend un
+ * fallback éditorial de catégorie quand aucune image réelle valide n'existe,
+ * et bascule dessus via onError si l'image casse. On considère donc l'image
+ * comme affichable dès lors que la catégorie est connue (fallback garanti) ou
+ * qu'une vraie image valide est présente.
+ */
+export function hasDisplayableImage(
+  article: Pick<Article, "imageUrl" | "category">,
+): boolean {
+  if (isValidArticleImageUrl(article.imageUrl)) {
+    return true;
+  }
+
+  return (CATEGORY_SLUGS as readonly string[]).includes(article.category);
+}
+
+/**
+ * Règle de visibilité publique : un article n'apparaît sur le site public que
+ * s'il est publié, complet (>= 10 000 caractères), doté d'une image affichable,
+ * d'une catégorie valide, d'un titre et d'un chapô/excerpt. Les articles courts
+ * (données legacy, drafts incomplets) sont filtrés même s'ils sont `published`.
+ */
+export function isArticlePublishable(
+  article: Pick<Article, "status" | "content" | "imageUrl" | "category" | "title" | "excerpt">,
+): boolean {
+  if (article.status !== "published") {
+    return false;
+  }
+
+  if (!isArticleLongEnough(article.content)) {
+    return false;
+  }
+
+  if (!(CATEGORY_SLUGS as readonly string[]).includes(article.category)) {
+    return false;
+  }
+
+  if (!article.title?.trim() || !article.excerpt?.trim()) {
+    return false;
+  }
+
+  return hasDisplayableImage(article);
+}
+
+export function getUnpublishableReason(
+  article: Pick<Article, "status" | "content" | "imageUrl" | "category" | "title" | "excerpt">,
+): string | undefined {
+  if (article.status !== "published") {
+    return "Article non publié.";
+  }
+  if (!isArticleLongEnough(article.content)) {
+    return `Article trop court : ${getArticleContentLength(article.content)} / ${MIN_PUBLISHED_ARTICLE_CHARACTERS} caractères.`;
+  }
+  if (!(CATEGORY_SLUGS as readonly string[]).includes(article.category as CategorySlug)) {
+    return "Catégorie invalide.";
+  }
+  if (!article.title?.trim() || !article.excerpt?.trim()) {
+    return "Titre ou chapô manquant.";
+  }
+  if (!hasDisplayableImage(article)) {
+    return "Aucune image affichable.";
+  }
+  return undefined;
 }

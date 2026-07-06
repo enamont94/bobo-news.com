@@ -10,12 +10,7 @@ import {
   unpublishAdminArticle,
   updateAdminArticle,
 } from "@/lib/admin-articles-api";
-import type { ArticleStatus } from "@/lib/types";
 
-type WorkerArticleResponse = {
-  id?: string;
-  slug?: string;
-};
 
 export async function createArticleAction(formData: FormData) {
   const payload = buildArticlePayload(formData);

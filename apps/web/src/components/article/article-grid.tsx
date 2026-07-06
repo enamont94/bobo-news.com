@@ -12,7 +12,10 @@ export function ArticleGrid({ articles, compact = false, minColumnWidth = "220px
     <div
       className="grid gap-4"
       style={{
-        gridTemplateColumns: `repeat(auto-fit, minmax(min(100%, ${minColumnWidth}), 1fr))`,
+        // auto-fill (et non auto-fit) : quand il y a peu d'articles (ex. "À lire aussi"
+        // avec 1 ou 2 cartes), les colonnes ne s'étirent pas et les images restent
+        // compactes au lieu de devenir géantes.
+        gridTemplateColumns: `repeat(auto-fill, minmax(min(100%, ${minColumnWidth}), 1fr))`,
       }}
     >
       {articles.map((article) => (

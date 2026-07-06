@@ -2952,16 +2952,6 @@ async function updateArticleHandler(context: RouteContext): Promise<Response> {
  * La zone image reste toujours visible cote public grace au fallback editorial,
  * donc seule la longueur est bloquante ici.
  */
-function getArticlePublicationBlockedReason(row: ArticleRow): string | undefined {
-  const contentLength = (row.content ?? "").trim().length;
-
-  if (contentLength < MIN_PUBLISHED_ARTICLE_CHARACTERS) {
-    return `Article trop court : ${contentLength} caracteres. Minimum requis : 10 000 caracteres. L'article reste en brouillon.`;
-  }
-
-  return undefined;
-}
-
 async function setArticleStatusHandler(context: RouteContext, status: (typeof allowedArticleStatuses)[number]): Promise<Response> {
   if (!requireAdmin(context.request, context.env)) {
     return json({ ok: false, error: "Unauthorized" }, 401);
@@ -2975,10 +2965,19 @@ async function setArticleStatusHandler(context: RouteContext, status: (typeof al
   }
 
   if (status === "published") {
-    const blockedReason = getArticlePublicationBlockedReason(existing);
+    const contentLength = (existing.content ?? "").trim().length;
 
-    if (blockedReason) {
-      return json({ ok: false, error: blockedReason, content_length: (existing.content ?? "").trim().length }, 400);
+    if (contentLength < MIN_PUBLISHED_ARTICLE_CHARACTERS) {
+      return json(
+        {
+          ok: false,
+          error: "ARTICLE_TOO_SHORT",
+          message: "L'article doit contenir au moins 10 000 caracteres avant publication.",
+          currentLength: contentLength,
+          requiredLength: MIN_PUBLISHED_ARTICLE_CHARACTERS,
+        },
+        400,
+      );
     }
   }
 

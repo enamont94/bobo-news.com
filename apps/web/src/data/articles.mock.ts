@@ -1,6 +1,8 @@
 import type { Article } from "@/lib/types";
+import { calculateReadingTime } from "@/lib/article-utils";
+import { articleLongForm } from "@/data/articles-content";
 
-export const articlesMock: Article[] = [
+const baseArticles: Article[] = [
   {
     id: "art-001",
     title: "L'OTAN acte une hausse progressive des dépenses de défense",
@@ -286,3 +288,25 @@ export const articlesMock: Article[] = [
     tags: ["Éducation", "Rentrée", "Société"],
   },
 ];
+
+/**
+ * Injecte les corps longs (>= 10 000 caractères) : `sections` alimente le rendu
+ * public, `content` est reconstruit à partir des sections pour que la longueur
+ * contrôlée corresponde au texte affiché, et `readingTime` est recalculé.
+ */
+export const articlesMock: Article[] = baseArticles.map((article) => {
+  const longForm = articleLongForm[article.slug];
+
+  if (!longForm) {
+    return article;
+  }
+
+  const content = [longForm.context, ...longForm.facts, longForm.perspective, ...longForm.takeaway].join("\n\n");
+
+  return {
+    ...article,
+    sections: longForm,
+    content,
+    readingTime: calculateReadingTime(content),
+  };
+});

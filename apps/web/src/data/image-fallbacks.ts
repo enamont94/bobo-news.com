@@ -353,7 +353,7 @@ const variants: Record<CategorySlug, VariantDef[]> = {
       id: "politique-assembly",
       variant: "assembly",
       alt: "Illustration éditoriale : hémicycle",
-      themes: ["politics"],
+      themes: ["politics", "politics-parliament"],
       scene: (p) => `
         <g>
           ${hemicycle(p)}
@@ -365,7 +365,7 @@ const variants: Record<CategorySlug, VariantDef[]> = {
       id: "politique-podium",
       variant: "podium",
       alt: "Illustration éditoriale : pupitre et micros",
-      themes: ["politics"],
+      themes: ["politics", "social-dialogue", "politics-reform"],
       scene: (p) => `
         <g>
           ${flags(250, 180, 7, p)}
@@ -379,7 +379,7 @@ const variants: Record<CategorySlug, VariantDef[]> = {
       id: "politique-documents",
       variant: "documents",
       alt: "Illustration éditoriale : documents et loi",
-      themes: ["justice", "economy"],
+      themes: ["politics-budget", "economy", "justice", "politics-reform"],
       scene: (p) => `
         <g>
           <rect x="360" y="180" width="330" height="420" rx="14" fill="#fff" opacity=".85" stroke="${p.ink}" stroke-width="6" transform="rotate(-5 525 390)"/>
@@ -390,25 +390,24 @@ const variants: Record<CategorySlug, VariantDef[]> = {
         </g>`,
     },
     {
-      id: "politique-cityhall",
-      variant: "cityhall",
-      alt: "Illustration éditoriale : mairie et institution",
-      themes: ["society", "politics"],
+      id: "politique-concertation",
+      variant: "concertation",
+      alt: "Illustration éditoriale : table de concertation et négociation sociale",
+      themes: ["social-dialogue", "politics-reform", "society"],
       scene: (p) => `
         <g>
-          <path d="M600 160 380 260h440Z" fill="${p.mid}"/>
-          ${columns(410, 260, 5, 70, 220, p)}
-          <rect x="360" y="480" width="480" height="30" rx="6" fill="${p.ink}"/>
-          <rect x="330" y="510" width="540" height="40" rx="6" fill="${p.mid}" opacity=".85"/>
-          <rect x="592" y="120" width="6" height="50" fill="${p.ink}"/>
-          <path d="M598 126h50v28h-50Z" fill="${p.accent}"/>
+          <ellipse cx="600" cy="420" rx="300" ry="120" fill="${p.mid}" opacity=".45"/>
+          <ellipse cx="600" cy="400" rx="300" ry="120" fill="#fff" opacity=".72" stroke="${p.ink}" stroke-width="6"/>
+          <rect x="470" y="360" width="120" height="70" rx="8" fill="${p.soft}"/>
+          <rect x="640" y="360" width="90" height="60" rx="8" fill="${p.soft}"/>
+          ${roundTableFigures(p)}
         </g>`,
     },
     {
       id: "politique-ballot",
       variant: "ballot",
       alt: "Illustration éditoriale : élection et vote",
-      themes: ["politics"],
+      themes: ["politics-election", "politics"],
       scene: (p) => `
         <g>
           <rect x="440" y="330" width="320" height="230" rx="14" fill="#fff" opacity=".85" stroke="${p.ink}" stroke-width="6"/>
@@ -717,6 +716,23 @@ function tiers(p: Palette) {
     out += `<path d="M${230 + i * 26} ${260 + i * 34}h${740 - i * 52}" stroke="${i % 2 ? p.mid : p.ink}" stroke-width="12" opacity=".4"/>`;
   }
   return out;
+}
+
+function roundTableFigures(p: Palette) {
+  // Silhouettes assises réparties autour d'une table ovale (négociation / concertation).
+  const seats = [
+    [340, 330], [470, 300], [600, 288], [730, 300], [860, 330],
+    [400, 470], [540, 500], [660, 500], [800, 470],
+  ];
+  return seats
+    .map(([x, y]) => {
+      const back = y < 400;
+      const r = back ? 26 : 30;
+      const bodyY = back ? y - 70 : y + 30;
+      const sweep = back ? 1 : 0;
+      return `<circle cx="${x}" cy="${y}" r="${r}" fill="${p.ink}" opacity="${back ? 0.75 : 0.9}"/><path d="M${x - r * 1.5} ${bodyY}a${r * 1.5} ${r * 1.5} 0 0 ${sweep} ${r * 3} 0Z" fill="${p.mid}" opacity="${back ? 0.7 : 0.85}"/>`;
+    })
+    .join("");
 }
 
 function hemicycle(p: Palette) {
