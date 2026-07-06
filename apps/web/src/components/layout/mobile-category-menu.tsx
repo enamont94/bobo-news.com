@@ -26,32 +26,35 @@ export function MobileCategoryMenu() {
       </button>
 
       {open ? (
-        <nav
-          id="mobile-category-menu"
-          aria-label="Rubriques mobiles"
-          className="absolute right-0 top-[calc(100%+0.5rem)] z-50 w-64 border border-neutral-200 bg-white shadow-lg"
-        >
-          <div className="py-2">
-            {categories.map((category) => {
-              const href = routes.category(category.slug);
-              const active = pathname === href;
+        <>
+          <div className="fixed inset-0 z-40 bg-black/20" onClick={() => setOpen(false)} aria-hidden="true" />
+          <nav
+            id="mobile-category-menu"
+            aria-label="Rubriques mobiles"
+            className="absolute right-0 top-[calc(100%+0.5rem)] z-50 min-w-[220px] border border-neutral-200 bg-white shadow-lg"
+          >
+            <div className="py-2">
+              {categories.map((category) => {
+                const href = routes.category(category.slug);
+                const active = pathname === href;
 
-              return (
-                <Link
-                  key={category.slug}
-                  href={href}
-                  className={cn(
-                    "flex min-h-11 items-center border-l-2 px-4 text-sm font-semibold text-neutral-900 hover:bg-neutral-50",
-                    active ? "border-neutral-950 bg-neutral-50" : "border-transparent",
-                  )}
-                  onClick={() => setOpen(false)}
-                >
-                  {category.label}
-                </Link>
-              );
-            })}
-          </div>
-        </nav>
+                return (
+                  <Link
+                    key={category.slug}
+                    href={href}
+                    className={cn(
+                      "flex min-h-11 items-center border-l-2 px-4 text-sm font-semibold text-neutral-900 hover:bg-neutral-50",
+                      active ? "border-neutral-950 bg-neutral-50" : "border-transparent",
+                    )}
+                    onClick={() => setOpen(false)}
+                  >
+                    {category.label}
+                  </Link>
+                );
+              })}
+            </div>
+          </nav>
+        </>
       ) : null}
     </div>
   );

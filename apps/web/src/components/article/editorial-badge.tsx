@@ -23,8 +23,8 @@ export function EditorialBadge({ badge, compact = false }: EditorialBadgeProps) 
   return (
     <span
       className={cn(
-        "inline-flex w-fit items-center border px-2 py-1 text-[11px] font-semibold uppercase leading-none",
-        compact ? "px-1.5 py-0.5 text-[10px]" : "",
+        "inline-flex w-fit items-center border px-2 py-1 text-[var(--text-xs)] font-semibold uppercase leading-none",
+        compact ? "px-1.5 py-0.5 text-[0.625rem]" : "",
         badgeStyles[badge],
       )}
     >

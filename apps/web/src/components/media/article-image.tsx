@@ -87,7 +87,7 @@ export function ArticleImage({
           <>
             <div className={cn("absolute bottom-0 left-0 h-1 w-full", fallback?.accent)} aria-hidden="true" />
             <div className="relative z-10 flex h-full w-full items-end p-3 sm:p-4">
-              <span className="text-[11px] font-semibold uppercase tracking-[0.12em] text-white/90 drop-shadow-sm">
+              <span className="text-[var(--text-xs)] font-semibold uppercase tracking-[0.12em] text-white/90 drop-shadow-sm">
                 {fallback?.label ?? category}
               </span>
             </div>

@@ -25,17 +25,17 @@ export function TimelineFeed({ articles }: TimelineFeedProps) {
             : "--:--";
 
           return (
-            <li key={article.id} className="grid grid-cols-[54px_minmax(0,1fr)] gap-4">
-              <time className="mt-0.5 text-xs font-semibold tabular-nums text-neutral-700">{time}</time>
-              <div className="min-w-0 border-l border-neutral-200 pl-4">
+            <li key={article.id} className="grid grid-cols-[3.5rem_minmax(0,1fr)] gap-3 sm:grid-cols-[3.75rem_minmax(0,1fr)] sm:gap-4">
+              <time className="mt-0.5 text-[var(--text-xs)] font-semibold tabular-nums text-neutral-700">{time}</time>
+              <div className="min-w-0 border-l border-neutral-200 pl-3 sm:pl-4">
                 <div className="mb-1 flex flex-wrap items-center gap-2">
-                  <span className="text-[11px] font-semibold uppercase text-neutral-600">{category}</span>
+                  <span className="text-[var(--text-xs)] font-semibold uppercase text-neutral-600">{category}</span>
                   <EditorialBadge badge={article.badge} compact />
                 </div>
                 <Link href={routes.article(article.slug)} className="group">
                   <h3 className="text-sm font-semibold leading-snug text-neutral-950 group-hover:underline">{article.title}</h3>
                 </Link>
-                <p className="mt-1 line-clamp-1 text-sm leading-6 text-neutral-600">{article.excerpt}</p>
+                <p className="mt-1 line-clamp-1 text-[var(--text-sm)] leading-6 text-neutral-600">{article.excerpt}</p>
               </div>
             </li>
           );

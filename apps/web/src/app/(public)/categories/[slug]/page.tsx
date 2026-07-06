@@ -20,7 +20,7 @@ export default async function CategoryPage({ params }: { params: Promise<{ slug:
   const articles = await getArticlesByCategory(slug as CategorySlug);
 
   return (
-    <Container className="py-8">
+    <Container className="py-[var(--space-page-y)]">
       <CategoryPageView category={category} articles={articles} />
     </Container>
   );

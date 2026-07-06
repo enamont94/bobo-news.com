@@ -13,7 +13,7 @@ export function FeaturedVideos({ videos }: FeaturedVideosProps) {
     <section>
       <SectionHeader title="Vidéos à la une" />
       {lead ? <VideoCard video={lead} lead /> : null}
-      <div className="mt-5 divide-y divide-neutral-200">
+      <div className="mt-5 grid gap-0 divide-y divide-neutral-200 sm:grid-cols-2 sm:gap-4 sm:divide-y-0 md:grid-cols-3">
         {secondary.map((video) => (
           <VideoCard key={video.id} video={video} />
         ))}
