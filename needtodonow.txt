@@ -1,3 +1,10 @@
+Oui, là c’est confirmé : **ce ne sont pas des photos**, ce sont encore des fonds abstraits. Il faut arrêter les “fallbacks visuels” et mettre en place une vraie récupération automatique d’images.
+
+Tu peux récupérer des images “depuis Google” **uniquement via une API propre** type Google Custom Search / Programmable Search Engine, avec filtrage droits/licence. Il ne faut pas scraper Google Images directement.
+
+Voici le prompt complet à envoyer au développeur concerné.
+
+````txt id="prompt_images_reelles_auto_bobonews"
 Tu es Lead Developer / Media Pipeline Engineer / Image Search Engineer sur Bobo News.
 
 Problème critique :
@@ -89,3 +96,532 @@ Variables possibles :
 GOOGLE_IMAGE_SEARCH_API_KEY=
 GOOGLE_IMAGE_SEARCH_CX=
 ENABLE_GOOGLE_IMAGE_SEARCH=true
+````
+
+Ne jamais exposer ces clés côté client.
+
+---
+
+# 4. Architecture recommandée
+
+Créer une couche centrale côté serveur.
+
+Si tu travailles côté site Next.js :
+
+```txt id="rwm41k"
+apps/web/src/app/api/admin/images/search/route.ts
+apps/web/src/lib/server/image-search.ts
+apps/web/src/lib/article-image-resolver.ts
+```
+
+Si tu travailles côté Worker :
+
+```txt id="kxv3nu"
+apps/worker/src/media/image-search.ts
+apps/worker/src/media/image-resolver.ts
+```
+
+La recherche d’image doit se faire côté serveur, jamais directement depuis le navigateur.
+
+---
+
+# 5. Fonction centrale attendue
+
+Créer :
+
+```ts id="r53ep5"
+resolveBestArticleImage(article)
+```
+
+Elle doit retourner :
+
+```ts id="idt4kw"
+{
+  imageUrl: string | null;
+  imageAlt: string;
+  imageCredit?: string;
+  imageSource?: string;
+  imageKind: "specific" | "source" | "stock" | "generated" | "fallback";
+  imageTheme: string;
+  confidence: number;
+  provider?: "rss" | "opengraph" | "google" | "bing" | "unsplash" | "pexels" | "wikimedia" | "local" | "fallback";
+}
+```
+
+---
+
+# 6. Détection du thème de l’article
+
+Créer ou renforcer :
+
+```ts id="jtku9n"
+getEditorialImageTheme(article)
+```
+
+Elle doit analyser :
+
+* title ;
+* slug ;
+* category ;
+* tags ;
+* excerpt ;
+* sourceName.
+
+Thèmes à gérer :
+
+```txt id="bprfil"
+nato
+defense
+diplomacy
+ukraine
+war
+middle-east
+international
+politics
+social-dialogue
+pension-reform
+budget
+economy
+health
+education
+justice
+weather
+heatwave
+cybersecurity
+ai
+data-center
+sport
+football
+science
+space
+climate
+culture
+cinema
+music
+```
+
+---
+
+# 7. Générer une requête image pertinente
+
+Créer :
+
+```ts id="ry0v2h"
+buildImageSearchQuery(article)
+```
+
+Exemples :
+
+Article OTAN :
+
+```txt id="l8nfbm"
+NATO summit defense spending Europe diplomacy flags meeting
+```
+
+Article Ukraine :
+
+```txt id="q8r18u"
+Ukraine Kyiv drone attack city emergency services
+```
+
+Article retraites :
+
+```txt id="kfwwms"
+French pension reform government unions social dialogue meeting
+```
+
+Article canicule :
+
+```txt id="zitehg"
+France heatwave city summer weather alert
+```
+
+Article IA :
+
+```txt id="jgbgxk"
+artificial intelligence data center server room technology
+```
+
+Article football :
+
+```txt id="swt8zl"
+football stadium match lights team training
+```
+
+La requête doit être concrète, pas générique.
+
+Mauvais :
+
+```txt
+international news
+```
+
+Bon :
+
+```txt
+NATO defense ministers summit flags meeting
+```
+
+---
+
+# 8. Validation des images trouvées
+
+Créer :
+
+```ts id="gqdnq6"
+validateCandidateImage(image)
+```
+
+Refuser :
+
+* image sans URL ;
+* URL non https ;
+* favicon ;
+* logo ;
+* image trop petite ;
+* image trop verticale si hero ;
+* image avec watermark visible ;
+* image probablement publicitaire ;
+* image qui contient beaucoup de texte ;
+* image sans rapport avec la requête ;
+* image d’une personnalité réelle non liée au sujet ;
+* image choquante inutile ;
+* image déjà utilisée trop souvent.
+
+Accepter prioritairement :
+
+* photo horizontale ;
+* image 16/9 ou proche ;
+* largeur suffisante ;
+* source identifiable ;
+* contexte cohérent avec le sujet.
+
+---
+
+# 9. Ne pas hotlinker n’importe quoi
+
+Idéal :
+
+* stocker l’image dans un stockage contrôlé type R2 plus tard.
+
+Pour cette phase :
+
+* si on garde l’URL distante, stocker aussi :
+
+  * imageSource ;
+  * imageCredit ;
+  * provider ;
+  * date de récupération.
+
+Prévoir une future migration R2 mais ne pas la faire maintenant si hors scope.
+
+---
+
+# 10. API image côté site
+
+Créer une route API interne Next.js :
+
+```txt id="gcj0ad"
+POST /api/admin/images/resolve
+```
+
+Payload :
+
+```json id="bjuqrh"
+{
+  "title": "L'OTAN acte une hausse progressive des dépenses de défense",
+  "category": "international",
+  "excerpt": "...",
+  "tags": ["OTAN", "défense", "Europe"]
+}
+```
+
+Réponse :
+
+```json id="k43m72"
+{
+  "ok": true,
+  "imageUrl": "https://...",
+  "imageAlt": "Réunion diplomatique consacrée à la défense européenne",
+  "imageCredit": "...",
+  "imageSource": "...",
+  "imageKind": "stock",
+  "provider": "google",
+  "confidence": 86
+}
+```
+
+Cette route doit :
+
+* être côté serveur ;
+* utiliser les clés API serveur ;
+* ne pas exposer les clés ;
+* fallback vers local si pas de clé.
+
+---
+
+# 11. Bouton admin optionnel
+
+Dans l’admin article, ajouter un bouton :
+
+```txt id="d5kd14"
+Trouver une image automatiquement
+```
+
+Quand on clique :
+
+1. appelle `/api/admin/images/resolve`;
+2. affiche les résultats ;
+3. remplit imageUrl, imageAlt, imageCredit, imageSource, imageKind ;
+4. affiche une preview ;
+5. laisse l’admin valider.
+
+Ne pas publier automatiquement une image sans preview admin si la validation humaine est préférable.
+
+---
+
+# 12. Résolution automatique au rendu
+
+Côté public, si un article n’a toujours pas d’image :
+
+* ne pas lancer une recherche Google côté client ;
+* utiliser l’image locale photo-like ;
+* ou fallback final.
+
+La recherche automatique doit être faite :
+
+* à la création de l’article ;
+* dans l’admin ;
+* côté Worker ;
+* ou via une route serveur.
+
+Jamais dans le navigateur public.
+
+---
+
+# 13. Banque locale photo-like obligatoire
+
+Même avec Google/API, il faut une banque locale correcte si les APIs échouent.
+
+Créer :
+
+```txt id="wm3z06"
+apps/web/public/media/photos/
+```
+
+Avec au minimum :
+
+```txt id="e978w5"
+defense/
+diplomacy/
+politics/
+france/
+tech/
+sport/
+science/
+culture/
+weather/
+generic/
+```
+
+Ces images doivent être :
+
+* photo-like ;
+* concrètes ;
+* non abstraites ;
+* sans texte ;
+* sans logo ;
+* optimisées ;
+* réutilisables par thème.
+
+Les fonds abstraits actuels doivent devenir le dernier recours.
+
+---
+
+# 14. Intégration dans ArticleImage
+
+Modifier :
+
+```txt id="vticub"
+ArticleImage
+article-image-resolver
+image-fallbacks
+category-images
+```
+
+Pour que l’ordre soit :
+
+```txt id="77lq65"
+1. article.imageUrl réel
+2. image résolue/stored
+3. photo locale par thème
+4. fallback final
+```
+
+Ne jamais mettre :
+
+```ts
+article.imageUrl = fallback
+```
+
+Le fallback doit rester une décision de rendu.
+
+---
+
+# 15. Mise à jour des articles existants
+
+Créer un script ou une action admin pour enrichir les articles existants sans image :
+
+```txt id="nrl8qn"
+scripts/backfill-article-images.ts
+```
+
+ou route admin :
+
+```txt id="z78dp1"
+POST /api/admin/images/backfill
+```
+
+Objectif :
+Pour chaque article sans vraie image :
+
+1. construire query ;
+2. chercher image ;
+3. valider image ;
+4. mettre à jour imageUrl/imageAlt/imageCredit/imageSource/imageKind ;
+5. ignorer si aucune image fiable.
+
+Si le développeur site n’a pas accès écriture D1 :
+
+* préparer la route côté site ;
+* documenter que le Worker doit exposer l’endpoint d’update ;
+* ne pas faire de hack.
+
+---
+
+# 16. Exemples attendus
+
+OTAN / défense :
+
+* photo de sommet diplomatique ;
+* drapeaux ;
+* réunion ministérielle ;
+* carte défense européenne.
+
+Ukraine :
+
+* photo liée à Kyiv, diplomatie, conflit ou secours ;
+* pas fond rouge abstrait.
+
+Retraites :
+
+* table de réunion ;
+* syndicats/gouvernement ;
+* conférence de presse ;
+* documents de réforme.
+
+Canicule :
+
+* ville chaude ;
+* thermomètre ;
+* rue en été ;
+* alerte météo.
+
+Tech / IA :
+
+* data center ;
+* serveurs ;
+* puce ;
+* interface IA.
+
+Sport :
+
+* stade ;
+* compétition ;
+* terrain réel.
+
+---
+
+# 17. Interdictions
+
+Ne fais pas :
+
+* Google scraping direct ;
+* image aléatoire ;
+* image sans licence/source ;
+* génération IA automatique sans validation ;
+* hotlink sauvage non documenté ;
+* fallback abstrait comme image principale ;
+* exposer clés API côté client ;
+* utiliser le logo Bobo News en image article.
+
+---
+
+# 18. Tests obligatoires
+
+Tester au moins 10 articles.
+
+Pour chaque article, fournir un rapport :
+
+```txt id="e0s2pd"
+title:
+category:
+query:
+provider:
+imageUrl:
+imageSource:
+imageKind:
+confidence:
+fallbackUsed:
+raison:
+```
+
+Vérifier :
+
+* homepage ;
+* catégories ;
+* article page ;
+* admin preview ;
+* mobile.
+
+---
+
+# 19. Critères d’acceptation
+
+Validé seulement si :
+
+* les articles n’affichent plus uniquement des fonds abstraits ;
+* au moins les articles principaux ont de vraies photos ou photos stock crédibles ;
+* les images sont cohérentes avec les sujets ;
+* les URLs images sont validées ;
+* les crédits/sources sont stockés ;
+* aucune clé API n’est exposée ;
+* fallback abstrait utilisé uniquement en dernier recours ;
+* lint OK ;
+* build OK.
+
+---
+
+# 20. Avant de coder
+
+Avant modification, donne-moi :
+
+1. Est-ce que l’API actuelle fournit des images réelles ?
+2. Si oui, pourquoi elles ne sont pas affichées ?
+3. Si non, quelle source d’image automatique tu proposes ?
+4. Est-ce que Google Custom Search API est possible ?
+5. Est-ce qu’Unsplash/Pexels/Wikimedia est possible ?
+6. Quelles variables d’environnement sont nécessaires ?
+7. Quelle route serveur tu vas créer ?
+8. Quelle logique de validation image tu vas utiliser ?
+9. Comment tu vas backfill les articles existants ?
+10. Quelles limites légales/licences tu prends en compte ?
+11. Plan exact.
+
+````
+
+À ajouter en haut du message au dev :
+
+```txt id="6wuxzw"
+Je ne veux plus de fonds abstraits. Je veux une vraie recherche/résolution automatique d’images : RSS/OpenGraph, puis API image officielle, puis banque locale photo-like. Google Images direct est interdit, mais Google Custom Search API est accepté si configuré proprement.
+````

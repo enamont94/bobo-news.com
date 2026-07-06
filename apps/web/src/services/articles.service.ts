@@ -1,5 +1,7 @@
 import { articlesMock } from "@/data/articles.mock";
 import { isValidArticleImageUrl, normalizeArticleImageKind, normalizeArticleImageUrl } from "@/lib/article-image";
+import { extractOpenGraphImage } from "@/lib/server/og-image";
+import { searchArticleImage } from "@/lib/server/image-search";
 import { isArticleLongEnough, isArticlePublishable } from "@/lib/editorial-rules";
 import {
   calculateReadingTime,
@@ -99,16 +101,18 @@ export async function getArticleBySlug(slug: string) {
 
   // Article API trouvé et conforme → on le retourne.
   if (apiArticle !== undefined && apiArticle !== null) {
-    return apiArticle;
+    return enrichArticleImage(apiArticle);
   }
 
   // Article API absent (null = 404, undefined = erreur réseau) ou trop court :
   // fallback vers les mocks conformes.
-  return getPublishedMockArticles().find((article) => article.slug === slug);
+  const mock = getPublishedMockArticles().find((article) => article.slug === slug);
+  return mock ? enrichArticleImage(mock) : undefined;
 }
 
 export async function getArticleById(id: string) {
-  return (await getAllArticles()).find((article) => article.id === id);
+  const article = (await getAllArticles()).find((article) => article.id === id);
+  return article ? enrichArticleImage(article) : undefined;
 }
 
 export async function getArticlesByCategory(category: CategorySlug) {
@@ -502,6 +506,49 @@ function warnDev(message: string, context?: unknown) {
 
 function getPublishedMockArticles() {
   return [...mockArticlesStore];
+}
+
+async function enrichArticleImage(article: Article): Promise<Article> {
+  if (article.imageUrl && isValidArticleImageUrl(article.imageUrl)) {
+    return article;
+  }
+
+  if (article.sourceUrl) {
+    const og = await extractOpenGraphImage(article.sourceUrl);
+    if (og?.url) {
+      return {
+        ...article,
+        imageUrl: og.url,
+        imageAlt: og.alt || article.title,
+        imageCredit: og.source === "og" ? undefined : article.imageCredit,
+        imageSource: article.sourceName || new URL(article.sourceUrl).hostname,
+        imageKind: "opengraph" as Article["imageKind"],
+      };
+    }
+  }
+
+  try {
+    const searchResult = await searchArticleImage(
+      article.title,
+      article.tags,
+      article.category,
+    );
+
+    if (searchResult?.url) {
+      return {
+        ...article,
+        imageUrl: searchResult.url,
+        imageAlt: searchResult.alt || article.title,
+        imageCredit: searchResult.credit,
+        imageSource: searchResult.source,
+        imageKind: "search" as Article["imageKind"],
+      };
+    }
+  } catch {
+    // Silently continue to local fallback
+  }
+
+  return article;
 }
 
 function normalizeArticle(article: Article): Article {

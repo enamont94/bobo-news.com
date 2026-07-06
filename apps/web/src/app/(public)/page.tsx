@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import { AdSlot } from "@/components/ads/ad-slot";
 import { AnalyticsBeacon } from "@/components/analytics/analytics-beacon";
 import { ArticleCard } from "@/components/article/article-card";
@@ -11,6 +12,7 @@ import { LiveFeed } from "@/components/home/live-feed";
 import { TrendingTopics } from "@/components/home/trending-topics";
 import { getCategoryDossiers } from "@/data/mock-dossiers";
 import { videos } from "@/data/mock-videos";
+import { getArticleImage } from "@/lib/article-image";
 import {
   getArticlesByCategory,
   getFeaturedArticles,
@@ -19,6 +21,37 @@ import {
   getTimelineItems,
   getTrendingArticles,
 } from "@/services/articles.service";
+
+export async function generateMetadata(): Promise<Metadata> {
+  const hero = await getHomeHeroArticle();
+
+  if (!hero) {
+    return {};
+  }
+
+  const image = getArticleImage(hero);
+
+  return {
+    title: "Bobo News - Le média pour tous",
+    description: hero.seoDescription ?? hero.excerpt,
+    openGraph: {
+      title: `${hero.title} - Bobo News`,
+      description: hero.seoDescription ?? hero.excerpt,
+      images: [
+        {
+          url: image.src,
+          alt: image.alt,
+          width: 1200,
+          height: 720,
+        },
+      ],
+    },
+    twitter: {
+      card: "summary_large_image",
+      images: [image.src],
+    },
+  };
+}
 
 export default async function HomePage() {
   const [hero, featured, latest, live, trending] = await Promise.all([

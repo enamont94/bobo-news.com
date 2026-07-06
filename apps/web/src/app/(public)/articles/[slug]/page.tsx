@@ -14,6 +14,7 @@ import { ReadingProgress } from "@/components/article/reading-progress";
 import { Container } from "@/components/ui/container";
 import { getArticleImage } from "@/lib/article-image";
 import { getArticleDisplayIntro } from "@/lib/article-utils";
+import type { Article } from "@/lib/types";
 import { getAllArticles, getArticleBySlug, getRelatedArticles } from "@/services/articles.service";
 
 export const revalidate = 60;
@@ -31,15 +32,24 @@ export async function generateMetadata({ params }: { params: Promise<{ slug: str
     return {};
   }
 
-  const image = getArticleImage(article);
+  const image = getArticleImage(imageFallbackArticle(article));
+  const categoryLabel = getCategoryLabel(article.category);
+  const canonicalUrl = `https://bobo-news.com/articles/${article.slug}`;
 
   return {
-    title: `${article.title} - Bobo News`,
+    title: article.title,
     description: article.seoDescription ?? article.excerpt,
+    alternates: {
+      canonical: canonicalUrl,
+    },
+    keywords: [...(article.tags ?? []), categoryLabel].filter(Boolean).join(", "),
     openGraph: {
       title: article.title,
       description: article.seoDescription ?? article.excerpt,
+      url: canonicalUrl,
       type: "article",
+      locale: "fr_FR",
+      siteName: "Bobo News",
       publishedTime: article.publishedAt,
       modifiedTime: article.updatedAt,
       images: [
@@ -50,6 +60,7 @@ export async function generateMetadata({ params }: { params: Promise<{ slug: str
           height: 720,
         },
       ],
+      tags: article.tags?.filter(Boolean) as string[] | undefined,
     },
     twitter: {
       card: "summary_large_image",
@@ -58,6 +69,33 @@ export async function generateMetadata({ params }: { params: Promise<{ slug: str
       images: [image.src],
     },
   };
+}
+
+function getCategoryLabel(category: string): string {
+  const labels: Record<string, string> = { france: "France", international: "International", tech: "Tech", sport: "Sport", politique: "Politique", science: "Science", culture: "Culture" };
+  return labels[category] ?? category;
+}
+
+function imageFallbackArticle(article: Article) {
+  return { id: article.id, slug: article.slug, title: article.title, category: article.category, tags: article.tags, imageUrl: article.imageUrl, imageAlt: article.imageAlt, imageCredit: article.imageCredit, imageSource: article.imageSource, imageKind: article.imageKind };
+}
+
+function articleJsonLd(article: Article, image: { src: string; alt: string }): string {
+  return JSON.stringify({
+    "@context": "https://schema.org",
+    "@type": "NewsArticle",
+    headline: article.title,
+    description: article.seoDescription ?? article.excerpt,
+    image: image.src,
+    datePublished: article.publishedAt,
+    dateModified: article.updatedAt ?? article.publishedAt,
+    author: { "@type": "Organization", name: "Bobo News", url: "https://bobo-news.com" },
+    publisher: { "@type": "Organization", name: "Bobo News", url: "https://bobo-news.com" },
+    mainEntityOfPage: { "@type": "WebPage", "@id": `https://bobo-news.com/articles/${article.slug}` },
+    articleSection: getCategoryLabel(article.category),
+    keywords: article.tags?.join(", "),
+    inLanguage: "fr-FR",
+  });
 }
 
 export default async function ArticlePage({ params }: { params: Promise<{ slug: string }> }) {
@@ -69,9 +107,11 @@ export default async function ArticlePage({ params }: { params: Promise<{ slug: 
   }
 
   const related = await getRelatedArticles(article.id);
+  const image = getArticleImage(imageFallbackArticle(article));
 
   return (
     <>
+      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: articleJsonLd(article, image) }} />
       <ReadingProgress />
       <AnalyticsBeacon eventType="page_view" pagePath={`/articles/${article.slug}`} articleSlug={article.slug} category={article.category} />
       <Container className="py-[var(--space-page-y)]">

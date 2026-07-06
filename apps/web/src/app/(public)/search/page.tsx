@@ -1,8 +1,27 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { Search } from "lucide-react";
 import { ArticleCard } from "@/components/article/article-card";
 import { Container } from "@/components/ui/container";
 import { getLatestArticles, searchArticles } from "@/services/articles.service";
+
+export async function generateMetadata({ searchParams }: { searchParams: Promise<{ q?: string | string[] }> }): Promise<Metadata> {
+  const params = await searchParams;
+  const query = Array.isArray(params.q) ? params.q[0] : params.q;
+
+  if (!query) {
+    return {
+      title: "Recherche - Bobo News",
+      description: "Rechercher une actualité sur Bobo News.",
+    };
+  }
+
+  return {
+    title: `Recherche : "${query}" - Bobo News`,
+    description: `Résultats de recherche pour "${query}" sur Bobo News.`,
+    robots: { index: false, follow: true },
+  };
+}
 
 export default async function SearchPage({
   searchParams,

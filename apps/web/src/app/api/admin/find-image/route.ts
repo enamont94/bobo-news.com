@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { extractOpenGraphImage } from "@/lib/server/og-image";
 import { resolveBestArticleImage } from "@/lib/article-image-resolver";
-import type { Article, CategorySlug } from "@/lib/types";
+import type { CategorySlug } from "@/lib/types";
 
 type FindImageRequest = {
   title?: string;

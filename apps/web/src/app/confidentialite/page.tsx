@@ -4,6 +4,14 @@ import { Container } from "@/components/ui/container";
 export const metadata = {
   title: "Politique de confidentialité - Bobo News",
   description: "Comment Bobo News mesure l'audience, gère les cookies et protège les données des visiteurs.",
+  openGraph: {
+    title: "Politique de confidentialité - Bobo News",
+    description: "Comment Bobo News mesure l'audience, gère les cookies et protège les données des visiteurs.",
+  },
+  robots: {
+    index: true,
+    follow: true,
+  },
 };
 
 export default function ConfidentialitePage() {
