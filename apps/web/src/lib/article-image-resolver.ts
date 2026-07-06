@@ -20,133 +20,148 @@ type LocalStockEntry = {
 
 const LOCAL_STOCK_BY_THEME: Record<string, LocalStockEntry[]> = {
   defense: [
-    { path: "/media/editorial/defense/nato-summit.svg", alt: "Sommet diplomatique OTAN" },
-    { path: "/media/editorial/defense/flags-meeting.svg", alt: "Réunion avec drapeaux internationaux" },
-    { path: "/media/editorial/defense/strategic-map.svg", alt: "Carte stratégique militaire" },
-    { path: "/media/editorial/defense/european-security.svg", alt: "Sécurité européenne" },
+    { path: "/media/photos/international/europe-security.webp", alt: "Sommet diplomatique OTAN" },
+    { path: "/media/photos/international/diplomacy-summit.webp", alt: "Réunion avec drapeaux internationaux" },
+    { path: "/media/photos/international/global-map.webp", alt: "Carte stratégique militaire" },
+    { path: "/media/photos/international/world-flags.webp", alt: "Sécurité européenne" },
   ],
   diplomacy: [
-    { path: "/media/editorial/diplomacy/summit-table.svg", alt: "Table de sommet diplomatique" },
-    { path: "/media/editorial/diplomacy/negotiation.svg", alt: "Salle de négociation" },
+    { path: "/media/photos/international/diplomacy-summit.webp", alt: "Table de sommet diplomatique" },
+    { path: "/media/photos/international/world-flags.webp", alt: "Salle de négociation" },
   ],
   geopolitics: [
-    { path: "/media/editorial/geopolitics/world-map.svg", alt: "Carte du monde et relations internationales" },
-    { path: "/media/editorial/diplomacy/summit-table.svg", alt: "Sommet diplomatique" },
+    { path: "/media/photos/international/global-map.webp", alt: "Carte du monde et relations internationales" },
+    { path: "/media/photos/international/diplomacy-summit.webp", alt: "Sommet diplomatique" },
   ],
   "politics-reform": [
-    { path: "/media/editorial/politics/reform-documents.svg", alt: "Documents de réforme" },
-    { path: "/media/editorial/politics/reform-assembly.svg", alt: "Assemblée parlementaire" },
+    { path: "/media/photos/politique/social-dialogue-table.webp", alt: "Documents de réforme" },
+    { path: "/media/photos/politique/parliament-hemicycle.webp", alt: "Assemblée parlementaire" },
   ],
   "politics-parliament": [
-    { path: "/media/editorial/politics/hemicycle.svg", alt: "Hémicycle" },
-    { path: "/media/editorial/politics/reform-assembly.svg", alt: "Assemblée" },
+    { path: "/media/photos/politique/parliament-hemicycle.webp", alt: "Hémicycle" },
+    { path: "/media/photos/politique/government-press.webp", alt: "Assemblée" },
   ],
   "politics-budget": [
-    { path: "/media/editorial/politics/budget-charts.svg", alt: "Graphiques budgétaires" },
+    { path: "/media/photos/politique/social-dialogue-table.webp", alt: "Graphiques budgétaires" },
   ],
   "politics-election": [
-    { path: "/media/editorial/politics/election-urn.svg", alt: "Scrutin et élection" },
+    { path: "/media/photos/politique/election-campaign.webp", alt: "Scrutin et élection" },
   ],
   "social-dialogue": [
-    { path: "/media/editorial/politics/social-dialogue.svg", alt: "Concertation sociale" },
+    { path: "/media/photos/politique/social-dialogue-table.webp", alt: "Concertation sociale" },
   ],
   politics: [
-    { path: "/media/editorial/politics/hemicycle.svg", alt: "Vie politique" },
-    { path: "/media/editorial/politics/reform-assembly.svg", alt: "Assemblée" },
+    { path: "/media/photos/politique/parliament-hemicycle.webp", alt: "Vie politique" },
+    { path: "/media/photos/politique/government-press.webp", alt: "Assemblée" },
   ],
   ai: [
-    { path: "/media/editorial/ai/data-center.svg", alt: "Centre de données IA" },
-    { path: "/media/editorial/ai/server-room.svg", alt: "Salle serveurs" },
-    { path: "/media/editorial/ai/neural-network.svg", alt: "Réseau de neurones" },
+    { path: "/media/photos/tech/ai-network.webp", alt: "Centre de données IA" },
+    { path: "/media/photos/tech/server-room.webp", alt: "Salle serveurs" },
+    { path: "/media/photos/tech/digital-interface.webp", alt: "Réseau de neurones" },
   ],
   cybersecurity: [
-    { path: "/media/editorial/cybersecurity/server-room.svg", alt: "Sécurité informatique" },
+    { path: "/media/photos/tech/server-room.webp", alt: "Sécurité informatique" },
   ],
   software: [
-    { path: "/media/editorial/software/interface.svg", alt: "Interface numérique" },
-    { path: "/media/editorial/tech/datacenter.svg", alt: "Centre de données" },
+    { path: "/media/photos/tech/digital-interface.webp", alt: "Interface numérique" },
+    { path: "/media/photos/tech/data-center.webp", alt: "Centre de données" },
   ],
   football: [
-    { path: "/media/editorial/sport/football.svg", alt: "Match de football" },
-    { path: "/media/editorial/sport/stadium.svg", alt: "Stade sportif" },
+    { path: "/media/photos/sport/football-match.webp", alt: "Match de football" },
+    { path: "/media/photos/sport/stadium.webp", alt: "Stade sportif" },
   ],
   athletics: [
-    { path: "/media/editorial/sport/athletics.svg", alt: "Compétition sportive" },
-    { path: "/media/editorial/sport/stadium.svg", alt: "Stade" },
+    { path: "/media/photos/sport/athletics-track.webp", alt: "Compétition sportive" },
+    { path: "/media/photos/sport/sports-arena.webp", alt: "Stade" },
   ],
   space: [
-    { path: "/media/editorial/space/satellite.svg", alt: "Satellite spatial" },
+    { path: "/media/photos/science/space-exploration.webp", alt: "Satellite spatial" },
   ],
   research: [
-    { path: "/media/editorial/research/laboratory.svg", alt: "Laboratoire de recherche" },
-    { path: "/media/editorial/science/microscope.svg", alt: "Microscope laboratoire" },
+    { path: "/media/photos/science/research-lab.webp", alt: "Laboratoire de recherche" },
+    { path: "/media/photos/science/microscope-analysis.webp", alt: "Microscope laboratoire" },
   ],
   health: [
-    { path: "/media/editorial/health/medical.svg", alt: "Soins médicaux" },
+    { path: "/media/photos/science/laboratory.webp", alt: "Soins médicaux" },
   ],
   climate: [
-    { path: "/media/editorial/climate/weather.svg", alt: "Météo et climat" },
+    { path: "/media/photos/france/heatwave-city.webp", alt: "Météo et climat" },
   ],
   weather: [
-    { path: "/media/editorial/climate/weather.svg", alt: "Météo et climat" },
+    { path: "/media/photos/france/heatwave-city.webp", alt: "Météo et climat" },
   ],
   cinema: [
-    { path: "/media/editorial/culture/cinema.svg", alt: "Salle de cinéma" },
+    { path: "/media/photos/culture/cinema-hall.webp", alt: "Salle de cinéma" },
   ],
   music: [
-    { path: "/media/editorial/culture/music-concert.svg", alt: "Concert de musique" },
+    { path: "/media/photos/culture/concert-stage.webp", alt: "Concert de musique" },
   ],
   literature: [
-    { path: "/media/editorial/culture/books.svg", alt: "Livres et littérature" },
+    { path: "/media/photos/culture/library-books.webp", alt: "Livres et littérature" },
   ],
   art: [
-    { path: "/media/editorial/culture/art-exhibition.svg", alt: "Exposition d'art" },
-    { path: "/media/editorial/culture/museum.svg", alt: "Musée" },
+    { path: "/media/photos/culture/art-exhibition.webp", alt: "Exposition d'art" },
+    { path: "/media/photos/culture/cinema-hall.webp", alt: "Musée" },
   ],
   society: [
-    { path: "/media/editorial/society/protest.svg", alt: "Manifestation sociale" },
+    { path: "/media/photos/france/french-village.webp", alt: "Manifestation sociale" },
   ],
   education: [
-    { path: "/media/editorial/education/school.svg", alt: "Établissement scolaire" },
+    { path: "/media/photos/france/national-assembly.webp", alt: "Établissement scolaire" },
   ],
   justice: [
-    { path: "/media/editorial/justice/court.svg", alt: "Palais de justice" },
+    { path: "/media/photos/politique/government-press.webp", alt: "Palais de justice" },
   ],
   economy: [
-    { path: "/media/editorial/economy/stocks.svg", alt: "Économie et marchés" },
+    { path: "/media/photos/international/diplomacy-summit.webp", alt: "Économie et marchés" },
   ],
   media: [
-    { path: "/media/editorial/media/newsroom.svg", alt: "Rédaction et médias" },
+    { path: "/media/photos/international/europe-security.webp", alt: "Rédaction et médias" },
   ],
 };
 
 const LOCAL_STOCK_BY_CATEGORY: Record<string, LocalStockEntry[]> = {
   france: [
-    { path: "/media/editorial/france/cityscape.svg", alt: "Ville française" },
-    { path: "/media/editorial/france/institution.svg", alt: "Institution française" },
+    { path: "/media/photos/france/paris-skyline.webp", alt: "Ville française" },
+    { path: "/media/photos/france/national-assembly.webp", alt: "Institution française" },
+    { path: "/media/photos/france/heatwave-city.webp", alt: "Actualité française" },
+    { path: "/media/photos/france/french-village.webp", alt: "France" },
   ],
   international: [
-    { path: "/media/editorial/international/summit.svg", alt: "Sommet international" },
-    { path: "/media/editorial/diplomacy/summit-table.svg", alt: "Diplomatie" },
+    { path: "/media/photos/international/diplomacy-summit.webp", alt: "Sommet international" },
+    { path: "/media/photos/international/europe-security.webp", alt: "Sécurité internationale" },
+    { path: "/media/photos/international/global-map.webp", alt: "Monde" },
+    { path: "/media/photos/international/world-flags.webp", alt: "International" },
   ],
   tech: [
-    { path: "/media/editorial/tech/datacenter.svg", alt: "Technologie" },
-    { path: "/media/editorial/ai/server-room.svg", alt: "Innovation" },
+    { path: "/media/photos/tech/data-center.webp", alt: "Technologie" },
+    { path: "/media/photos/tech/ai-network.webp", alt: "Innovation" },
+    { path: "/media/photos/tech/server-room.webp", alt: "Tech" },
+    { path: "/media/photos/tech/digital-interface.webp", alt: "Numérique" },
   ],
   sport: [
-    { path: "/media/editorial/sport/stadium.svg", alt: "Sport" },
+    { path: "/media/photos/sport/stadium.webp", alt: "Sport" },
+    { path: "/media/photos/sport/football-match.webp", alt: "Football" },
+    { path: "/media/photos/sport/athletics-track.webp", alt: "Athlétisme" },
+    { path: "/media/photos/sport/sports-arena.webp", alt: "Compétition" },
   ],
   politique: [
-    { path: "/media/editorial/politics/hemicycle.svg", alt: "Politique" },
-    { path: "/media/editorial/politics/reform-assembly.svg", alt: "Vie politique" },
+    { path: "/media/photos/politique/parliament-hemicycle.webp", alt: "Politique" },
+    { path: "/media/photos/politique/social-dialogue-table.webp", alt: "Vie politique" },
+    { path: "/media/photos/politique/government-press.webp", alt: "Gouvernement" },
+    { path: "/media/photos/politique/election-campaign.webp", alt: "Élections" },
   ],
   science: [
-    { path: "/media/editorial/science/microscope.svg", alt: "Science" },
-    { path: "/media/editorial/research/laboratory.svg", alt: "Recherche" },
+    { path: "/media/photos/science/laboratory.webp", alt: "Science" },
+    { path: "/media/photos/science/research-lab.webp", alt: "Recherche" },
+    { path: "/media/photos/science/space-exploration.webp", alt: "Espace" },
+    { path: "/media/photos/science/microscope-analysis.webp", alt: "Laboratoire" },
   ],
   culture: [
-    { path: "/media/editorial/culture/stage.svg", alt: "Culture" },
-    { path: "/media/editorial/culture/museum.svg", alt: "Arts" },
+    { path: "/media/photos/culture/cinema-hall.webp", alt: "Culture" },
+    { path: "/media/photos/culture/concert-stage.webp", alt: "Arts" },
+    { path: "/media/photos/culture/art-exhibition.webp", alt: "Exposition" },
+    { path: "/media/photos/culture/library-books.webp", alt: "Littérature" },
   ],
 };
 
@@ -375,8 +390,8 @@ function buildFallbackImage(
 function normalizeArticleImageUrl(src?: string) {
   const trimmed = src?.trim();
   if (!trimmed) return undefined;
-  if (/^http:\/\//i.test(trimmed)) return undefined;
   if (/\/(?:logo|favicon)(?:[._/-]|$)/i.test(trimmed) || /(?:^|[._/-])(?:pixel|tracking|spacer|blank)(?:[._/-]|$)/i.test(trimmed)) return undefined;
+  if (/^http:\/\//i.test(trimmed)) return trimmed.replace(/^http:/i, "https:");
   if (trimmed.startsWith("https://") || trimmed.startsWith("/") || trimmed.startsWith("data:image/")) return trimmed;
   return undefined;
 }

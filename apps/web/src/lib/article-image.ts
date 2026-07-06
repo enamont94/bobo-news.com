@@ -45,10 +45,10 @@ export function getArticleImage(article: ArticleImageInput): ResolvedArticleImag
       src: localStock.imageUrl,
       alt: article.imageAlt?.trim() || localStock.alt || `Illustration editoriale pour ${category}`,
       category,
-      imageKind: "fallback",
+      imageKind: "stock",
       imageCredit: localStock.credit,
-      imageSource: "fallback",
-      isFallback: true,
+      imageSource: "stock",
+      isFallback: false,
       fallback: localStock,
     };
   }
@@ -127,12 +127,12 @@ export function normalizeArticleImageUrl(src?: string) {
     return undefined;
   }
 
-  if (/^http:\/\//i.test(trimmed)) {
+  if (/\/(?:logo|favicon)(?:[._/-]|$)/i.test(trimmed) || /(?:^|[._/-])(?:pixel|tracking|spacer|blank)(?:[._/-]|$)/i.test(trimmed)) {
     return undefined;
   }
 
-  if (/\/(?:logo|favicon)(?:[._/-]|$)/i.test(trimmed) || /(?:^|[._/-])(?:pixel|tracking|spacer|blank)(?:[._/-]|$)/i.test(trimmed)) {
-    return undefined;
+  if (/^http:\/\//i.test(trimmed)) {
+    return trimmed.replace(/^http:/i, "https:");
   }
 
   if (trimmed.startsWith("https://") || trimmed.startsWith("/") || trimmed.startsWith("data:image/")) {
@@ -154,6 +154,34 @@ export function stableHash(value: string) {
   }
 
   return Math.abs(hash);
+}
+
+export function debugArticleImageResolution(article: ArticleImageInput & { sourceName?: string }) {
+  if (typeof process !== "undefined" && process.env.NODE_ENV !== "production") {
+    const imageUrl = normalizeArticleImageUrl(article.imageUrl);
+    const resolved = getArticleImage(article as ArticleImageInput);
+    const reason = !article.imageUrl
+      ? "NO_IMAGE_URL"
+      : !imageUrl
+        ? "INVALID_URL"
+        : resolved.isFallback
+          ? "FALLBACK_USED"
+          : "IMAGE_OK";
+
+    console.log("[ImageDebug]", {
+      slug: article.slug,
+      title: article.title,
+      apiImageUrl: article.imageUrl,
+      imageKind: article.imageKind,
+      hasImageUrl: Boolean(article.imageUrl),
+      isValidUrl: Boolean(imageUrl),
+      selectedImage: resolved.src,
+      selectedKind: resolved.imageKind,
+      selectedSource: resolved.imageSource,
+      fallbackUsed: resolved.isFallback,
+      fallbackReason: reason,
+    });
+  }
 }
 
 function getImageAlt(article: ArticleImageInput, imageKind: ArticleImageKind) {

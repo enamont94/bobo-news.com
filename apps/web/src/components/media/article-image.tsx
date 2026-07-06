@@ -4,7 +4,6 @@ import { useMemo, useState } from "react";
 import {
   getArticleImage,
   getFallbackImageForArticle,
-  isValidArticleImageUrl,
   normalizeArticleImageKind,
   type ArticleImageRatio,
 } from "@/lib/article-image";
@@ -68,7 +67,7 @@ export function ArticleImage({
   const fallback = resolved.fallback ?? getFallbackImageForArticle(articleLike);
   const finalSrc = hasErrored ? fallback.imageUrl : resolved.src;
   const finalAlt = hasErrored ? fallback.alt : resolved.alt;
-  const isFallback = resolved.isFallback || hasErrored || !isValidArticleImageUrl(src);
+  const isFallback = resolved.isFallback || hasErrored;
   const credit = !isFallback ? resolved.imageCredit : undefined;
 
   return (
