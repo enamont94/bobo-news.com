@@ -10,12 +10,12 @@ export function SiteLogo({ variant = "header", href }: SiteLogoProps) {
     header: {
       width: 64,
       height: 64,
-      className: "h-12 w-auto object-contain",
+      className: "h-10 w-auto object-contain sm:h-12",
     },
     footer: {
       width: 70,
       height: 74,
-      className: "h-16 w-auto grayscale",
+      className: "h-12 w-auto grayscale",
     },
     admin: {
       width: 56,

@@ -46,7 +46,7 @@ export function IntroVideo() {
     >
       <video
         ref={videoRef}
-        className="h-full w-full object-cover"
+        className="h-auto max-h-[30vh] w-auto max-w-[30vw] object-contain"
         src="/bobo-new-open.mp4"
         autoPlay
         muted
