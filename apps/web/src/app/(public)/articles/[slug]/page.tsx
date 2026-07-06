@@ -13,7 +13,7 @@ import { ArticleImage } from "@/components/media/article-image";
 import { Container } from "@/components/ui/container";
 import { getArticleImage } from "@/lib/article-image";
 import { getArticleDisplayIntro } from "@/lib/article-utils";
-import { getAllArticles, getArticleBySlug, getRelatedArticles } from "@/services/articles.service";
+import { getAllArticles, getAnyArticleBySlug, getArticleBySlug, getRelatedArticles } from "@/services/articles.service";
 
 export const revalidate = 60;
 export const dynamicParams = true;
@@ -27,6 +27,14 @@ export async function generateMetadata({ params }: { params: Promise<{ slug: str
   const article = await getArticleBySlug(slug);
 
   if (!article) {
+    const inProgress = await getAnyArticleBySlug(slug);
+    if (inProgress) {
+      return {
+        title: `${inProgress.title} (en cours d'enrichissement) - Bobo News`,
+        description: inProgress.excerpt || "Article en cours de rédaction",
+        robots: { index: false },
+      };
+    }
     return {};
   }
 
@@ -64,7 +72,36 @@ export default async function ArticlePage({ params }: { params: Promise<{ slug: 
   const article = await getArticleBySlug(slug);
 
   if (!article) {
-    notFound();
+    const inProgressArticle = await getAnyArticleBySlug(slug);
+
+    if (!inProgressArticle) {
+      notFound();
+    }
+
+    return (
+      <Container className="py-[var(--space-page-y)]">
+        <AnalyticsBeacon eventType="page_view" pagePath={`/articles/${slug}`} />
+        <article className="mx-auto max-w-4xl px-0">
+          <div className="space-y-4 text-center">
+            <div className="inline-flex items-center gap-2 rounded-full bg-amber-50 px-3 py-1 text-sm font-medium text-amber-700">
+              En cours d&apos;enrichissement
+            </div>
+            <h1 className="text-2xl font-bold leading-tight text-neutral-950 sm:text-3xl md:text-4xl">
+              {inProgressArticle.title}
+            </h1>
+            {inProgressArticle.excerpt && (
+              <p className="mx-auto max-w-2xl text-base leading-7 text-neutral-600 sm:text-lg">
+                {inProgressArticle.excerpt}
+              </p>
+            )}
+            <p className="mt-6 text-neutral-500">
+              Cet article est en cours de rédaction. Revenez bient&ocirc;t pour
+              découvrir sa version complète.
+            </p>
+          </div>
+        </article>
+      </Container>
+    );
   }
 
   const related = await getRelatedArticles(article.id);
