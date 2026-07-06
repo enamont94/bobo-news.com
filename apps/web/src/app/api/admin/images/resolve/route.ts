@@ -31,7 +31,7 @@ export async function POST(request: Request) {
       tags: body.tags ?? [],
       sourceName: body.sourceName,
       sourceUrl: body.sourceUrl,
-      excerpt: body.excerpt,
+      excerpt: body.excerpt ?? "",
       imageUrl: undefined,
       imageAlt: undefined,
       imageCredit: undefined,

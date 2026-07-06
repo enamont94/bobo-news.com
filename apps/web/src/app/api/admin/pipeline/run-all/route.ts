@@ -1,40 +1,43 @@
 import { NextResponse } from "next/server";
-import { callPipelineEndpoint, type PipelineResult } from "@/lib/pipeline-worker";
+import { callWorker } from "@/lib/server/worker-api";
 
 type Step = "ingest" | "cluster" | "draft" | "publish";
 
-const STEPS: { name: Step; path: string; label: string }[] = [
-  { name: "ingest", path: "/ingest", label: "Collecte RSS" },
-  { name: "cluster", path: "/cluster", label: "Regroupement" },
-  { name: "draft", path: "/draft", label: "Generation brouillons" },
-  { name: "publish", path: "/publish", label: "Publication" },
+const STEPS: { name: Step; path: string; label: string; method: string }[] = [
+  { name: "ingest", path: "/ingest", label: "Collecte RSS", method: "POST" },
+  { name: "cluster", path: "/cluster", label: "Regroupement", method: "POST" },
+  { name: "draft", path: "/draft", label: "Génération brouillons", method: "POST" },
+  { name: "publish", path: "/publish", label: "Publication", method: "POST" },
 ];
 
 export async function POST() {
-  if (!process.env.ADMIN_SECRET) {
-    return NextResponse.json({ ok: false, error: "MISSING_SERVER_CONFIG", message: "Configuration serveur incomplete." }, { status: 500 });
-  }
-
+  const completedSteps: Step[] = [];
   const results: Record<string, unknown> = {};
 
   for (const step of STEPS) {
-    try {
-      const result = await callPipelineEndpoint<PipelineResult>(step.path);
-      results[step.name] = result;
-    } catch (error) {
-      const message = error instanceof Error ? error.message : "Erreur inconnue";
+    const result = await callWorker(step.path, { method: step.method });
+
+    if (!result.ok) {
       return NextResponse.json({
         ok: false,
         failedStep: step.name,
-        message: `Etape « ${step.label} » echouee : ${message}`,
-        results,
-      }, { status: 502 });
+        completedSteps,
+        error: result.error ?? "WORKER_REQUEST_FAILED",
+        message: `Étape « ${step.label} » échouée : ${result.message ?? "Réponse Worker vide ou invalide"}`,
+        details: {
+          status: result.status,
+          rawText: result.rawText ?? "",
+        },
+      }, { status: result.status >= 400 && result.status < 600 ? result.status : 502 });
     }
+
+    completedSteps.push(step.name);
+    results[step.name] = result.data ?? {};
   }
 
   return NextResponse.json({
     ok: true,
-    message: "Cycle complet termine avec succes.",
+    completedSteps,
     results,
   });
 }

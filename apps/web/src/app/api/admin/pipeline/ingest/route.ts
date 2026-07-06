@@ -1,16 +1,23 @@
 import { NextResponse } from "next/server";
-import { callPipelineEndpoint } from "@/lib/pipeline-worker";
+import { callWorker } from "@/lib/server/worker-api";
 
 export async function POST() {
-  if (!process.env.ADMIN_SECRET) {
-    return NextResponse.json({ ok: false, error: "MISSING_SERVER_CONFIG", message: "Configuration serveur incomplete." }, { status: 500 });
+  const result = await callWorker("/ingest", { method: "POST" });
+
+  if (!result.ok) {
+    return NextResponse.json({
+      ok: false,
+      step: "ingest",
+      status: result.status,
+      error: result.error ?? "WORKER_REQUEST_FAILED",
+      message: result.message ?? "La collecte RSS a échoué.",
+    }, { status: result.status });
   }
 
-  try {
-    const result = await callPipelineEndpoint("/ingest");
-    return NextResponse.json({ ...result, ok: true });
-  } catch (error) {
-    const message = error instanceof Error ? error.message : "Erreur inconnue";
-    return NextResponse.json({ ok: false, error: "WORKER_ERROR", message }, { status: 502 });
-  }
+  return NextResponse.json({
+    ok: true,
+    step: "ingest",
+    status: result.status,
+    data: result.data ?? {},
+  });
 }

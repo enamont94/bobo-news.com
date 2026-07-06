@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { getAdminArticlesFromWorker, updateAdminArticle } from "@/lib/admin-articles-api";
 import { resolveBestArticleImage } from "@/lib/article-image-resolver";
-import type { ArticleStatus } from "@/lib/types";
+import type { ArticleStatus, CategorySlug } from "@/lib/types";
 
 export async function POST() {
   try {
@@ -30,7 +30,7 @@ export async function POST() {
           id,
           slug: (article.slug ?? id) as string,
           title: (article.title ?? "") as string,
-          category: (article.category ?? "france") as string,
+          category: (article.category ?? "france") as CategorySlug,
           tags,
           sourceName: (article.source_name ?? article.sourceName) as string | undefined,
           sourceUrl: (article.source_url ?? article.sourceUrl) as string | undefined,
