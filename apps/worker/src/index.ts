@@ -135,6 +135,13 @@ type ClusterRow = {
 };
 
 const allowedCategories = ["France", "International", "Tech", "Sport", "Politique", "Science", "Culture"] as const;
+
+/**
+ * Regle editoriale bloquante Bobo News : un article publie doit faire au minimum
+ * 10 000 caracteres. En dessous, il reste en brouillon / incomplet et n'est jamais
+ * publie automatiquement.
+ */
+const MIN_PUBLISHED_ARTICLE_CHARACTERS = 10000;
 const STRICT_DRAFT_SYSTEM_PROMPT = `Tu es redacteur pour Bobo News, un media d'actualite francais.
 
 Ta mission :
@@ -155,9 +162,11 @@ Regles absolues :
 - Le resultat doit ressembler a un vrai article media, pas a une breve.
 
 Longueur obligatoire :
-- Minimum absolu : 5 000 caracteres.
-- Cible : 5 000 a 8 000 caracteres.
-- Si les sources sont insuffisantes pour atteindre 5 000 caracteres sans inventer, produis un draft non publiable avec quality_score=45 et explique que les sources sont insuffisantes.
+- Minimum absolu bloquant : 10 000 caracteres.
+- Cible : 10 000 a 14 000 caracteres.
+- Un article de moins de 10 000 caracteres n'est PAS publiable et doit rester un brouillon.
+- Developpe reellement chaque partie (introduction, faits, contexte, acteurs, chiffres, antecedents, enjeux, consequences, reactions, incertitudes, suite, conclusion) pour atteindre la longueur sans remplissage ni repetition.
+- Si les sources sont insuffisantes pour atteindre 10 000 caracteres sans inventer, produis un draft non publiable avec quality_score=45 et explique que les sources sont insuffisantes.
 
 L'article doit couvrir les faits principaux, le contexte, les acteurs concernes, les chiffres disponibles, ce qui s'est passe avant, les enjeux, les consequences possibles, les reactions mentionnees dans les sources, ce qui reste incertain, ce qu'il faut surveiller ensuite et une conclusion.
 
@@ -180,10 +189,10 @@ Format de sortie JSON strict :
 }
 
 Regles qualite :
-- Si content < 5000 caracteres : quality_score doit etre 45.
+- Si content < 10000 caracteres : quality_score doit etre 45.
 - Si les sources sont insuffisantes : quality_score doit etre 45.
 - Si l'article est un simple resume : quality_score doit etre 45.
-- Si l'article est complet, structure, source et superieur a 5000 caracteres : quality_score peut etre 70.
+- Si l'article est complet, structure, source et superieur a 10000 caracteres : quality_score peut etre 70.
 
 Regles image_prompt :
 - Scene editoriale coherente avec le sujet.
@@ -1357,10 +1366,10 @@ async function validateDraftForPublication(env: Env, draft: ClusterDraftRow) {
     };
   }
 
-  if (contentLength < 5000) {
+  if (contentLength < MIN_PUBLISHED_ARTICLE_CHARACTERS) {
     return {
       ok: false,
-      reason: `Article trop court : ${contentLength} caracteres. Minimum requis : 5 000 caracteres.`,
+      reason: `Article trop court : ${contentLength} caracteres. Minimum requis : 10 000 caracteres.`,
       contentLength,
     };
   }
@@ -1557,7 +1566,7 @@ async function generateLlmDraft(
       body: JSON.stringify({
         model: getOpenRouterModel(env),
         temperature: 0.2,
-        max_tokens: 4200,
+        max_tokens: 12000,
         messages: [
           {
             role: "system",
@@ -1621,13 +1630,14 @@ Categorie : ${input.category}
 Titre de travail : ${input.clusterTitle}
 
 Consignes editoriales :
-- minimum absolu 5000 caracteres
-- cible 5000 a 8000 caracteres
+- minimum absolu bloquant 10000 caracteres
+- cible 10000 a 14000 caracteres
 - article complet, utile, neutre, dense et structure
 - couvre introduction, faits, contexte, acteurs, chiffres disponibles, antecedents, enjeux, consequences, reactions sourcees, incertitudes, suite a surveiller et conclusion
+- developpe chaque partie en plusieurs paragraphes pour atteindre la longueur sans remplissage ni repetition
 - si le sujet est sportif et semble termine, privilegie un angle bilan ou analyse
 - n'invente jamais de score si les sources ne le donnent pas
-- si les sources sont insuffisantes pour 5000 caracteres sans inventer, retourne un draft non publiable avec quality_score=45
+- si les sources sont insuffisantes pour 10000 caracteres sans inventer, retourne un draft non publiable avec quality_score=45
 
 Sources du cluster :
 ${sources}
@@ -1766,8 +1776,8 @@ function getDraftBlockedReason(input: {
   imageAlt?: string;
   imageKind?: string;
 }) {
-  if (input.contentLength < 5000) {
-    return `Article trop court : ${input.contentLength} caracteres. Minimum requis : 5 000 caracteres.`;
+  if (input.contentLength < MIN_PUBLISHED_ARTICLE_CHARACTERS) {
+    return `Article trop court : ${input.contentLength} caracteres. Minimum requis : 10 000 caracteres.`;
   }
 
   if ((input.qualityScore ?? 70) < 70 || input.qualityScore === 45) {
@@ -2714,7 +2724,10 @@ function mapArticleInputToRow(body: ArticleWriteBody, existing?: ArticleRow): Ar
   const title = strValue(body.title) ?? existing?.title ?? "";
   const content = strValue(body.content) ?? existing?.content ?? "";
   const excerpt = strValue(body.excerpt) ?? existing?.excerpt ?? "";
-  const status = normalizeArticleStatusValue(strValue(body.status) ?? existing?.status);
+  const requestedStatus = normalizeArticleStatusValue(strValue(body.status) ?? existing?.status);
+  // Regle bloquante : un article trop court ne peut jamais etre stocke comme publie.
+  const status =
+    requestedStatus === "published" && content.trim().length < MIN_PUBLISHED_ARTICLE_CHARACTERS ? "draft" : requestedStatus;
   const slug = strValue(body.slug) ?? existing?.slug ?? articleSlugify(title);
   const category = normalizeCategorySlug(strValue(body.category) ?? existing?.category);
 
@@ -2834,6 +2847,21 @@ async function adminArticlesList(context: RouteContext): Promise<Response> {
   // Fallback : table `articles` vide -> on sert les drafts publiés existants.
 }
 
+async function adminArticleById(context: RouteContext): Promise<Response> {
+  if (!requireAdmin(context.request, context.env)) {
+    return json({ ok: false, error: "Unauthorized" }, 401);
+  }
+
+  await ensureArticlesSchema(context.env);
+  const row = await getArticleRowById(context.env, context.params.id);
+
+  if (!row) {
+    return json({ ok: false, error: "Article introuvable" }, 404);
+  }
+
+  return json(mapArticleRowToPublicArticle(row));
+}
+
 async function articlesBySlug(context: RouteContext): Promise<Response> {
   const { env, params } = context;
   await ensureArticlesSchema(env);
@@ -2904,6 +2932,22 @@ async function updateArticleHandler(context: RouteContext): Promise<Response> {
   return json({ ok: true, article: mapArticleRowToPublicArticle(row) });
 }
 
+/**
+ * Regle bloquante de publication pour la table canonique `articles`.
+ * Un article de moins de 10 000 caracteres ne peut pas passer en `published`.
+ * La zone image reste toujours visible cote public grace au fallback editorial,
+ * donc seule la longueur est bloquante ici.
+ */
+function getArticlePublicationBlockedReason(row: ArticleRow): string | undefined {
+  const contentLength = (row.content ?? "").trim().length;
+
+  if (contentLength < MIN_PUBLISHED_ARTICLE_CHARACTERS) {
+    return `Article trop court : ${contentLength} caracteres. Minimum requis : 10 000 caracteres. L'article reste en brouillon.`;
+  }
+
+  return undefined;
+}
+
 async function setArticleStatusHandler(context: RouteContext, status: (typeof allowedArticleStatuses)[number]): Promise<Response> {
   if (!requireAdmin(context.request, context.env)) {
     return json({ ok: false, error: "Unauthorized" }, 401);
@@ -2914,6 +2958,14 @@ async function setArticleStatusHandler(context: RouteContext, status: (typeof al
 
   if (!existing) {
     return json({ ok: false, error: "Article introuvable" }, 404);
+  }
+
+  if (status === "published") {
+    const blockedReason = getArticlePublicationBlockedReason(existing);
+
+    if (blockedReason) {
+      return json({ ok: false, error: blockedReason, content_length: (existing.content ?? "").trim().length }, 400);
+    }
   }
 
   const now = new Date().toISOString();

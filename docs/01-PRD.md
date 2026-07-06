@@ -123,7 +123,7 @@ Le système agit comme une rédaction automatisée : il surveille, score, génè
 
 ### IA éditoriale
 
-- Génération d’article entre 2 000 et 5 000 caractères.
+- Génération d’article : minimum bloquant 10 000 caractères (cible 10 000 à 14 000).
 - Reformulation neutre.
 - Titre.
 - Chapô.
@@ -173,7 +173,7 @@ Le MVP est validé si :
 - Catégories fixes.
 - 5 articles par catégorie et par jour (35 articles/jour au total).
 - Publication automatique si score ≥ 80.
-- Articles de 2 000 à 5 000 caractères.
+- Articles : minimum 10 000 caractères pour toute publication (contrainte bloquante).
 - Assistant IA sur les pages article.
 - Back-office idéalement sur `admin.bobonews.com`.
 - Fallback possible sur `/admin`.

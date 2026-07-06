@@ -1,5 +1,7 @@
+import { MIN_PUBLISHED_ARTICLE_CHARACTERS } from "@/lib/editorial-rules";
+
 const DEFAULT_API_URL = "https://bobonews-automation.nessimrami123.workers.dev";
-export const MIN_PUBLISHABLE_ARTICLE_CHARACTERS = 5000;
+export const MIN_PUBLISHABLE_ARTICLE_CHARACTERS = MIN_PUBLISHED_ARTICLE_CHARACTERS;
 
 export type WorkerArticle = {
   id?: string | number;
@@ -164,7 +166,7 @@ function getPublicationBlockedMessage(draft: WorkerDraft, contentLength: number,
   }
 
   if (contentLength < MIN_PUBLISHABLE_ARTICLE_CHARACTERS) {
-    return `Article trop court : ${contentLength} caracteres. Minimum requis : 5 000 caracteres.`;
+    return `Article trop court : ${contentLength} caracteres. Minimum requis : 10 000 caracteres.`;
   }
 
   if (sourceCount < 1) {

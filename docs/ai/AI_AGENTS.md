@@ -20,7 +20,7 @@ Attribue une note sur 100.
 
 ### Agent Rédacteur
 
-Produit l’article de 2 000 à 5 000 caractères.
+Produit l’article : minimum bloquant 10 000 caractères (cible 10 000 à 14 000).
 
 ### Agent Éditeur
 

@@ -7,6 +7,7 @@ import { categories } from "@/data/mock-categories";
 import { adminStatusLabels, articleContentToTextarea } from "@/lib/admin";
 import { buildArticlePayload } from "@/lib/admin-articles-api";
 import { normalizeArticleImageKind } from "@/lib/article-image";
+import { MIN_PUBLISHED_ARTICLE_CHARACTERS } from "@/lib/editorial-rules";
 import type { Article, ArticleImageKind, ArticleStatus, EditorialBadge } from "@/lib/types";
 
 const statuses = Object.keys(adminStatusLabels) as ArticleStatus[];
@@ -29,6 +30,8 @@ export function ArticleForm({ article, mode }: ArticleFormProps) {
   const [pending, setPending] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [contentLength, setContentLength] = useState(() => articleContentToTextarea(article).trim().length);
+  const contentTooShort = contentLength < MIN_PUBLISHED_ARTICLE_CHARACTERS;
 
   const previewCategory = article?.category ?? "france";
   const previewTitle = article?.title ?? "Apercu image article";
@@ -97,10 +100,17 @@ export function ArticleForm({ article, mode }: ArticleFormProps) {
               <textarea
                 name="content"
                 defaultValue={articleContentToTextarea(article)}
+                onChange={(event) => setContentLength(event.currentTarget.value.trim().length)}
                 rows={12}
                 placeholder={"Contexte\n...\n\nLes faits\n...\n\nCe qu'il faut retenir\n..."}
                 className={textareaClassName}
               />
+              <p className={`mt-1 text-xs font-medium ${contentTooShort ? "text-amber-700" : "text-emerald-700"}`}>
+                {contentLength.toLocaleString("fr-FR")} / {MIN_PUBLISHED_ARTICLE_CHARACTERS.toLocaleString("fr-FR")} caracteres
+                {contentTooShort
+                  ? ` — encore ${(MIN_PUBLISHED_ARTICLE_CHARACTERS - contentLength).toLocaleString("fr-FR")} avant publication.`
+                  : " — longueur minimale atteinte."}
+              </p>
             </Field>
           </div>
         </section>
@@ -166,8 +176,8 @@ export function ArticleForm({ article, mode }: ArticleFormProps) {
           <h2 className="text-base font-semibold text-neutral-950 sm:text-lg">Image et source</h2>
           <div className="mt-4 grid gap-4 sm:mt-5">
             <p className="text-sm leading-6 text-neutral-600">
-              Utiliser une image coherente avec le sujet. Ne pas utiliser d'image trompeuse. Si aucune image fiable n'est disponible,
-              laisser vide : Bobo News utilisera une illustration editoriale adaptee.
+              Utiliser une image coherente avec le sujet. Ne pas utiliser d&apos;image trompeuse. Si aucune image fiable n&apos;est
+              disponible, laisser vide : Bobo News utilisera une illustration editoriale adaptee.
             </p>
             <div className="overflow-hidden border border-neutral-200 bg-neutral-50">
               <ArticleImage
@@ -214,7 +224,7 @@ export function ArticleForm({ article, mode }: ArticleFormProps) {
             </Field>
             <div className="grid gap-3">
               <button type="button" className="border border-neutral-300 bg-neutral-50 px-4 py-2 text-sm font-semibold text-neutral-500" disabled>
-                Remplacer l'image
+                Remplacer l&apos;image
               </button>
               <button type="button" className="border border-neutral-300 bg-neutral-50 px-4 py-2 text-sm font-semibold text-neutral-500" disabled>
                 Utiliser fallback categorie

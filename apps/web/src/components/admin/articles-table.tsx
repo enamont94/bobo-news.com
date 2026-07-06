@@ -1,8 +1,13 @@
 import Link from "next/link";
-import { Archive, Eye, Pencil, RotateCcw, UploadCloud } from "lucide-react";
+import { AlertTriangle, Archive, Eye, ImageOff, Pencil, RotateCcw, UploadCloud } from "lucide-react";
 import { archiveArticleAction, draftArticleAction, publishArticleAction } from "@/app/admin/articles/actions";
 import { StatusBadge } from "@/components/admin/status-badge";
 import { categoryLabels, formatAdminDate } from "@/lib/admin";
+import {
+  MIN_PUBLISHED_ARTICLE_CHARACTERS,
+  getArticleContentLength,
+  getArticlePublicationIssues,
+} from "@/lib/editorial-rules";
 import type { Article } from "@/lib/types";
 
 export function ArticlesTable({ articles }: { articles: Article[] }) {
@@ -23,10 +28,35 @@ export function ArticlesTable({ articles }: { articles: Article[] }) {
             </tr>
           </thead>
           <tbody className="divide-y divide-neutral-200">
-            {articles.map((article) => (
+            {articles.map((article) => {
+              const contentLength = getArticleContentLength(article.content);
+              const isTooShort = contentLength < MIN_PUBLISHED_ARTICLE_CHARACTERS;
+              const issues = getArticlePublicationIssues(article);
+              const missingImage = issues.includes("missing-image");
+              const blocksPublish = isTooShort;
+
+              return (
               <tr key={article.id} className="align-top">
                 <td className="max-w-sm px-4 py-4">
-                  <p className="font-semibold text-neutral-950">{article.title}</p>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <p className="font-semibold text-neutral-950">{article.title}</p>
+                    {isTooShort ? (
+                      <span
+                        className="inline-flex items-center gap-1 rounded-full border border-amber-300 bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-800"
+                        title={`Article trop court : ${contentLength} / ${MIN_PUBLISHED_ARTICLE_CHARACTERS} caracteres minimum.`}
+                      >
+                        <AlertTriangle className="h-3 w-3" /> Trop court
+                      </span>
+                    ) : null}
+                    {missingImage ? (
+                      <span
+                        className="inline-flex items-center gap-1 rounded-full border border-orange-300 bg-orange-50 px-2 py-0.5 text-[11px] font-semibold text-orange-800"
+                        title="Pas d'image reelle : un fallback editorial est affiche."
+                      >
+                        <ImageOff className="h-3 w-3" /> Image fallback
+                      </span>
+                    ) : null}
+                  </div>
                   <p className="mt-1 line-clamp-2 text-xs leading-5 text-neutral-600">{article.excerpt}</p>
                 </td>
                 <td className="px-4 py-4 font-medium text-neutral-700">{categoryLabels[article.category]}</td>
@@ -35,9 +65,10 @@ export function ArticlesTable({ articles }: { articles: Article[] }) {
                 </td>
                 <td className="px-4 py-4 text-neutral-600">{formatAdminDate(article.publishedAt)}</td>
                 <td className="px-4 py-4 text-neutral-600">
-                  <span className={article.content.trim().length < 5000 ? "font-semibold text-amber-700" : "text-neutral-700"}>
-                    {article.content.trim().length}
+                  <span className={isTooShort ? "font-semibold text-amber-700" : "text-neutral-700"}>
+                    {contentLength.toLocaleString("fr-FR")}
                   </span>
+                  <span className="text-neutral-400"> / {MIN_PUBLISHED_ARTICLE_CHARACTERS.toLocaleString("fr-FR")}</span>
                 </td>
                 <td className="px-4 py-4">
                   <span className="font-semibold text-neutral-950">{article.score ?? "-"}</span>
@@ -62,7 +93,12 @@ export function ArticlesTable({ articles }: { articles: Article[] }) {
                     </Link>
                     {article.status !== "published" ? (
                       <form action={publishArticleAction.bind(null, article.id)}>
-                        <button className="touch-target flex items-center justify-center border border-neutral-300 text-neutral-700" aria-label="Publier">
+                        <button
+                          className="touch-target flex items-center justify-center border border-neutral-300 text-neutral-700 disabled:cursor-not-allowed disabled:border-neutral-200 disabled:text-neutral-300"
+                          aria-label={blocksPublish ? "Publication bloquee : article trop court" : "Publier"}
+                          title={blocksPublish ? `Publication bloquee : ${contentLength.toLocaleString("fr-FR")} / ${MIN_PUBLISHED_ARTICLE_CHARACTERS.toLocaleString("fr-FR")} caracteres minimum.` : "Publier"}
+                          disabled={blocksPublish}
+                        >
                           <UploadCloud className="h-4 w-4" />
                         </button>
                       </form>
@@ -83,7 +119,8 @@ export function ArticlesTable({ articles }: { articles: Article[] }) {
                   </div>
                 </td>
               </tr>
-            ))}
+              );
+            })}
           </tbody>
         </table>
       </div>

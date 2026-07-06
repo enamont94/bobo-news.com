@@ -83,7 +83,7 @@ bobonews.com/admin
 
 Chaque article standard doit respecter :
 
-- longueur entre **2 000 et 5 000 caractères** ;
+- longueur **minimum 10 000 caractères** (contrainte bloquante, cible 10 000 à 14 000) ;
 - ton journalistique ;
 - style neutre ;
 - pas de sensationnalisme ;
