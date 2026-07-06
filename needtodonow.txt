@@ -1,32 +1,91 @@
-# needtodonow.txt
+Tu es Lead Developer / Media Pipeline Engineer / Image Search Engineer sur Bobo News.
 
-Terminé — toutes les sections 1-20 sont implémentées ou auditées.
+Problème critique :
+Les articles affichent encore des fonds abstraits ou des visuels décoratifs.
+Ce ne sont pas des photos parlantes.
+Le rendu ne ressemble pas à un vrai média.
 
-## Résumé des livrables
+Objectif :
+Mettre en place une vraie récupération automatique d’images pertinentes pour les articles.
 
-### ✅ Fonctions créées dans `article-image-resolver.ts`
-- `resolveBestArticleImage(article)` → point d'entrée unifié (imageUrl → local stock → fallback)
-- `buildImageSearchQuery(article)` → générateur de requêtes en/fr
-- `searchStockImage(query, config?)` → interface API stub (Unsplash/Pexels future)
-- `getLocalEditorialImage(article)` → stock local par thème/catégorie
-- `getFallbackImage(article)` → inline SVG fallback premium
+Chaque article doit recevoir automatiquement une image qui représente au mieux le sujet :
+- photo réelle si possible ;
+- image source RSS/OpenGraph si disponible ;
+- image issue d’une API image fiable ;
+- image libre de droits ou utilisable légalement ;
+- image locale photo-like seulement si aucune vraie image trouvée ;
+- fallback abstrait uniquement en tout dernier recours.
 
-### ✅ Fonction serveur créée
-- `extractOpenGraphImage(sourceUrl)` → extracteur OG/Twitter côté serveur
-- Route API `POST /api/admin/find-image` pour l'admin
+---
 
-### ✅ Admin
-- Bouton "Trouver une image automatiquement" fonctionnel
-- Thème détecté affiché dans le formulaire
-- Tous les champs image (imageUrl, imageAlt, imageCredit, imageSource, imageKind) existent
+# 1. Règle absolue
 
-### ✅ 41 images locales éditoriales
-- Dans `public/media/editorial/` (défense, diplomatie, politique, ai, cyber, space, climate, etc.)
+Un article public ne doit plus afficher par défaut :
 
-### ✅ Fallback inline premium
-- Scènes éditoriales riches (dark palettes), plus de pictogrammes pauvres
+- fond abstrait ;
+- gradient ;
+- image décorative ;
+- placeholder ;
+- illustration floue ;
+- bulles/cercle abstraits ;
+- simple visuel couleur.
 
-### Hors scope (worker / D1 / clés API)
-- Extractions RSS côté worker
-- Unsplash/Pexels (nécessite clés)
-- Image auto-find dans pipeline worker
+Ces images peuvent exister uniquement en dernier recours, mais elles ne doivent plus être le rendu normal.
+
+Le rendu normal doit être une photo ou une image éditoriale concrète.
+
+---
+
+# 2. Ordre de priorité image
+
+Pour chaque article, appliquer cet ordre strict :
+
+1. Image déjà stockée sur l’article :
+   - `imageUrl`
+   - `image_url`
+
+2. Image issue du RSS :
+   - `media:content`
+   - `media:thumbnail`
+   - `enclosure`
+   - `image`
+
+3. Image OpenGraph / Twitter Card :
+   - `og:image`
+   - `twitter:image`
+
+4. Image trouvée via API de recherche image :
+   - Google Custom Search API si configurée ;
+   - Bing Image Search API si configurée ;
+   - Unsplash API ;
+   - Pexels API ;
+   - Wikimedia Commons API.
+
+5. Banque locale photo-like.
+
+6. Fallback abstrait final.
+
+Important :
+Le fallback abstrait ne doit jamais passer avant une vraie image utilisable.
+
+---
+
+# 3. Google Images : règle légale
+
+Ne pas scraper Google Images directement.
+
+Si Google est utilisé, utiliser uniquement une API propre :
+
+- Google Programmable Search Engine / Custom Search JSON API ;
+- filtrer les résultats ;
+- vérifier le type d’image ;
+- vérifier la licence si possible ;
+- stocker la source/crédit ;
+- ne pas hotlinker n’importe quelle image sans contrôle.
+
+Variables possibles :
+
+```txt id="zqw6hl"
+GOOGLE_IMAGE_SEARCH_API_KEY=
+GOOGLE_IMAGE_SEARCH_CX=
+ENABLE_GOOGLE_IMAGE_SEARCH=true
