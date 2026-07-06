@@ -2,6 +2,8 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { AdminHeader } from "@/components/admin/admin-header";
 import { EditorialActionButton } from "@/components/admin/editorial-action-button";
+import { ArticleImage } from "@/components/media/article-image";
+import { normalizeCategory } from "@/lib/article-utils";
 import { getDraftContentLength, hasUsableDraftImage, MIN_PUBLISHABLE_ARTICLE_CHARACTERS, getEditorialDraftById } from "@/services/editorial-admin.service";
 
 export const dynamic = "force-dynamic";
@@ -87,7 +89,7 @@ export default async function EditorialDraftPreviewPage({ params }: { params: Pr
             <h2 className="text-lg font-semibold text-neutral-950">Qualite editoriale</h2>
             <dl className="mt-4 grid gap-4 text-sm text-neutral-700 md:grid-cols-2">
               <MetaCell label="Longueur" value={`${contentLength} caracteres`} />
-              <MetaCell label="Minimum requis" value="5 000 caracteres" />
+              <MetaCell label="Minimum requis" value="10 000 caracteres" />
               <MetaCell label="Statut longueur" value={lengthIsOk ? "OK" : "Trop court"} />
               <MetaCell label="Quality score" value={String(draft.quality_score ?? "-")} />
               <MetaCell label="Sources presentes" value={sourcesPresent ? "oui" : "non"} />
@@ -121,7 +123,7 @@ export default async function EditorialDraftPreviewPage({ params }: { params: Pr
           <section className="mt-6 border border-neutral-200 bg-white p-5">
             <h2 className="text-lg font-semibold text-neutral-950">Checklist avant publication</h2>
             <ul className="mt-4 space-y-3 text-sm text-neutral-700">
-              <ChecklistItem checked={lengthIsOk} label="Article superieur a 5 000 caracteres" />
+              <ChecklistItem checked={lengthIsOk} label="Article superieur a 10 000 caracteres" />
               <ChecklistItem checked={sourcesPresent} label="Sources presentes" />
               <ChecklistItem checked={usableImage} label="Image coherente" />
               <ChecklistItem checked={Boolean(draft.category)} label="Categorie correcte" />
@@ -138,23 +140,27 @@ export default async function EditorialDraftPreviewPage({ params }: { params: Pr
           <section className="border border-neutral-200 bg-white p-5">
             <h2 className="text-lg font-semibold text-neutral-950">Image de l&apos;article</h2>
             <div className="mt-4 overflow-hidden border border-neutral-200 bg-neutral-50">
-              {imageUrl ? (
-                <>
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img src={imageUrl} alt={imageAlt} className="h-56 w-full object-cover" />
-                  <div className="space-y-3 p-4 text-sm text-neutral-600">
-                    <Field label="image_kind" value={draft.image_kind ?? "fallback"} />
-                    <Field label="image_url" value={imageUrl} mono />
-                    <Field label="image_alt" value={imageAlt} />
-                    <Field label="image_credit" value={draft.image_credit ?? "-"} />
-                    <Field label="image_source" value={draft.image_source ?? "-"} />
-                    <Field label="image_query" value={draft.image_query ?? "Aucune requete image"} />
-                    <Field label="image_prompt" value={draft.image_prompt ?? "Aucun prompt image"} />
-                  </div>
-                </>
-              ) : (
-                <div className="p-5 text-sm text-neutral-600">Aucune image disponible pour ce draft.</div>
-              )}
+              <ArticleImage
+                src={draft.image_url}
+                alt={imageAlt}
+                category={normalizeCategory(draft.category)}
+                imageKind={draft.image_kind}
+                imageCredit={draft.image_credit}
+                imageSource={draft.image_source}
+                ratio="inline"
+                id={draft.id ? String(draft.id) : draft.slug}
+                slug={draft.slug ?? (draft.id ? String(draft.id) : undefined)}
+                title={draft.title ?? imageAlt}
+              />
+              <div className="space-y-3 p-4 text-sm text-neutral-600">
+                <Field label="image_kind" value={draft.image_kind ?? "fallback"} />
+                <Field label="image_url" value={imageUrl || "Aucune image source : fallback editorial de categorie affiche"} mono />
+                <Field label="image_alt" value={imageAlt} />
+                <Field label="image_credit" value={draft.image_credit ?? "-"} />
+                <Field label="image_source" value={draft.image_source ?? "-"} />
+                <Field label="image_query" value={draft.image_query ?? "Aucune requete image"} />
+                <Field label="image_prompt" value={draft.image_prompt ?? "Aucun prompt image"} />
+              </div>
             </div>
             {draft.image_kind === "fallback" ? (
               <p className="mt-4 border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
@@ -224,7 +230,7 @@ function getBlockedReason({
   }
 
   if (contentLength < MIN_PUBLISHABLE_ARTICLE_CHARACTERS) {
-    return `Article trop court : ${contentLength} caracteres. Minimum requis : 5 000 caracteres.`;
+    return `Article trop court : ${contentLength} caracteres. Minimum requis : 10 000 caracteres.`;
   }
 
   if (!sourcesPresent) {

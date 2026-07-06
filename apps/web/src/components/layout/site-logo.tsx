@@ -14,13 +14,13 @@ type SiteLogoProps = {
 // Header : compact, borné ; footer : un peu plus grand mais jamais énorme.
 const sizeClassByVariant: Record<SiteLogoVariant, Record<SiteLogoSize, string>> = {
   header: {
-    sm: "h-8 w-auto object-contain sm:h-9",
-    md: "h-8 w-auto object-contain sm:h-10",
+    sm: "h-7 w-auto object-contain",
+    md: "h-8 w-auto object-contain",
     lg: "h-10 w-auto object-contain sm:h-12",
   },
   footer: {
-    sm: "h-9 w-auto object-contain grayscale",
-    md: "h-10 w-auto object-contain grayscale",
+    sm: "h-7 w-auto object-contain grayscale",
+    md: "h-8 w-auto object-contain grayscale",
     lg: "h-12 w-auto object-contain grayscale",
   },
   admin: {
