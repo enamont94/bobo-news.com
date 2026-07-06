@@ -1,470 +1,641 @@
-Oui, là le problème est différent : **le filtrage a rendu les routes articles/catégories trop strictes**, donc les sections/catégories pointent vers des slugs qui ne sont plus disponibles. Résultat : clic article → **404**, même quand des mocks conformes existent.
-
-Il faut corriger la logique de navigation :
+Oui, là on voit que les images sont encore des **fonds génériques automatiques**, pas de vraies photos d’actualité.
+Si tu veux un vrai média, il faut une **pipeline automatique de récupération d’images** avec ordre de priorité :
 
 ```txt
-Catégorie / section → ne doit afficher que des articles réellement accessibles
-ArticleCard → ne doit jamais linker vers un article qui retournera 404
-Slug API court → ignoré
-Slug mock conforme → utilisable
-Si aucun article conforme → état vide propre, mais pas de carte cassée
+1. Image OpenGraph/RSS de la source si disponible
+2. Image extraite de l’article source si autorisée
+3. Image trouvée via API officielle d’images libres ou news images
+4. Image stock éditoriale par thème
+5. Fallback local seulement en dernier recours
 ```
 
-Voici le prompt à envoyer au développeur site :
+Mais attention : **il ne faut pas scraper Google Images directement**. Il faut utiliser des méthodes propres : OpenGraph, RSS enclosure, médias sources, APIs comme Unsplash/Pexels/Wikimedia si acceptées, ou images locales premium.
 
-````txt id="fix_bobonews_articles_404_sections"
-Tu es Lead Frontend Developer / Next.js Engineer sur Bobo News.
+Voici le prompt complet à donner au développeur / agent qui gère cette partie.
+
+````txt id="prompt_images_auto_bobonews"
+Tu es Lead Developer / Media Pipeline Engineer / Editorial Image Engineer sur Bobo News.
 
 Problème urgent :
-Tous les articles dans les sections attribuées / catégories deviennent indisponibles ou mènent vers une page 404.
-
-Constat :
-- Les articles courts API ont été filtrés.
-- Le site retourne maintenant des 404 sur les pages articles.
-- Les catégories / sections semblent encore afficher ou pointer vers des slugs qui ne sont pas résolus par `getArticleBySlug`.
-- Les mocks conformes existent, mais ne semblent pas être correctement utilisés pour les routes articles et les catégories.
-- Résultat : les utilisateurs cliquent sur des articles qui ne sont plus disponibles.
+Les images actuelles sont trop génériques. Elles ressemblent encore à des fonds automatiques ou placeholders.
+Le site affiche des visuels abstraits bleus/violets, répétitifs, qui ne représentent pas vraiment les articles.
 
 Objectif :
-Corriger la cohérence complète entre :
-- liste homepage ;
-- catégories ;
-- recherche ;
-- articles liés ;
-- page article `/articles/[slug]` ;
-- fallback mock conforme.
+Mettre en place une stratégie automatique pour récupérer ou sélectionner la meilleure image possible pour chaque article.
 
-Règle absolue :
-Une carte article visible publiquement doit toujours pointer vers une page article accessible.
-Aucune card publique ne doit pointer vers un slug qui retourne 404.
+Chaque article doit avoir une image :
+- cohérente avec le sujet ;
+- crédible ;
+- éditoriale ;
+- non trompeuse ;
+- affichée automatiquement ;
+- prioritairement issue d’une source fiable ;
+- avec fallback propre seulement en dernier recours.
 
 ---
 
-# 1. Règle centrale
+# 1. Règle absolue
 
-Tous les articles visibles publiquement doivent être :
+Un article Bobo News ne doit pas afficher en priorité un fond générique si une image plus pertinente peut être trouvée.
 
-```ts
-isArticlePubliclyDisplayable(article) === true
+Pour chaque article, le système doit chercher automatiquement la meilleure image possible.
+
+Ordre de priorité obligatoire :
+
+1. Image déjà fournie par l’article source via RSS / OpenGraph.
+2. Image extraite proprement de la page source si accessible et autorisée.
+3. Image trouvée via une API d’images fiable.
+4. Image stock éditoriale locale par thème.
+5. Fallback local premium.
+6. Fallback neutre final uniquement si tout échoue.
+
+---
+
+# 2. Ne pas scraper Google Images directement
+
+Interdit :
+- scraper Google Images ;
+- hotlinker n’importe quelle image trouvée au hasard ;
+- utiliser des images sans droits ;
+- utiliser des photos trompeuses ;
+- utiliser des visages/personnalités réelles sans cohérence ;
+- utiliser des logos de marques sans nécessité ;
+- utiliser une image qui fait croire à une vraie scène si ce n’est pas le cas.
+
+Autorisé :
+- image RSS/OpenGraph de la source ;
+- image déclarée dans les métadonnées de l’article ;
+- API officielle type Unsplash/Pexels/Wikimedia si configurée ;
+- banque locale d’images éditoriales ;
+- fallback local premium.
+
+---
+
+# 3. Architecture recommandée
+
+Créer une couche centrale :
+
+```txt
+apps/web/src/lib/article-image-resolver.ts
 ````
 
-Et ils doivent être récupérables par slug :
-
-```ts
-getArticleBySlug(article.slug) !== null
-```
-
-Donc un article ne peut être affiché dans une liste que si sa page détail est accessible.
-
----
-
-# 2. Problème probable
-
-Le problème vient probablement d’une incohérence entre :
+ou côté Worker si l’équipe Worker le fait :
 
 ```txt
-getPublishedArticles()
-getArticlesByCategory()
-getHomeHeroArticle()
-getFeaturedArticles()
-getLatestArticles()
-getRelatedArticles()
-searchArticles()
+apps/worker/src/media/image-resolver.ts
 ```
 
-et :
+Fonctions attendues :
 
-```txt
-getArticleBySlug()
-generateStaticParams()
+```ts id="duh7q4"
+resolveBestArticleImage(article)
+extractImageFromRssItem(rawItem)
+extractOpenGraphImage(sourceUrl)
+searchEditorialImage(article)
+getLocalEditorialImage(article)
+getFallbackImage(article)
+normalizeImageKind(value)
+validateImageUrl(url)
 ```
 
-Exemple de bug possible :
+Le résultat doit être normalisé :
 
-* homepage utilise les mocks conformes ;
-* mais `getArticleBySlug()` cherche d’abord API ;
-* l’API renvoie un article court ou rien ;
-* le fallback mock par slug ne se déclenche pas ;
-* donc page article = 404.
-
-Autre bug possible :
-
-* `getArticlesByCategory()` retourne des articles API courts ou des articles filtrés partiellement ;
-* mais la page article les rejette ;
-* donc les cards mènent vers 404.
-
----
-
-# 3. Corriger la source publique unique
-
-Créer ou corriger une fonction centrale :
-
-```ts
-getPublicArticles()
-```
-
-Elle doit être la seule source utilisée pour les listes publiques.
-
-Logique attendue :
-
-```ts
-async function getPublicArticles() {
-  const apiArticles = await fetchApiArticlesSafely();
-  const normalizedApiArticles = normalizeArticles(apiArticles);
-  const validApiArticles = normalizedApiArticles.filter(isArticlePubliclyDisplayable);
-
-  if (validApiArticles.length > 0) {
-    return validApiArticles;
-  }
-
-  const validMockArticles = articlesMock
-    .map(normalizeArticle)
-    .filter(isArticlePubliclyDisplayable);
-
-  return validMockArticles;
+```ts id="33o1ty"
+{
+  imageUrl: string | null;
+  imageAlt: string;
+  imageCredit?: string;
+  imageSource?: string;
+  imageKind: "specific" | "source" | "stock" | "generated" | "fallback";
+  imageTheme?: string;
+  confidence: number;
 }
 ```
+
+---
+
+# 4. Priorité 1 — Image RSS / source
+
+Lors de l’ingestion RSS ou de la lecture d’un article source, récupérer les champs possibles :
+
+* `media:content`
+* `media:thumbnail`
+* `enclosure`
+* `image`
+* `og:image`
+* `twitter:image`
+* première image principale de l’article si disponible proprement
+
+Mapper vers :
+
+```txt id="0eu0l5"
+image_url
+image_alt
+image_credit
+image_source
+image_kind = source
+```
+
+Règles :
+
+* URL https obligatoire ;
+* image non vide ;
+* ne pas prendre favicon/logo ;
+* ne pas prendre logo du média source ;
+* ne pas prendre tracking pixel ;
+* éviter les images trop petites ;
+* éviter les images trop verticales si elles cassent le hero ;
+* fallback si l’image échoue au chargement.
+
+---
+
+# 5. Priorité 2 — OpenGraph
+
+Si le RSS ne fournit pas d’image, tenter de récupérer l’image OpenGraph depuis `sourceUrl`.
+
+Chercher :
+
+```html
+<meta property="og:image" content="...">
+<meta name="twitter:image" content="...">
+```
+
+Validation :
+
+* URL absolue ou résolue depuis la page source ;
+* https ;
+* format image valide ;
+* image assez grande ;
+* pas logo ;
+* pas placeholder.
+
+Si image valide :
+
+```txt id="lqrbpe"
+imageKind = source
+imageSource = domaine source
+imageCredit = sourceName si disponible
+```
+
+---
+
+# 6. Priorité 3 — API d’images éditoriales
+
+Si aucune image source fiable n’est disponible, chercher une image via API officielle.
+
+Prévoir une interface générique :
+
+```ts id="8tux3m"
+searchStockImage(query: string, theme: string, category: CategorySlug)
+```
+
+Sources possibles selon configuration :
+
+* Unsplash API ;
+* Pexels API ;
+* Wikimedia Commons ;
+* autre source d’images libres configurée.
 
 Important :
-Le fallback mock doit être déclenché APRÈS filtrage des articles API.
-Une API qui répond avec 10 articles courts équivaut à 0 article public exploitable.
+Ne pas coder une dépendance obligatoire si la clé API n’existe pas.
+Si aucune clé n’est configurée, passer au fallback local.
 
----
+Variables possibles :
 
-# 4. Corriger getArticleBySlug
-
-`getArticleBySlug(slug)` doit utiliser exactement la même logique que les listes publiques.
-
-Logique attendue :
-
-```ts
-async function getArticleBySlug(slug: string) {
-  const publicArticles = await getPublicArticles();
-  return publicArticles.find((article) => article.slug === slug) ?? null;
-}
+```txt id="g5v63o"
+UNSPLASH_ACCESS_KEY
+PEXELS_API_KEY
+ENABLE_STOCK_IMAGE_SEARCH=true
 ```
-
-ou équivalent.
 
 Règle :
-Si un article est affiché dans une card, `getArticleBySlug(article.slug)` doit forcément le retrouver.
 
-Ne pas faire deux logiques différentes entre les listes et le détail.
-
----
-
-# 5. Corriger les catégories
-
-`getArticlesByCategory(category)` doit utiliser :
-
-```ts
-const publicArticles = await getPublicArticles();
-return publicArticles.filter(article => article.category === category);
-```
-
-Ne pas appeler directement l’API brute.
-Ne pas utiliser des articles non filtrés.
-Ne pas retourner des articles courts.
-Ne pas retourner des articles dont le slug n’est pas disponible.
+* jamais exposer ces clés côté client ;
+* recherche côté serveur uniquement ;
+* stocker uniquement l’URL/image metadata ;
+* crédit obligatoire si la licence/source le demande.
 
 ---
 
-# 6. Corriger homepage
+# 7. Générer une requête image intelligente
 
-La homepage doit utiliser uniquement :
+Créer :
 
-```ts
-getPublicArticles()
+```ts id="8nqcw5"
+buildImageSearchQuery(article)
 ```
 
-ou des helpers basés dessus :
+Elle doit utiliser :
 
-```ts
-getHomeHeroArticle()
-getFeaturedArticles()
-getLatestArticles()
-getTrendingArticles()
+* title ;
+* category ;
+* tags ;
+* sourceName ;
+* excerpt ;
+* detected theme.
+
+Exemples :
+
+Article OTAN :
+
+```txt id="ki72a4"
+NATO summit defense spending Europe diplomacy meeting flags
 ```
 
-Ces helpers doivent tous partir de la même liste d’articles publics conformes.
+ou en français :
+
+```txt id="i8kx2e"
+sommet OTAN défense Europe diplomatie drapeaux réunion
+```
+
+Article retraites :
+
+```txt id="hdxjxf"
+French pension reform social dialogue government unions meeting
+```
+
+Article Ukraine :
+
+```txt id="3f3ed3"
+Ukraine Kyiv drone attack emergency services city night
+```
+
+Article IA :
+
+```txt id="7581t5"
+artificial intelligence data center server room digital network
+```
+
+---
+
+# 8. Détection de thème éditorial
+
+Créer ou renforcer :
+
+```ts id="j2hyhe"
+getEditorialImageTheme(article)
+```
+
+Thèmes attendus :
+
+```txt id="d76a78"
+nato
+defense
+diplomacy
+europe-security
+military-budget
+war
+ukraine
+middle-east
+social-dialogue
+pension-reform
+politics-reform
+budget
+elections
+economy
+inflation
+health
+education
+justice
+weather
+cybersecurity
+ai
+data-center
+football
+tennis
+science-space
+science-health
+climate
+cinema
+music
+culture-stage
+```
+
+Chaque thème doit mapper vers :
+
+* requête image ;
+* fallback local ;
+* alt text ;
+* catégorie.
+
+---
+
+# 9. Images locales éditoriales
+
+En cas d’échec de l’image source/API, utiliser une banque locale premium.
+
+Créer structure :
+
+```txt id="hkqqwm"
+apps/web/public/media/editorial/
+  defense/
+  diplomacy/
+  politics/
+  france/
+  international/
+  tech/
+  sport/
+  science/
+  culture/
+  economy/
+  health/
+  climate/
+```
+
+Le code doit pouvoir choisir :
+
+```txt id="bq6bei"
+/media/editorial/defense/nato-summit.webp
+/media/editorial/diplomacy/flags-meeting.webp
+/media/editorial/politics/social-dialogue.webp
+/media/editorial/tech/data-center.webp
+```
+
+Les images locales doivent être :
+
+* plus réalistes ;
+* moins pictogrammes ;
+* plus éditoriales ;
+* non trompeuses ;
+* sans texte visible ;
+* sans logo de marque.
+
+---
+
+# 10. Fallback final
+
+Le fallback final ne doit jamais être le premier choix.
+
+Il ne doit être utilisé que si :
+
+* aucune image source ;
+* aucune OpenGraph ;
+* aucune API image ;
+* aucune image locale thématique.
+
+Même dans ce cas, il doit rester propre.
 
 Interdit :
 
-```ts
-fetchApiArticles()
+* simple globe ;
+* simple bouclier ;
+* simple TV ;
+* simple document/check ;
+* simple terrain ;
+* SVG pauvre.
+
+---
+
+# 11. Côté Worker — idéal
+
+La meilleure place pour cette logique est côté Worker, au moment de la création des drafts/articles.
+
+Pourquoi :
+
+* le Worker a accès aux sources RSS ;
+* il peut enrichir l’article avant stockage ;
+* il peut écrire `image_url` en D1 ;
+* le site reçoit directement une image correcte.
+
+Côté Worker, au moment de créer un draft :
+
+```txt id="1clroa"
+raw_item/source
+→ extract RSS image
+→ extract OpenGraph image
+→ search stock image if enabled
+→ fallback local theme metadata
+→ write image_url/image_alt/image_source/image_kind
 ```
 
-directement dans une section homepage.
+À stocker :
+
+```txt id="whu41l"
+image_url
+image_alt
+image_credit
+image_source
+image_kind
+```
+
+---
+
+# 12. Côté site — minimum obligatoire
+
+Même si le Worker n’est pas encore prêt, le site doit :
+
+* respecter `article.imageUrl` si présent ;
+* ne pas écraser une vraie image ;
+* afficher imageUrl avant fallback ;
+* choisir une image locale thématique premium si imageUrl absente ;
+* ne plus utiliser les placeholders pauvres.
+
+Dans `ArticleImage` :
+
+```ts id="5sptx1"
+const image = resolveArticleImage(article)
+```
+
+Ordre :
+
+```txt id="zl5nx8"
+1. article.imageUrl valide
+2. local image by theme
+3. local image by category
+4. premium fallback final
+```
+
+---
+
+# 13. Vérifier pourquoi les images actuelles sont mauvaises
+
+Auditer :
+
+* les articles API ont-ils `image_url` ?
+* les mocks ont-ils `imageUrl` ?
+* `image_url` est-il perdu dans le mapping ?
+* `ArticleImage` reçoit-il `src` ?
+* `ArticleImage` rejette-t-il les images externes ?
+* Next/Image bloque-t-il les domaines ?
+* les fallbacks actuels sont-ils toujours utilisés par défaut ?
+* le fallback est-il utilisé même quand une image réelle existe ?
+
+---
+
+# 14. Ne pas écraser les vraies images
 
 Interdit :
 
-```ts
-articlesMock
+```ts id="uet3n0"
+article.imageUrl = fallbackImage
 ```
 
-directement dans un composant sans passer par la normalisation/filtrage.
+Le fallback est une décision de rendu, pas une donnée source.
+
+Le modèle doit rester honnête :
+
+```ts id="o3p7ng"
+article.imageUrl = vraie image si disponible
+resolvedImage.src = vraie image ou fallback
+```
 
 ---
 
-# 7. Corriger related articles
+# 15. Admin
 
-`getRelatedArticles(article)` doit utiliser uniquement la liste publique conforme.
+Dans l’admin article :
 
-Logique :
+Ajouter ou vérifier :
 
-```ts
-const publicArticles = await getPublicArticles();
+* champ imageUrl ;
+* champ imageAlt ;
+* champ imageKind ;
+* champ imageCredit ;
+* champ imageSource ;
+* thème détecté ;
+* preview image réelle ;
+* preview fallback local si image absente.
 
-return publicArticles
-  .filter(a => a.slug !== article.slug)
-  .filter(a => a.category === article.category || sharedTags)
-  .slice(0, n);
+Ajouter un bouton ou action future :
+
+```txt id="08l7id"
+Trouver une image automatiquement
 ```
 
-Aucun related article ne doit pointer vers un slug 404.
-
-Si aucun article lié conforme :
-
-* masquer la section “À lire aussi”.
+Mais si ce bouton nécessite le Worker/API, ne pas l’implémenter côté client sans backend.
 
 ---
 
-# 8. Corriger recherche
+# 16. Qualité image par catégorie
 
-La recherche doit utiliser uniquement `getPublicArticles()`.
+## International / OTAN / défense
 
-Aucun résultat de recherche ne doit pointer vers un article indisponible.
+Accepter :
+
+* sommet diplomatique ;
+* drapeaux ;
+* salle de réunion ;
+* institution internationale ;
+* carte stratégique ;
+* défense européenne.
+
+Refuser :
+
+* bouclier pictogramme ;
+* fond bleu abstrait ;
+* icône sécurité.
+
+## Politique / retraites
+
+Accepter :
+
+* assemblée ;
+* micros ;
+* salle de concertation ;
+* documents de réforme ;
+* bâtiment institutionnel.
+
+Refuser :
+
+* document/check ;
+* simple papier ;
+* icône administrative.
+
+## Tech
+
+Accepter :
+
+* data center ;
+* serveur ;
+* cybersécurité ;
+* interface numérique ;
+* puce électronique.
+
+Refuser :
+
+* écran générique ;
+* pictogramme IA.
+
+## Sport
+
+Accepter :
+
+* stade ;
+* compétition ;
+* tribunes ;
+* mouvement sportif ;
+* trophée.
+
+Refuser :
+
+* terrain minimaliste.
+
+## Science
+
+Accepter :
+
+* laboratoire ;
+* microscope ;
+* espace ;
+* satellite ;
+* données scientifiques.
+
+Refuser :
+
+* symbole science-fiction pauvre.
+
+## Culture
+
+Accepter :
+
+* scène ;
+* cinéma ;
+* musée ;
+* livre ;
+* salle de spectacle.
+
+Refuser :
+
+* simple icône livre.
 
 ---
 
-# 9. Corriger generateStaticParams
+# 17. Tests obligatoires
 
-Dans :
+Tester ces articles :
 
-```txt
-apps/web/src/app/(public)/articles/[slug]/page.tsx
-```
+1. OTAN / défense :
 
-Vérifier `generateStaticParams`.
+   * image diplomatie/défense, pas fond abstrait.
 
-Il doit utiliser les articles publics conformes :
+2. Ukraine / drone :
 
-```ts
-const articles = await getPublicArticles();
-return articles.map(article => ({ slug: article.slug }));
-```
+   * image Ukraine/conflit/diplomatie/situation internationale, pas fond générique.
 
-ou équivalent.
+3. Retraites :
 
-Ne pas générer des slugs d’articles courts API.
+   * image social dialogue / réforme, pas document check.
 
----
+4. Canicule :
 
-# 10. Corriger notFound
+   * image météo/chaleur/France, pas fond générique.
 
-Dans la page article :
+5. IA :
 
-```ts
-const article = await getArticleBySlug(params.slug);
+   * image data center / intelligence artificielle.
 
-if (!article) {
-  notFound();
-}
-```
+6. Sport :
 
-C’est bon.
+   * image stade/compétition.
 
-Mais le problème est que `getArticleBySlug()` doit retrouver les mêmes articles que ceux affichés en liste.
-
----
-
-# 11. Vérifier les slugs
-
-Auditer les slugs affichés dans les cards :
-
-Pour chaque article affiché sur :
+Tester pages :
 
 * homepage ;
-* catégorie ;
-* recherche ;
-* related ;
-
-vérifier :
-
-```ts
-await getArticleBySlug(article.slug)
-```
-
-doit retourner l’article.
-
-Créer si utile une fonction de diagnostic dev :
-
-```ts
-debugPublicArticleRouting()
-```
-
-Rapport attendu :
-
-```txt
-Articles visibles en liste :
-- slug
-- source API ou mock
-- category
-- isPubliclyDisplayable
-- detailResolvable: true/false
-```
-
-Tout `detailResolvable: false` doit être corrigé.
-
----
-
-# 12. Attention aux slugs API vs mocks
-
-Si l’API renvoie un article court avec un slug qui existe aussi dans les mocks conformes :
-
-Règle :
-
-* si l’article API est non conforme, il ne doit pas bloquer le mock conforme ;
-* le mock conforme doit pouvoir être utilisé.
-
-Donc :
-
-```txt
-API article court = rejeté
-Mock article conforme même slug = accepté
-```
-
----
-
-# 13. Ne pas réintroduire les articles incomplets
-
-Interdit :
-
-* remettre les articles courts API ;
-* remettre les previews “en cours d’enrichissement” ;
-* afficher un article de 1 min ;
-* afficher une card qui mène vers 404 ;
-* afficher un slug non résolvable.
-
----
-
-# 14. État vide
-
-Si après tout ça il n’y a vraiment aucun article conforme :
-
-Homepage :
-
-```txt
-Aucun article complet disponible pour le moment.
-```
-
-Catégorie :
-
-```txt
-Aucun article complet disponible pour le moment dans cette rubrique.
-```
-
-Mais si les mocks conformes existent, cet état vide ne doit pas apparaître.
-
----
-
-# 15. Fichiers à inspecter
-
-Inspecter au minimum :
-
-```txt
-apps/web/src/services/articles.service.ts
-apps/web/src/app/(public)/page.tsx
-apps/web/src/app/(public)/articles/[slug]/page.tsx
-apps/web/src/app/(public)/categories/[slug]/page.tsx
-apps/web/src/app/(public)/search/page.tsx
-apps/web/src/components/article/article-card.tsx
-apps/web/src/components/article/related-articles.tsx
-apps/web/src/components/home/latest-news.tsx
-apps/web/src/data/articles.mock.ts
-apps/web/src/lib/editorial-rules.ts
-apps/web/src/lib/article-utils.ts
-```
-
----
-
-# 16. Tests obligatoires
-
-Tester ces scénarios :
-
-## Scénario A — API renvoie uniquement des articles courts
-
-Résultat attendu :
-
-* API articles courts rejetés ;
-* mocks conformes utilisés ;
-* homepage affiche les mocks ;
-* catégories affichent les mocks ;
-* page article mock fonctionne ;
-* aucune card ne mène vers 404.
-
-## Scénario B — API inaccessible
-
-Résultat attendu :
-
-* mocks conformes utilisés ;
-* homepage non vide ;
-* articles accessibles.
-
-## Scénario C — API renvoie articles conformes
-
-Résultat attendu :
-
-* API conformes utilisés ;
-* pages détails accessibles ;
-* catégories OK.
-
-## Scénario D — slug visible dans une card
-
-Pour chaque slug visible :
-
-* `/articles/[slug]` doit répondre avec article complet ;
-* jamais 404.
-
-## Scénario E — article court API seulement
-
-Si un slug existe uniquement en API courte :
-
-* il ne doit pas apparaître dans les listes ;
-* s’il est ouvert manuellement, 404.
-
-Routes à tester :
-
-```txt
-/
- /france
- /international
- /tech
- /sport
- /politique
- /science
- /culture
- /search
- /articles/[slug_mock_conforme]
-```
-
----
-
-# 17. Commandes
-
-Lancer :
-
-```txt
-npm run lint
-npm run build
-```
-
-ou selon monorepo :
-
-```txt
-npm --prefix apps/web run lint
-npm --prefix apps/web run build
-```
+* article page ;
+* catégories ;
+* related articles ;
+* mobile ;
+* Open Graph.
 
 ---
 
@@ -472,37 +643,58 @@ npm --prefix apps/web run build
 
 La correction est validée si :
 
-* la homepage affiche les articles conformes mock si l’API ne fournit rien de conforme ;
-* les catégories affichent des articles conformes ;
-* les slugs affichés dans les cards sont tous accessibles ;
-* aucune card ne mène vers 404 ;
-* les articles API courts sont exclus ;
-* les pages articles mock conformes fonctionnent ;
-* `getArticleBySlug()` utilise la même source publique que les listes ;
-* `generateStaticParams()` n’inclut que les articles conformes ;
-* aucune preview publique n’est réintroduite ;
+* les images actuelles ne sont plus de simples fonds abstraits ;
+* l’article OTAN affiche une image crédible défense/diplomatie ;
+* chaque article a une image cohérente avec son titre ;
+* les vraies images source sont prioritaires ;
+* les fallbacks locaux sont premium ;
+* aucune image vide ;
+* aucun logo Bobo News comme image article ;
+* aucune card n’affiche un placeholder pauvre ;
 * lint OK ;
 * build OK.
 
 ---
 
-# 19. Rapport attendu
+# 19. Hors scope
 
-Après correction, donne-moi :
+Ne fais pas maintenant sans validation :
 
-1. Pourquoi les articles affichés menaient à 404.
-2. Quelle fonction centrale fournit désormais les articles publics.
-3. Comment le fallback mock est déclenché après filtrage API.
-4. Combien d’articles API conformes.
-5. Combien d’articles mock conformes.
-6. Comment `getArticleBySlug()` retrouve les mocks.
-7. Comment les catégories utilisent la même source.
-8. Résultat lint.
-9. Résultat build.
-10. Limites restantes côté Worker/API.
+* scraping Google Images ;
+* hotlink sauvage ;
+* génération IA automatique ;
+* achat d’images ;
+* upload R2 ;
+* modification DNS ;
+* suppression d’articles.
 
-```
+---
 
-Le point clé : **il faut une seule source de vérité côté site pour les articles publics**.  
-Aujourd’hui, les listes et la page détail ne semblent pas utiliser la même source, donc tu obtiens des cards ou slugs qui finissent en 404.
-```
+# 20. Avant de coder
+
+Avant modification, donne-moi :
+
+1. Pourquoi les images actuelles sont des fonds génériques.
+2. Si les articles API contiennent des images source.
+3. Si le mapping `image_url → imageUrl` fonctionne.
+4. Si Next/Image bloque des images externes.
+5. Quelle stratégie d’image automatique est possible côté site seulement.
+6. Quelle stratégie nécessite le Worker.
+7. Quels fichiers modifier.
+8. Quels fichiers créer.
+9. Combien d’images locales premium ajouter.
+10. Plan exact.
+11. Risques.
+
+````
+
+En clair : **oui, ça doit être automatique**, mais propre :
+
+```txt
+RSS/OpenGraph d’abord,
+API image libre ensuite,
+banque locale premium ensuite,
+fallback en dernier.
+````
+
+Et le plus important : **Google Images direct = non**, sauf via un vrai service/API avec droits et validation.

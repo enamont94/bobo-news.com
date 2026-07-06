@@ -1,5 +1,6 @@
 import { getFallbacksForCategory, type ArticleFallbackImage } from "@/data/image-fallbacks";
 import { getEditorialImageTheme } from "@/lib/editorial-theme";
+import { getLocalStockFallback } from "@/lib/article-image-resolver";
 import type { Article, ArticleImageKind, CategorySlug } from "@/lib/types";
 
 export type ArticleImageRatio = "hero" | "card" | "related" | "inline" | "thumbnail";
@@ -34,6 +35,21 @@ export function getArticleImage(article: ArticleImageInput): ResolvedArticleImag
       imageCredit: getImageCredit(normalizedKind, article.imageCredit),
       imageSource: article.imageSource,
       isFallback: false,
+    };
+  }
+
+  const localStock = getLocalStockFallback(article);
+
+  if (localStock) {
+    return {
+      src: localStock.imageUrl,
+      alt: article.imageAlt?.trim() || localStock.alt || `Illustration editoriale pour ${category}`,
+      category,
+      imageKind: "fallback",
+      imageCredit: localStock.credit,
+      imageSource: "fallback",
+      isFallback: true,
+      fallback: localStock,
     };
   }
 
