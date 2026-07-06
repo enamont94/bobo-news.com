@@ -97,11 +97,13 @@ export async function getArticleBySlug(slug: string) {
 
   const apiArticle = await fetchApiArticleBySlug(slug);
 
-  if (apiArticle !== undefined) {
-    return apiArticle ?? undefined;
+  // Article API trouvé et conforme → on le retourne.
+  if (apiArticle !== undefined && apiArticle !== null) {
+    return apiArticle;
   }
 
-  // API article absent ou non conforme → fallback mocks conformes.
+  // Article API absent (null = 404, undefined = erreur réseau) ou trop court :
+  // fallback vers les mocks conformes.
   return getPublishedMockArticles().find((article) => article.slug === slug);
 }
 

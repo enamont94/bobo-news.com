@@ -1,332 +1,439 @@
-Oui, là le souci est précis : **le site rejette les articles courts de l’API, mais il ne bascule pas correctement sur les mocks longs conformes**.
+Oui, là le problème est différent : **le filtrage a rendu les routes articles/catégories trop strictes**, donc les sections/catégories pointent vers des slugs qui ne sont plus disponibles. Résultat : clic article → **404**, même quand des mocks conformes existent.
 
-Donc le développeur site doit corriger la logique :
-
-```txt
-API distante → on récupère les articles
-→ on filtre les articles conformes 10 000+
-→ si résultat vide
-→ fallback vers articles.mock.ts conformes
-→ homepage alimentée
-```
-
-Actuellement, il fait sûrement :
+Il faut corriger la logique de navigation :
 
 ```txt
-API répond quelque chose
-→ donc pas de fallback mock
-→ filtre 10 000 caractères
-→ résultat vide
-→ homepage vide
+Catégorie / section → ne doit afficher que des articles réellement accessibles
+ArticleCard → ne doit jamais linker vers un article qui retournera 404
+Slug API court → ignoré
+Slug mock conforme → utilisable
+Si aucun article conforme → état vide propre, mais pas de carte cassée
 ```
 
-Voici le prompt à envoyer :
+Voici le prompt à envoyer au développeur site :
 
-````txt id="fix_articles_empty_homepage"
+````txt id="fix_bobonews_articles_404_sections"
 Tu es Lead Frontend Developer / Next.js Engineer sur Bobo News.
 
 Problème urgent :
-La homepage affiche actuellement :
+Tous les articles dans les sections attribuées / catégories deviennent indisponibles ou mènent vers une page 404.
 
-“Aucun article complet disponible pour le moment.”
-
-Alors que les 12 articles mock sont annoncés comme conformes :
-- 10 000 à 15 000 caractères ;
-- images présentes ;
-- catégories présentes ;
-- status published.
-
-Le problème vient probablement de la logique de fallback :
-l’API distante renvoie des articles courts, donc la requête API est considérée comme réussie, mais après filtrage `isArticlePublishable`, il ne reste aucun article conforme.
-Le site ne bascule donc pas vers les mocks conformes.
+Constat :
+- Les articles courts API ont été filtrés.
+- Le site retourne maintenant des 404 sur les pages articles.
+- Les catégories / sections semblent encore afficher ou pointer vers des slugs qui ne sont pas résolus par `getArticleBySlug`.
+- Les mocks conformes existent, mais ne semblent pas être correctement utilisés pour les routes articles et les catégories.
+- Résultat : les utilisateurs cliquent sur des articles qui ne sont plus disponibles.
 
 Objectif :
-Si l’API renvoie uniquement des articles non conformes, le site doit utiliser les articles mock conformes en fallback.
+Corriger la cohérence complète entre :
+- liste homepage ;
+- catégories ;
+- recherche ;
+- articles liés ;
+- page article `/articles/[slug]` ;
+- fallback mock conforme.
+
+Règle absolue :
+Une carte article visible publiquement doit toujours pointer vers une page article accessible.
+Aucune card publique ne doit pointer vers un slug qui retourne 404.
 
 ---
 
-# 1. Règle attendue
+# 1. Règle centrale
 
-La logique publique doit être :
+Tous les articles visibles publiquement doivent être :
 
-```txt
-1. Récupérer les articles API.
-2. Normaliser les articles API.
-3. Filtrer avec isArticlePublishable().
-4. Si au moins 1 article API conforme :
-   utiliser les articles API conformes.
-5. Si 0 article API conforme :
-   utiliser les articles mock conformes.
-6. Si 0 article mock conforme :
-   afficher l’état vide propre.
+```ts
+isArticlePubliclyDisplayable(article) === true
 ````
 
-Important :
-Une réponse API non vide mais composée uniquement d’articles courts ne doit PAS empêcher le fallback mock.
+Et ils doivent être récupérables par slug :
+
+```ts
+getArticleBySlug(article.slug) !== null
+```
+
+Donc un article ne peut être affiché dans une liste que si sa page détail est accessible.
 
 ---
 
-# 2. Corriger articles.service.ts
+# 2. Problème probable
 
-Inspecter et corriger :
-
-```txt
-apps/web/src/services/articles.service.ts
-```
-
-Fonctions concernées probablement :
+Le problème vient probablement d’une incohérence entre :
 
 ```txt
-getAllArticles()
 getPublishedArticles()
-getArticleBySlug()
 getArticlesByCategory()
 getHomeHeroArticle()
 getFeaturedArticles()
 getLatestArticles()
-getTimelineItems()
-getTrendingArticles()
 getRelatedArticles()
 searchArticles()
 ```
 
+et :
+
+```txt
+getArticleBySlug()
+generateStaticParams()
+```
+
+Exemple de bug possible :
+
+* homepage utilise les mocks conformes ;
+* mais `getArticleBySlug()` cherche d’abord API ;
+* l’API renvoie un article court ou rien ;
+* le fallback mock par slug ne se déclenche pas ;
+* donc page article = 404.
+
+Autre bug possible :
+
+* `getArticlesByCategory()` retourne des articles API courts ou des articles filtrés partiellement ;
+* mais la page article les rejette ;
+* donc les cards mènent vers 404.
+
+---
+
+# 3. Corriger la source publique unique
+
 Créer ou corriger une fonction centrale :
 
-```ts id="yu25jt"
-function getPublicArticleSource(apiArticles: Article[], mockArticles: Article[]): Article[] {
-  const validApiArticles = apiArticles.filter(isArticlePublishable);
+```ts
+getPublicArticles()
+```
+
+Elle doit être la seule source utilisée pour les listes publiques.
+
+Logique attendue :
+
+```ts
+async function getPublicArticles() {
+  const apiArticles = await fetchApiArticlesSafely();
+  const normalizedApiArticles = normalizeArticles(apiArticles);
+  const validApiArticles = normalizedApiArticles.filter(isArticlePubliclyDisplayable);
 
   if (validApiArticles.length > 0) {
     return validApiArticles;
   }
 
-  const validMockArticles = mockArticles.filter(isArticlePublishable);
+  const validMockArticles = articlesMock
+    .map(normalizeArticle)
+    .filter(isArticlePubliclyDisplayable);
 
   return validMockArticles;
 }
 ```
 
-ou équivalent.
-
----
-
-# 3. Ne pas utiliser les articles courts API
-
-Ne pas faire :
-
-```ts id="5xiwle"
-if (apiArticles.length > 0) return apiArticles;
-```
-
-Parce que ça casse tout si l’API renvoie uniquement des articles courts.
-
-Il faut faire :
-
-```ts id="5z2hyh"
-const validApiArticles = apiArticles.filter(isArticlePublishable);
-
-if (validApiArticles.length > 0) {
-  return validApiArticles;
-}
-
-return mockArticles.filter(isArticlePublishable);
-```
+Important :
+Le fallback mock doit être déclenché APRÈS filtrage des articles API.
+Une API qui répond avec 10 articles courts équivaut à 0 article public exploitable.
 
 ---
 
 # 4. Corriger getArticleBySlug
 
-Cas actuel probable :
-Quand on ouvre un slug API court, la page article devient indisponible.
-C’est normal.
-
-Mais si le même slug existe dans les mocks conformes, il doit pouvoir être récupéré depuis les mocks.
+`getArticleBySlug(slug)` doit utiliser exactement la même logique que les listes publiques.
 
 Logique attendue :
 
-```txt
-1. Chercher article API par slug.
-2. Si article API existe ET isArticlePublishable(article) :
-   retourner article API.
-3. Sinon chercher article mock par slug.
-4. Si article mock existe ET isArticlePublishable(article) :
-   retourner article mock.
-5. Sinon retourner null / notFound().
+```ts
+async function getArticleBySlug(slug: string) {
+  const publicArticles = await getPublicArticles();
+  return publicArticles.find((article) => article.slug === slug) ?? null;
+}
 ```
 
-Important :
-Ne pas afficher l’article API court.
-Mais ne pas bloquer le fallback mock conforme.
+ou équivalent.
+
+Règle :
+Si un article est affiché dans une card, `getArticleBySlug(article.slug)` doit forcément le retrouver.
+
+Ne pas faire deux logiques différentes entre les listes et le détail.
 
 ---
 
-# 5. Corriger homepage
+# 5. Corriger les catégories
+
+`getArticlesByCategory(category)` doit utiliser :
+
+```ts
+const publicArticles = await getPublicArticles();
+return publicArticles.filter(article => article.category === category);
+```
+
+Ne pas appeler directement l’API brute.
+Ne pas utiliser des articles non filtrés.
+Ne pas retourner des articles courts.
+Ne pas retourner des articles dont le slug n’est pas disponible.
+
+---
+
+# 6. Corriger homepage
+
+La homepage doit utiliser uniquement :
+
+```ts
+getPublicArticles()
+```
+
+ou des helpers basés dessus :
+
+```ts
+getHomeHeroArticle()
+getFeaturedArticles()
+getLatestArticles()
+getTrendingArticles()
+```
+
+Ces helpers doivent tous partir de la même liste d’articles publics conformes.
+
+Interdit :
+
+```ts
+fetchApiArticles()
+```
+
+directement dans une section homepage.
+
+Interdit :
+
+```ts
+articlesMock
+```
+
+directement dans un composant sans passer par la normalisation/filtrage.
+
+---
+
+# 7. Corriger related articles
+
+`getRelatedArticles(article)` doit utiliser uniquement la liste publique conforme.
+
+Logique :
+
+```ts
+const publicArticles = await getPublicArticles();
+
+return publicArticles
+  .filter(a => a.slug !== article.slug)
+  .filter(a => a.category === article.category || sharedTags)
+  .slice(0, n);
+```
+
+Aucun related article ne doit pointer vers un slug 404.
+
+Si aucun article lié conforme :
+
+* masquer la section “À lire aussi”.
+
+---
+
+# 8. Corriger recherche
+
+La recherche doit utiliser uniquement `getPublicArticles()`.
+
+Aucun résultat de recherche ne doit pointer vers un article indisponible.
+
+---
+
+# 9. Corriger generateStaticParams
 
 Dans :
 
 ```txt
-apps/web/src/app/(public)/page.tsx
+apps/web/src/app/(public)/articles/[slug]/page.tsx
 ```
 
-La homepage doit utiliser `getPublishedArticles()` ou une fonction déjà filtrée/fallbackée.
+Vérifier `generateStaticParams`.
 
-Si les mocks conformes existent, elle ne doit pas afficher :
+Il doit utiliser les articles publics conformes :
+
+```ts
+const articles = await getPublicArticles();
+return articles.map(article => ({ slug: article.slug }));
+```
+
+ou équivalent.
+
+Ne pas générer des slugs d’articles courts API.
+
+---
+
+# 10. Corriger notFound
+
+Dans la page article :
+
+```ts
+const article = await getArticleBySlug(params.slug);
+
+if (!article) {
+  notFound();
+}
+```
+
+C’est bon.
+
+Mais le problème est que `getArticleBySlug()` doit retrouver les mêmes articles que ceux affichés en liste.
+
+---
+
+# 11. Vérifier les slugs
+
+Auditer les slugs affichés dans les cards :
+
+Pour chaque article affiché sur :
+
+* homepage ;
+* catégorie ;
+* recherche ;
+* related ;
+
+vérifier :
+
+```ts
+await getArticleBySlug(article.slug)
+```
+
+doit retourner l’article.
+
+Créer si utile une fonction de diagnostic dev :
+
+```ts
+debugPublicArticleRouting()
+```
+
+Rapport attendu :
+
+```txt
+Articles visibles en liste :
+- slug
+- source API ou mock
+- category
+- isPubliclyDisplayable
+- detailResolvable: true/false
+```
+
+Tout `detailResolvable: false` doit être corrigé.
+
+---
+
+# 12. Attention aux slugs API vs mocks
+
+Si l’API renvoie un article court avec un slug qui existe aussi dans les mocks conformes :
+
+Règle :
+
+* si l’article API est non conforme, il ne doit pas bloquer le mock conforme ;
+* le mock conforme doit pouvoir être utilisé.
+
+Donc :
+
+```txt
+API article court = rejeté
+Mock article conforme même slug = accepté
+```
+
+---
+
+# 13. Ne pas réintroduire les articles incomplets
+
+Interdit :
+
+* remettre les articles courts API ;
+* remettre les previews “en cours d’enrichissement” ;
+* afficher un article de 1 min ;
+* afficher une card qui mène vers 404 ;
+* afficher un slug non résolvable.
+
+---
+
+# 14. État vide
+
+Si après tout ça il n’y a vraiment aucun article conforme :
+
+Homepage :
 
 ```txt
 Aucun article complet disponible pour le moment.
 ```
 
-Elle doit afficher les articles mock conformes.
+Catégorie :
 
-L’état vide ne doit apparaître que si :
+```txt
+Aucun article complet disponible pour le moment dans cette rubrique.
+```
 
-* aucun article API conforme ;
-* aucun article mock conforme.
+Mais si les mocks conformes existent, cet état vide ne doit pas apparaître.
 
 ---
 
-# 6. Vérifier les mocks
+# 15. Fichiers à inspecter
 
-Vérifier dans :
+Inspecter au minimum :
 
 ```txt
+apps/web/src/services/articles.service.ts
+apps/web/src/app/(public)/page.tsx
+apps/web/src/app/(public)/articles/[slug]/page.tsx
+apps/web/src/app/(public)/categories/[slug]/page.tsx
+apps/web/src/app/(public)/search/page.tsx
+apps/web/src/components/article/article-card.tsx
+apps/web/src/components/article/related-articles.tsx
+apps/web/src/components/home/latest-news.tsx
 apps/web/src/data/articles.mock.ts
+apps/web/src/lib/editorial-rules.ts
+apps/web/src/lib/article-utils.ts
 ```
 
-Pour chaque mock :
-
-* status = published ;
-* content >= 10 000 caractères ;
-* title présent ;
-* excerpt/chapo présent ;
-* category valide ;
-* image affichable ou fallback fiable ;
-* readingTime cohérent.
-
-Si `isArticlePublishable` rejette les mocks, identifier pourquoi.
-
-Causes possibles :
-
-* status absent ou mal nommé ;
-* category en label “France” au lieu de slug “france” ;
-* contentLength non calculé ;
-* image considérée non affichable ;
-* excerpt absent ;
-* chapo/excerpt mismatch ;
-* sections non comptées ;
-* content trop court malgré l’annonce ;
-* imageKind invalide.
-
-Corriger les mocks ou la normalisation, mais ne pas assouplir la règle 10 000 caractères.
-
 ---
 
-# 7. Ajouter logs de diagnostic temporaires ou rapport
-
-Avant de coder ou pendant debug, produire un diagnostic :
-
-```txt
-API articles reçus :
-API articles conformes :
-Mock articles disponibles :
-Mock articles conformes :
-Raison de rejet des mocks :
-```
-
-Créer si utile une fonction de diagnostic dev-only :
-
-```ts id="j2et3y"
-getArticlePublishabilityDiagnostics(article)
-```
-
-Elle doit dire pourquoi un article est rejeté :
-
-* TOO_SHORT ;
-* NOT_PUBLISHED ;
-* MISSING_TITLE ;
-* MISSING_EXCERPT ;
-* INVALID_CATEGORY ;
-* NO_DISPLAYABLE_IMAGE.
-
----
-
-# 8. Ne pas réintroduire les previews
-
-Interdit :
-
-* réafficher “En cours d’enrichissement” ;
-* afficher les articles courts API ;
-* afficher les articles de 1 min ;
-* afficher les articles courts comme cards ;
-* contourner la règle 10 000 caractères.
-
-Le fallback autorisé est uniquement :
-
-* API conforme ;
-* sinon mocks conformes.
-
----
-
-# 9. Résultat attendu
-
-Après correction :
-
-* la homepage affiche des articles si les mocks conformes existent ;
-* les articles API courts restent exclus ;
-* les mocks conformes servent de fallback ;
-* page article fonctionne pour les slugs mock conformes ;
-* catégories affichent les mocks conformes ;
-* recherche affiche les mocks conformes ;
-* aucun article court public ;
-* aucun message “en cours d’enrichissement”.
-
----
-
-# 10. Tests obligatoires
+# 16. Tests obligatoires
 
 Tester ces scénarios :
 
-## Scénario 1 — API renvoie articles courts
+## Scénario A — API renvoie uniquement des articles courts
 
 Résultat attendu :
 
 * API articles courts rejetés ;
 * mocks conformes utilisés ;
-* homepage non vide.
+* homepage affiche les mocks ;
+* catégories affichent les mocks ;
+* page article mock fonctionne ;
+* aucune card ne mène vers 404.
 
-## Scénario 2 — API renvoie articles conformes
+## Scénario B — API inaccessible
+
+Résultat attendu :
+
+* mocks conformes utilisés ;
+* homepage non vide ;
+* articles accessibles.
+
+## Scénario C — API renvoie articles conformes
 
 Résultat attendu :
 
 * API conformes utilisés ;
-* mocks utilisés seulement si besoin selon logique existante.
+* pages détails accessibles ;
+* catégories OK.
 
-## Scénario 3 — API inaccessible
+## Scénario D — slug visible dans une card
 
-Résultat attendu :
+Pour chaque slug visible :
 
-* mocks conformes utilisés.
+* `/articles/[slug]` doit répondre avec article complet ;
+* jamais 404.
 
-## Scénario 4 — mocks non conformes
+## Scénario E — article court API seulement
 
-Résultat attendu :
+Si un slug existe uniquement en API courte :
 
-* état vide propre ;
-* rapport indiquant pourquoi les mocks sont rejetés.
+* il ne doit pas apparaître dans les listes ;
+* s’il est ouvert manuellement, 404.
 
-## Scénario 5 — page article slug mock
-
-Résultat attendu :
-
-* article mock conforme affiché.
-
-## Scénario 6 — page article slug API court uniquement
-
-Résultat attendu :
-
-* notFound().
-
-Tester routes :
+Routes à tester :
 
 ```txt
 /
@@ -337,13 +444,13 @@ Tester routes :
  /politique
  /science
  /culture
- /articles/[slug]
  /search
+ /articles/[slug_mock_conforme]
 ```
 
 ---
 
-# 11. Commandes
+# 17. Commandes
 
 Lancer :
 
@@ -361,39 +468,41 @@ npm --prefix apps/web run build
 
 ---
 
-# 12. Critères d’acceptation
+# 18. Critères d’acceptation
 
 La correction est validée si :
 
-* la homepage n’est plus vide quand les mocks conformes existent ;
-* les articles API courts ne sont pas affichés ;
-* les mocks conformes servent bien de fallback ;
-* aucun article public ne fait moins de 10 000 caractères ;
-* aucun mode “en cours d’enrichissement” ne revient ;
-* les catégories ne sont pas vides si les mocks conformes couvrent ces catégories ;
+* la homepage affiche les articles conformes mock si l’API ne fournit rien de conforme ;
+* les catégories affichent des articles conformes ;
+* les slugs affichés dans les cards sont tous accessibles ;
+* aucune card ne mène vers 404 ;
+* les articles API courts sont exclus ;
 * les pages articles mock conformes fonctionnent ;
+* `getArticleBySlug()` utilise la même source publique que les listes ;
+* `generateStaticParams()` n’inclut que les articles conformes ;
+* aucune preview publique n’est réintroduite ;
 * lint OK ;
 * build OK.
 
 ---
 
-# 13. Rapport attendu
+# 19. Rapport attendu
 
 Après correction, donne-moi :
 
-1. Pourquoi la homepage était vide.
-2. Combien d’articles API étaient reçus.
-3. Combien d’articles API étaient conformes.
-4. Combien de mocks étaient disponibles.
-5. Combien de mocks étaient conformes.
-6. La logique fallback finale.
-7. Les fichiers modifiés.
+1. Pourquoi les articles affichés menaient à 404.
+2. Quelle fonction centrale fournit désormais les articles publics.
+3. Comment le fallback mock est déclenché après filtrage API.
+4. Combien d’articles API conformes.
+5. Combien d’articles mock conformes.
+6. Comment `getArticleBySlug()` retrouve les mocks.
+7. Comment les catégories utilisent la même source.
 8. Résultat lint.
 9. Résultat build.
 10. Limites restantes côté Worker/API.
 
 ```
 
-Le point le plus important : **le fallback mock doit se déclencher après filtrage de conformité, pas avant**.  
-Une API qui répond avec des articles courts doit être traitée comme “aucun article public exploitable”.
+Le point clé : **il faut une seule source de vérité côté site pour les articles publics**.  
+Aujourd’hui, les listes et la page détail ne semblent pas utiliser la même source, donc tu obtiens des cards ou slugs qui finissent en 404.
 ```
