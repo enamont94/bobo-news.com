@@ -233,8 +233,17 @@ const routes: Route[] = [
   route("POST", "/analytics/event", analyticsEvent),
   route("GET", "/analytics/summary", analyticsSummary),
   route("POST", "/ads/click", adClick),
-  route("GET", "/articles", listPublishedArticles),
-  route("GET", "/articles/:slug", getPublishedArticleBySlug),
+  route("GET", "/articles", articlesList),
+  route("POST", "/articles", createArticleHandler),
+  route("POST", "/articles/import", importArticlesHandler),
+  route("GET", "/articles/published", articlesList),
+  route("GET", "/articles/category/:category", articlesByCategory),
+  route("GET", "/articles/id/:id", articlesById),
+  route("PATCH", "/articles/:id", updateArticleHandler),
+  route("POST", "/articles/:id/publish", publishArticleHandler),
+  route("POST", "/articles/:id/unpublish", unpublishArticleHandler),
+  route("POST", "/articles/:id/archive", archiveArticleHandler),
+  route("GET", "/articles/:slug", articlesBySlug),
   route("GET", "/publish/status", publishStatus),
 ];
 
@@ -2396,4 +2405,456 @@ function withCors(response: Response) {
   headers.set("access-control-allow-methods", "GET, POST, PATCH, DELETE, OPTIONS");
   headers.set("access-control-allow-headers", "content-type, authorization");
   return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
+}
+
+// ---------------------------------------------------------------------------
+// Table `articles` : source canonique des articles éditoriaux réels
+// (CRUD depuis /admin + lecture publique). Distincte de `article_drafts`,
+// qui reste réservée au pipeline RSS/IA. Publier un draft doit créer/mettre
+// à jour une ligne dans `articles`. Les lectures publiques basculent sur les
+// drafts publiés tant que `articles` est vide (fallback de migration).
+// ---------------------------------------------------------------------------
+
+const allowedCategorySlugs = ["france", "international", "tech", "sport", "politique", "science", "culture"] as const;
+const allowedArticleStatuses = ["draft", "published", "scheduled", "archived"] as const;
+const allowedArticleBadges = ["Nouveau", "Mis à jour", "En direct", "Analyse", "Flash", "Vidéo"] as const;
+
+type ArticleRow = {
+  id: string;
+  title: string;
+  slug: string;
+  excerpt: string;
+  chapo?: string | null;
+  content: string;
+  sections_json?: string | null;
+  category: string;
+  image_url?: string | null;
+  image_alt?: string | null;
+  image_credit?: string | null;
+  image_source?: string | null;
+  image_kind?: string | null;
+  source_name?: string | null;
+  source_url?: string | null;
+  source_display?: string | null;
+  sources_json?: string | null;
+  published_at?: string | null;
+  updated_at?: string | null;
+  created_at: string;
+  reading_time?: number | null;
+  score?: number | null;
+  status: string;
+  badge?: string | null;
+  tags_json?: string | null;
+  seo_title?: string | null;
+  seo_description?: string | null;
+  related_articles_json?: string | null;
+  is_video?: number | null;
+};
+
+type ArticleWriteBody = Record<string, unknown>;
+
+let articlesSchemaPromise: Promise<void> | null = null;
+
+async function ensureArticlesSchema(env: Env) {
+  if (!articlesSchemaPromise) {
+    articlesSchemaPromise = (async () => {
+      await env.DB.prepare(`
+        CREATE TABLE IF NOT EXISTS articles (
+          id TEXT PRIMARY KEY,
+          title TEXT NOT NULL,
+          slug TEXT NOT NULL UNIQUE,
+          excerpt TEXT NOT NULL,
+          chapo TEXT,
+          content TEXT NOT NULL,
+          sections_json TEXT,
+          category TEXT NOT NULL,
+          image_url TEXT,
+          image_alt TEXT,
+          image_credit TEXT,
+          image_source TEXT,
+          image_kind TEXT,
+          source_name TEXT,
+          source_url TEXT,
+          source_display TEXT,
+          sources_json TEXT,
+          published_at TEXT,
+          updated_at TEXT,
+          created_at TEXT NOT NULL,
+          reading_time INTEGER NOT NULL DEFAULT 1,
+          score INTEGER,
+          status TEXT NOT NULL DEFAULT 'draft',
+          badge TEXT,
+          tags_json TEXT,
+          seo_title TEXT,
+          seo_description TEXT,
+          related_articles_json TEXT,
+          is_video INTEGER DEFAULT 0
+        )
+      `).run();
+      await env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_articles_slug ON articles(slug)").run();
+      await env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_articles_status ON articles(status)").run();
+      await env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_articles_category ON articles(category)").run();
+      await env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_articles_published_at ON articles(published_at)").run();
+      await env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_articles_score ON articles(score)").run();
+    })().catch((error) => {
+      articlesSchemaPromise = null;
+      throw error;
+    });
+  }
+
+  await articlesSchemaPromise;
+}
+
+function serializeJsonField(value: unknown): string | null {
+  if (value === undefined || value === null) {
+    return null;
+  }
+  try {
+    return JSON.stringify(value);
+  } catch {
+    return null;
+  }
+}
+
+function parseJsonField<T>(value: string | null | undefined, fallback: T): T {
+  if (!value) {
+    return fallback;
+  }
+  try {
+    return JSON.parse(value) as T;
+  } catch {
+    return fallback;
+  }
+}
+
+function strValue(value: unknown): string | undefined {
+  return typeof value === "string" && value.trim() ? value.trim() : undefined;
+}
+
+function articleSlugify(title: string) {
+  const base = decodeHtmlEntities(title)
+    .normalize("NFD")
+    .replace(/[̀-ͯ]/g, "")
+    .replace(/&[^;\s]+;/g, " ")
+    .replace(/[^a-zA-Z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .replace(/-{2,}/g, "-")
+    .toLowerCase();
+  return base || "article";
+}
+
+function estimateReadingTime(content: string) {
+  const words = content.trim().split(/\s+/).filter(Boolean).length;
+  return Math.max(1, Math.round(words / 200));
+}
+
+function normalizeCategorySlug(value?: string): string {
+  const v = (value ?? "")
+    .normalize("NFD")
+    .replace(/[̀-ͯ]/g, "")
+    .trim()
+    .toLowerCase();
+  return (allowedCategorySlugs as readonly string[]).includes(v) ? v : "international";
+}
+
+function normalizeArticleStatusValue(value?: string) {
+  const v = (value ?? "").trim().toLowerCase();
+  return (allowedArticleStatuses as readonly string[]).includes(v) ? v : "draft";
+}
+
+function normalizeArticleBadgeValue(value?: string): string | null {
+  if (!value) {
+    return null;
+  }
+  const match = allowedArticleBadges.find((badge) => badge.toLowerCase() === value.trim().toLowerCase());
+  return match ?? null;
+}
+
+function mapArticleRowToPublicArticle(row: ArticleRow) {
+  return {
+    id: row.id,
+    title: row.title,
+    slug: row.slug,
+    excerpt: row.excerpt,
+    chapo: row.chapo ?? undefined,
+    content: row.content,
+    sections: parseJsonField<unknown>(row.sections_json, undefined),
+    category: row.category,
+    image_url: row.image_url ?? undefined,
+    image_alt: row.image_alt ?? undefined,
+    image_credit: row.image_credit ?? undefined,
+    image_source: row.image_source ?? undefined,
+    image_kind: row.image_kind ?? undefined,
+    source_name: row.source_name ?? undefined,
+    source_url: row.source_url ?? undefined,
+    source_display: row.source_display ?? undefined,
+    sources: parseJsonField<unknown[]>(row.sources_json, []),
+    published_at: row.published_at ?? undefined,
+    updated_at: row.updated_at ?? undefined,
+    created_at: row.created_at,
+    reading_time: row.reading_time ?? 1,
+    score: row.score ?? undefined,
+    status: row.status,
+    badge: row.badge ?? undefined,
+    tags: parseJsonField<string[]>(row.tags_json, []),
+    seo_title: row.seo_title ?? undefined,
+    seo_description: row.seo_description ?? undefined,
+    related_articles: parseJsonField<string[]>(row.related_articles_json, []),
+    is_video: Boolean(row.is_video),
+  };
+}
+
+function mapArticleInputToRow(body: ArticleWriteBody, existing?: ArticleRow): ArticleRow {
+  const now = new Date().toISOString();
+  const pick = (key: string, fallback?: string | null) => strValue(body[key]) ?? fallback ?? null;
+
+  const title = strValue(body.title) ?? existing?.title ?? "";
+  const content = strValue(body.content) ?? existing?.content ?? "";
+  const excerpt = strValue(body.excerpt) ?? existing?.excerpt ?? "";
+  const status = normalizeArticleStatusValue(strValue(body.status) ?? existing?.status);
+  const slug = strValue(body.slug) ?? existing?.slug ?? articleSlugify(title);
+  const category = normalizeCategorySlug(strValue(body.category) ?? existing?.category);
+
+  const tags = Array.isArray(body.tags)
+    ? (body.tags as unknown[]).map(String)
+    : parseJsonField<string[]>(existing?.tags_json, []);
+  const sections = body.sections !== undefined ? body.sections : parseJsonField<unknown>(existing?.sections_json, undefined);
+  const sources = Array.isArray(body.sources) ? (body.sources as unknown[]) : parseJsonField<unknown[]>(existing?.sources_json, []);
+  const related = Array.isArray(body.relatedArticles)
+    ? (body.relatedArticles as unknown[]).map(String)
+    : parseJsonField<string[]>(existing?.related_articles_json, []);
+
+  const readingTime = numberFromUnknown(body.readingTime) ?? existing?.reading_time ?? estimateReadingTime(content);
+  const score = numberFromUnknown(body.score) ?? existing?.score ?? null;
+
+  const publishedAtInput = strValue(body.publishedAt) ?? existing?.published_at ?? undefined;
+  const publishedAt = status === "published" ? publishedAtInput ?? now : publishedAtInput ?? null;
+
+  const isVideo = body.isVideo !== undefined ? (booleanFromUnknown(body.isVideo) ? 1 : 0) : existing?.is_video ?? 0;
+
+  return {
+    id: existing?.id ?? strValue(body.id) ?? crypto.randomUUID(),
+    title,
+    slug,
+    excerpt,
+    chapo: pick("chapo", existing?.chapo),
+    content,
+    sections_json: serializeJsonField(sections),
+    category,
+    image_url: pick("imageUrl", existing?.image_url),
+    image_alt: pick("imageAlt", existing?.image_alt),
+    image_credit: pick("imageCredit", existing?.image_credit),
+    image_source: pick("imageSource", existing?.image_source),
+    image_kind: pick("imageKind", existing?.image_kind),
+    source_name: pick("sourceName", existing?.source_name),
+    source_url: pick("sourceUrl", existing?.source_url),
+    source_display: pick("sourceDisplay", existing?.source_display),
+    sources_json: serializeJsonField(sources),
+    published_at: publishedAt,
+    updated_at: now,
+    created_at: existing?.created_at ?? strValue(body.createdAt) ?? now,
+    reading_time: readingTime,
+    score,
+    status,
+    badge: normalizeArticleBadgeValue(strValue(body.badge) ?? existing?.badge ?? undefined),
+    tags_json: serializeJsonField(tags),
+    seo_title: pick("seoTitle", existing?.seo_title),
+    seo_description: pick("seoDescription", existing?.seo_description),
+    related_articles_json: serializeJsonField(related),
+    is_video: isVideo,
+  };
+}
+
+async function upsertArticleRow(env: Env, row: ArticleRow) {
+  await env.DB.prepare(`
+    INSERT INTO articles (
+      id, title, slug, excerpt, chapo, content, sections_json, category,
+      image_url, image_alt, image_credit, image_source, image_kind,
+      source_name, source_url, source_display, sources_json,
+      published_at, updated_at, created_at, reading_time, score, status, badge,
+      tags_json, seo_title, seo_description, related_articles_json, is_video
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    ON CONFLICT(id) DO UPDATE SET
+      title = excluded.title, slug = excluded.slug, excerpt = excluded.excerpt, chapo = excluded.chapo,
+      content = excluded.content, sections_json = excluded.sections_json, category = excluded.category,
+      image_url = excluded.image_url, image_alt = excluded.image_alt, image_credit = excluded.image_credit,
+      image_source = excluded.image_source, image_kind = excluded.image_kind, source_name = excluded.source_name,
+      source_url = excluded.source_url, source_display = excluded.source_display, sources_json = excluded.sources_json,
+      published_at = excluded.published_at, updated_at = excluded.updated_at, reading_time = excluded.reading_time,
+      score = excluded.score, status = excluded.status, badge = excluded.badge, tags_json = excluded.tags_json,
+      seo_title = excluded.seo_title, seo_description = excluded.seo_description,
+      related_articles_json = excluded.related_articles_json, is_video = excluded.is_video
+  `).bind(
+    row.id, row.title, row.slug, row.excerpt, row.chapo ?? null, row.content, row.sections_json ?? null, row.category,
+    row.image_url ?? null, row.image_alt ?? null, row.image_credit ?? null, row.image_source ?? null, row.image_kind ?? null,
+    row.source_name ?? null, row.source_url ?? null, row.source_display ?? null, row.sources_json ?? null,
+    row.published_at ?? null, row.updated_at ?? null, row.created_at, row.reading_time ?? 1, row.score ?? null,
+    row.status, row.badge ?? null, row.tags_json ?? null, row.seo_title ?? null, row.seo_description ?? null,
+    row.related_articles_json ?? null, row.is_video ?? 0,
+  ).run();
+}
+
+async function getArticleRowById(env: Env, id: string) {
+  return env.DB.prepare("SELECT * FROM articles WHERE id = ?").bind(id).first<ArticleRow>();
+}
+
+async function articlesList(context: RouteContext): Promise<Response> {
+  const { env, url } = context;
+  await ensureArticlesSchema(env);
+
+  const category = url.searchParams.get("category");
+  const limit = limitFromUrl(url, 50);
+  const params: Array<string | number> = [];
+  let query = "SELECT * FROM articles WHERE status = 'published'";
+
+  if (category) {
+    query += " AND category = ?";
+    params.push(normalizeCategorySlug(category));
+  }
+
+  query += " ORDER BY COALESCE(published_at, created_at) DESC LIMIT ?";
+  params.push(limit);
+
+  const result = await env.DB.prepare(query).bind(...params).all<ArticleRow>();
+  const rows = result.results ?? [];
+
+  if (rows.length > 0) {
+    return json(rows.map(mapArticleRowToPublicArticle));
+  }
+
+  // Fallback : table `articles` vide -> on sert les drafts publiés existants.
+  return listPublishedArticles(context);
+}
+
+async function articlesBySlug(context: RouteContext): Promise<Response> {
+  const { env, params } = context;
+  await ensureArticlesSchema(env);
+
+  const row = await env.DB.prepare("SELECT * FROM articles WHERE status = 'published' AND slug = ?").bind(params.slug).first<ArticleRow>();
+
+  if (row) {
+    return json(mapArticleRowToPublicArticle(row));
+  }
+
+  return getPublishedArticleBySlug(context);
+}
+
+async function articlesByCategory(context: RouteContext): Promise<Response> {
+  const nextUrl = new URL(context.url.toString());
+  nextUrl.searchParams.set("category", normalizeCategorySlug(context.params.category));
+  return articlesList({ ...context, url: nextUrl });
+}
+
+async function articlesById(context: RouteContext): Promise<Response> {
+  const { env, params } = context;
+  await ensureArticlesSchema(env);
+  const row = await getArticleRowById(env, params.id);
+
+  if (!row) {
+    return json({ error: "Article not found" }, 404);
+  }
+
+  return json(mapArticleRowToPublicArticle(row));
+}
+
+async function createArticleHandler(context: RouteContext): Promise<Response> {
+  if (!requireAdmin(context.request, context.env)) {
+    return json({ ok: false, error: "Unauthorized" }, 401);
+  }
+
+  await ensureArticlesSchema(context.env);
+  const body = await readJson<ArticleWriteBody>(context.request);
+
+  if (!strValue(body.title) || !strValue(body.excerpt) || !strValue(body.content) || !strValue(body.category)) {
+    return json({ ok: false, error: "Champs requis manquants : title, excerpt, content, category." }, 400);
+  }
+
+  const row = mapArticleInputToRow(body);
+  await upsertArticleRow(context.env, row);
+  return json({ ok: true, article: mapArticleRowToPublicArticle(row) }, 201);
+}
+
+async function updateArticleHandler(context: RouteContext): Promise<Response> {
+  if (!requireAdmin(context.request, context.env)) {
+    return json({ ok: false, error: "Unauthorized" }, 401);
+  }
+
+  await ensureArticlesSchema(context.env);
+  const existing = await getArticleRowById(context.env, context.params.id);
+
+  if (!existing) {
+    return json({ ok: false, error: "Article introuvable" }, 404);
+  }
+
+  const body = await readJson<ArticleWriteBody>(context.request);
+  const row = mapArticleInputToRow({ ...body, id: existing.id }, existing);
+  await upsertArticleRow(context.env, row);
+  return json({ ok: true, article: mapArticleRowToPublicArticle(row) });
+}
+
+async function setArticleStatusHandler(context: RouteContext, status: (typeof allowedArticleStatuses)[number]): Promise<Response> {
+  if (!requireAdmin(context.request, context.env)) {
+    return json({ ok: false, error: "Unauthorized" }, 401);
+  }
+
+  await ensureArticlesSchema(context.env);
+  const existing = await getArticleRowById(context.env, context.params.id);
+
+  if (!existing) {
+    return json({ ok: false, error: "Article introuvable" }, 404);
+  }
+
+  const now = new Date().toISOString();
+  const publishedAt = status === "published" ? existing.published_at ?? now : existing.published_at ?? null;
+
+  await context.env.DB
+    .prepare("UPDATE articles SET status = ?, published_at = ?, updated_at = ? WHERE id = ?")
+    .bind(status, publishedAt, now, existing.id)
+    .run();
+
+  return json({ ok: true, id: existing.id, status });
+}
+
+async function importArticlesHandler(context: RouteContext): Promise<Response> {
+  if (!requireAdmin(context.request, context.env)) {
+    return json({ ok: false, error: "Unauthorized" }, 401);
+  }
+
+  await ensureArticlesSchema(context.env);
+  const body = await readJson<{ articles?: ArticleWriteBody[] } | ArticleWriteBody[]>(context.request);
+  const list = Array.isArray(body) ? body : Array.isArray(body?.articles) ? body.articles : [];
+
+  if (!list.length) {
+    return json({ ok: false, error: "Aucun article fourni." }, 400);
+  }
+
+  let imported = 0;
+  let skipped = 0;
+
+  for (const item of list) {
+    if (!strValue(item.title) || !strValue(item.content) || !strValue(item.category)) {
+      skipped += 1;
+      continue;
+    }
+
+    const slug = strValue(item.slug) ?? articleSlugify(strValue(item.title) ?? "");
+    const existing = await context.env.DB.prepare("SELECT * FROM articles WHERE slug = ?").bind(slug).first<ArticleRow>();
+    const row = mapArticleInputToRow({ ...item, slug }, existing ?? undefined);
+    await upsertArticleRow(context.env, row);
+    imported += 1;
+  }
+
+  return json({ ok: true, imported, skipped });
+}
+
+function publishArticleHandler(context: RouteContext) {
+  return setArticleStatusHandler(context, "published");
+}
+
+function unpublishArticleHandler(context: RouteContext) {
+  return setArticleStatusHandler(context, "draft");
+}
+
+function archiveArticleHandler(context: RouteContext) {
+  return setArticleStatusHandler(context, "archived");
 }
