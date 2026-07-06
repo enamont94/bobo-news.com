@@ -1,12 +1,11 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo, useState, useCallback } from "react";
 import {
-  getArticleImage,
-  getFallbackImageForArticle,
   normalizeArticleImageKind,
   type ArticleImageRatio,
 } from "@/lib/article-image";
+import { getLocalEditorialImage } from "@/lib/article-image-resolver";
 import type { ArticleImageKind, CategorySlug } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
@@ -28,6 +27,8 @@ type ArticleImageProps = {
   showCredit?: boolean;
 };
 
+const GLOBAL_FALLBACK = "/media/photos/generic/newsroom.webp";
+
 export function ArticleImage({
   src,
   alt,
@@ -45,6 +46,7 @@ export function ArticleImage({
   sourceName,
   showCredit = false,
 }: ArticleImageProps) {
+  // Construct a normalized article-like object for the resolvers
   const articleLike = useMemo(
     () => ({
       id: id ?? slug ?? title ?? alt,
@@ -61,53 +63,120 @@ export function ArticleImage({
     }),
     [alt, category, id, imageCredit, imageKind, imageSource, slug, src, sourceName, tags, title],
   );
-  const resolved = useMemo(() => getArticleImage(articleLike), [articleLike]);
-  const [erroredSrc, setErroredSrc] = useState<string | undefined>(undefined);
-  const hasErrored = Boolean(resolved.src && erroredSrc === resolved.src);
-  const fallback = resolved.fallback ?? getFallbackImageForArticle(articleLike);
-  const finalSrc = hasErrored ? fallback.imageUrl : resolved.src;
-  const finalAlt = hasErrored ? fallback.alt : resolved.alt;
-  const isFallback = resolved.isFallback || hasErrored;
-  const credit = !isFallback ? resolved.imageCredit : undefined;
+
+  // Set to track errored image URLs to prevent infinite error loops
+  const [erroredUrls, setErroredUrls] = useState<Set<string>>(() => new Set());
+
+  // Determine local stock options for theme/category fallback
+  const localFallback = useMemo(() => {
+    try {
+      return getLocalEditorialImage(articleLike);
+    } catch {
+      return undefined;
+    }
+  }, [articleLike]);
+
+  // Priority Chain logic:
+  // 1. Target URL (src) if valid and not errored
+  // 2. Local stock (theme/category) if not errored
+  // 3. Global final fallback newsroom.webp
+  const { finalSrc, finalAlt, isFallback, resolvedKind } = useMemo(() => {
+    // 1. Try original src
+    if (src && src.trim().length > 0 && !erroredUrls.has(src)) {
+      return {
+        finalSrc: src,
+        finalAlt: alt,
+        isFallback: false,
+        resolvedKind: normalizeArticleImageKind(imageKind, true),
+      };
+    }
+
+    // 2. Try local theme/category stock image
+    if (localFallback?.imageUrl && !erroredUrls.has(localFallback.imageUrl)) {
+      return {
+        finalSrc: localFallback.imageUrl,
+        finalAlt: localFallback.alt || alt,
+        isFallback: true,
+        resolvedKind: "stock" as ArticleImageKind,
+      };
+    }
+
+    // 3. Fallback to global final fallback newsroom.webp
+    return {
+      finalSrc: GLOBAL_FALLBACK,
+      finalAlt: "Illustration éditoriale Bobo News",
+      isFallback: true,
+      resolvedKind: "fallback" as ArticleImageKind,
+    };
+  }, [src, alt, imageKind, localFallback, erroredUrls]);
+
+  const handleImageError = useCallback(() => {
+    setErroredUrls((prev) => {
+      const next = new Set(prev);
+      next.add(finalSrc);
+      return next;
+    });
+  }, [finalSrc]);
+
+  // Credit extraction
+  const credit = useMemo(() => {
+    if (resolvedKind === "stock" && localFallback?.credit) {
+      return localFallback.credit;
+    }
+    if (resolvedKind === "specific" || resolvedKind === "source") {
+      return imageCredit;
+    }
+    return undefined;
+  }, [resolvedKind, localFallback, imageCredit]);
 
   return (
-    <figure className="m-0">
+    <figure className="m-0 select-none">
       <div
         className={cn(
-          "relative flex overflow-hidden bg-neutral-100 text-neutral-950",
+          "relative flex overflow-hidden bg-neutral-200 text-neutral-950",
           ratioClasses[ratio],
-          isFallback ? cn(fallback?.className, "items-end bg-cover bg-center") : undefined,
           className,
         )}
-        style={isFallback && fallback ? { backgroundImage: `url("${fallback.imageUrl}")` } : undefined}
-        role={isFallback ? "img" : undefined}
-        aria-label={isFallback ? finalAlt : undefined}
       >
-        {isFallback ? (
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img
+          src={finalSrc}
+          alt={finalAlt}
+          className="absolute inset-0 h-full w-full object-cover"
+          loading={priority ? "eager" : "lazy"}
+          fetchPriority={priority ? "high" : "auto"}
+          onError={handleImageError}
+        />
+
+        {/* Fallback label overlay (only for accessibility / style context if displaying fallback images) */}
+        {isFallback && (
           <>
-            <div className={cn("absolute bottom-0 left-0 h-1 w-full", fallback?.accent)} aria-hidden="true" />
+            <div
+              className={cn(
+                "absolute bottom-0 left-0 h-1 w-full",
+                localFallback?.accent ?? "bg-neutral-500",
+              )}
+              aria-hidden="true"
+            />
+            <div className="absolute inset-0 bg-black/10" aria-hidden="true" />
             <div className="relative z-10 flex h-full w-full items-end p-3 sm:p-4">
-              <span className="text-[var(--text-xs)] font-semibold uppercase tracking-[0.12em] text-white/90 drop-shadow-sm">
-                {fallback?.label ?? category}
+              <span className="text-[10px] font-bold uppercase tracking-[0.15em] text-white drop-shadow-sm sm:text-xs">
+                {localFallback?.label ?? category}
               </span>
             </div>
           </>
-        ) : (
-          <>
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img
-              src={finalSrc}
-              alt={finalAlt}
-              className="absolute inset-0 h-full w-full object-cover"
-              loading={priority ? "eager" : "lazy"}
-              fetchPriority={priority ? "high" : "auto"}
-              onError={() => setErroredSrc(finalSrc)}
-            />
-            <div className="absolute inset-0 bg-gradient-to-t from-black/10 to-transparent" aria-hidden="true" />
-          </>
+        )}
+
+        {!isFallback && (
+          <div className="absolute inset-0 bg-gradient-to-t from-black/10 to-transparent pointer-events-none" aria-hidden="true" />
         )}
       </div>
-      {showCredit && credit ? <figcaption className="mt-2 text-xs leading-5 text-neutral-500">{credit}</figcaption> : null}
+
+      {showCredit && credit && (
+        <figcaption className="mt-2 text-xs leading-5 text-neutral-500">
+          {credit}
+        </figcaption>
+      )}
     </figure>
   );
 }
