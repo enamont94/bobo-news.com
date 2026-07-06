@@ -46,10 +46,10 @@ export default async function HomePage() {
       <FeaturedArticles articles={followArticles} title="À suivre" />
       <FeaturedArticles articles={featured} />
       <AdSlot slot="homepage_middle" pagePath="/" />
-      <div className="grid gap-10 lg:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)_minmax(0,0.9fr)]">
+      <div className="grid gap-8 md:gap-10 lg:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)_minmax(0,0.9fr)]">
         <LatestNews articles={latest.slice(0, 4)} />
         <section>
-          <h2 className="mb-4 text-2xl font-semibold text-neutral-950">Rubriques</h2>
+          <h2 className="mb-4 text-xl font-semibold text-neutral-950 sm:text-2xl">Rubriques</h2>
           <div className="grid gap-4">
             {rubricHighlights
               .slice(0, 3)
@@ -60,7 +60,7 @@ export default async function HomePage() {
         </section>
         <TrendingTopics articles={trending} />
       </div>
-      <div className="grid gap-10 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,0.85fr)]">
+      <div className="grid gap-8 md:gap-10 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,0.85fr)]">
         <FeaturedVideos videos={videos} />
         <LiveFeed articles={live} />
       </div>

@@ -4,7 +4,7 @@ import { EditorialActionButton } from "@/components/admin/editorial-action-butto
 import { StatCard } from "@/components/admin/stat-card";
 import { categories } from "@/data/mock-categories";
 import type { WorkerArticle, WorkerCluster, WorkerDraft, WorkerStatus } from "@/services/editorial-admin.service";
-import { getEditorialPipelineData } from "@/services/editorial-admin.service";
+import { getDraftContentLength, hasUsableDraftImage, MIN_PUBLISHABLE_ARTICLE_CHARACTERS, getEditorialPipelineData } from "@/services/editorial-admin.service";
 
 export const dynamic = "force-dynamic";
 
@@ -29,16 +29,16 @@ export default async function EditorialAdminPage() {
         </section>
       ) : null}
 
-      <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      <section className="grid gap-3 sm:grid-cols-2 sm:gap-4 xl:grid-cols-4">
         <StatCard label="Articles publies" value={data.articles.length} detail="Disponibles sur le site public" />
-        <StatCard label="Drafts LLM publiables" value={data.publishableDrafts.length} detail="Score 70, publication manuelle" />
+        <StatCard label="Drafts LLM publiables" value={data.publishableDrafts.length} detail="Score 70, 10 000 caracteres, image" />
         <StatCard label="Fallbacks a regenerer" value={data.fallbackDrafts.length} detail="Score 45, regeneration unitaire" />
         <StatCard label="Clusters ouverts" value={data.pendingClusters.length} detail="Suivi de pipeline en attente" />
       </section>
 
       <EditorialPanel
-        title="Objectifs du jour"
-        description="Vise 5 articles publiables par catégorie sans publication automatique. Le bouton ci-dessous demande un seul nouveau draft par catégorie."
+        title="Couverture editoriale"
+        description="Objectif : minimum 5 articles publies par categorie existante. Le bouton demande un seul nouveau draft, sans publication automatique."
       >
         <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
           {buildDailyTargets(data).map((entry) => (
@@ -46,7 +46,7 @@ export default async function EditorialAdminPage() {
               <div className="flex items-start justify-between gap-3">
                 <div>
                   <h3 className="text-base font-semibold text-neutral-950">{entry.label}</h3>
-                  <p className="mt-1 text-sm text-neutral-600">Publié aujourd&apos;hui : {entry.publishedToday}/5</p>
+                  <p className="mt-1 text-sm text-neutral-600">Publies : {entry.published}/5</p>
                 </div>
                 <span className="text-xs font-semibold uppercase tracking-[0.08em] text-neutral-500">
                   {entry.missing} à produire
@@ -61,7 +61,7 @@ export default async function EditorialAdminPage() {
               </div>
 
               <div className="mt-4 flex items-center justify-between gap-3">
-                <p className="text-xs leading-5 text-neutral-500">Objectif cible : 5 articles publiables par jour.</p>
+                <p className="text-xs leading-5 text-neutral-500">Objectif cible : 5 articles publies par categorie.</p>
                 <EditorialActionButton
                   endpoint="/api/admin/generate-draft"
                   payload={{ category: entry.label, limit: 1 }}
@@ -127,22 +127,22 @@ export default async function EditorialAdminPage() {
 }
 
 function buildDailyTargets(data: Awaited<ReturnType<typeof getEditorialPipelineData>>) {
-  const publishedTodayByCategory = countPublishedTodayByCategory(data.articles);
+  const publishedByCategory = countPublishedByCategory(data.articles);
   const readyDraftsByCategory = countDraftsByCategory(data.publishableDrafts);
   const fallbackDraftsByCategory = countDraftsByCategory(data.fallbackDrafts);
   const clustersByCategory = countClustersByCategory(data.clusters);
 
   return categories.map((category) => {
-    const publishedToday = publishedTodayByCategory[category.slug] ?? 0;
+    const published = publishedByCategory[category.label] ?? 0;
     const readyDrafts = readyDraftsByCategory[category.label] ?? 0;
     const fallbacks = fallbackDraftsByCategory[category.label] ?? 0;
     const clustersAvailable = clustersByCategory[category.label] ?? 0;
-    const missing = Math.max(0, 5 - publishedToday - readyDrafts);
+    const missing = Math.max(0, 5 - published - readyDrafts);
 
     return {
       slug: category.slug,
       label: category.label,
-      publishedToday,
+      published,
       readyDrafts,
       fallbacks,
       clustersAvailable,
@@ -152,17 +152,10 @@ function buildDailyTargets(data: Awaited<ReturnType<typeof getEditorialPipelineD
   });
 }
 
-function countPublishedTodayByCategory(articles: WorkerArticle[]) {
-  const todayKey = getParisDateKey(new Date());
-
+function countPublishedByCategory(articles: WorkerArticle[]) {
   return articles.reduce<Record<string, number>>((accumulator, article) => {
     const category = normalizeCategoryLabel(article.category);
-    const publishedAt = article.published_at ? getParisDateKey(new Date(article.published_at.includes("T") ? article.published_at : article.published_at.replace(" ", "T"))) : null;
-
-    if (publishedAt === todayKey) {
-      accumulator[category] = (accumulator[category] ?? 0) + 1;
-    }
-
+    accumulator[category] = (accumulator[category] ?? 0) + 1;
     return accumulator;
   }, {});
 }
@@ -187,15 +180,6 @@ function normalizeCategoryLabel(category?: string) {
   return category ? category.charAt(0).toUpperCase() + category.slice(1).toLowerCase() : "Inconnu";
 }
 
-function getParisDateKey(date: Date) {
-  return new Intl.DateTimeFormat("en-CA", {
-    timeZone: "Europe/Paris",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).format(date);
-}
-
 function MiniStat({ label, value }: { label: string; value: string }) {
   return (
     <div className="border border-neutral-200 bg-white p-3">
@@ -215,9 +199,9 @@ function EditorialPanel({
   children: React.ReactNode;
 }) {
   return (
-    <section className="border border-neutral-200 bg-white p-5">
-      <div className="mb-4">
-        <h2 className="text-xl font-semibold text-neutral-950">{title}</h2>
+    <section className="border border-neutral-200 bg-white p-4 sm:p-5">
+      <div className="mb-3 sm:mb-4">
+        <h2 className="text-base font-semibold text-neutral-950 sm:text-xl">{title}</h2>
         <p className="mt-1 text-sm leading-6 text-neutral-600">{description}</p>
       </div>
       {children}
@@ -324,8 +308,8 @@ function PipelinePanel({
 }
 
 function PublishableDraftRow({ draft }: { draft: WorkerDraft }) {
-  const contentLength = (draft.content ?? "").trim().length;
-  const canPublish = Boolean((draft.id || draft.slug) && (draft.quality_score ?? 0) >= 70 && contentLength >= 2000);
+  const contentLength = getDraftContentLength(draft);
+  const canPublish = Boolean((draft.id || draft.slug) && (draft.quality_score ?? 0) >= 70 && contentLength >= MIN_PUBLISHABLE_ARTICLE_CHARACTERS && hasUsableDraftImage(draft));
   const previewHref = draft.id ? `/admin/editorial/drafts/${draft.id}` : undefined;
 
   return (
@@ -374,7 +358,7 @@ function PublishableDraftRow({ draft }: { draft: WorkerDraft }) {
 
 function FallbackDraftRow({ draft }: { draft: WorkerDraft }) {
   const clusterId = draft.cluster_id ? String(draft.cluster_id) : undefined;
-  const contentLength = (draft.content ?? "").trim().length;
+  const contentLength = getDraftContentLength(draft);
 
   return (
     <article className="space-y-4 py-4">

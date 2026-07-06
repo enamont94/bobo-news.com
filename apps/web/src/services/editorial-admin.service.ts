@@ -1,4 +1,7 @@
+import { MIN_PUBLISHED_ARTICLE_CHARACTERS } from "@/lib/editorial-rules";
+
 const DEFAULT_API_URL = "https://bobonews-automation.nessimrami123.workers.dev";
+export const MIN_PUBLISHABLE_ARTICLE_CHARACTERS = MIN_PUBLISHED_ARTICLE_CHARACTERS;
 
 export type WorkerArticle = {
   id?: string | number;
@@ -32,7 +35,11 @@ export type WorkerDraft = {
   image_credit?: string;
   image_source?: string;
   image_query?: string;
+  image_prompt?: string;
   image_kind?: string;
+  content_length?: number;
+  publication_blocked_reason?: string;
+  sources?: Array<{ title?: string; url?: string; source_name?: string }>;
 };
 
 export type WorkerCluster = {
@@ -90,7 +97,7 @@ export async function getEditorialPipelineData(): Promise<EditorialPipelineData>
   return {
     articles: articles ?? [],
     drafts: safeDrafts,
-    publishableDrafts: safeDrafts.filter((draft) => draft.status === "draft" && draft.quality_score === 70),
+    publishableDrafts: safeDrafts.filter((draft) => draft.status === "draft" && (draft.quality_score ?? 0) >= 70 && getDraftContentLength(draft) >= MIN_PUBLISHABLE_ARTICLE_CHARACTERS && hasUsableDraftImage(draft)),
     fallbackDrafts: safeDrafts.filter((draft) => draft.status === "draft" && draft.quality_score === 45),
     clusters: safeClusters,
     pendingClusters: safeClusters.filter((cluster) => ["pending", "open"].includes(String(cluster.status ?? "").toLowerCase())),
@@ -114,6 +121,14 @@ export async function getEditorialDraftById(id: string | number) {
   };
 }
 
+export function getDraftContentLength(draft?: WorkerDraft) {
+  return draft?.content_length ?? draft?.content?.trim().length ?? 0;
+}
+
+export function hasUsableDraftImage(draft?: WorkerDraft) {
+  return Boolean(draft?.image_url?.trim() && draft.image_alt?.trim() && draft.image_kind !== "fallback");
+}
+
 export async function publishEditorialDraft(input: { id?: string | number; slug?: string }) {
   if (!input.id && !input.slug) {
     return {
@@ -124,15 +139,13 @@ export async function publishEditorialDraft(input: { id?: string | number; slug?
 
   const draftLookup = input.id ? await getEditorialDraftById(input.id) : undefined;
   const draft = draftLookup?.draft;
-  const contentLength = draft?.content?.trim().length ?? 0;
+  const contentLength = getDraftContentLength(draft);
+  const sourceCount = draft?.sources?.length ?? 0;
 
-  if (draft && (draft.quality_score === 45 || contentLength < 2000)) {
+  if (draft && ((draft.quality_score ?? 0) < 70 || contentLength < MIN_PUBLISHABLE_ARTICLE_CHARACTERS || sourceCount < 1 || !hasUsableDraftImage(draft))) {
     return {
       ok: false,
-      message:
-        draft.quality_score === 45
-          ? "Ce draft est un fallback extractif. Regénérez-le avec LLM avant publication."
-          : "Article trop court pour publication. Minimum recommande : 2 000 caracteres.",
+      message: getPublicationBlockedMessage(draft, contentLength, sourceCount),
     } satisfies EditorialMutationResult;
   }
 
@@ -147,6 +160,21 @@ export async function publishEditorialDraft(input: { id?: string | number; slug?
   });
 }
 
+function getPublicationBlockedMessage(draft: WorkerDraft, contentLength: number, sourceCount: number) {
+  if ((draft.quality_score ?? 0) < 70) {
+    return "Ce draft n'est pas publiable : il s'agit d'un fallback ou d'un contenu editorial insuffisant.";
+  }
+
+  if (contentLength < MIN_PUBLISHABLE_ARTICLE_CHARACTERS) {
+    return `Article trop court : ${contentLength} caracteres. Minimum requis : 10 000 caracteres.`;
+  }
+
+  if (sourceCount < 1) {
+    return "Sources absentes : publication bloquee.";
+  }
+
+  return "Image article absente, fallback ou alt manquant : publication bloquee.";
+}
 export async function regenerateEditorialDraft(input: { clusterId?: string | number }) {
   if (!input.clusterId) {
     return {

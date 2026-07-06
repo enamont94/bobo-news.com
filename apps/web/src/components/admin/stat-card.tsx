@@ -6,10 +6,10 @@ type StatCardProps = {
 
 export function StatCard({ label, value, detail }: StatCardProps) {
   return (
-    <article className="border border-neutral-200 bg-white p-5">
-      <p className="text-sm font-medium text-neutral-500">{label}</p>
-      <p className="mt-3 text-3xl font-semibold text-neutral-950">{value}</p>
-      {detail ? <p className="mt-2 text-sm text-neutral-600">{detail}</p> : null}
+    <article className="border border-neutral-200 bg-white p-4 sm:p-5">
+      <p className="text-xs font-medium text-neutral-500 sm:text-sm">{label}</p>
+      <p className="mt-2 text-2xl font-semibold text-neutral-950 sm:mt-3 sm:text-3xl">{value}</p>
+      {detail ? <p className="mt-1 text-xs text-neutral-600 sm:mt-2 sm:text-sm">{detail}</p> : null}
     </article>
   );
 }

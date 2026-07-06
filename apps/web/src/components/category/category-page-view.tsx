@@ -28,16 +28,16 @@ export async function CategoryPageView({ category, articles }: CategoryPageViewP
   return (
     <div className="space-y-[var(--space-section)]">
       <AnalyticsBeacon eventType="page_view" pagePath={`/${category.slug}`} category={category.label} />
-      <section className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(280px,520px)] lg:items-start">
+      <section className="grid gap-4 sm:gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(280px,520px)] lg:items-start">
         <div>
-          <h1 className="text-3xl font-bold text-neutral-950 md:text-4xl">{category.label}</h1>
-          <p className="mt-3 max-w-2xl text-base font-medium leading-7 text-neutral-700">{category.description}</p>
+          <h1 className="text-2xl font-bold text-neutral-950 sm:text-3xl md:text-4xl">{category.label}</h1>
+          <p className="mt-2 max-w-2xl text-sm font-medium leading-6 text-neutral-700 sm:mt-3 sm:text-base sm:leading-7">{category.description}</p>
         </div>
         <AdSlot slot="category_sidebar" pagePath={`/${category.slug}`} className="min-h-20" />
       </section>
 
       {hero ? (
-        <section className="grid gap-8 border-b border-neutral-200 pb-8 xl:grid-cols-[minmax(0,1fr)_minmax(300px,420px)]">
+        <section className="grid gap-6 border-b border-neutral-200 pb-6 sm:gap-8 sm:pb-8 xl:grid-cols-[minmax(0,1fr)_minmax(300px,420px)]">
           <HeroArticle article={hero} />
           <aside className="space-y-4">
             {selectionArticles.length ? (

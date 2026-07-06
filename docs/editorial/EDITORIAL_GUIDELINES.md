@@ -10,7 +10,7 @@
 
 ## Longueur
 
-Article standard : 2 000 à 5 000 caractères.
+Article standard : minimum 10 000 caractères (contrainte bloquante de publication, cible 10 000 à 14 000).
 
 ## Structure
 

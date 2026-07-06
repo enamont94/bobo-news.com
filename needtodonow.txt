@@ -1,0 +1,433 @@
+Oui, là le résultat montre que **le système image n’est pas encore bon du tout**.
+
+Ce que je vois sur ta capture :
+
+1. **Le logo est encore gigantesque** en haut de page.
+2. Les images articles sont encore des **illustrations génériques répétées**.
+3. On voit beaucoup de pictos “globe”, “TV”, “terrain”, etc. → ça donne un rendu mock/template.
+4. Les images ne sont pas assez liées au sujet réel des articles.
+5. Les articles ont l’air trop courts visuellement.
+6. La homepage ne ressemble pas encore à un vrai média finalisé.
+7. La stratégie “fallback” fonctionne peut-être techniquement, mais elle est trop visible et trop répétitive.
+
+Donc il faut donner un prompt de **correction stricte**, pas juste “améliorer les images”.
+
+Voici le prompt à envoyer :
+
+````txt id="nku8p7"
+Tu es Lead Frontend Engineer / Media Product Engineer / UI QA Engineer sur Bobo News.
+
+Problème urgent après vérification visuelle :
+Le résultat actuel n’est pas acceptable.
+
+La homepage affiche encore :
+- un logo Bobo News gigantesque en haut de page ;
+- des images articles trop génériques ;
+- des pictogrammes répétitifs type globe, TV, terrain, institution ;
+- des fallbacks trop visibles ;
+- une impression de maquette/mock, pas de vrai média ;
+- des articles visuellement trop courts ;
+- des images pas assez cohérentes avec le sujet réel.
+
+Objectif :
+Corriger le rendu pour que Bobo News ressemble à un vrai média sérieux, avec un header compact, des images crédibles, et une homepage professionnelle.
+
+---
+
+# 1. Correction prioritaire du logo
+
+Le logo en haut de page est beaucoup trop grand.
+
+Règle obligatoire :
+
+- le logo header ne doit jamais dépasser 72px de hauteur sur desktop ;
+- le logo header ne doit jamais dépasser 56px de hauteur sur mobile ;
+- le header complet doit rester compact ;
+- aucun logo ne doit occuper plus de 10% de la hauteur viewport ;
+- le logo ne doit jamais être affiché en hero géant ;
+- le logo ne doit jamais être utilisé comme image article.
+
+À vérifier :
+
+- SiteHeader ;
+- Logo component ;
+- layout public ;
+- globals.css ;
+- toute classe CSS qui force `width: 100%`, `height: auto`, `max-width` ou `fill`;
+- tout usage de `/logo.svg`.
+
+Critère d’acceptation :
+Quand on ouvre la homepage, on doit voir un header média normal, pas un écran dominé par le logo.
+
+---
+
+# 2. Revoir le système fallback image
+
+Le problème actuel :
+Les fallbacks fonctionnent techniquement, mais ils donnent un rendu trop générique et répétitif.
+
+Il faut corriger :
+
+- globe répété ;
+- TV répétée ;
+- terrain répété ;
+- icônes trop simples ;
+- style trop “placeholder” ;
+- images qui ne donnent pas une impression éditoriale.
+
+Nouvelle règle :
+Les fallbacks ne doivent pas ressembler à des placeholders techniques.
+Ils doivent ressembler à des visuels éditoriaux propres.
+
+---
+
+# 3. Interdiction des pictos trop simples
+
+Remplacer les pictogrammes actuels par des visuels plus riches.
+
+Éviter :
+
+- simple globe au centre ;
+- simple TV ;
+- simple terrain ;
+- simple bâtiment ;
+- simple icône ligne ;
+- fond pastel vide ;
+- SVG trop pauvre.
+
+Préférer :
+
+- compositions éditoriales plus réalistes ;
+- silhouettes de ville ;
+- bureaux institutionnels ;
+- newsroom ;
+- data center ;
+- laboratoire ;
+- stade vu large ;
+- scène culturelle ;
+- cartes éditoriales ;
+- assemblée ;
+- documents, micros, pupitres ;
+- ambiance photographique ou illustration premium.
+
+Même si ce sont des SVG, ils doivent être plus riches, moins “mock”.
+
+---
+
+# 4. Images réellement cohérentes avec les articles
+
+Chaque article doit avoir une image qui correspond au sujet.
+
+Exemples :
+
+Article OTAN / défense :
+- pas un globe générique seul ;
+- utiliser un visuel défense/diplomatie/OTAN/géopolitique ;
+- fallback possible : bâtiment institutionnel, drapeaux, salle de sommet, carte stratégique.
+
+Article France / politique :
+- pas une image internationale ;
+- utiliser assemblée, mairie, institution, société française.
+
+Article Tech :
+- data center, cybersécurité, puce, interface numérique.
+
+Article Sport :
+- stade, compétition, mouvement sportif, trophée.
+
+Article Science :
+- labo, espace, microscope, données.
+
+Article Culture :
+- scène, musée, cinéma, livre.
+
+Le fallback doit tenir compte de :
+- category ;
+- title ;
+- tags ;
+- slug ;
+- sourceName si disponible.
+
+Créer une fonction plus intelligente :
+
+```ts
+getEditorialImageTheme(article)
+````
+
+Exemples de thèmes :
+
+```txt
+defense
+diplomacy
+economy
+weather
+health
+education
+justice
+cybersecurity
+ai
+football
+science-space
+science-health
+cinema
+music
+politics
+```
+
+Puis choisir le fallback selon :
+category + thème + hash article.
+
+---
+
+# 5. Minimum de variantes
+
+Le minimum 3 variantes par catégorie n’est pas suffisant visuellement.
+
+Nouvelle règle :
+Créer au minimum 5 variantes par catégorie.
+
+Donc :
+
+7 catégories × 5 variantes = 35 visuels fallback minimum.
+
+Mais attention :
+Ces variantes doivent être visuellement différentes, pas seulement la même icône avec une couleur différente.
+
+---
+
+# 6. Priorité aux vraies images quand disponibles
+
+Vérifier que le problème ne vient pas du mapping.
+
+Auditer précisément :
+
+* Est-ce que les articles ont `image_url` côté Worker ?
+* Est-ce que `image_url` arrive bien côté front ?
+* Est-ce que `imageUrl` est écrasé par undefined ?
+* Est-ce que `articles.service.ts` perd les images ?
+* Est-ce que l’union `article_drafts + articles` conserve les champs image ?
+* Est-ce que `ArticleImage` reçoit bien `src` ?
+* Est-ce qu’une image valide est remplacée par fallback à tort ?
+* Est-ce que Next/Image bloque des domaines externes ?
+* Est-ce que `remotePatterns` manque dans `next.config.js` ?
+
+Si une vraie image valide existe, elle doit être affichée avant tout fallback.
+
+---
+
+# 7. Gestion des domaines externes
+
+Si les images viennent de sources RSS externes, vérifier Next config.
+
+Si Next/Image est utilisé avec des images externes, ajouter les domaines nécessaires via `remotePatterns`.
+
+Mais ne pas autoriser n’importe quoi sans contrôle.
+
+Autoriser proprement :
+
+* https uniquement ;
+* domaines connus ;
+* fallback si domaine non autorisé ;
+* pas de crash build.
+
+Si c’est trop instable, utiliser temporairement `<img>` sécurisé dans `ArticleImage` pour les images externes, avec fallback onError, mais documenter ce choix.
+
+---
+
+# 8. Page article et homepage
+
+Corriger les composants visibles sur la capture :
+
+* homepage hero ;
+* À suivre ;
+* sélection essentielle ;
+* rubriques ;
+* tendances ;
+* vidéos à la une ;
+* cards catégories ;
+* page article.
+
+Tous doivent afficher :
+
+* image cohérente ;
+* ratio propre ;
+* aucun trou vide ;
+* aucun fallback trop répétitif ;
+* pas d’image gigantesque ;
+* pas d’icône pauvre.
+
+---
+
+# 9. ArticleImage doit devenir obligatoire
+
+Aucun composant public ne doit encore utiliser directement :
+
+```tsx
+<ImagePlaceholder />
+```
+
+ou :
+
+```tsx
+<img src={article.imageUrl} />
+```
+
+sauf à l’intérieur de `ArticleImage`.
+
+Tous les rendus publics doivent passer par :
+
+```tsx
+<ArticleImage article={article} ratio="..." />
+```
+
+ou équivalent propre.
+
+---
+
+# 10. Logo et image ne doivent pas partager la même logique
+
+Le logo doit avoir son propre composant :
+
+```tsx
+<Logo variant="header" />
+<Logo variant="footer" />
+```
+
+Les articles doivent utiliser :
+
+```tsx
+<ArticleImage />
+```
+
+Ne jamais utiliser le logo comme fallback article.
+Ne jamais utiliser ArticleImage pour le logo.
+
+---
+
+# 11. Corriger les articles trop courts visuellement
+
+Même si la règle 10 000 caractères est en cours, vérifier aussi le rendu.
+
+Les cards peuvent rester courtes, mais les pages articles doivent afficher un vrai contenu long.
+
+Sur la homepage :
+
+* excerpt propre ;
+* ne pas afficher un article avec 2 lignes de contenu comme s’il était final ;
+* si article trop court, ne pas le mettre en hero public.
+
+---
+
+# 12. Masquer les articles non conformes en public
+
+Si un article publié est :
+
+* trop court ;
+* sans image affichable ;
+* ou avec fallback cassé ;
+
+alors il ne doit pas apparaître en homepage hero.
+
+Il peut rester accessible uniquement si conforme, ou être masqué selon la règle 10 000 caractères.
+
+---
+
+# 13. Correction visuelle attendue
+
+Après correction, la homepage doit avoir :
+
+* header compact ;
+* logo petit et professionnel ;
+* hero article avec image crédible ;
+* cards avec images variées ;
+* pas de répétition massive d’un globe ;
+* pas de répétition massive d’une TV ;
+* pas de répétition massive d’un terrain ;
+* publicités propres ;
+* footer logo maîtrisé ;
+* rendu global média sérieux.
+
+---
+
+# 14. Tests visuels obligatoires
+
+Faire une vérification screenshot ou inspection visuelle sur :
+
+* homepage desktop ;
+* homepage mobile ;
+* page France ;
+* page International ;
+* page Tech ;
+* page Sport ;
+* page Politique ;
+* page Science ;
+* page Culture ;
+* page article ;
+* page recherche ;
+* footer.
+
+Comparer avant/après.
+
+Le rendu avant est inacceptable car le logo est gigantesque et les images ressemblent à des placeholders.
+Le rendu après doit corriger ces deux points.
+
+---
+
+# 15. Tests techniques
+
+Lancer :
+
+```txt
+npm run lint
+npm run build
+```
+
+Si Worker concerné :
+
+```txt
+npm --prefix apps/worker run typecheck
+```
+
+---
+
+# 16. Critères d’acceptation
+
+La tâche est validée seulement si :
+
+* le logo header n’est plus gigantesque ;
+* le header est compact ;
+* aucune image article n’est vide ;
+* les images ne ressemblent plus à des placeholders pauvres ;
+* les fallbacks sont variés ;
+* les fallbacks sont cohérents avec le sujet ;
+* les vraies images sont prioritaires ;
+* les domaines images externes sont gérés ;
+* les articles trop courts ne sont pas mis en avant ;
+* la homepage ressemble à un média sérieux ;
+* lint OK ;
+* build OK.
+
+---
+
+# 17. Avant de coder
+
+Avant toute modification, donne-moi :
+
+1. Pourquoi le logo s’affiche encore aussi grand.
+2. Où le logo est rendu en trop grande taille.
+3. Pourquoi les vraies images ne sont pas affichées.
+4. Si les articles ont réellement `image_url` côté API.
+5. Si les images sont perdues côté mapping front.
+6. Si Next/Image bloque les images externes.
+7. Quels composants utilisent encore ImagePlaceholder directement.
+8. Quels fallbacks sont trop répétitifs.
+9. Quels fichiers tu vas modifier.
+10. Ton plan exact de correction.
+
+Attends validation avant de coder.
+
+```
+
+À lui faire comprendre : **son système fallback est techniquement là, mais le rendu est encore “placeholder”**.  
+L’objectif n’est pas juste “une image visible”, c’est **une image crédible qui fait média**.
+```

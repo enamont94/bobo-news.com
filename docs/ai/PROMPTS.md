@@ -15,4 +15,4 @@ Les prompts doivent être courts, spécialisés et testables.
 ## Style
 
 Ton : neutre, journalistique, factuel.
-Longueur article : 2 000 à 5 000 caractères.
+Longueur article : minimum bloquant 10 000 caractères (cible 10 000 à 14 000).

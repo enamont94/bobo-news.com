@@ -46,6 +46,12 @@ type ClusterDraftRow = {
   image_source?: string;
   image_kind?: string;
   image_query?: string;
+  image_prompt?: string;
+  content_length?: number;
+  publication_blocked_reason?: string;
+  created_at?: string;
+  published_at?: string;
+  updated_at?: string;
 };
 
 type ClusterSourceRow = {
@@ -68,12 +74,15 @@ type GeneratedDraftPayload = {
   content: string;
   tags: string[];
   imageQuery?: string;
+  imagePrompt?: string;
   imageUrl?: string;
   imageAlt?: string;
   imageCredit?: string;
   imageSource?: string;
   imageKind?: string;
   qualityScore?: number;
+  contentLength?: number;
+  publicationBlockedReason?: string;
 };
 
 type GenerateDraftResult = {
@@ -126,6 +135,70 @@ type ClusterRow = {
 };
 
 const allowedCategories = ["France", "International", "Tech", "Sport", "Politique", "Science", "Culture"] as const;
+
+/**
+ * Regle editoriale bloquante Bobo News : un article publie doit faire au minimum
+ * 10 000 caracteres. En dessous, il reste en brouillon / incomplet et n'est jamais
+ * publie automatiquement.
+ */
+const MIN_PUBLISHED_ARTICLE_CHARACTERS = 10000;
+const STRICT_DRAFT_SYSTEM_PROMPT = `Tu es redacteur pour Bobo News, un media d'actualite francais.
+
+Ta mission :
+Rediger un article complet, fiable, structure et publiable a partir des sources fournies.
+
+Regles absolues :
+- Ecris uniquement en francais.
+- Ne copie jamais les sources mot pour mot.
+- Ne cree aucune information absente des sources.
+- Ne donne pas d'opinion personnelle.
+- Ne fais pas de sensationnalisme.
+- Ne transforme jamais une hypothese en fait.
+- Si une information est incertaine, indique clairement qu'elle reste a confirmer.
+- N'invente jamais de score sportif, de citation, de chiffre, de date ou de nom.
+- N'ajoute pas de fausse precision.
+- Utilise les sources uniquement comme matiere premiere.
+- Reformule integralement.
+- Le resultat doit ressembler a un vrai article media, pas a une breve.
+
+Longueur obligatoire :
+- Minimum absolu bloquant : 10 000 caracteres.
+- Cible : 10 000 a 14 000 caracteres.
+- Un article de moins de 10 000 caracteres n'est PAS publiable et doit rester un brouillon.
+- Developpe reellement chaque partie (introduction, faits, contexte, acteurs, chiffres, antecedents, enjeux, consequences, reactions, incertitudes, suite, conclusion) pour atteindre la longueur sans remplissage ni repetition.
+- Si les sources sont insuffisantes pour atteindre 10 000 caracteres sans inventer, produis un draft non publiable avec quality_score=45 et explique que les sources sont insuffisantes.
+
+L'article doit couvrir les faits principaux, le contexte, les acteurs concernes, les chiffres disponibles, ce qui s'est passe avant, les enjeux, les consequences possibles, les reactions mentionnees dans les sources, ce qui reste incertain, ce qu'il faut surveiller ensuite et une conclusion.
+
+Pour un article sportif : indique si l'evenement est a venir, en cours ou termine uniquement si les sources le permettent, et n'invente jamais le score.
+Pour un article politique : distingue faits, reactions et interpretations, sans favoriser un camp.
+Pour un article science/tech : explique les notions importantes simplement, ajoute le contexte et precise les limites.
+
+Format de sortie JSON strict :
+{
+  "title": "...",
+  "slug": "...",
+  "excerpt": "...",
+  "content": "...",
+  "category": "...",
+  "tags": ["..."],
+  "image_query": "...",
+  "image_prompt": "...",
+  "image_alt": "...",
+  "quality_score": 70
+}
+
+Regles qualite :
+- Si content < 10000 caracteres : quality_score doit etre 45.
+- Si les sources sont insuffisantes : quality_score doit etre 45.
+- Si l'article est un simple resume : quality_score doit etre 45.
+- Si l'article est complet, structure, source et superieur a 10000 caracteres : quality_score peut etre 70.
+
+Regles image_prompt :
+- Scene editoriale coherente avec le sujet.
+- Pas de texte dans l'image, pas de logo, pas de watermark.
+- Evite les fausses photos realistes de personnes publiques reconnaissables si ce n'est pas necessaire.
+- Cadrage horizontal, style presse moderne.`;
 let editorialMediaSchemaPromise: Promise<void> | null = null;
 let analyticsSchemaPromise: Promise<void> | null = null;
 const protectedPaths = new Set([
@@ -162,6 +235,7 @@ const routes: Route[] = [
   route("GET", "/clusters/:id", getCluster),
   route("GET", "/cluster/status", clusterStatus),
   route("POST", "/queue-cluster", queueCluster),
+  route("GET", "/draft", draft),
   route("POST", "/draft", draft),
   route("GET", "/drafts", listDrafts),
   route("GET", "/drafts/:id", getDraft),
@@ -171,8 +245,20 @@ const routes: Route[] = [
   route("POST", "/analytics/event", analyticsEvent),
   route("GET", "/analytics/summary", analyticsSummary),
   route("POST", "/ads/click", adClick),
-  route("GET", "/articles", listPublishedArticles),
-  route("GET", "/articles/:slug", getPublishedArticleBySlug),
+  route("GET", "/articles", articlesList),
+  route("GET", "/articles/admin", adminArticlesList),
+  route("GET", "/articles/admin/:id", adminArticleById),
+  route("POST", "/articles", createArticleHandler),
+  route("POST", "/articles/import", importArticlesHandler),
+  route("GET", "/articles/published", articlesList),
+  route("GET", "/articles/category/:category", articlesByCategory),
+  route("GET", "/articles/id/:id", articlesById),
+  route("PATCH", "/articles/:id", updateArticleHandler),
+  route("POST", "/articles/:id/publish", publishArticleHandler),
+  route("POST", "/articles/:id/unpublish", unpublishArticleHandler),
+  route("POST", "/articles/:id/archive", archiveArticleHandler),
+  route("GET", "/articles/slug/:slug", articlesBySlug),
+  route("GET", "/articles/:slug", articlesBySlug),
   route("GET", "/publish/status", publishStatus),
 ];
 
@@ -210,6 +296,7 @@ export default {
 
       try {
         await processQueueJob(env, job);
+        message.ack();
       } catch (error) {
         const messageText = error instanceof Error ? error.message : "Unexpected queue error";
         console.error("[queue] job failed", {
@@ -217,8 +304,7 @@ export default {
           cluster_id: job.cluster_id ?? null,
           error: messageText,
         });
-      } finally {
-        message.ack();
+        message.retry();
       }
     }
   },
@@ -358,7 +444,10 @@ async function ensureEditorialMediaSchema(env: Env) {
           image_credit TEXT,
           image_source TEXT,
           image_query TEXT,
-          image_kind TEXT DEFAULT 'fallback'
+          image_prompt TEXT,
+          image_kind TEXT DEFAULT 'fallback',
+          content_length INTEGER DEFAULT 0,
+          publication_blocked_reason TEXT
         )
       `).run();
 
@@ -376,6 +465,9 @@ async function ensureEditorialMediaSchema(env: Env) {
       await ensureColumn(env, "article_drafts", draftColumns, "image_source", "TEXT");
       await ensureColumn(env, "article_drafts", draftColumns, "image_kind", "TEXT DEFAULT 'fallback'");
       await ensureColumn(env, "article_drafts", draftColumns, "image_query", "TEXT");
+      await ensureColumn(env, "article_drafts", draftColumns, "image_prompt", "TEXT");
+      await ensureColumn(env, "article_drafts", draftColumns, "content_length", "INTEGER DEFAULT 0");
+      await ensureColumn(env, "article_drafts", draftColumns, "publication_blocked_reason", "TEXT");
     })().catch((error) => {
       editorialMediaSchemaPromise = null;
       throw error;
@@ -762,7 +854,10 @@ async function articleDraftsSchema({ env }: RouteContext) {
       image_credit TEXT,
       image_source TEXT,
       image_query TEXT,
-      image_kind TEXT DEFAULT 'fallback'
+      image_prompt TEXT,
+      image_kind TEXT DEFAULT 'fallback',
+      content_length INTEGER DEFAULT 0,
+      publication_blocked_reason TEXT
     )
   `).run();
 
@@ -839,13 +934,23 @@ async function analyticsSummary({ env, url }: RouteContext) {
       WHERE created_at >= datetime('now', ?)
     `).bind(since).first<{ pageViews?: number; sessions?: number; consentedVisitors?: number }>(),
     env.DB.prepare(`
-      SELECT page_path AS pagePath, article_slug AS articleSlug, COUNT(*) AS views
+      SELECT
+        traffic_events.page_path AS pagePath,
+        traffic_events.article_slug AS articleSlug,
+        COUNT(*) AS views,
+        (
+          SELECT COUNT(*)
+          FROM ad_events
+          WHERE ad_events.page_path = traffic_events.page_path
+            AND ad_events.event_type = 'click'
+            AND ad_events.created_at >= datetime('now', ?)
+        ) AS clicks
       FROM traffic_events
-      WHERE created_at >= datetime('now', ?)
-      GROUP BY page_path, article_slug
+      WHERE traffic_events.created_at >= datetime('now', ?)
+      GROUP BY traffic_events.page_path, traffic_events.article_slug
       ORDER BY views DESC
       LIMIT 10
-    `).bind(since).all(),
+    `).bind(since, since).all(),
     env.DB.prepare(`
       SELECT article_slug AS articleSlug, article_slug AS title, COUNT(*) AS views
       FROM traffic_events
@@ -907,6 +1012,13 @@ async function analyticsSummary({ env, url }: RouteContext) {
     geo: mapResults(geo.results),
     devices: mapResults(devices.results),
     ads: mapResults(ads.results),
+    consent: {
+      analytics: totals?.sessions ?? 0,
+      ads: totals?.consentedVisitors ?? 0,
+    },
+    audience: {
+      ageGender: "Age et genre non collectes. Disponible plus tard via sondage volontaire.",
+    },
   });
 }
 
@@ -1017,6 +1129,11 @@ async function analyticsSchema(env: Env) {
 
       const adColumns = await getTableColumns(env, "ad_events");
       await ensureColumn(env, "ad_events", adColumns, "target_url", "TEXT");
+
+      await env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_traffic_events_created ON traffic_events(created_at)").run();
+      await env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_traffic_events_page ON traffic_events(page_path)").run();
+      await env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_ad_events_slot_created ON ad_events(slot_id, created_at)").run();
+      await env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_ad_events_type_created ON ad_events(event_type, created_at)").run();
     })().catch((error) => {
       analyticsSchemaPromise = null;
       throw error;
@@ -1103,7 +1220,8 @@ async function getDraft({ env, params }: RouteContext) {
     return json({ error: "Draft not found" }, 404);
   }
 
-  return json(result);
+  const sources = await getArticleSources(env, Number((result as { id?: number }).id));
+  return json({ ...result, sources });
 }
 
 async function draftStatus({ env }: RouteContext) {
@@ -1123,6 +1241,23 @@ async function publish({ request, env }: RouteContext) {
     return json({ error: "Missing id or slug" }, 400);
   }
 
+  const draft = body.id
+    ? await env.DB.prepare("SELECT * FROM article_drafts WHERE id = ?").bind(body.id).first<ClusterDraftRow>()
+    : await env.DB.prepare("SELECT * FROM article_drafts WHERE slug = ?").bind(body.slug).first<ClusterDraftRow>();
+
+  if (!draft?.id) {
+    return json({ error: "Draft not found" }, 404);
+  }
+
+  const validation = await validateDraftForPublication(env, draft);
+
+  if (!validation.ok) {
+    await env.DB.prepare("UPDATE article_drafts SET publication_blocked_reason = ?, content_length = ? WHERE id = ?")
+      .bind(validation.reason, validation.contentLength, draft.id)
+      .run();
+    return json({ ok: false, error: validation.reason, content_length: validation.contentLength }, 400);
+  }
+
   const result = body.id
     ? await env.DB.prepare("UPDATE article_drafts SET status = 'published', published_at = COALESCE(published_at, CURRENT_TIMESTAMP) WHERE id = ?").bind(body.id).run()
     : await env.DB.prepare("UPDATE article_drafts SET status = 'published', published_at = COALESCE(published_at, CURRENT_TIMESTAMP) WHERE slug = ?").bind(body.slug).run();
@@ -1132,36 +1267,77 @@ async function publish({ request, env }: RouteContext) {
 
 async function listPublishedArticles({ env, url }: RouteContext) {
   await ensureEditorialMediaSchema(env);
+  await ensureArticlesSchema(env);
   const category = url.searchParams.get("category");
   const limit = limitFromUrl(url, 50);
-  const params: Array<string | number> = [];
+  const normalizedCategory = category ? normalizeCategorySlug(category) : undefined;
 
-  let query = `
-    SELECT id, title, slug, excerpt, tags, category, quality_score, created_at, published_at, image_url, image_alt, image_credit, image_source, image_query, image_kind
+  if (category && !isAllowedCategory(category) && !isAllowedCategory(normalizedCategory ?? "")) {
+    return json([]);
+  }
+
+  const articleParams: Array<string | number> = [];
+  let articleQuery = "SELECT * FROM articles WHERE status = 'published'";
+
+  if (normalizedCategory) {
+    articleQuery += " AND category = ?";
+    articleParams.push(normalizedCategory);
+  }
+
+  articleQuery += " ORDER BY COALESCE(published_at, created_at) DESC LIMIT ?";
+  articleParams.push(limit);
+
+  const articleRows = (await env.DB.prepare(articleQuery).bind(...articleParams).all<ArticleRow>()).results ?? [];
+
+  const draftParams: Array<string | number> = [];
+  let draftQuery = `
+    SELECT id, title, slug, excerpt, tags, category, quality_score, created_at, published_at, image_url, image_alt, image_credit, image_source, image_query, image_prompt, image_kind, content_length, publication_blocked_reason
     FROM article_drafts
     WHERE status = 'published'
   `;
 
-  if (category) {
-    if (!isAllowedCategory(category)) {
-      return json([]);
-    }
-
-    query += " AND category = ?";
-    params.push(category);
+  if (normalizedCategory) {
+    draftQuery += " AND category = ?";
+    draftParams.push(normalizedCategory);
   }
 
-  query += " ORDER BY published_at DESC LIMIT ?";
-  params.push(limit);
+  draftQuery += " ORDER BY COALESCE(published_at, created_at) DESC LIMIT ?";
+  draftParams.push(limit);
 
-  const result = await env.DB.prepare(query).bind(...params).all();
-  return json(result.results ?? []);
+  const draftRows = (await env.DB.prepare(draftQuery).bind(...draftParams).all<ClusterDraftRow>()).results ?? [];
+  const bySlug = new Map<string, unknown>();
+
+  for (const row of articleRows) {
+    const article = mapArticleRowToPublicArticle(row);
+    bySlug.set(article.slug, article);
+  }
+
+  for (const row of draftRows) {
+    const article = mapDraftRowToPublicArticle(row);
+    if (article.slug && !bySlug.has(article.slug)) {
+      bySlug.set(article.slug, article);
+    }
+  }
+
+  const articles = [...bySlug.values()]
+    .sort((a, b) => getPublicArticleTime(b) - getPublicArticleTime(a))
+    .slice(0, limit);
+
+  return json(articles);
 }
 
 async function getPublishedArticleBySlug({ env, params }: RouteContext) {
   await ensureEditorialMediaSchema(env);
+  await ensureArticlesSchema(env);
+
+  const row = await env.DB.prepare("SELECT * FROM articles WHERE status = 'published' AND slug = ?").bind(params.slug).first<ArticleRow>();
+
+  if (row) {
+    return json(mapArticleRowToPublicArticle(row));
+  }
+
   const article = await env.DB.prepare(`
-    SELECT id, title, slug, excerpt, content, tags, category, quality_score, created_at, published_at, image_url, image_alt, image_credit, image_source, image_query, image_kind
+    SELECT id, title, slug, excerpt, content, tags, category, quality_score, created_at, published_at, image_url, image_alt, image_credit, image_source, image_query, image_prompt, image_kind, content_length, publication_blocked_reason
     FROM article_drafts
     WHERE status = 'published' AND slug = ?
   `).bind(params.slug).first();
@@ -1171,12 +1347,52 @@ async function getPublishedArticleBySlug({ env, params }: RouteContext) {
   }
 
   const sources = await getArticleSources(env, Number(article.id));
-  return json({ ...article, sources });
+  return json({ ...mapDraftRowToPublicArticle(article), sources });
 }
 
 async function publishStatus({ env }: RouteContext) {
   const published = await env.DB.prepare("SELECT COUNT(*) AS count FROM article_drafts WHERE status = 'published'").first<{ count: number }>();
   return json({ ok: true, published: published?.count ?? 0 });
+}
+
+async function validateDraftForPublication(env: Env, draft: ClusterDraftRow) {
+  const contentLength = (draft.content ?? "").trim().length;
+
+  if ((draft.quality_score ?? 0) < 70 || draft.quality_score === 45) {
+    return {
+      ok: false,
+      reason: "Ce draft n'est pas publiable : il s'agit d'un fallback ou d'un contenu editorial insuffisant.",
+      contentLength,
+    };
+  }
+
+  if (contentLength < MIN_PUBLISHED_ARTICLE_CHARACTERS) {
+    return {
+      ok: false,
+      reason: `Article trop court : ${contentLength} caracteres. Minimum requis : 10 000 caracteres.`,
+      contentLength,
+    };
+  }
+
+  if (!draft.category || !isAllowedCategory(draft.category)) {
+    return { ok: false, reason: "Categorie incorrecte ou absente.", contentLength };
+  }
+
+  const sources = await getArticleSources(env, Number(draft.id));
+
+  if (!sources.length) {
+    return { ok: false, reason: "Sources absentes : publication bloquee.", contentLength };
+  }
+
+  if (!isValidImageUrl(draft.image_url) || !draft.image_alt?.trim() || draft.image_kind === "fallback") {
+    return {
+      ok: false,
+      reason: "Image article absente, fallback ou alt manquant : publication bloquee.",
+      contentLength,
+    };
+  }
+
+  return { ok: true, reason: undefined, contentLength };
 }
 
 async function generateDraftForCluster(
@@ -1245,13 +1461,13 @@ async function generateDraftForCluster(
       };
     }
 
-    const fallbackDraft = buildFallbackDraft(clusterId, category, getClusterDisplayTitle(cluster), items);
+    const fallbackDraft = finalizeDraftForStorage({ ...buildFallbackDraft(clusterId, category, getClusterDisplayTitle(cluster), items), ...bestImage }, items.length);
     const draftId = await upsertDraft(env, {
       clusterId,
       existingDraftId: undefined,
       category,
       qualityScore: 45,
-      draft: { ...fallbackDraft, ...bestImage },
+      draft: fallbackDraft,
     });
 
     return {
@@ -1263,13 +1479,14 @@ async function generateDraftForCluster(
     };
   }
 
-  const qualityScore = normalizeQualityScore(generatedDraft.qualityScore ?? 70);
+  const mergedDraft = finalizeDraftForStorage({ ...generatedDraft, ...bestImage }, items.length);
+  const qualityScore = normalizeQualityScore(mergedDraft.qualityScore ?? 70);
   const draftId = await upsertDraft(env, {
     clusterId,
     existingDraftId: existingDraft?.id,
     category,
     qualityScore,
-    draft: { ...generatedDraft, ...bestImage },
+    draft: mergedDraft,
   });
 
   return {
@@ -1349,12 +1566,11 @@ async function generateLlmDraft(
       body: JSON.stringify({
         model: getOpenRouterModel(env),
         temperature: 0.2,
-        max_tokens: 1400,
+        max_tokens: 12000,
         messages: [
           {
             role: "system",
-            content:
-              "Tu es redacteur pour Bobo News, un media d'actualite francais. Reponds uniquement en JSON valide. Redige un article complet, neutre, structuré et fiable a partir des sources fournies. Ne copie jamais les sources mot pour mot, ne devine pas les faits manquants et n'invente aucun score. Le texte doit etre plus long qu'une breve, avec introduction, contexte, faits principaux, enjeux, limites et suite possible. Longueur minimale 2000 caracteres, cible 3500 a 5000 caracteres. Si les sources sont insuffisantes, produis quand meme un draft prudent et marque-le implicitement comme faible par la qualite du contenu.",
+            content: STRICT_DRAFT_SYSTEM_PROMPT,
           },
           {
             role: "user",
@@ -1362,7 +1578,7 @@ async function generateLlmDraft(
           },
         ],
       }),
-      signal: AbortSignal.timeout(45_000),
+      signal: AbortSignal.timeout(60_000),
     });
 
     if (!response.ok) {
@@ -1414,12 +1630,14 @@ Categorie : ${input.category}
 Titre de travail : ${input.clusterTitle}
 
 Consignes editoriales :
-- minimum 2000 caracteres
-- cible 3500 a 5000 caracteres
-- article complet, utile, neutre et structuré
+- minimum absolu bloquant 10000 caracteres
+- cible 10000 a 14000 caracteres
+- article complet, utile, neutre, dense et structure
+- couvre introduction, faits, contexte, acteurs, chiffres disponibles, antecedents, enjeux, consequences, reactions sourcees, incertitudes, suite a surveiller et conclusion
+- developpe chaque partie en plusieurs paragraphes pour atteindre la longueur sans remplissage ni repetition
 - si le sujet est sportif et semble termine, privilegie un angle bilan ou analyse
 - n'invente jamais de score si les sources ne le donnent pas
-- si les sources sont insuffisantes pour un article long, redige quand meme un draft prudent et dense
+- si les sources sont insuffisantes pour 10000 caracteres sans inventer, retourne un draft non publiable avec quality_score=45
 
 Sources du cluster :
 ${sources}
@@ -1431,11 +1649,11 @@ Retourne uniquement un JSON valide de la forme :
   "content": "article developpe en plusieurs paragraphes",
   "tags": ["tag1", "tag2", "tag3"],
   "image_query": "requete image concise et exploitable",
+  "image_prompt": "prompt image editorial sans texte, sans logo, sans watermark",
   "image_alt": "alt descriptif court",
   "quality_score": 70
 }`;
 }
-
 function parseGeneratedDraft(content: string, clusterId: number): GeneratedDraftPayload | null {
   const jsonBlock = extractJsonObject(content);
 
@@ -1451,6 +1669,7 @@ function parseGeneratedDraft(content: string, clusterId: number): GeneratedDraft
       content?: unknown;
       tags?: unknown;
       image_query?: unknown;
+      image_prompt?: unknown;
       image_alt?: unknown;
       image_credit?: unknown;
       image_source?: unknown;
@@ -1462,6 +1681,7 @@ function parseGeneratedDraft(content: string, clusterId: number): GeneratedDraft
     const articleContent = normalizeDraftContent(parsed.content);
     const tags = normalizeDraftTags(parsed.tags);
     const imageQuery = normalizeDraftText(parsed.image_query);
+    const imagePrompt = normalizeDraftText(parsed.image_prompt);
     const imageAlt = normalizeDraftText(parsed.image_alt);
     const imageCredit = normalizeDraftText(parsed.image_credit);
     const imageSource = normalizeDraftText(parsed.image_source);
@@ -1473,7 +1693,15 @@ function parseGeneratedDraft(content: string, clusterId: number): GeneratedDraft
     }
 
     const contentLength = articleContent.trim().length;
-    const adjustedQualityScore = contentLength < 2000 ? Math.min(qualityScore ?? 45, 45) : qualityScore ?? 70;
+    const publicationBlockedReason = getDraftBlockedReason({
+      contentLength,
+      qualityScore,
+      sourceCount: undefined,
+      imageUrl: undefined,
+      imageAlt,
+      imageKind: imageSource ? "source" : undefined,
+    });
+    const adjustedQualityScore = publicationBlockedReason ? 45 : qualityScore ?? 70;
 
     return {
       title,
@@ -1481,11 +1709,14 @@ function parseGeneratedDraft(content: string, clusterId: number): GeneratedDraft
       content: articleContent,
       tags,
       imageQuery: imageQuery || undefined,
+      imagePrompt: imagePrompt || undefined,
       imageAlt: imageAlt || undefined,
       imageCredit: imageCredit || undefined,
       imageSource: imageSource || undefined,
       imageKind: imageSource ? "source" : undefined,
       qualityScore: adjustedQualityScore,
+      contentLength,
+      publicationBlockedReason,
     };
   } catch (error) {
     console.error("[draft] JSON parse failed", {
@@ -1510,9 +1741,58 @@ function buildFallbackDraft(clusterId: number, category: string, clusterTitle: s
     content: `${cleanedTitle}\n\nD'apres plusieurs sources, ce sujet concerne la categorie ${category}.\n\n${items.length} articles ont ete regroupes sur ce theme.\n\nPrincipaux titres : ${leadTitles}\n\nInformation partielle, sources en cours d'analyse.\n\nCe qui reste a preciser : Des informations complementaires pourraient etre disponibles selon l'evolution de la situation.`,
     tags: deriveTagsFromItems(items),
     imageQuery: `${category} illustration editoriale ${cleanedTitle}`.trim(),
+    imagePrompt: `Scene editoriale coherente avec la categorie ${category} sur le sujet ${cleanedTitle}, cadrage horizontal, style presse moderne, sans texte, sans logo, sans watermark.`,
     imageAlt: `Illustration editoriale de la rubrique ${category}`,
     imageKind: "fallback",
+    contentLength: 0,
+    publicationBlockedReason: "Ce draft n'est pas publiable : il s'agit d'un fallback ou d'un contenu editorial insuffisant.",
   };
+}
+
+function finalizeDraftForStorage(draft: GeneratedDraftPayload, sourceCount: number): GeneratedDraftPayload {
+  const contentLength = draft.content.trim().length;
+  const publicationBlockedReason = getDraftBlockedReason({
+    contentLength,
+    qualityScore: draft.qualityScore,
+    sourceCount,
+    imageUrl: draft.imageUrl,
+    imageAlt: draft.imageAlt,
+    imageKind: draft.imageKind,
+  });
+
+  return {
+    ...draft,
+    contentLength,
+    publicationBlockedReason,
+    qualityScore: publicationBlockedReason ? 45 : normalizeQualityScore(draft.qualityScore ?? 70),
+  };
+}
+
+function getDraftBlockedReason(input: {
+  contentLength: number;
+  qualityScore?: number;
+  sourceCount?: number;
+  imageUrl?: string;
+  imageAlt?: string;
+  imageKind?: string;
+}) {
+  if (input.contentLength < MIN_PUBLISHED_ARTICLE_CHARACTERS) {
+    return `Article trop court : ${input.contentLength} caracteres. Minimum requis : 10 000 caracteres.`;
+  }
+
+  if ((input.qualityScore ?? 70) < 70 || input.qualityScore === 45) {
+    return "Ce draft n'est pas publiable : il s'agit d'un fallback ou d'un contenu editorial insuffisant.";
+  }
+
+  if (typeof input.sourceCount === "number" && input.sourceCount < 1) {
+    return "Sources absentes : publication bloquee.";
+  }
+
+  if (input.imageUrl !== undefined && (!isValidImageUrl(input.imageUrl) || !input.imageAlt?.trim() || input.imageKind === "fallback")) {
+    return "Image article absente, fallback ou alt manquant : publication bloquee.";
+  }
+
+  return undefined;
 }
 
 function selectBestClusterImage(items: ClusterSourceRow[]) {
@@ -1526,12 +1806,62 @@ function selectBestClusterImage(items: ClusterSourceRow[]) {
     imageUrl: imageItem.image_url,
     imageAlt: imageItem.image_alt?.trim() || imageItem.title?.trim() || "Illustration éditoriale",
     imageSource: imageItem.image_source?.trim() || imageItem.source_name?.trim() || "RSS",
-    imageKind: imageItem.image_kind?.trim() || "source",
+    imageKind: normalizeImageKindValue(imageItem.image_kind, Boolean(imageItem.image_url)),
   };
 }
 
 function isValidImageUrl(value?: string) {
-  return Boolean(value && /^https:\/\//i.test(value.trim()));
+  if (!value) {
+    return false;
+  }
+
+  const trimmed = value.trim();
+
+  // https uniquement (pas de mixed-content ni de domaine non securise).
+  if (!/^https:\/\//i.test(trimmed)) {
+    return false;
+  }
+
+  // On ecarte les pixels de tracking, spacers et logos.
+  if (/(pixel|tracking|spacer|blank|logo|favicon|sprite)(\b|[_-])/i.test(trimmed)) {
+    return false;
+  }
+
+  // Extension image explicite : on garde.
+  if (/\.(jpe?g|png|webp|gif|avif)(\?.*)?$/i.test(trimmed)) {
+    return true;
+  }
+
+  // Extension clairement non-image : on rejette.
+  if (/\.(html?|php|aspx?|jsp|js|css|json|xml|svg|mp4|webm|pdf)(\?.*)?$/i.test(trimmed)) {
+    return false;
+  }
+
+  // Sinon (endpoint CDN sans extension type .../image/1234) on accepte :
+  // le front dispose d'un fallback onError si l'URL casse.
+  return true;
+}
+
+function normalizeImageKindValue(value?: string | null, hasImage = false) {
+  const normalized = value?.trim().toLowerCase();
+
+  if (!normalized) {
+    return hasImage ? "source" : "fallback";
+  }
+
+  if (normalized === "rss" || normalized === "opengraph") {
+    return "source";
+  }
+
+  if (normalized === "manual" || normalized === "licensed") {
+    return hasImage ? "specific" : "fallback";
+  }
+
+  if (["specific", "source", "stock", "generated", "fallback"].includes(normalized)) {
+    return normalized;
+  }
+
+  return hasImage ? "source" : "fallback";
 }
 
 function normalizeQualityScore(value?: unknown) {
@@ -1657,11 +1987,12 @@ async function upsertDraft(
 ) {
   const slug = createDraftSlug(input.draft.title, input.clusterId);
   const tags = input.draft.tags.join(",");
+  const normalizedDraftImageKind = normalizeImageKindValue(input.draft.imageKind, Boolean(input.draft.imageUrl));
 
   if (input.existingDraftId) {
     await env.DB.prepare(`
       UPDATE article_drafts
-      SET cluster_id = ?, title = ?, slug = ?, excerpt = ?, content = ?, tags = ?, category = ?, quality_score = ?, status = 'draft', image_url = ?, image_alt = ?, image_credit = ?, image_source = ?, image_query = ?, image_kind = ?
+      SET cluster_id = ?, title = ?, slug = ?, excerpt = ?, content = ?, tags = ?, category = ?, quality_score = ?, status = 'draft', image_url = ?, image_alt = ?, image_credit = ?, image_source = ?, image_query = ?, image_prompt = ?, image_kind = ?, content_length = ?, publication_blocked_reason = ?
       WHERE id = ?
     `).bind(
       input.clusterId,
@@ -1677,7 +2008,10 @@ async function upsertDraft(
       input.draft.imageCredit ?? null,
       input.draft.imageSource ?? null,
       input.draft.imageQuery ?? null,
-      input.draft.imageKind ?? null,
+      input.draft.imagePrompt ?? null,
+      normalizedDraftImageKind,
+      input.draft.contentLength ?? input.draft.content.trim().length,
+      input.draft.publicationBlockedReason ?? null,
       input.existingDraftId,
     ).run();
 
@@ -1685,8 +2019,8 @@ async function upsertDraft(
   }
 
   const result = await env.DB.prepare(`
-    INSERT INTO article_drafts (cluster_id, title, slug, excerpt, content, tags, category, quality_score, status, image_url, image_alt, image_credit, image_source, image_query, image_kind, created_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'draft', ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+    INSERT INTO article_drafts (cluster_id, title, slug, excerpt, content, tags, category, quality_score, status, image_url, image_alt, image_credit, image_source, image_query, image_prompt, image_kind, content_length, publication_blocked_reason, created_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'draft', ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
   `).bind(
     input.clusterId,
     input.draft.title,
@@ -1701,7 +2035,10 @@ async function upsertDraft(
     input.draft.imageCredit ?? null,
     input.draft.imageSource ?? null,
     input.draft.imageQuery ?? null,
-    input.draft.imageKind ?? null,
+    input.draft.imagePrompt ?? null,
+    normalizedDraftImageKind,
+    input.draft.contentLength ?? input.draft.content.trim().length,
+    input.draft.publicationBlockedReason ?? null,
   ).run();
 
   return Number(result.meta.last_row_id);
@@ -2162,4 +2499,540 @@ function withCors(response: Response) {
   headers.set("access-control-allow-methods", "GET, POST, PATCH, DELETE, OPTIONS");
   headers.set("access-control-allow-headers", "content-type, authorization");
   return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
+}
+
+// ---------------------------------------------------------------------------
+// Table `articles` : source canonique des articles éditoriaux réels
+// (CRUD depuis /admin + lecture publique). Distincte de `article_drafts`,
+// qui reste réservée au pipeline RSS/IA. Publier un draft doit créer/mettre
+// à jour une ligne dans `articles`. Les lectures publiques basculent sur les
+// drafts publiés tant que `articles` est vide (fallback de migration).
+// ---------------------------------------------------------------------------
+
+const allowedCategorySlugs = ["france", "international", "tech", "sport", "politique", "science", "culture"] as const;
+const allowedArticleStatuses = ["draft", "published", "scheduled", "archived"] as const;
+const allowedArticleBadges = ["Nouveau", "Mis à jour", "En direct", "Analyse", "Flash", "Vidéo"] as const;
+
+type ArticleRow = {
+  id: string;
+  title: string;
+  slug: string;
+  excerpt: string;
+  chapo?: string | null;
+  content: string;
+  sections_json?: string | null;
+  category: string;
+  image_url?: string | null;
+  image_alt?: string | null;
+  image_credit?: string | null;
+  image_source?: string | null;
+  image_kind?: string | null;
+  source_name?: string | null;
+  source_url?: string | null;
+  source_display?: string | null;
+  sources_json?: string | null;
+  published_at?: string | null;
+  updated_at?: string | null;
+  created_at: string;
+  reading_time?: number | null;
+  score?: number | null;
+  status: string;
+  badge?: string | null;
+  tags_json?: string | null;
+  seo_title?: string | null;
+  seo_description?: string | null;
+  related_articles_json?: string | null;
+  is_video?: number | null;
+};
+
+type ArticleWriteBody = Record<string, unknown>;
+
+let articlesSchemaPromise: Promise<void> | null = null;
+
+async function ensureArticlesSchema(env: Env) {
+  if (!articlesSchemaPromise) {
+    articlesSchemaPromise = (async () => {
+      await env.DB.prepare(`
+        CREATE TABLE IF NOT EXISTS articles (
+          id TEXT PRIMARY KEY,
+          title TEXT NOT NULL,
+          slug TEXT NOT NULL UNIQUE,
+          excerpt TEXT NOT NULL,
+          chapo TEXT,
+          content TEXT NOT NULL,
+          sections_json TEXT,
+          category TEXT NOT NULL,
+          image_url TEXT,
+          image_alt TEXT,
+          image_credit TEXT,
+          image_source TEXT,
+          image_kind TEXT,
+          source_name TEXT,
+          source_url TEXT,
+          source_display TEXT,
+          sources_json TEXT,
+          published_at TEXT,
+          updated_at TEXT,
+          created_at TEXT NOT NULL,
+          reading_time INTEGER NOT NULL DEFAULT 1,
+          score INTEGER,
+          status TEXT NOT NULL DEFAULT 'draft',
+          badge TEXT,
+          tags_json TEXT,
+          seo_title TEXT,
+          seo_description TEXT,
+          related_articles_json TEXT,
+          is_video INTEGER DEFAULT 0
+        )
+      `).run();
+      await env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_articles_slug ON articles(slug)").run();
+      await env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_articles_status ON articles(status)").run();
+      await env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_articles_category ON articles(category)").run();
+      await env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_articles_published_at ON articles(published_at)").run();
+      await env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_articles_score ON articles(score)").run();
+    })().catch((error) => {
+      articlesSchemaPromise = null;
+      throw error;
+    });
+  }
+
+  await articlesSchemaPromise;
+}
+
+function serializeJsonField(value: unknown): string | null {
+  if (value === undefined || value === null) {
+    return null;
+  }
+  try {
+    return JSON.stringify(value);
+  } catch {
+    return null;
+  }
+}
+
+function parseJsonField<T>(value: string | null | undefined, fallback: T): T {
+  if (!value) {
+    return fallback;
+  }
+  try {
+    return JSON.parse(value) as T;
+  } catch {
+    return fallback;
+  }
+}
+
+function strValue(value: unknown): string | undefined {
+  return typeof value === "string" && value.trim() ? value.trim() : undefined;
+}
+
+function articleSlugify(title: string) {
+  const base = decodeHtmlEntities(title)
+    .normalize("NFD")
+    .replace(/[̀-ͯ]/g, "")
+    .replace(/&[^;\s]+;/g, " ")
+    .replace(/[^a-zA-Z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .replace(/-{2,}/g, "-")
+    .toLowerCase();
+  return base || "article";
+}
+
+function estimateReadingTime(content: string) {
+  const words = content.trim().split(/\s+/).filter(Boolean).length;
+  return Math.max(1, Math.round(words / 200));
+}
+
+function normalizeCategorySlug(value?: string): string {
+  const v = (value ?? "")
+    .normalize("NFD")
+    .replace(/[̀-ͯ]/g, "")
+    .trim()
+    .toLowerCase();
+  return (allowedCategorySlugs as readonly string[]).includes(v) ? v : "international";
+}
+
+function normalizeArticleStatusValue(value?: string) {
+  const v = (value ?? "").trim().toLowerCase();
+  return (allowedArticleStatuses as readonly string[]).includes(v) ? v : "draft";
+}
+
+function normalizeArticleBadgeValue(value?: string): string | null {
+  if (!value) {
+    return null;
+  }
+  const match = allowedArticleBadges.find((badge) => badge.toLowerCase() === value.trim().toLowerCase());
+  return match ?? null;
+}
+
+function mapArticleRowToPublicArticle(row: ArticleRow) {
+  return {
+    id: row.id,
+    title: row.title,
+    slug: row.slug,
+    excerpt: row.excerpt,
+    chapo: row.chapo ?? undefined,
+    content: row.content,
+    sections: parseJsonField<unknown>(row.sections_json, undefined),
+    category: row.category,
+    image_url: row.image_url ?? undefined,
+    image_alt: row.image_alt ?? undefined,
+    image_credit: row.image_credit ?? undefined,
+    image_source: row.image_source ?? undefined,
+    image_kind: normalizeImageKindValue(row.image_kind, Boolean(row.image_url)),
+    source_name: row.source_name ?? undefined,
+    source_url: row.source_url ?? undefined,
+    source_display: row.source_display ?? undefined,
+    sources: parseJsonField<unknown[]>(row.sources_json, []),
+    published_at: row.published_at ?? undefined,
+    updated_at: row.updated_at ?? undefined,
+    created_at: row.created_at,
+    reading_time: row.reading_time ?? 1,
+    score: row.score ?? undefined,
+    status: row.status,
+    badge: row.badge ?? undefined,
+    tags: parseJsonField<string[]>(row.tags_json, []),
+    seo_title: row.seo_title ?? undefined,
+    seo_description: row.seo_description ?? undefined,
+    related_articles: parseJsonField<string[]>(row.related_articles_json, []),
+    is_video: Boolean(row.is_video),
+  };
+}
+
+function mapDraftRowToPublicArticle(row: ClusterDraftRow) {
+  return {
+    id: row.id ? String(row.id) : row.slug ?? "",
+    title: row.title ?? "Article sans titre",
+    slug: row.slug ?? "",
+    excerpt: row.excerpt ?? "",
+    content: row.content ?? row.excerpt ?? "",
+    tags: row.tags ?? "",
+    category: normalizeCategorySlug(row.category),
+    quality_score: row.quality_score ?? undefined,
+    score: row.quality_score ?? undefined,
+    created_at: row.created_at ?? undefined,
+    published_at: row.published_at ?? undefined,
+    updated_at: row.updated_at ?? undefined,
+    image_url: row.image_url ?? undefined,
+    image_alt: row.image_alt ?? undefined,
+    image_credit: row.image_credit ?? undefined,
+    image_source: row.image_source ?? undefined,
+    image_kind: normalizeImageKindValue(row.image_kind, Boolean(row.image_url)),
+    image_query: row.image_query ?? undefined,
+    image_prompt: row.image_prompt ?? undefined,
+    content_length: row.content_length ?? row.content?.trim().length ?? 0,
+    publication_blocked_reason: row.publication_blocked_reason ?? undefined,
+    status: "published",
+    source_display: "discreet",
+  };
+}
+
+function getPublicArticleTime(value: unknown) {
+  const record = value as { published_at?: string; publishedAt?: string; created_at?: string; createdAt?: string };
+  return new Date(record.published_at ?? record.publishedAt ?? record.created_at ?? record.createdAt ?? 0).getTime();
+}
+
+function mapArticleInputToRow(body: ArticleWriteBody, existing?: ArticleRow): ArticleRow {
+  const now = new Date().toISOString();
+  const pick = (key: string, fallback?: string | null) => strValue(body[key]) ?? fallback ?? null;
+
+  const title = strValue(body.title) ?? existing?.title ?? "";
+  const content = strValue(body.content) ?? existing?.content ?? "";
+  const excerpt = strValue(body.excerpt) ?? existing?.excerpt ?? "";
+  const requestedStatus = normalizeArticleStatusValue(strValue(body.status) ?? existing?.status);
+  // Regle bloquante : un article trop court ne peut jamais etre stocke comme publie.
+  const status =
+    requestedStatus === "published" && content.trim().length < MIN_PUBLISHED_ARTICLE_CHARACTERS ? "draft" : requestedStatus;
+  const slug = strValue(body.slug) ?? existing?.slug ?? articleSlugify(title);
+  const category = normalizeCategorySlug(strValue(body.category) ?? existing?.category);
+
+  const tags = Array.isArray(body.tags)
+    ? (body.tags as unknown[]).map(String)
+    : parseJsonField<string[]>(existing?.tags_json, []);
+  const sections = body.sections !== undefined ? body.sections : parseJsonField<unknown>(existing?.sections_json, undefined);
+  const sources = Array.isArray(body.sources) ? (body.sources as unknown[]) : parseJsonField<unknown[]>(existing?.sources_json, []);
+  const related = Array.isArray(body.relatedArticles)
+    ? (body.relatedArticles as unknown[]).map(String)
+    : parseJsonField<string[]>(existing?.related_articles_json, []);
+
+  const readingTime = numberFromUnknown(body.readingTime) ?? existing?.reading_time ?? estimateReadingTime(content);
+  const score = numberFromUnknown(body.score) ?? existing?.score ?? null;
+
+  const publishedAtInput = strValue(body.publishedAt) ?? existing?.published_at ?? undefined;
+  const publishedAt = status === "published" ? publishedAtInput ?? now : publishedAtInput ?? null;
+
+  const isVideo = body.isVideo !== undefined ? (booleanFromUnknown(body.isVideo) ? 1 : 0) : existing?.is_video ?? 0;
+
+  return {
+    id: existing?.id ?? strValue(body.id) ?? crypto.randomUUID(),
+    title,
+    slug,
+    excerpt,
+    chapo: pick("chapo", existing?.chapo),
+    content,
+    sections_json: serializeJsonField(sections),
+    category,
+    image_url: pick("imageUrl", existing?.image_url),
+    image_alt: pick("imageAlt", existing?.image_alt),
+    image_credit: pick("imageCredit", existing?.image_credit),
+    image_source: pick("imageSource", existing?.image_source),
+    image_kind: normalizeImageKindValue(pick("imageKind", existing?.image_kind), Boolean(pick("imageUrl", existing?.image_url))),
+    source_name: pick("sourceName", existing?.source_name),
+    source_url: pick("sourceUrl", existing?.source_url),
+    source_display: pick("sourceDisplay", existing?.source_display),
+    sources_json: serializeJsonField(sources),
+    published_at: publishedAt,
+    updated_at: now,
+    created_at: existing?.created_at ?? strValue(body.createdAt) ?? now,
+    reading_time: readingTime,
+    score,
+    status,
+    badge: normalizeArticleBadgeValue(strValue(body.badge) ?? existing?.badge ?? undefined),
+    tags_json: serializeJsonField(tags),
+    seo_title: pick("seoTitle", existing?.seo_title),
+    seo_description: pick("seoDescription", existing?.seo_description),
+    related_articles_json: serializeJsonField(related),
+    is_video: isVideo,
+  };
+}
+
+async function upsertArticleRow(env: Env, row: ArticleRow) {
+  await env.DB.prepare(`
+    INSERT INTO articles (
+      id, title, slug, excerpt, chapo, content, sections_json, category,
+      image_url, image_alt, image_credit, image_source, image_kind,
+      source_name, source_url, source_display, sources_json,
+      published_at, updated_at, created_at, reading_time, score, status, badge,
+      tags_json, seo_title, seo_description, related_articles_json, is_video
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    ON CONFLICT(id) DO UPDATE SET
+      title = excluded.title, slug = excluded.slug, excerpt = excluded.excerpt, chapo = excluded.chapo,
+      content = excluded.content, sections_json = excluded.sections_json, category = excluded.category,
+      image_url = excluded.image_url, image_alt = excluded.image_alt, image_credit = excluded.image_credit,
+      image_source = excluded.image_source, image_kind = excluded.image_kind, source_name = excluded.source_name,
+      source_url = excluded.source_url, source_display = excluded.source_display, sources_json = excluded.sources_json,
+      published_at = excluded.published_at, updated_at = excluded.updated_at, reading_time = excluded.reading_time,
+      score = excluded.score, status = excluded.status, badge = excluded.badge, tags_json = excluded.tags_json,
+      seo_title = excluded.seo_title, seo_description = excluded.seo_description,
+      related_articles_json = excluded.related_articles_json, is_video = excluded.is_video
+  `).bind(
+    row.id, row.title, row.slug, row.excerpt, row.chapo ?? null, row.content, row.sections_json ?? null, row.category,
+    row.image_url ?? null, row.image_alt ?? null, row.image_credit ?? null, row.image_source ?? null, row.image_kind ?? null,
+    row.source_name ?? null, row.source_url ?? null, row.source_display ?? null, row.sources_json ?? null,
+    row.published_at ?? null, row.updated_at ?? null, row.created_at, row.reading_time ?? 1, row.score ?? null,
+    row.status, row.badge ?? null, row.tags_json ?? null, row.seo_title ?? null, row.seo_description ?? null,
+    row.related_articles_json ?? null, row.is_video ?? 0,
+  ).run();
+}
+
+async function getArticleRowById(env: Env, id: string) {
+  return env.DB.prepare("SELECT * FROM articles WHERE id = ?").bind(id).first<ArticleRow>();
+}
+
+async function articlesList(context: RouteContext): Promise<Response> {
+  return listPublishedArticles(context);
+}
+
+async function adminArticlesList(context: RouteContext): Promise<Response> {
+  if (!requireAdmin(context.request, context.env)) {
+    return json({ ok: false, error: "Unauthorized" }, 401);
+  }
+
+  const { env, url } = context;
+  await ensureArticlesSchema(env);
+
+  const category = url.searchParams.get("category");
+  const limit = limitFromUrl(url, 50);
+  const params: Array<string | number> = [];
+  let query = "SELECT * FROM articles WHERE 1 = 1";
+
+  if (category) {
+    query += " AND category = ?";
+    params.push(normalizeCategorySlug(category));
+  }
+
+  query += " ORDER BY COALESCE(published_at, created_at) DESC LIMIT ?";
+  params.push(limit);
+
+  const result = await env.DB.prepare(query).bind(...params).all<ArticleRow>();
+  const rows = result.results ?? [];
+
+  return json(rows.map(mapArticleRowToPublicArticle));
+
+  // Fallback : table `articles` vide -> on sert les drafts publiés existants.
+}
+
+async function adminArticleById(context: RouteContext): Promise<Response> {
+  if (!requireAdmin(context.request, context.env)) {
+    return json({ ok: false, error: "Unauthorized" }, 401);
+  }
+
+  await ensureArticlesSchema(context.env);
+  const row = await getArticleRowById(context.env, context.params.id);
+
+  if (!row) {
+    return json({ ok: false, error: "Article introuvable" }, 404);
+  }
+
+  return json(mapArticleRowToPublicArticle(row));
+}
+
+async function articlesBySlug(context: RouteContext): Promise<Response> {
+  const { env, params } = context;
+  await ensureArticlesSchema(env);
+
+  const row = await env.DB.prepare("SELECT * FROM articles WHERE status = 'published' AND slug = ?").bind(params.slug).first<ArticleRow>();
+
+  if (row) {
+    return json(mapArticleRowToPublicArticle(row));
+  }
+
+  return getPublishedArticleBySlug(context);
+}
+
+async function articlesByCategory(context: RouteContext): Promise<Response> {
+  const nextUrl = new URL(context.url.toString());
+  nextUrl.searchParams.set("category", normalizeCategorySlug(context.params.category));
+  return articlesList({ ...context, url: nextUrl });
+}
+
+async function articlesById(context: RouteContext): Promise<Response> {
+  const { env, params } = context;
+  await ensureArticlesSchema(env);
+  const row = await getArticleRowById(env, params.id);
+
+  if (!row) {
+    return json({ error: "Article not found" }, 404);
+  }
+
+  if (row.status !== "published" && !requireAdmin(context.request, context.env)) {
+    return json({ error: "Article not found" }, 404);
+  }
+
+  return json(mapArticleRowToPublicArticle(row));
+}
+
+async function createArticleHandler(context: RouteContext): Promise<Response> {
+  if (!requireAdmin(context.request, context.env)) {
+    return json({ ok: false, error: "Unauthorized" }, 401);
+  }
+
+  await ensureArticlesSchema(context.env);
+  const body = await readJson<ArticleWriteBody>(context.request);
+
+  if (!strValue(body.title) || !strValue(body.excerpt) || !strValue(body.content) || !strValue(body.category)) {
+    return json({ ok: false, error: "Champs requis manquants : title, excerpt, content, category." }, 400);
+  }
+
+  const row = mapArticleInputToRow(body);
+  await upsertArticleRow(context.env, row);
+  return json({ ok: true, article: mapArticleRowToPublicArticle(row) }, 201);
+}
+
+async function updateArticleHandler(context: RouteContext): Promise<Response> {
+  if (!requireAdmin(context.request, context.env)) {
+    return json({ ok: false, error: "Unauthorized" }, 401);
+  }
+
+  await ensureArticlesSchema(context.env);
+  const existing = await getArticleRowById(context.env, context.params.id);
+
+  if (!existing) {
+    return json({ ok: false, error: "Article introuvable" }, 404);
+  }
+
+  const body = await readJson<ArticleWriteBody>(context.request);
+  const row = mapArticleInputToRow({ ...body, id: existing.id }, existing);
+  await upsertArticleRow(context.env, row);
+  return json({ ok: true, article: mapArticleRowToPublicArticle(row) });
+}
+
+/**
+ * Regle bloquante de publication pour la table canonique `articles`.
+ * Un article de moins de 10 000 caracteres ne peut pas passer en `published`.
+ * La zone image reste toujours visible cote public grace au fallback editorial,
+ * donc seule la longueur est bloquante ici.
+ */
+function getArticlePublicationBlockedReason(row: ArticleRow): string | undefined {
+  const contentLength = (row.content ?? "").trim().length;
+
+  if (contentLength < MIN_PUBLISHED_ARTICLE_CHARACTERS) {
+    return `Article trop court : ${contentLength} caracteres. Minimum requis : 10 000 caracteres. L'article reste en brouillon.`;
+  }
+
+  return undefined;
+}
+
+async function setArticleStatusHandler(context: RouteContext, status: (typeof allowedArticleStatuses)[number]): Promise<Response> {
+  if (!requireAdmin(context.request, context.env)) {
+    return json({ ok: false, error: "Unauthorized" }, 401);
+  }
+
+  await ensureArticlesSchema(context.env);
+  const existing = await getArticleRowById(context.env, context.params.id);
+
+  if (!existing) {
+    return json({ ok: false, error: "Article introuvable" }, 404);
+  }
+
+  if (status === "published") {
+    const blockedReason = getArticlePublicationBlockedReason(existing);
+
+    if (blockedReason) {
+      return json({ ok: false, error: blockedReason, content_length: (existing.content ?? "").trim().length }, 400);
+    }
+  }
+
+  const now = new Date().toISOString();
+  const publishedAt = status === "published" ? existing.published_at ?? now : existing.published_at ?? null;
+
+  await context.env.DB
+    .prepare("UPDATE articles SET status = ?, published_at = ?, updated_at = ? WHERE id = ?")
+    .bind(status, publishedAt, now, existing.id)
+    .run();
+
+  return json({ ok: true, id: existing.id, status });
+}
+
+async function importArticlesHandler(context: RouteContext): Promise<Response> {
+  if (!requireAdmin(context.request, context.env)) {
+    return json({ ok: false, error: "Unauthorized" }, 401);
+  }
+
+  await ensureArticlesSchema(context.env);
+  const body = await readJson<{ articles?: ArticleWriteBody[] } | ArticleWriteBody[]>(context.request);
+  const list = Array.isArray(body) ? body : Array.isArray(body?.articles) ? body.articles : [];
+
+  if (!list.length) {
+    return json({ ok: false, error: "Aucun article fourni." }, 400);
+  }
+
+  let imported = 0;
+  let skipped = 0;
+
+  for (const item of list) {
+    if (!strValue(item.title) || !strValue(item.content) || !strValue(item.category)) {
+      skipped += 1;
+      continue;
+    }
+
+    const slug = strValue(item.slug) ?? articleSlugify(strValue(item.title) ?? "");
+    const existing = await context.env.DB.prepare("SELECT * FROM articles WHERE slug = ?").bind(slug).first<ArticleRow>();
+    const row = mapArticleInputToRow({ ...item, slug }, existing ?? undefined);
+    await upsertArticleRow(context.env, row);
+    imported += 1;
+  }
+
+  return json({ ok: true, imported, skipped });
+}
+
+function publishArticleHandler(context: RouteContext) {
+  return setArticleStatusHandler(context, "published");
+}
+
+function unpublishArticleHandler(context: RouteContext) {
+  return setArticleStatusHandler(context, "draft");
+}
+
+function archiveArticleHandler(context: RouteContext) {
+  return setArticleStatusHandler(context, "archived");
 }

@@ -13,12 +13,12 @@ export default async function AdminArticlesPage() {
         title="Articles"
         description="Liste éditoriale mockée avec filtres préparés pour la future base de données."
         action={
-          <Link href="/admin/articles/new" className="inline-flex bg-neutral-950 px-4 py-3 text-sm font-semibold text-white">
+          <Link href="/admin/articles/new" className="touch-target inline-flex bg-neutral-950 px-4 py-3 text-sm font-semibold text-white">
             Nouvel article
           </Link>
         }
       />
-      <div className="space-y-5">
+      <div className="space-y-4 sm:space-y-5">
         <ArticleFilters />
         <ArticlesTable articles={articles} />
       </div>

@@ -9,6 +9,8 @@ export type CategorySlug =
 
 export type ArticleStatus = "draft" | "published" | "scheduled" | "archived";
 
+export type ArticleImageKind = "specific" | "source" | "stock" | "generated" | "fallback";
+
 export type EditorialBadge =
   | "Nouveau"
   | "Mis à jour"
@@ -46,7 +48,7 @@ export type Article = {
   imageAlt?: string;
   imageCredit?: string;
   imageSource?: string;
-  imageKind?: "specific" | "source" | "stock" | "generated" | "fallback";
+  imageKind?: ArticleImageKind;
   eventStatus?: "upcoming" | "live" | "finished" | "analysis" | "evergreen";
   freshnessScore?: number;
   isStale?: boolean;
@@ -97,12 +99,14 @@ export type AdSlotName =
   | "article_middle"
   | "article_bottom";
 
-export type AdSlotFormat = "banner" | "rectangle" | "sidebar" | "inline";
+export type AdSlotFormat = "leaderboard" | "large_banner" | "medium_rectangle" | "mobile_banner" | "inline" | "banner" | "rectangle" | "sidebar";
 
 export type AdSlotConfig = {
+  id?: AdSlotName;
   slot: AdSlotName;
   location: "homepage" | "category" | "article";
   format: AdSlotFormat;
+  status?: "active" | "inactive";
   label: string;
   placeholder: string;
   active: boolean;
@@ -113,6 +117,9 @@ export type AdSlotConfig = {
   targetUrl?: string;
   imageUrl?: string;
   linkUrl?: string;
+  width: number;
+  height: number;
+  aspectRatio: string;
 };
 
 export type ConsentPreferences = {

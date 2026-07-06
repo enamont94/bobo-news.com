@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { ArticleMeta } from "@/components/article/article-meta";
 import { EditorialBadge } from "@/components/article/editorial-badge";
-import { ImagePlaceholder } from "@/components/media/image-placeholder";
+import { ArticleImage } from "@/components/media/article-image";
 import { SectionHeader } from "@/components/ui/section-header";
 import { routes } from "@/lib/routes";
 import type { Article } from "@/lib/types";
@@ -16,8 +16,21 @@ export function LatestNews({ articles }: LatestNewsProps) {
       <SectionHeader title="À suivre" />
       <div className="divide-y divide-neutral-200 border-y border-neutral-200">
         {articles.map((article) => (
-          <article key={article.id} className="grid grid-cols-[64px_minmax(0,1fr)] gap-3 py-4 sm:grid-cols-[72px_minmax(0,1fr)] sm:gap-4">
-            <ImagePlaceholder label={article.imageAlt} category={article.category} src={article.imageUrl} className="aspect-square min-h-0" />
+          <article key={article.id} className="grid grid-cols-[56px_minmax(0,1fr)] gap-2 py-3 sm:grid-cols-[72px_minmax(0,1fr)] sm:gap-4 sm:py-4">
+            <ArticleImage
+              src={article.imageUrl}
+              alt={article.imageAlt ?? article.title}
+              category={article.category}
+              imageKind={article.imageKind}
+              imageCredit={article.imageCredit}
+              imageSource={article.imageSource}
+              ratio="thumbnail"
+              id={article.id}
+              slug={article.slug}
+              title={article.title}
+              tags={article.tags}
+              className="aspect-square min-h-0"
+            />
             <div className="min-w-0">
               <div className="mb-2">
                 <EditorialBadge badge={article.badge} compact />

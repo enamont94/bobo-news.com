@@ -16,8 +16,8 @@ export default async function SearchPage({
   return (
     <Container className="py-[var(--space-page-y)]">
       <section className="mx-auto max-w-3xl">
-        <h1 className="text-3xl font-bold text-neutral-950 md:text-4xl">Recherche</h1>
-        <form action="/search" className="mt-6 flex border border-neutral-300">
+        <h1 className="text-2xl font-bold text-neutral-950 sm:text-3xl md:text-4xl">Recherche</h1>
+        <form action="/search" className="mt-4 flex border border-neutral-300 sm:mt-6">
           <label className="sr-only" htmlFor="search-page-input">
             Rechercher
           </label>
@@ -27,13 +27,13 @@ export default async function SearchPage({
             type="search"
             defaultValue={query ?? ""}
             placeholder="Rechercher une actualité"
-            className="h-12 flex-1 px-4 text-base outline-none"
+            className="h-12 min-w-0 flex-1 px-4 text-base outline-none"
           />
-          <button className="touch-target flex h-12 w-14 items-center justify-center border-l border-neutral-300" aria-label="Rechercher">
+          <button className="touch-target flex h-12 w-12 shrink-0 items-center justify-center border-l border-neutral-300 sm:w-14" aria-label="Rechercher">
             <Search aria-hidden="true" className="h-5 w-5" />
           </button>
         </form>
-        <p className="mt-4 text-sm text-neutral-600">
+        <p className="mt-3 text-sm text-neutral-600 sm:mt-4">
           {"Interface visuelle de recherche. Le moteur de recherche réel sera branché lors de l'intégration API."}
         </p>
       </section>

@@ -23,7 +23,7 @@ Le rendu doit être sobre, neutre, professionnel et crédible.
 
 ## Objectif principal
 
-Publier entre **10 et 20 articles par jour**, avec une cible moyenne autour de **15 articles quotidiens**.
+Publier **5 articles par catégorie et par jour**, soit **35 articles par jour** (7 catégories × 5), tout en conservant une exigence éditoriale stricte.
 
 Le média ne cherche pas à publier le maximum d’articles possible.  
 Il cherche à publier les sujets qui méritent réellement d’être lus.
@@ -83,7 +83,7 @@ bobonews.com/admin
 
 Chaque article standard doit respecter :
 
-- longueur entre **2 000 et 5 000 caractères** ;
+- longueur **minimum 10 000 caractères** (contrainte bloquante, cible 10 000 à 14 000) ;
 - ton journalistique ;
 - style neutre ;
 - pas de sensationnalisme ;

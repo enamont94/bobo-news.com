@@ -4,7 +4,7 @@ import { ArticleForm } from "@/components/admin/article-form";
 export default function NewAdminArticlePage() {
   return (
     <>
-      <AdminHeader title="Nouvel article" description="Création mockée d'un article éditorial prêt pour le workflow futur." />
+      <AdminHeader title="Nouvel article" description="Creation d'un article editorial pret pour le workflow futur." />
       <ArticleForm mode="create" />
     </>
   );

@@ -1,14 +1,13 @@
-import Image from "next/image";
-import Link from "next/link";
 import { Cloud, Heart } from "lucide-react";
 import { CategoryNav } from "./category-nav";
 import { MobileCategoryMenu } from "./mobile-category-menu";
 import { SearchBox } from "./search-box";
 import { TopbarDate } from "./topbar-date";
+import { SiteLogo } from "./site-logo";
 
 export function SiteHeader() {
   return (
-    <header className="bg-white">
+    <header className="bg-white w-full">
       <a
         href="#main-content"
         className="sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-4 focus:z-50 focus:bg-white focus:px-4 focus:py-2 focus:text-sm focus:font-semibold"
@@ -21,9 +20,7 @@ export function SiteHeader() {
             <TopbarDate />
           </p>
           <div className="col-start-2 flex justify-center">
-            <Link href="/" aria-label="Accueil Bobo News">
-              <Image src="/logo.svg" alt="Bobo News" width={76} height={80} priority className="h-8 w-auto sm:h-10" />
-            </Link>
+            <SiteLogo variant="header" href="/" />
           </div>
           <div className="col-start-3 flex items-center justify-end gap-4 justify-self-end">
             <div className="hidden items-center gap-2 text-sm font-medium text-neutral-900 md:flex">

@@ -1,5 +1,6 @@
 import { articlesMock } from "@/data/articles.mock";
-import { categoryImages } from "@/data/category-images";
+import { isValidArticleImageUrl, normalizeArticleImageKind, normalizeArticleImageUrl } from "@/lib/article-image";
+import { isArticleLongEnough } from "@/lib/editorial-rules";
 import {
   calculateReadingTime,
   generateSlug,
@@ -44,8 +45,8 @@ type ApiArticle = {
   imageCredit?: string;
   image_source?: string;
   imageSource?: string;
-  image_kind?: Article["imageKind"];
-  imageKind?: Article["imageKind"];
+  image_kind?: string;
+  imageKind?: string;
   tags?: string | string[];
   category?: string;
   quality_score?: number;
@@ -53,6 +54,7 @@ type ApiArticle = {
   created_at?: string;
   published_at?: string;
   updated_at?: string;
+  status?: string;
   sources?: ApiArticleSource[];
 };
 
@@ -132,9 +134,15 @@ export async function searchArticles(query: string) {
 }
 
 export async function getHomeHeroArticle() {
-  return (await getPublishedArticles())
+  const candidates = (await getPublishedArticles())
     .filter((article) => (article.score ?? 0) >= 70 && hoursSince(article) <= 48)
-    .sort(byScoreThenFreshness)[0];
+    .sort(byScoreThenFreshness);
+
+  // On privilégie un article complet (>= 10 000 caractères) pour le hero public :
+  // pas d'article visuellement trop court mis en avant. Si aucun n'est encore
+  // conforme (données legacy courtes), on retombe sur le meilleur pour ne pas
+  // laisser un hero vide.
+  return candidates.find((article) => isArticleLongEnough(article.content)) ?? candidates[0];
 }
 
 export async function getFeaturedArticles(limit = 6) {
@@ -188,7 +196,13 @@ export async function getRelatedArticles(articleId: string, limit = 3) {
 }
 
 export async function getAdminArticles() {
-  return getAllArticles();
+  const apiArticles = await fetchAdminApiArticles();
+  return apiArticles ?? [];
+}
+
+export async function getAdminArticleById(id: string) {
+  const apiArticle = await fetchAdminApiArticleById(id);
+  return apiArticle ?? undefined;
 }
 
 export function createArticleMock(data: ArticleWriteInput) {
@@ -200,7 +214,11 @@ export function createArticleMock(data: ArticleWriteInput) {
     content: data.content ?? "",
     category: normalizeCategory(data.category),
     status: normalizeArticleStatus(data.status),
+    imageUrl: normalizeArticleImageUrl(data.imageUrl),
     imageAlt: data.imageAlt,
+    imageCredit: data.imageCredit,
+    imageSource: data.imageSource,
+    imageKind: normalizeArticleImageKind(data.imageKind, Boolean(data.imageUrl)),
     publishedAt: data.publishedAt,
     readingTime: calculateReadingTime(data.content),
   } as Article);
@@ -258,6 +276,28 @@ async function fetchApiArticleBySlug(slug: string) {
   return article;
 }
 
+async function fetchAdminApiArticles() {
+  const payload = await fetchAdminJson<ApiArticle[] | { value?: ApiArticle[]; articles?: ApiArticle[]; data?: ApiArticle[] }>("/articles/admin");
+
+  if (!payload) {
+    return undefined;
+  }
+
+  const items = Array.isArray(payload) ? payload : payload?.articles ?? payload?.data ?? payload?.value ?? [];
+  return items.map(mapApiArticle);
+}
+
+async function fetchAdminApiArticleById(id: string) {
+  const payload = await fetchAdminJson<ApiArticleResponse>(`/articles/admin/${encodeURIComponent(id)}`);
+
+  if (!payload) {
+    return undefined;
+  }
+
+  const item = unwrapApiArticle(payload);
+  return item ? mapApiArticle(item) : undefined;
+}
+
 async function fetchArticleDetailPayload(slug: string): Promise<ApiArticleResponse | null | undefined> {
   try {
     const response = await fetch(`${getApiBaseUrl()}/articles/${encodeURIComponent(slug)}`, {
@@ -284,6 +324,33 @@ async function fetchJson<T>(path: string): Promise<T | undefined> {
     const response = await fetch(`${getApiBaseUrl()}${path}`, {
       headers: { accept: "application/json" },
       next: { revalidate: 60 },
+    });
+
+    if (!response.ok) {
+      return undefined;
+    }
+
+    return (await response.json()) as T;
+  } catch {
+    return undefined;
+  }
+}
+
+async function fetchAdminJson<T>(path: string): Promise<T | undefined> {
+  const secret = process.env.ADMIN_SECRET;
+
+  if (!secret) {
+    warnDev("ADMIN_SECRET is missing for admin article API request.", { path });
+    return undefined;
+  }
+
+  try {
+    const response = await fetch(`${getApiBaseUrl()}${path}`, {
+      headers: {
+        accept: "application/json",
+        Authorization: `Bearer ${secret}`,
+      },
+      cache: "no-store",
     });
 
     if (!response.ok) {
@@ -323,9 +390,11 @@ function mapApiArticle(item: ApiArticle): Article {
   const sources = mapApiSources(item.sources) ?? [];
   const firstSource = sources[0];
   const category = mapApiCategory(item.category);
-  const fallbackImage = categoryImages[category];
-  const imageUrl = item.image_url ?? item.imageUrl ?? fallbackImage.imageUrl;
-  const imageAlt = item.image_alt ?? item.imageAlt ?? (item.image_url || item.imageUrl ? title : fallbackImage.alt);
+  const rawImageUrl = item.image_url ?? item.imageUrl;
+  const imageUrl = normalizeArticleImageUrl(rawImageUrl);
+  const hasValidImage = isValidArticleImageUrl(imageUrl);
+  const imageKind = normalizeArticleImageKind(item.image_kind ?? item.imageKind, hasValidImage);
+  const imageAlt = item.image_alt ?? item.imageAlt ?? (hasValidImage ? title : undefined);
   const editorialSignals = getArticleEditorialSignals({
     id: String(item.id ?? item.slug ?? generateSlug(title)),
     title,
@@ -338,6 +407,7 @@ function mapApiArticle(item: ApiArticle): Article {
     status: "published",
   } as Article);
   const contentLength = content.trim().length;
+  const status = normalizeArticleStatus(item.status);
 
   return normalizeArticle({
     id: String(item.id ?? item.slug ?? generateSlug(title)),
@@ -349,8 +419,8 @@ function mapApiArticle(item: ApiArticle): Article {
     imageUrl,
     imageAlt,
     imageCredit: item.image_credit ?? item.imageCredit,
-    imageSource: item.image_source ?? item.imageSource ?? (item.image_url || item.imageUrl ? "rss" : "fallback"),
-    imageKind: item.image_kind ?? item.imageKind ?? (item.image_url || item.imageUrl ? "source" : "fallback"),
+    imageSource: item.image_source ?? item.imageSource ?? (hasValidImage ? "source" : undefined),
+    imageKind,
     sourceName: firstSource?.sourceName,
     sourceUrl: firstSource?.url,
     sourceDisplay: firstSource ? "discreet" : undefined,
@@ -359,7 +429,7 @@ function mapApiArticle(item: ApiArticle): Article {
     updatedAt: normalizeApiDate(item.updated_at),
     readingTime: calculateReadingTime(content),
     score: item.quality_score ?? item.score,
-    status: "published",
+    status,
     tags: normalizeTags(item.tags),
     seoTitle: `${title} - Bobo News`,
     seoDescription: item.excerpt,

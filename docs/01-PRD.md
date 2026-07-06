@@ -44,7 +44,7 @@ Créer une plateforme média capable de publier automatiquement des articles d�
 
 - Avoir un site public crédible.
 - Avoir un back-office clair.
-- Publier 10 à 20 articles par jour.
+- Publier 5 articles par catégorie et par jour (35 articles/jour, 7 catégories × 5).
 - Automatiser la récupération RSS.
 - Mettre en place un scoring éditorial.
 - Publier automatiquement les sujets avec un score ≥ 80.
@@ -123,7 +123,7 @@ Le système agit comme une rédaction automatisée : il surveille, score, génè
 
 ### IA éditoriale
 
-- Génération d’article entre 2 000 et 5 000 caractères.
+- Génération d’article : minimum bloquant 10 000 caractères (cible 10 000 à 14 000).
 - Reformulation neutre.
 - Titre.
 - Chapô.
@@ -171,9 +171,9 @@ Le MVP est validé si :
 ## 9. Décisions validées
 
 - Catégories fixes.
-- 10 à 20 articles par jour.
+- 5 articles par catégorie et par jour (35 articles/jour au total).
 - Publication automatique si score ≥ 80.
-- Articles de 2 000 à 5 000 caractères.
+- Articles : minimum 10 000 caractères pour toute publication (contrainte bloquante).
 - Assistant IA sur les pages article.
 - Back-office idéalement sur `admin.bobonews.com`.
 - Fallback possible sur `/admin`.
