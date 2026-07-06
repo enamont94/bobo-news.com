@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { isArticleAssistantEnabled } from "@/lib/feature-flags";
 
 const DEFAULT_API_URL = "https://bobonews-automation.nessimrami123.workers.dev";
 const DEFAULT_OPENROUTER_MODEL = "openai/gpt-oss-20b:free";
@@ -61,6 +62,10 @@ type OpenRouterResponse = {
 };
 
 export async function POST(request: Request) {
+  if (!isArticleAssistantEnabled()) {
+    return NextResponse.json({ ok: false, error: "Assistant désactivé" }, { status: 403 });
+  }
+
   const body = await readJson(request);
   const slug = typeof body?.slug === "string" ? body.slug.trim() : "";
   const question = typeof body?.question === "string" ? body.question.trim() : "";

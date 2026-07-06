@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { categoryImages } from "@/data/category-images";
+import { getCategoryIllustration } from "@/data/category-images";
 import type { CategorySlug } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
@@ -9,11 +9,13 @@ type ImagePlaceholderProps = {
   label?: string;
   className?: string;
   category?: CategorySlug;
+  /** Graine (ex : slug) pour varier le visuel entre plusieurs cartes. */
+  seed?: string;
   src?: string;
 };
 
-export function ImagePlaceholder({ label = "Image", className, category = "france", src }: ImagePlaceholderProps) {
-  const fallback = categoryImages[category];
+export function ImagePlaceholder({ label = "Image", className, category = "france", seed, src }: ImagePlaceholderProps) {
+  const fallback = useMemo(() => getCategoryIllustration(category, seed), [category, seed]);
   const resolvedSrc = useMemo(() => getSafeImageSource(src), [src]);
   const [imageSrc, setImageSrc] = useState<string | undefined>(resolvedSrc);
 

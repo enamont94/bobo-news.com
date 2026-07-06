@@ -165,26 +165,82 @@ function createCategoryIllustration({
   foreground,
   detail,
   shapes,
+  variant = 0,
 }: {
   background: string;
   foreground: string;
   detail: string;
   shapes: string;
+  variant?: number;
 }) {
+  // Les variantes déplacent/redimensionnent uniquement les éléments décoratifs
+  // et la direction du dégradé : la forme identitaire de la rubrique reste la même,
+  // mais deux articles d'une même page n'affichent pas exactement le même visuel.
+  const decorations = [
+    `<circle cx="1040" cy="120" r="92" fill="${detail}" fill-opacity="0.32" /><circle cx="220" cy="610" r="124" fill="${foreground}" fill-opacity="0.08" />`,
+    `<circle cx="150" cy="150" r="104" fill="${detail}" fill-opacity="0.28" /><circle cx="1010" cy="600" r="150" fill="${foreground}" fill-opacity="0.09" />`,
+    `<circle cx="600" cy="90" r="80" fill="${detail}" fill-opacity="0.26" /><circle cx="1080" cy="640" r="120" fill="${foreground}" fill-opacity="0.07" /><circle cx="140" cy="360" r="70" fill="${detail}" fill-opacity="0.18" />`,
+    `<rect x="880" y="60" width="240" height="240" rx="120" fill="${detail}" fill-opacity="0.24" /><circle cx="180" cy="640" r="150" fill="${foreground}" fill-opacity="0.08" />`,
+  ];
+  const gradients = [
+    `x1="0%" y1="0%" x2="100%" y2="100%"`,
+    `x1="100%" y1="0%" x2="0%" y2="100%"`,
+    `x1="0%" y1="100%" x2="100%" y2="0%"`,
+    `x1="50%" y1="0%" x2="50%" y2="100%"`,
+  ];
+  const index = ((variant % decorations.length) + decorations.length) % decorations.length;
+
   const svg = `
     <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 720" preserveAspectRatio="xMidYMid slice">
       <defs>
-        <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
+        <linearGradient id="bg" ${gradients[index]}>
           <stop offset="0%" stop-color="${background}" />
           <stop offset="100%" stop-color="#ffffff" />
         </linearGradient>
       </defs>
       <rect width="1200" height="720" fill="url(#bg)" />
-      <circle cx="1040" cy="120" r="92" fill="${detail}" fill-opacity="0.32" />
-      <circle cx="220" cy="610" r="124" fill="${foreground}" fill-opacity="0.08" />
+      ${decorations[index]}
       ${shapes}
     </svg>
   `.replace(/\s{2,}/g, " ").trim();
 
   return `data:image/svg+xml;charset=UTF-8,${encodeURIComponent(svg)}`;
+}
+
+function hashSeed(seed: string): number {
+  let hash = 0;
+  for (let i = 0; i < seed.length; i += 1) {
+    hash = (hash * 31 + seed.charCodeAt(i)) | 0;
+  }
+  return Math.abs(hash);
+}
+
+function isCategorySlug(value?: string): value is CategorySlug {
+  return Boolean(value && value in baseCategories);
+}
+
+/**
+ * Illustration de rubrique variée de façon déterministe à partir d'une graine
+ * (typiquement le slug de l'article), pour éviter que plusieurs cartes d'une
+ * même page affichent exactement le même visuel de fallback.
+ */
+export function getCategoryIllustration(category?: string, seed?: string): CategoryImage {
+  const slug: CategorySlug = isCategorySlug(category) ? category : "france";
+  const config = baseCategories[slug];
+  const variant = seed ? hashSeed(seed) : 0;
+
+  return {
+    label: config.label,
+    alt: `Illustration éditoriale de la rubrique ${config.label}`,
+    className: config.className,
+    accent: config.accent,
+    mood: config.mood,
+    imageUrl: createCategoryIllustration({
+      background: config.background,
+      foreground: config.foreground,
+      detail: config.detail,
+      shapes: config.shapes,
+      variant,
+    }),
+  } satisfies CategoryImage;
 }

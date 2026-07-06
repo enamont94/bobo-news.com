@@ -11,8 +11,11 @@ export function IntroVideo() {
 
   useEffect(() => {
     // N'afficher qu'à la première ouverture du site dans la session.
+    // Lecture sessionStorage impossible côté serveur : la décision d'afficher
+    // l'intro se prend donc au montage client, d'où ce setState dans l'effet.
     const seen = sessionStorage.getItem(STORAGE_KEY);
     if (!seen) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect
       setVisible(true);
     }
   }, []);
@@ -40,7 +43,7 @@ export function IntroVideo() {
   return (
     <div
       aria-hidden={closing}
-      className={`fixed inset-0 z-[100] flex items-center justify-center bg-black transition-opacity duration-500 ${
+      className={`fixed inset-0 z-[100] flex items-center justify-center bg-white transition-opacity duration-500 ${
         closing ? "opacity-0" : "opacity-100"
       }`}
     >
@@ -57,7 +60,7 @@ export function IntroVideo() {
       <button
         type="button"
         onClick={dismiss}
-        className="absolute bottom-6 right-6 rounded-full bg-white/15 px-5 py-2 text-sm font-medium text-white backdrop-blur transition hover:bg-white/25 sm:bottom-8 sm:right-8"
+        className="absolute bottom-6 right-6 rounded-full bg-neutral-900/10 px-5 py-2 text-sm font-medium text-neutral-900 backdrop-blur transition hover:bg-neutral-900/20 sm:bottom-8 sm:right-8"
       >
         Passer l&apos;intro
       </button>
