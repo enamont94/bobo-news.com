@@ -1461,7 +1461,15 @@ async function generateDraftForCluster(
       };
     }
 
-    const fallbackDraft = finalizeDraftForStorage({ ...buildFallbackDraft(clusterId, category, getClusterDisplayTitle(cluster), items), ...bestImage }, items.length);
+    const firstSourceUrl = items.find(item => item.url)?.url;
+    const enrichedFallbackDraft = await enrichDraftWithResolvedImage(
+      buildFallbackDraft(clusterId, category, getClusterDisplayTitle(cluster), items),
+      bestImage,
+      env,
+      category,
+      firstSourceUrl
+    );
+    const fallbackDraft = finalizeDraftForStorage(enrichedFallbackDraft, items.length);
     const draftId = await upsertDraft(env, {
       clusterId,
       existingDraftId: undefined,
@@ -1479,7 +1487,15 @@ async function generateDraftForCluster(
     };
   }
 
-  const mergedDraft = finalizeDraftForStorage({ ...generatedDraft, ...bestImage }, items.length);
+  const firstSourceUrl = items.find(item => item.url)?.url;
+  const enrichedMergedDraft = await enrichDraftWithResolvedImage(
+    generatedDraft,
+    bestImage,
+    env,
+    category,
+    firstSourceUrl
+  );
+  const mergedDraft = finalizeDraftForStorage(enrichedMergedDraft, items.length);
   const qualityScore = normalizeQualityScore(mergedDraft.qualityScore ?? 70);
   const draftId = await upsertDraft(env, {
     clusterId,
@@ -1808,6 +1824,44 @@ function selectBestClusterImage(items: ClusterSourceRow[]) {
     imageSource: imageItem.image_source?.trim() || imageItem.source_name?.trim() || "RSS",
     imageKind: normalizeImageKindValue(imageItem.image_kind, Boolean(imageItem.image_url)),
   };
+}
+
+async function enrichDraftWithResolvedImage(
+  draft: GeneratedDraftPayload,
+  bestImage: Record<string, any>,
+  env: Env,
+  category: string,
+  sourceUrl?: string
+): Promise<GeneratedDraftPayload> {
+  if (bestImage && bestImage.imageUrl) {
+    return { ...draft, ...bestImage };
+  }
+
+  try {
+    const { resolveBestArticleImage } = await import("./media/image-resolver");
+    const resolution = await resolveBestArticleImage({
+      title: draft.title,
+      category,
+      tags: draft.tags,
+      sourceUrl,
+      excerpt: draft.excerpt,
+    }, env);
+
+    if (resolution.imageUrl) {
+      return {
+        ...draft,
+        imageUrl: resolution.imageUrl,
+        imageAlt: resolution.imageAlt,
+        imageCredit: resolution.imageCredit ?? undefined,
+        imageSource: resolution.imageSource ?? undefined,
+        imageKind: resolution.imageKind,
+      };
+    }
+  } catch (error) {
+    console.error("[enrichDraft] resolution failed", error);
+  }
+
+  return { ...draft, ...bestImage };
 }
 
 function isValidImageUrl(value?: string) {

@@ -1,5 +1,5 @@
 import { getFallbacksForCategory, type ArticleFallbackImage } from "@/data/image-fallbacks";
-import { getEditorialImageTheme, type EditorialImageTheme } from "@/lib/editorial-theme";
+import { getEditorialImageTheme } from "@/lib/editorial-theme";
 import type { Article, ArticleImageKind, CategorySlug } from "@/lib/types";
 
 export type ImageResolution = {
@@ -8,8 +8,9 @@ export type ImageResolution = {
   imageCredit?: string;
   imageSource?: string;
   imageKind: ArticleImageKind;
-  imageTheme?: EditorialImageTheme;
+  imageTheme: string;
   confidence: number;
+  provider?: "rss" | "opengraph" | "google" | "bing" | "unsplash" | "pexels" | "wikimedia" | "local" | "fallback";
 };
 
 type LocalStockEntry = {
@@ -19,153 +20,150 @@ type LocalStockEntry = {
 };
 
 const LOCAL_STOCK_BY_THEME: Record<string, LocalStockEntry[]> = {
+  nato: [
+    { path: "/media/photos/defense/world-flags.webp", alt: "Drapeaux de l'OTAN lors d'un sommet diplomatique" },
+    { path: "/media/photos/defense/europe-security.webp", alt: "Sommet de l'alliance atlantique" },
+  ],
   defense: [
-    { path: "/media/photos/international/europe-security.webp", alt: "Sommet diplomatique OTAN" },
-    { path: "/media/photos/international/diplomacy-summit.webp", alt: "Réunion avec drapeaux internationaux" },
-    { path: "/media/photos/international/global-map.webp", alt: "Carte stratégique militaire" },
-    { path: "/media/photos/international/world-flags.webp", alt: "Sécurité européenne" },
+    { path: "/media/photos/defense/europe-security.webp", alt: "Sommet diplomatique de la défense" },
+    { path: "/media/photos/defense/global-map.webp", alt: "Carte stratégique militaire et sécurité" },
+    { path: "/media/photos/defense/world-flags.webp", alt: "Drapeaux et diplomatie de la défense" },
   ],
   diplomacy: [
-    { path: "/media/photos/international/diplomacy-summit.webp", alt: "Table de sommet diplomatique" },
-    { path: "/media/photos/international/world-flags.webp", alt: "Salle de négociation" },
+    { path: "/media/photos/diplomacy/diplomacy-summit.webp", alt: "Table de négociation lors d'un sommet international" },
+    { path: "/media/photos/diplomacy/world-flags.webp", alt: "Salle de conférence de presse diplomatique" },
   ],
-  geopolitics: [
-    { path: "/media/photos/international/global-map.webp", alt: "Carte du monde et relations internationales" },
-    { path: "/media/photos/international/diplomacy-summit.webp", alt: "Sommet diplomatique" },
+  ukraine: [
+    { path: "/media/photos/defense/europe-security.webp", alt: "Réunion diplomatique sur le dossier Ukraine" },
+    { path: "/media/photos/defense/world-flags.webp", alt: "Drapeaux européens et internationaux" },
   ],
-  "politics-reform": [
-    { path: "/media/photos/politique/social-dialogue-table.webp", alt: "Documents de réforme" },
-    { path: "/media/photos/politique/parliament-hemicycle.webp", alt: "Assemblée parlementaire" },
+  war: [
+    { path: "/media/photos/defense/europe-security.webp", alt: "Sommet extraordinaire sur la sécurité" },
+    { path: "/media/photos/defense/global-map.webp", alt: "Carte géopolitique du conflit" },
   ],
-  "politics-parliament": [
-    { path: "/media/photos/politique/parliament-hemicycle.webp", alt: "Hémicycle" },
-    { path: "/media/photos/politique/government-press.webp", alt: "Assemblée" },
+  "middle-east": [
+    { path: "/media/photos/diplomacy/world-flags.webp", alt: "Drapeaux de pays concernés lors d'une session de l'ONU" },
+    { path: "/media/photos/diplomacy/diplomacy-summit.webp", alt: "Sommet diplomatique pour la paix au Moyen-Orient" },
   ],
-  "politics-budget": [
-    { path: "/media/photos/politique/social-dialogue-table.webp", alt: "Graphiques budgétaires" },
-  ],
-  "politics-election": [
-    { path: "/media/photos/politique/election-campaign.webp", alt: "Scrutin et élection" },
-  ],
-  "social-dialogue": [
-    { path: "/media/photos/politique/social-dialogue-table.webp", alt: "Concertation sociale" },
+  international: [
+    { path: "/media/photos/diplomacy/world-flags.webp", alt: "Conférence internationale de presse" },
+    { path: "/media/photos/defense/global-map.webp", alt: "Carte du globe et relations internationales" },
   ],
   politics: [
-    { path: "/media/photos/politique/parliament-hemicycle.webp", alt: "Vie politique" },
-    { path: "/media/photos/politique/government-press.webp", alt: "Assemblée" },
+    { path: "/media/photos/politics/parliament-hemicycle.webp", alt: "L'hémicycle du parlement en session" },
+    { path: "/media/photos/politics/government-press.webp", alt: "Tribune officielle du gouvernement" },
+    { path: "/media/photos/politics/election-campaign.webp", alt: "Bureau de vote et scrutin républicain" },
   ],
-  ai: [
-    { path: "/media/photos/tech/ai-network.webp", alt: "Centre de données IA" },
-    { path: "/media/photos/tech/server-room.webp", alt: "Salle serveurs" },
-    { path: "/media/photos/tech/digital-interface.webp", alt: "Réseau de neurones" },
+  "social-dialogue": [
+    { path: "/media/photos/politics/social-dialogue-table.webp", alt: "Table de réunion et concertation sociale" },
   ],
-  cybersecurity: [
-    { path: "/media/photos/tech/server-room.webp", alt: "Sécurité informatique" },
+  "pension-reform": [
+    { path: "/media/photos/politics/social-dialogue-table.webp", alt: "Négociations autour de la réforme des retraites" },
+    { path: "/media/photos/politics/parliament-hemicycle.webp", alt: "Débats parlementaires sur les retraites" },
   ],
-  software: [
-    { path: "/media/photos/tech/digital-interface.webp", alt: "Interface numérique" },
-    { path: "/media/photos/tech/data-center.webp", alt: "Centre de données" },
-  ],
-  football: [
-    { path: "/media/photos/sport/football-match.webp", alt: "Match de football" },
-    { path: "/media/photos/sport/stadium.webp", alt: "Stade sportif" },
-  ],
-  athletics: [
-    { path: "/media/photos/sport/athletics-track.webp", alt: "Compétition sportive" },
-    { path: "/media/photos/sport/sports-arena.webp", alt: "Stade" },
-  ],
-  space: [
-    { path: "/media/photos/science/space-exploration.webp", alt: "Satellite spatial" },
-  ],
-  research: [
-    { path: "/media/photos/science/research-lab.webp", alt: "Laboratoire de recherche" },
-    { path: "/media/photos/science/microscope-analysis.webp", alt: "Microscope laboratoire" },
-  ],
-  health: [
-    { path: "/media/photos/science/laboratory.webp", alt: "Soins médicaux" },
-  ],
-  climate: [
-    { path: "/media/photos/france/heatwave-city.webp", alt: "Météo et climat" },
-  ],
-  weather: [
-    { path: "/media/photos/france/heatwave-city.webp", alt: "Météo et climat" },
-  ],
-  cinema: [
-    { path: "/media/photos/culture/cinema-hall.webp", alt: "Salle de cinéma" },
-  ],
-  music: [
-    { path: "/media/photos/culture/concert-stage.webp", alt: "Concert de musique" },
-  ],
-  literature: [
-    { path: "/media/photos/culture/library-books.webp", alt: "Livres et littérature" },
-  ],
-  art: [
-    { path: "/media/photos/culture/art-exhibition.webp", alt: "Exposition d'art" },
-    { path: "/media/photos/culture/cinema-hall.webp", alt: "Musée" },
-  ],
-  society: [
-    { path: "/media/photos/france/french-village.webp", alt: "Manifestation sociale" },
-  ],
-  education: [
-    { path: "/media/photos/france/national-assembly.webp", alt: "Établissement scolaire" },
-  ],
-  justice: [
-    { path: "/media/photos/politique/government-press.webp", alt: "Palais de justice" },
+  budget: [
+    { path: "/media/photos/politics/social-dialogue-table.webp", alt: "Graphiques et documents financiers du budget" },
+    { path: "/media/photos/politics/government-press.webp", alt: "Annonce du projet de loi de finances" },
   ],
   economy: [
-    { path: "/media/photos/international/diplomacy-summit.webp", alt: "Économie et marchés" },
+    { path: "/media/photos/politics/social-dialogue-table.webp", alt: "Statistiques économiques" },
+    { path: "/media/photos/generic/paris-skyline.webp", alt: "Quartier d'affaires et économie" },
   ],
-  media: [
-    { path: "/media/photos/international/europe-security.webp", alt: "Rédaction et médias" },
+  health: [
+    { path: "/media/photos/science/laboratory.webp", alt: "Personnel en soins médicaux" },
+  ],
+  education: [
+    { path: "/media/photos/politics/government-press.webp", alt: "Ministère de l'Éducation nationale" },
+  ],
+  justice: [
+    { path: "/media/photos/politics/government-press.webp", alt: "Conférence de presse au ministère de la Justice" },
+  ],
+  weather: [
+    { path: "/media/photos/weather/heatwave-city.webp", alt: "Ville sous un fort ensoleillement" },
+  ],
+  heatwave: [
+    { path: "/media/photos/weather/heatwave-city.webp", alt: "Alerte canicule et fortes chaleurs en ville" },
+  ],
+  cybersecurity: [
+    { path: "/media/photos/tech/server-room.webp", alt: "Baies de serveurs sécurisées" },
+  ],
+  ai: [
+    { path: "/media/photos/tech/ai-network.webp", alt: "Représentation schématique d'un réseau neuronal" },
+    { path: "/media/photos/tech/server-room.webp", alt: "Salle de serveurs haute performance pour l'IA" },
+  ],
+  "data-center": [
+    { path: "/media/photos/tech/data-center.webp", alt: "Allée de serveurs dans un centre de données" },
+    { path: "/media/photos/tech/server-room.webp", alt: "Serveurs informatiques" },
+  ],
+  sport: [
+    { path: "/media/photos/sport/stadium.webp", alt: "Terrain de sport et tribune" },
+    { path: "/media/photos/sport/sports-arena.webp", alt: "Complexe sportif" },
+  ],
+  football: [
+    { path: "/media/photos/sport/football-match.webp", alt: "Action de jeu lors d'un match de football" },
+    { path: "/media/photos/sport/stadium.webp", alt: "Stade de football" },
+  ],
+  science: [
+    { path: "/media/photos/science/laboratory.webp", alt: "Équipement scientifique de laboratoire" },
+    { path: "/media/photos/science/research-lab.webp", alt: "Recherche en laboratoire" },
+  ],
+  space: [
+    { path: "/media/photos/science/space-exploration.webp", alt: "Satellite en orbite spatiale" },
+  ],
+  climate: [
+    { path: "/media/photos/weather/heatwave-city.webp", alt: "Impact du climat et météo" },
+    { path: "/media/photos/science/research-lab.webp", alt: "Analyses scientifiques climatiques" },
+  ],
+  culture: [
+    { path: "/media/photos/culture/art-exhibition.webp", alt: "Visiteurs dans une galerie d'art" },
+    { path: "/media/photos/culture/cinema-hall.webp", alt: "Salle de cinéma" },
+  ],
+  cinema: [
+    { path: "/media/photos/culture/cinema-hall.webp", alt: "Écran et sièges de cinéma" },
+  ],
+  music: [
+    { path: "/media/photos/culture/concert-stage.webp", alt: "Scène de concert éclairée" },
+  ],
+  generic: [
+    { path: "/media/photos/generic/paris-skyline.webp", alt: "Vue générale éditoriale" },
+    { path: "/media/photos/generic/research-lab.webp", alt: "Bureau de rédaction et recherche" },
   ],
 };
 
 const LOCAL_STOCK_BY_CATEGORY: Record<string, LocalStockEntry[]> = {
   france: [
-    { path: "/media/photos/france/paris-skyline.webp", alt: "Ville française" },
-    { path: "/media/photos/france/national-assembly.webp", alt: "Institution française" },
-    { path: "/media/photos/france/heatwave-city.webp", alt: "Actualité française" },
-    { path: "/media/photos/france/french-village.webp", alt: "France" },
+    { path: "/media/photos/france/paris-skyline.webp", alt: "Vue générale en France" },
+    { path: "/media/photos/france/national-assembly.webp", alt: "Assemblée nationale française" },
+    { path: "/media/photos/france/heatwave-city.webp", alt: "Actualités en France" },
+    { path: "/media/photos/france/french-village.webp", alt: "Village français" },
   ],
   international: [
-    { path: "/media/photos/international/diplomacy-summit.webp", alt: "Sommet international" },
-    { path: "/media/photos/international/europe-security.webp", alt: "Sécurité internationale" },
-    { path: "/media/photos/international/global-map.webp", alt: "Monde" },
-    { path: "/media/photos/international/world-flags.webp", alt: "International" },
+    { path: "/media/photos/diplomacy/world-flags.webp", alt: "Relations internationales et pays" },
+    { path: "/media/photos/diplomacy/diplomacy-summit.webp", alt: "Actualité diplomatique mondiale" },
   ],
   tech: [
-    { path: "/media/photos/tech/data-center.webp", alt: "Technologie" },
-    { path: "/media/photos/tech/ai-network.webp", alt: "Innovation" },
-    { path: "/media/photos/tech/server-room.webp", alt: "Tech" },
-    { path: "/media/photos/tech/digital-interface.webp", alt: "Numérique" },
+    { path: "/media/photos/tech/data-center.webp", alt: "Technologie et innovation" },
+    { path: "/media/photos/tech/ai-network.webp", alt: "Intelligence artificielle et numérique" },
   ],
   sport: [
-    { path: "/media/photos/sport/stadium.webp", alt: "Sport" },
-    { path: "/media/photos/sport/football-match.webp", alt: "Football" },
-    { path: "/media/photos/sport/athletics-track.webp", alt: "Athlétisme" },
-    { path: "/media/photos/sport/sports-arena.webp", alt: "Compétition" },
+    { path: "/media/photos/sport/stadium.webp", alt: "Actualité sportive" },
+    { path: "/media/photos/sport/football-match.webp", alt: "Compétitions de sport" },
   ],
   politique: [
-    { path: "/media/photos/politique/parliament-hemicycle.webp", alt: "Politique" },
-    { path: "/media/photos/politique/social-dialogue-table.webp", alt: "Vie politique" },
-    { path: "/media/photos/politique/government-press.webp", alt: "Gouvernement" },
-    { path: "/media/photos/politique/election-campaign.webp", alt: "Élections" },
+    { path: "/media/photos/politics/parliament-hemicycle.webp", alt: "Actualité politique" },
+    { path: "/media/photos/politics/government-press.webp", alt: "Déclarations politiques officielles" },
   ],
   science: [
-    { path: "/media/photos/science/laboratory.webp", alt: "Science" },
-    { path: "/media/photos/science/research-lab.webp", alt: "Recherche" },
-    { path: "/media/photos/science/space-exploration.webp", alt: "Espace" },
-    { path: "/media/photos/science/microscope-analysis.webp", alt: "Laboratoire" },
+    { path: "/media/photos/science/laboratory.webp", alt: "Actualité scientifique" },
+    { path: "/media/photos/science/research-lab.webp", alt: "Recherche scientifique" },
   ],
   culture: [
-    { path: "/media/photos/culture/cinema-hall.webp", alt: "Culture" },
-    { path: "/media/photos/culture/concert-stage.webp", alt: "Arts" },
-    { path: "/media/photos/culture/art-exhibition.webp", alt: "Exposition" },
-    { path: "/media/photos/culture/library-books.webp", alt: "Littérature" },
+    { path: "/media/photos/culture/cinema-hall.webp", alt: "Événements culturels" },
+    { path: "/media/photos/culture/concert-stage.webp", alt: "Art et spectacles" },
   ],
 };
 
-type ArticleForResolution = Pick<Article, "id" | "slug" | "title" | "category" | "tags" | "sourceName" | "sourceUrl" | "imageUrl" | "imageAlt" | "imageCredit" | "imageSource" | "imageKind">;
+type ArticleForResolution = Pick<Article, "id" | "slug" | "title" | "category" | "tags" | "sourceName" | "sourceUrl" | "imageUrl" | "imageAlt" | "imageCredit" | "imageSource" | "imageKind"> & { excerpt?: string };
 
 // ── Helpers ──────────────────────────────────────────
 
@@ -181,19 +179,116 @@ function pickEntry(entries: LocalStockEntry[], seed: string): LocalStockEntry {
   return entries[stableHash(seed) % entries.length];
 }
 
-function getConfidence(kind: ArticleImageKind): number {
-  switch (kind) {
-    case "specific": return 100;
-    case "source": return 80;
-    case "stock": return 60;
-    case "generated": return 40;
-    case "fallback": return 20;
-  }
-}
-
 // ── Public API ───────────────────────────────────────
 
-export function resolveBestArticleImage(article: ArticleForResolution): ImageResolution {
+export function validateCandidateImage(image: { url: string; width?: number; height?: number; alt?: string }): boolean {
+  if (!image.url || !/^https:\/\//i.test(image.url)) {
+    return false;
+  }
+
+  const BLOCKED_PATTERNS = [
+    /logo/i,
+    /favicon/i,
+    /icon/i,
+    /pixel/i,
+    /tracking/i,
+    /spacer/i,
+    /blank/i,
+    /placeholder/i,
+    /banner/i,
+    /badge/i,
+    /avatar/i,
+    /profile/i,
+    /author/i,
+    /button/i,
+    /sprite/i,
+    /loading/i,
+    /ad[s]?\b/i,
+    /advertisement/i,
+    /publicite/i,
+    /watermark/i,
+    /stock/i,
+    /shutterstock/i,
+    /getty/i,
+    /istock/i,
+    /vector/i,
+    /illustration/i,
+    /graphic/i
+  ];
+
+  if (BLOCKED_PATTERNS.some(p => p.test(image.url) || (image.alt && p.test(image.alt)))) {
+    return false;
+  }
+
+  const width = image.width ?? 800;
+  const height = image.height ?? 600;
+
+  if (width < 400 || height < 300) {
+    return false;
+  }
+
+  const ratio = width / height;
+  if (ratio < 1.1) {
+    return false;
+  }
+
+  return true;
+}
+
+export function buildImageSearchQuery(article: Pick<Article, "title" | "category" | "tags" | "sourceName" | "excerpt">): string {
+  const theme = getEditorialImageTheme({
+    title: article.title,
+    tags: article.tags,
+    category: article.category,
+    sourceName: article.sourceName,
+    excerpt: article.excerpt,
+  });
+
+  const themePrompts: Record<string, string> = {
+    nato: "NATO summit defense spending Europe diplomacy flags meeting",
+    defense: "defense spending military flags meeting summit parliament",
+    diplomacy: "diplomacy summit international flags negotiation meeting conference",
+    ukraine: "Ukraine Kyiv city streets emergency services",
+    war: "military war conflict combat vehicle smoke flags",
+    "middle-east": "Middle East city streets flags conflict diplomacy",
+    international: "international flags globe map diplomacy world summit",
+    politics: "parliament hemicycle government politician conference press",
+    "social-dialogue": "social dialogue unions government unions meeting",
+    "pension-reform": "French pension reform government unions protest meeting",
+    budget: "government budget finance papers minister building",
+    economy: "economy finance market building stock trade office",
+    health: "healthcare hospital laboratory medical research doctors",
+    education: "school university classroom books students learning",
+    justice: "courtroom justice scales law judge gavel court",
+    weather: "weather sky forecast rain storm sun clouds",
+    heatwave: "France heatwave city summer weather sun alert",
+    cybersecurity: "cybersecurity computer hacking security server room network",
+    ai: "artificial intelligence data center server room technology chip",
+    "data-center": "data center server room technology servers cables",
+    sport: "sports athletics arena competition track runner",
+    football: "football stadium match lights field team training",
+    science: "science research laboratory experiment microscope adn",
+    space: "space exploration rocket launch satellite stars planet",
+    climate: "climate environment nature green energy emissions co2",
+    culture: "art gallery museum painting exhibition culture",
+    cinema: "cinema hall movie screen camera film theater",
+    music: "music concert stage instrument singer band performance",
+    generic: "news reporter camera microphone press conference room"
+  };
+
+  const themeKeywords = theme ? (themePrompts[theme] ?? "") : "";
+  
+  const cleanTitle = (article.title ?? "")
+    .replace(/[^\w\s\d]/g, " ")
+    .split(/\s+/)
+    .filter(w => w.length > 3 && !/^(avec|pour|dans|plus|sous|dans|sans|mais|donc|comme|bobo|news|rubrique|actualité|actualités|rubriques|rubrique|rubrique)$/i.test(w))
+    .slice(0, 5)
+    .join(" ");
+
+  return `${cleanTitle} ${themeKeywords}`.trim().slice(0, 150);
+}
+
+export async function resolveBestArticleImage(article: ArticleForResolution): Promise<ImageResolution> {
   const category = article.category;
   const imageUrl = normalizeArticleImageUrl(article.imageUrl);
   const theme = getEditorialImageTheme({
@@ -202,44 +297,88 @@ export function resolveBestArticleImage(article: ArticleForResolution): ImageRes
     slug: article.slug,
     category,
     sourceName: article.sourceName,
-  });
-  const altBase = article.imageAlt?.trim() || `Illustration éditoriale pour ${category}`;
+    excerpt: article.excerpt,
+  }) || "generic";
+  const altBase = article.imageAlt?.trim() || article.title || `Illustration éditoriale pour ${category}`;
 
-  // 1. Image réelle fournie par l'article
+  // 1. Image réelle déjà présente
   if (imageUrl) {
+    const isLocal = imageUrl.startsWith("/") || imageUrl.includes("localhost") || imageUrl.includes("bobo-news.com");
     return {
       imageUrl,
       imageAlt: altBase,
       imageCredit: article.imageCredit,
-      imageSource: article.imageSource,
-      imageKind: "source",
-      imageTheme: theme ?? undefined,
-      confidence: getConfidence("source"),
+      imageSource: article.imageSource || (isLocal ? "local" : "source"),
+      imageKind: (article.imageKind as ArticleImageKind) || (isLocal ? "specific" : "source"),
+      imageTheme: theme,
+      confidence: 100,
+      provider: isLocal ? "local" : "rss",
     };
   }
 
-  // 2. OpenGraph / Twitter Card (si sourceUrl disponible — tentative serveur)
-  // Cette étape est gérée côté serveur via extractOpenGraphImage().
-  // Sur le client, on passe directement à l'étape suivante.
+  // 2. OpenGraph / Twitter Card
+  if (article.sourceUrl) {
+    try {
+      const { extractOpenGraphImage } = await import("./server/og-image");
+      const og = await extractOpenGraphImage(article.sourceUrl);
+      if (og && og.url && validateCandidateImage(og)) {
+        return {
+          imageUrl: og.url,
+          imageAlt: og.alt || altBase,
+          imageCredit: undefined,
+          imageSource: og.source,
+          imageKind: "source",
+          imageTheme: theme,
+          confidence: 80,
+          provider: "opengraph",
+        };
+      }
+    } catch (e) {
+      console.error("[OG Resolution Error]", e);
+    }
+  }
 
-  // 3. API d'images éditoriales (si clés configurées)
-  // Stub: l'appel API réel est serveur-only.
+  // 3. API d'images (Google, Unsplash, Pexels, Wikimedia)
+  try {
+    const { searchArticleImage } = await import("./server/image-search");
+    const result = await searchArticleImage(article.title, article.tags, article.category);
+    if (result && result.url && validateCandidateImage(result)) {
+      let confidence = 70;
+      if (result.source === "google") confidence = 85;
+      else if (result.source === "unsplash" || result.source === "pexels") confidence = 80;
+      else if (result.source === "wikimedia") confidence = 75;
+
+      return {
+        imageUrl: result.url,
+        imageAlt: result.alt || altBase,
+        imageCredit: result.credit,
+        imageSource: result.source,
+        imageKind: "stock",
+        imageTheme: theme,
+        confidence,
+        provider: result.source,
+      };
+    }
+  } catch (e) {
+    console.error("[API Search Error]", e);
+  }
 
   // 4. Image locale éditoriale par thème
   const localStock = getLocalEditorialImage(article);
-  if (localStock) {
+  if (localStock && localStock.imageUrl) {
     return {
       imageUrl: localStock.imageUrl,
-      imageAlt: localStock.alt,
+      imageAlt: localStock.alt || altBase,
       imageCredit: localStock.credit,
-      imageSource: "stock",
+      imageSource: "local",
       imageKind: "stock",
-      imageTheme: theme ?? undefined,
-      confidence: getConfidence("stock"),
+      imageTheme: theme,
+      confidence: 50,
+      provider: "local",
     };
   }
 
-  // 5. Fallback local premium (inline SVG)
+  // 5. Fallback final (gradient)
   const fallback = getFallbackImage(article);
   return {
     imageUrl: fallback.imageUrl,
@@ -247,50 +386,39 @@ export function resolveBestArticleImage(article: ArticleForResolution): ImageRes
     imageCredit: undefined,
     imageSource: "fallback",
     imageKind: "fallback",
-    imageTheme: theme ?? undefined,
-    confidence: getConfidence("fallback"),
+    imageTheme: theme,
+    confidence: 20,
+    provider: "fallback",
   };
 }
 
-export function buildImageSearchQuery(article: Pick<Article, "title" | "category" | "tags" | "sourceName" | "excerpt">): { en: string; fr: string } {
-  const theme = getEditorialImageTheme({
-    title: article.title,
-    tags: article.tags,
-    category: article.category,
-    sourceName: article.sourceName,
-  });
-
-  const parts: string[] = [];
-  const frParts: string[] = [];
-
-  if (article.title) parts.push(article.title);
-  if (theme && !/^(politics|social)/.test(theme)) {
-    parts.push(theme.replace(/-/g, " "));
-    frParts.push(theme.replace(/-/g, " "));
-  }
-  if (article.tags?.length) {
-    parts.push(article.tags.map((t) => t.replace(/-/g, " ")).join(" "));
-  }
-  if (article.sourceName) parts.push(article.sourceName);
-  if (article.excerpt) parts.push(article.excerpt.slice(0, 80));
-
-  const en = parts.filter(Boolean).join(" ").slice(0, 200);
-  const fr = frParts.length ? frParts.join(" ") : en;
-
-  return { en, fr };
-}
-
 export async function searchStockImage(
-  _query: string,
+  query: string,
   _config?: { unsplashKey?: string; pexelsKey?: string },
 ): Promise<ImageResolution | null> {
-  // Stub: implémenter avec Unsplash / Pexels côté serveur quand les clés sont disponibles.
-  // Ne jamais exposer les clés côté client.
+  try {
+    const { searchArticleImage } = await import("./server/image-search");
+    const result = await searchArticleImage(query);
+    if (result && result.url && validateCandidateImage(result)) {
+      return {
+        imageUrl: result.url,
+        imageAlt: result.alt,
+        imageCredit: result.credit,
+        imageSource: result.source,
+        imageKind: "stock",
+        imageTheme: "generic",
+        confidence: 70,
+        provider: result.source,
+      };
+    }
+  } catch {
+    return null;
+  }
   return null;
 }
 
 export function getLocalEditorialImage(
-  article: Pick<Article, "id" | "slug" | "title" | "category" | "tags" | "sourceName">,
+  article: Pick<Article, "id" | "slug" | "title" | "category" | "tags" | "sourceName"> & { excerpt?: string },
 ): ArticleFallbackImage | undefined {
   const category = article.category;
   const seed = [article.id, article.slug, article.category, ...(article.tags ?? []), article.title].filter(Boolean).join("|");
@@ -301,6 +429,7 @@ export function getLocalEditorialImage(
     slug: article.slug,
     category,
     sourceName: article.sourceName,
+    excerpt: article.excerpt,
   });
 
   const themeEntries = theme ? (LOCAL_STOCK_BY_THEME[theme] ?? []) : [];
@@ -342,8 +471,6 @@ export function getFallbackImage(
 
   return fallbacks[hash % fallbacks.length] ?? fallbacks[0];
 }
-
-
 
 // ── Internal helpers ─────────────────────────────────
 

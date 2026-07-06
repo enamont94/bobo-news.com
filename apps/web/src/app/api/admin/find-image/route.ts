@@ -1,5 +1,4 @@
 import { NextResponse } from "next/server";
-import { extractOpenGraphImage } from "@/lib/server/og-image";
 import { resolveBestArticleImage } from "@/lib/article-image-resolver";
 import type { CategorySlug } from "@/lib/types";
 
@@ -38,38 +37,28 @@ export async function POST(request: Request) {
       imageKind: undefined,
     };
 
-    let ogResult: { url: string; source: string } | null = null;
-
-    if (body.sourceUrl) {
-      const og = await extractOpenGraphImage(body.sourceUrl);
-      if (og) {
-        ogResult = { url: og.url, source: og.source };
-      }
-    }
-
-    const local = resolveBestArticleImage(article);
+    const resolved = await resolveBestArticleImage(article);
 
     const suggestions: Array<{ url: string; kind: string; label: string }> = [];
 
-    if (ogResult) {
-      suggestions.push({
-        url: ogResult.url,
-        kind: "source",
-        label: `OG: ${ogResult.source}`,
-      });
-    }
+    if (resolved.imageUrl) {
+      let label = "Fallback éditorial";
+      if (resolved.imageKind === "source") {
+        label = `Source / OG: ${resolved.provider ?? "rss"}`;
+      } else if (resolved.imageKind === "stock") {
+        label = `Stock: ${resolved.provider ?? "local"}`;
+      }
 
-    if (local.imageUrl && local.imageKind !== "source") {
       suggestions.push({
-        url: local.imageUrl,
-        kind: local.imageKind,
-        label: local.imageKind === "fallback" ? "Fallback éditorial" : "Stock éditorial",
+        url: resolved.imageUrl,
+        kind: resolved.imageKind,
+        label,
       });
     }
 
     return NextResponse.json({
       ok: true,
-      detectedTheme: local.imageTheme ?? null,
+      detectedTheme: resolved.imageTheme ?? null,
       suggestions,
     });
   } catch (error) {

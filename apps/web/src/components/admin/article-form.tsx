@@ -35,12 +35,20 @@ export function ArticleForm({ article, mode }: ArticleFormProps) {
   const [findImagePending, setFindImagePending] = useState(false);
   const [findImageTheme, setFindImageTheme] = useState<string | null>(null);
   const formRef = useRef<HTMLFormElement>(null);
+  
+  // Image form states for reactive previewing
+  const [imageUrl, setImageUrl] = useState(article?.imageUrl ?? "");
+  const [imageAlt, setImageAlt] = useState(article?.imageAlt ?? "");
+  const [imageCredit, setImageCredit] = useState(article?.imageCredit ?? "");
+  const [imageSource, setImageSource] = useState(article?.imageSource ?? "");
+  const [imageKind, setImageKind] = useState(article?.imageKind ?? "");
+
   const contentTooShort = contentLength < MIN_PUBLISHED_ARTICLE_CHARACTERS;
   const blockPublish = selectedStatus === "published" && contentTooShort;
 
   const previewCategory = article?.category ?? "france";
   const previewTitle = article?.title ?? "Apercu image article";
-  const previewKind = normalizeArticleImageKind(article?.imageKind, Boolean(article?.imageUrl));
+  const previewKind = normalizeArticleImageKind(imageKind || article?.imageKind, Boolean(imageUrl));
   const actionUrl = useMemo(
     () => (mode === "edit" && article?.id ? `/api/admin/articles/${encodeURIComponent(article.id)}` : "/api/admin/articles"),
     [article?.id, mode],
@@ -105,7 +113,7 @@ export function ArticleForm({ article, mode }: ArticleFormProps) {
         return;
       }
 
-      const response = await fetch("/api/admin/find-image", {
+      const response = await fetch("/api/admin/images/resolve", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -122,18 +130,17 @@ export function ArticleForm({ article, mode }: ArticleFormProps) {
         throw new Error(data?.error ?? "Impossible de trouver une image.");
       }
 
-      if (data.detectedTheme) {
-        setFindImageTheme(data.detectedTheme);
-      }
+      if (data.imageUrl) {
+        setImageUrl(data.imageUrl);
+        setImageAlt(data.imageAlt ?? "");
+        setImageCredit(data.imageCredit ?? "");
+        setImageSource(data.imageSource ?? "");
+        setImageKind(data.imageKind ?? "fallback");
 
-      const suggestions = data.suggestions as Array<{ url: string; kind: string; label: string }> | undefined;
-      if (suggestions && suggestions.length > 0) {
-        const best = suggestions[0];
-        const imageUrlInput = form.querySelector<HTMLInputElement>("[name=imageUrl]");
-        const imageKindSelect = form.querySelector<HTMLSelectElement>("[name=imageKind]");
-        if (imageUrlInput) imageUrlInput.value = best.url;
-        if (imageKindSelect) imageKindSelect.value = best.kind;
-        setMessage(`Image trouvée : ${best.label}`);
+        if (data.provider || data.imageKind) {
+          setFindImageTheme(`${data.imageKind} (${data.provider ?? "local"})`);
+        }
+        setMessage(`Image résolue : ${data.imageAlt || "Description prête"}`);
       } else {
         setMessage("Aucune image source trouvée. Utilisation du fallback automatique.");
       }
@@ -249,12 +256,12 @@ export function ArticleForm({ article, mode }: ArticleFormProps) {
             </p>
             <div className="overflow-hidden border border-neutral-200 bg-neutral-50">
               <ArticleImage
-                src={article?.imageUrl}
-                alt={article?.imageAlt ?? previewTitle}
+                src={imageUrl}
+                alt={imageAlt || previewTitle}
                 category={previewCategory}
                 imageKind={previewKind}
-                imageCredit={article?.imageCredit}
-                imageSource={article?.imageSource}
+                imageCredit={imageCredit}
+                imageSource={imageSource}
                 ratio="hero"
                 id={article?.id ?? "admin-preview"}
                 slug={article?.slug ?? "admin-preview"}
@@ -264,19 +271,19 @@ export function ArticleForm({ article, mode }: ArticleFormProps) {
               />
             </div>
             <Field label="Image principale">
-              <input name="imageUrl" defaultValue={article?.imageUrl} placeholder="/media/image.jpg" className={inputClassName} />
+              <input name="imageUrl" value={imageUrl} onChange={(e) => setImageUrl(e.target.value)} placeholder="/media/image.jpg" className={inputClassName} />
             </Field>
             <Field label="Alt image">
-              <input name="imageAlt" defaultValue={article?.imageAlt} placeholder="Description courte et factuelle de l'image" className={inputClassName} />
+              <input name="imageAlt" value={imageAlt} onChange={(e) => setImageAlt(e.target.value)} placeholder="Description courte et factuelle de l'image" className={inputClassName} />
             </Field>
             <Field label="Credit image">
-              <input name="imageCredit" defaultValue={article?.imageCredit} className={inputClassName} />
+              <input name="imageCredit" value={imageCredit} onChange={(e) => setImageCredit(e.target.value)} className={inputClassName} />
             </Field>
             <Field label="Source image">
-              <input name="imageSource" defaultValue={article?.imageSource} className={inputClassName} />
+              <input name="imageSource" value={imageSource} onChange={(e) => setImageSource(e.target.value)} className={inputClassName} />
             </Field>
             <Field label="Type image">
-              <select name="imageKind" defaultValue={previewKind} className={inputClassName}>
+              <select name="imageKind" value={previewKind} onChange={(e) => setImageKind(e.target.value as ArticleImageKind)} className={inputClassName}>
                 {imageKinds.map((kind) => (
                   <option key={kind.value} value={kind.value}>
                     {kind.label}
