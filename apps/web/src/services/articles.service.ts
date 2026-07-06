@@ -1,5 +1,6 @@
 import { articlesMock } from "@/data/articles.mock";
 import { isValidArticleImageUrl, normalizeArticleImageKind, normalizeArticleImageUrl } from "@/lib/article-image";
+import { isArticleLongEnough } from "@/lib/editorial-rules";
 import {
   calculateReadingTime,
   generateSlug,
@@ -133,9 +134,15 @@ export async function searchArticles(query: string) {
 }
 
 export async function getHomeHeroArticle() {
-  return (await getPublishedArticles())
+  const candidates = (await getPublishedArticles())
     .filter((article) => (article.score ?? 0) >= 70 && hoursSince(article) <= 48)
-    .sort(byScoreThenFreshness)[0];
+    .sort(byScoreThenFreshness);
+
+  // On privilégie un article complet (>= 10 000 caractères) pour le hero public :
+  // pas d'article visuellement trop court mis en avant. Si aucun n'est encore
+  // conforme (données legacy courtes), on retombe sur le meilleur pour ne pas
+  // laisser un hero vide.
+  return candidates.find((article) => isArticleLongEnough(article.content)) ?? candidates[0];
 }
 
 export async function getFeaturedArticles(limit = 6) {

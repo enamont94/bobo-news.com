@@ -25,6 +25,7 @@ type ArticleImageProps = {
   slug?: string;
   title?: string;
   tags?: string[];
+  sourceName?: string;
   showCredit?: boolean;
 };
 
@@ -42,6 +43,7 @@ export function ArticleImage({
   slug,
   title,
   tags,
+  sourceName,
   showCredit = false,
 }: ArticleImageProps) {
   const articleLike = useMemo(
@@ -51,13 +53,14 @@ export function ArticleImage({
       title: title ?? alt,
       category,
       tags,
+      sourceName,
       imageUrl: src,
       imageAlt: alt,
       imageCredit,
       imageSource,
       imageKind: normalizeArticleImageKind(imageKind, Boolean(src)),
     }),
-    [alt, category, id, imageCredit, imageKind, imageSource, slug, src, tags, title],
+    [alt, category, id, imageCredit, imageKind, imageSource, slug, src, sourceName, tags, title],
   );
   const resolved = useMemo(() => getArticleImage(articleLike), [articleLike]);
   const [erroredSrc, setErroredSrc] = useState<string | undefined>(undefined);
@@ -83,12 +86,9 @@ export function ArticleImage({
       >
         {isFallback ? (
           <>
-            <div className="absolute inset-x-0 top-0 h-px bg-white/80" aria-hidden="true" />
-            <div className="absolute -right-8 -top-8 h-28 w-28 rounded-full border border-white/70 bg-white/30" aria-hidden="true" />
-            <div className="absolute -bottom-10 left-6 h-32 w-32 rounded-full border border-white/70 bg-white/25" aria-hidden="true" />
-            <div className={cn("absolute bottom-0 left-0 h-1.5 w-full", fallback?.accent)} aria-hidden="true" />
+            <div className={cn("absolute bottom-0 left-0 h-1 w-full", fallback?.accent)} aria-hidden="true" />
             <div className="relative z-10 flex h-full w-full items-end p-3 sm:p-4">
-              <span className="bg-white/85 px-2.5 py-1 text-[11px] font-semibold uppercase tracking-[0.08em] text-neutral-900 shadow-sm">
+              <span className="text-[11px] font-semibold uppercase tracking-[0.12em] text-white/90 drop-shadow-sm">
                 {fallback?.label ?? category}
               </span>
             </div>

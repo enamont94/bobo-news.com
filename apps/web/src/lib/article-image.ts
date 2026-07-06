@@ -1,4 +1,5 @@
 import { getFallbacksForCategory, type ArticleFallbackImage } from "@/data/image-fallbacks";
+import { getEditorialImageTheme } from "@/lib/editorial-theme";
 import type { Article, ArticleImageKind, CategorySlug } from "@/lib/types";
 
 export type ArticleImageRatio = "hero" | "card" | "related" | "inline" | "thumbnail";
@@ -50,11 +51,31 @@ export function getArticleImage(article: ArticleImageInput): ResolvedArticleImag
   };
 }
 
-export function getFallbackImageForArticle(article: Pick<ArticleImageInput, "id" | "slug" | "title" | "category" | "tags">): ArticleFallbackImage {
+export function getFallbackImageForArticle(
+  article: Pick<ArticleImageInput, "id" | "slug" | "title" | "category" | "tags"> & { sourceName?: string },
+): ArticleFallbackImage {
   const fallbacks = getFallbacksForCategory(article.category);
   const seed = getArticleImageSeed(article);
-  const index = stableHash(seed) % fallbacks.length;
-  return fallbacks[index] ?? fallbacks[0];
+  const hash = stableHash(seed);
+
+  // 1. On tente de coller au thème réel du sujet (OTAN -> defense, etc.).
+  const theme = getEditorialImageTheme({
+    title: article.title,
+    tags: article.tags,
+    slug: article.slug,
+    category: article.category,
+    sourceName: article.sourceName,
+  });
+
+  if (theme) {
+    const themed = fallbacks.filter((fallback) => fallback.themes.includes(theme));
+    if (themed.length) {
+      return themed[hash % themed.length] ?? themed[0];
+    }
+  }
+
+  // 2. Sinon, variante déterministe pour éviter la répétition dans une catégorie.
+  return fallbacks[hash % fallbacks.length] ?? fallbacks[0];
 }
 
 export function normalizeArticleImageKind(value?: string, hasImage = false): ArticleImageKind {

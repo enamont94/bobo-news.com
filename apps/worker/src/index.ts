@@ -1817,15 +1817,29 @@ function isValidImageUrl(value?: string) {
 
   const trimmed = value.trim();
 
+  // https uniquement (pas de mixed-content ni de domaine non securise).
   if (!/^https:\/\//i.test(trimmed)) {
     return false;
   }
 
-  if (/(pixel|tracking|spacer|blank|logo)(\b|[_-])/i.test(trimmed)) {
+  // On ecarte les pixels de tracking, spacers et logos.
+  if (/(pixel|tracking|spacer|blank|logo|favicon|sprite)(\b|[_-])/i.test(trimmed)) {
     return false;
   }
 
-  return /\.(jpe?g|png|webp|gif)(\?.*)?$/i.test(trimmed);
+  // Extension image explicite : on garde.
+  if (/\.(jpe?g|png|webp|gif|avif)(\?.*)?$/i.test(trimmed)) {
+    return true;
+  }
+
+  // Extension clairement non-image : on rejette.
+  if (/\.(html?|php|aspx?|jsp|js|css|json|xml|svg|mp4|webm|pdf)(\?.*)?$/i.test(trimmed)) {
+    return false;
+  }
+
+  // Sinon (endpoint CDN sans extension type .../image/1234) on accepte :
+  // le front dispose d'un fallback onError si l'URL casse.
+  return true;
 }
 
 function normalizeImageKindValue(value?: string | null, hasImage = false) {

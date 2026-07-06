@@ -1,4 +1,4 @@
-import { ImagePlaceholder } from "@/components/media/image-placeholder";
+import { ArticleImage } from "@/components/media/article-image";
 import type { Dossier } from "@/lib/types";
 
 type DossierCardProps = {
@@ -8,7 +8,15 @@ type DossierCardProps = {
 export function DossierCard({ dossier }: DossierCardProps) {
   return (
     <article className="border border-neutral-200 bg-white">
-      <ImagePlaceholder label={dossier.title} category={dossier.category} className="aspect-[16/9] min-h-0 border-x-0 border-t-0" />
+      <ArticleImage
+        alt={dossier.title}
+        title={dossier.title}
+        category={dossier.category}
+        ratio="inline"
+        id={dossier.id}
+        slug={dossier.id}
+        className="aspect-[16/9] min-h-0 border-x-0 border-t-0"
+      />
       <div className="p-4">
         <h3 className="text-base font-semibold text-neutral-950">{dossier.title}</h3>
         <p className="mt-2 text-sm leading-6 text-neutral-600">{dossier.description}</p>
