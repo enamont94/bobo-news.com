@@ -1,70 +1,454 @@
-Tu es Lead Frontend Developer / Next.js Engineer sur Bobo News.
+Oui, là le problème vient du fait qu’on a créé une **page “en cours d’enrichissement”**, mais toi tu veux l’inverse : **aucun article incomplet visible**. Donc il faut arrêter les previews et forcer la génération/enrichissement d’articles complets.
 
-Problème urgent :
-Après l’application du filtre 10 000 caractères minimum, la homepage est presque vide.
-On ne voit plus que le header et le footer.
-
-Cause probable :
-Le site filtre correctement les articles trop courts, mais la base/API ne contient pas encore assez d’articles conformes à 10 000 caractères.
-Résultat : toutes les sections publiques deviennent vides.
-
-Objectif :
-Corriger le comportement du site pour éviter une homepage vide, sans casser la règle éditoriale.
-
-Important :
-Ne supprime pas la règle des 10 000 caractères.
-Ne réaffiche pas les articles courts comme s’ils étaient des articles finalisés.
-Ne modifie pas le Worker.
-Ne modifie pas D1.
-Ne touche pas Cloudflare.
-Tu travailles uniquement côté site Next.js.
-
----
-
-# 1. Règle de base
-
-La règle éditoriale reste :
-
-- article final publié = minimum 10 000 caractères ;
-- cible recommandée = 10 000 à 15 000 caractères ;
-- un article court ne doit pas être présenté comme article final complet.
-
-Mais côté site, il faut éviter un écran vide.
-
-Donc il faut distinguer :
-
-1. Articles conformes
-   - status = published
-   - contentLength >= 10000
-   - affichables normalement.
-
-2. Articles non conformes mais existants
-   - status = published ou draft selon source ;
-   - contentLength < 10000 ;
-   - ne doivent pas être affichés comme articles finaux ;
-   - peuvent être affichés uniquement dans un état éditorial spécial :
-     “En cours d’enrichissement” ou “Article en préparation”.
-
-3. Aucun contenu disponible
-   - afficher un état vide propre et éditorial.
-
----
-
-# 2. Objectif UX
-
-La homepage ne doit jamais apparaître totalement vide.
-
-Si aucun article conforme n’existe encore, afficher une page propre avec :
-
-- un message éditorial ;
-- les rubriques ;
-- un bloc “Articles en cours d’enrichissement” ;
-- éventuellement les derniers sujets non conformes, mais clairement marqués comme incomplets ;
-- aucune page article courte accessible comme article final.
-
-Exemple de message :
+La bonne règle maintenant :
 
 ```txt
-Les articles complets sont en cours d’enrichissement éditorial.
-Bobo News publie uniquement des articles longs, vérifiés et structurés.
-Revenez dans quelques instants pour consulter les nouveaux contenus.
+Pas d’article incomplet public.
+Pas de page “en cours d’enrichissement”.
+Pas d’article de 1 min.
+Pas de contenu court.
+Tout article visible = article complet de 10 000 à 15 000 caractères + image cohérente.
+```
+
+Voici le prompt à envoyer.
+
+````txt
+Tu es Lead Developer / Editorial Engineer / Fullstack QA sur Bobo News.
+
+Problème urgent :
+Le site affiche encore des articles en mode “En cours d’enrichissement”.
+Ce comportement n’est plus accepté.
+
+Nouvelle décision produit :
+Tous les articles visibles publiquement doivent être complets.
+
+Il ne doit plus y avoir :
+- page article “en cours d’enrichissement” ;
+- article incomplet public ;
+- article de 1 min ;
+- article court ;
+- preview éditoriale publique ;
+- hero ou card avec article incomplet ;
+- page article vide ou presque vide.
+
+Objectif final :
+Chaque article affiché sur Bobo News doit être un article complet de 10 000 à 15 000 caractères, avec une image cohérente.
+
+---
+
+# 1. Règle éditoriale obligatoire
+
+Un article public doit respecter toutes ces conditions :
+
+- status = published ;
+- content réel >= 10 000 caractères ;
+- cible idéale entre 10 000 et 15 000 caractères ;
+- titre présent ;
+- chapô/excerpt présent ;
+- catégorie valide ;
+- image affichable ;
+- readingTime cohérent ;
+- contenu structuré ;
+- pas de contenu placeholder ;
+- pas de message “en cours d’enrichissement”.
+
+Si un article ne respecte pas ces conditions :
+- il ne doit pas apparaître publiquement ;
+- il ne doit pas avoir de page publique ;
+- il ne doit pas apparaître en homepage ;
+- il ne doit pas apparaître en catégorie ;
+- il ne doit pas apparaître en recherche ;
+- il ne doit pas apparaître dans “À lire aussi”.
+
+---
+
+# 2. Supprimer le mode preview public
+
+Supprimer ou désactiver côté public tout comportement du type :
+
+- “En cours d’enrichissement” ;
+- “Article en préparation” ;
+- “Cet article est en cours de rédaction” ;
+- card preview ;
+- EditorialPreviewCard public ;
+- mode preview dans ArticleCard ;
+- affichage d’un article court avec badge.
+
+Ces statuts peuvent exister uniquement dans l’admin.
+
+Côté public, un article incomplet = invisible.
+
+---
+
+# 3. Page article
+
+Si un utilisateur ouvre un slug correspondant à un article incomplet :
+
+Option attendue :
+- retourner une vraie 404 propre avec `notFound()`.
+
+Ne pas afficher :
+- le titre seul ;
+- le chapô seul ;
+- “en cours d’enrichissement” ;
+- le footer directement après un court message ;
+- un contenu de 1 min.
+
+Règle :
+
+```ts
+if (!isArticlePubliclyDisplayable(article)) {
+  notFound();
+}
+````
+
+---
+
+# 4. Homepage
+
+La homepage ne doit afficher que des articles complets.
+
+Si aucun article complet n’est disponible :
+
+* afficher un état vide global propre ;
+* ne pas afficher d’article incomplet ;
+* ne pas afficher de preview.
+
+Message autorisé :
+
+```txt
+Aucun article complet disponible pour le moment.
+```
+
+Mais l’objectif ensuite est de corriger la donnée, pas de vivre avec une homepage vide.
+
+---
+
+# 5. Catégories
+
+Chaque page catégorie doit afficher uniquement des articles complets.
+
+Si aucun article complet dans la catégorie :
+
+```txt
+Aucun article complet disponible pour le moment dans cette rubrique.
+```
+
+Ne pas afficher les articles courts.
+
+---
+
+# 6. Recherche
+
+La recherche doit exclure tous les articles incomplets.
+
+Aucun article < 10 000 caractères ne doit sortir dans les résultats.
+
+---
+
+# 7. Articles liés
+
+“À lire aussi” doit contenir uniquement des articles complets.
+
+Si aucun article lié complet :
+
+* masquer la section ;
+* ne pas afficher d’article court ;
+* ne pas afficher d’article en enrichissement.
+
+---
+
+# 8. Fonction centrale obligatoire
+
+Créer ou corriger une fonction unique :
+
+```ts
+isArticlePubliclyDisplayable(article)
+```
+
+Elle doit vérifier :
+
+```ts
+status === "published"
+contentLength >= 10000
+title présent
+excerpt/chapo présent
+category valide
+hasDisplayableImage(article) === true
+```
+
+Important :
+L’absence d’image réelle ne bloque pas si `ArticleImage` peut afficher un fallback éditorial fiable.
+Mais une image cassée sans fallback bloque.
+
+Toutes les fonctions publiques doivent utiliser cette fonction.
+
+À vérifier :
+
+* getPublishedArticles
+* getArticleBySlug
+* getArticlesByCategory
+* getHomeHeroArticle
+* getFeaturedArticles
+* getLatestArticles
+* getTimelineItems
+* getTrendingArticles
+* getRelatedArticles
+* searchArticles
+
+---
+
+# 9. Admin
+
+Les articles incomplets doivent rester visibles dans l’admin.
+
+Dans `/admin/articles` :
+
+Afficher clairement :
+
+* longueur actuelle ;
+* minimum requis ;
+* manque à produire ;
+* badge “Trop court” ;
+* badge “Non publiable” ;
+* action recommandée : enrichir.
+
+Dans `/admin/articles/[id]/edit` :
+
+Afficher :
+
+```txt
+Longueur actuelle : 4 320 / 10 000 caractères
+Manque : 5 680 caractères
+Publication bloquée tant que l’article n’atteint pas 10 000 caractères.
+```
+
+La sauvegarde en draft reste autorisée.
+La publication doit être bloquée visuellement côté site.
+
+---
+
+# 10. Données existantes : enrichissement obligatoire
+
+Le vrai problème n’est pas seulement l’affichage.
+Il faut compléter les articles existants.
+
+Faire un audit de toutes les sources utilisées :
+
+* articles venant de l’API ;
+* articles mockés ;
+* articles utilisés en fallback ;
+* articles affichés sur homepage ;
+* articles affichés dans les catégories.
+
+Pour chaque article incomplet :
+
+Lister :
+
+* slug ;
+* titre ;
+* catégorie ;
+* longueur actuelle ;
+* caractères manquants ;
+* image présente ou non ;
+* action recommandée.
+
+Ensuite préparer une action :
+
+## Option A — enrichir
+
+Pour les articles utiles :
+
+* enrichir à 10 000–15 000 caractères ;
+* garder le slug ;
+* garder la catégorie ;
+* garder l’image ou corriger l’image ;
+* recalculer readingTime.
+
+## Option B — retirer du public
+
+Pour les articles faibles :
+
+* ne plus les exposer publiquement ;
+* les garder uniquement admin/draft.
+
+---
+
+# 11. Mocks
+
+Si `articles.mock.ts` est encore utilisé en fallback public :
+
+Deux choix uniquement :
+
+## Choix 1
+
+Enrichir tous les mocks publics à 10 000+ caractères.
+
+## Choix 2
+
+Ne pas utiliser les mocks courts en production.
+
+Interdit :
+Afficher en production un mock court comme article final.
+
+---
+
+# 12. Images
+
+Chaque article complet doit aussi avoir une image cohérente.
+
+Règle :
+
+* vraie image si disponible ;
+* sinon fallback éditorial riche ;
+* pas d’image vide ;
+* pas de placeholder pauvre ;
+* pas de logo Bobo News comme image article ;
+* pas de simple document/check trop générique.
+
+Pour l’article OTAN :
+image attendue :
+
+* défense ;
+* diplomatie ;
+* sommet ;
+* drapeaux ;
+* carte stratégique ;
+* institution internationale.
+
+Pour l’article retraites :
+image attendue :
+
+* concertation sociale ;
+* documents de réforme ;
+* assemblée ;
+* pupitre ;
+* salle de réunion ;
+* institution publique.
+
+---
+
+# 13. Reading time
+
+Corriger le temps de lecture.
+
+Un article de 10 000 caractères ne doit pas afficher “1 min”.
+
+Règle :
+
+* 10 000 caractères ≈ 7 à 9 minutes ;
+* recalculer readingTime depuis le contenu réel ;
+* ne pas utiliser une valeur mockée obsolète.
+
+---
+
+# 14. Ce qu’il ne faut pas faire
+
+Ne fais pas :
+
+* remettre les previews publiques ;
+* afficher les articles incomplets avec badge ;
+* inventer du faux texte côté frontend ;
+* ajouter du texte invisible pour atteindre 10 000 caractères ;
+* afficher “en cours d’enrichissement” publiquement ;
+* casser la navigation ;
+* masquer l’admin ;
+* supprimer définitivement des articles sans validation ;
+* modifier le Worker si tu n’y as pas accès.
+
+---
+
+# 15. Tests obligatoires
+
+Tester :
+
+1. Article court avec slug direct :
+
+   * doit retourner 404 ou être absent.
+   * ne doit pas afficher “en cours d’enrichissement”.
+
+2. Homepage avec uniquement articles courts :
+
+   * ne doit pas afficher d’articles incomplets.
+   * peut afficher un état vide propre.
+
+3. Homepage avec articles complets :
+
+   * doit afficher les articles normalement.
+
+4. Catégorie avec articles courts :
+
+   * ne doit pas les afficher.
+
+5. Recherche :
+
+   * ne doit pas afficher d’articles courts.
+
+6. Articles liés :
+
+   * ne doit pas afficher d’articles courts.
+
+7. Admin :
+
+   * doit afficher les articles courts pour enrichissement.
+
+8. Images :
+
+   * aucun article complet ne doit avoir une image vide.
+
+---
+
+# 16. Critères d’acceptation
+
+La tâche est validée uniquement si :
+
+* plus aucun article public incomplet n’est visible ;
+* plus aucune page “en cours d’enrichissement” n’existe côté public ;
+* plus aucun article de 1 min n’est affiché ;
+* homepage n’affiche que des articles complets ou un état vide propre ;
+* catégories n’affichent que des articles complets ;
+* recherche n’affiche que des articles complets ;
+* related articles n’affiche que des articles complets ;
+* admin garde les articles incomplets visibles pour correction ;
+* compteur caractères admin visible ;
+* readingTime cohérent ;
+* images affichables ;
+* lint OK ;
+* build OK.
+
+---
+
+# 17. Rapport attendu
+
+Après correction, donne-moi :
+
+1. Où le mode “en cours d’enrichissement” était affiché.
+2. Comment il a été supprimé côté public.
+3. Quelle fonction filtre les articles publics.
+4. Combien d’articles complets restent visibles.
+5. Combien d’articles sont masqués car trop courts.
+6. Comment les pages article courtes sont traitées.
+7. Fichiers modifiés.
+8. Résultat lint.
+9. Résultat build.
+10. Ce qui reste à faire côté Worker / data / seed.
+
+---
+
+# 18. Avant de coder
+
+Avant modification, donne-moi :
+
+1. La liste des composants/pages qui affichent “en cours d’enrichissement”.
+2. Les fonctions qui laissent passer les articles courts.
+3. Les articles actuellement trop courts.
+4. Les articles actuellement conformes.
+5. Les fichiers à modifier.
+6. Le plan exact.
+
+Attends validation avant de coder.
+
+```
+
+Ensuite il faudra donner un **deuxième prompt à la personne Worker/Data** pour enrichir ou seed des articles complets. Le développeur site peut masquer les articles incomplets, mais il ne peut pas créer à lui seul des vrais articles longs si les données/API ne les fournissent pas.
+```

@@ -27,10 +27,6 @@ const categoryApiLabels: Record<CategorySlug, string> = {
 // Ne conserve côté public que les articles réellement publiables (>= 10 000 caractères, image, etc.).
 const mockArticlesStore: Article[] = articlesMock.map(normalizeArticle).filter(isArticlePublishable);
 
-// Stock non filtré par longueur (statut "published" uniquement) pour le fallback
-// de la section "en cours d'enrichissement".
-const allMockArticlesStore: Article[] = articlesMock.map(normalizeArticle).filter((a) => a.status === "published");
-
 
 export type ArticleWriteInput = Partial<Omit<Article, "id" | "readingTime">> & {
   id?: string;
@@ -87,22 +83,6 @@ export async function getPublishedArticles() {
   return (await getAllArticles()).filter(isArticlePublishable);
 }
 
-/** Renvoie tous les articles publies (statut "published") quelle que soit leur
- *  longueur, pour un affichage editorial "en cours d'enrichissement" quand le
- *  site ne dispose pas encore d'assez d'articles conformes (>= 10 000 car.). */
-export async function getAnyPublishedArticles() {
-  const apiArticles = await fetchAnyApiArticles();
-  return apiArticles ?? getAnyMockArticles();
-}
-
-/** Renvoie les articles publies mais non conformes (< 10 000 car.) pour la
- *  section "En cours d'enrichissement". */
-export async function getInProgressArticles() {
-  return (await getAnyPublishedArticles()).filter(
-    (a) => a.status === "published" && !isArticlePublishable(a),
-  );
-}
-
 export async function getArticleBySlug(slug: string) {
   if (!slug) {
     warnDev("Article detail requested without a slug.");
@@ -122,23 +102,6 @@ export async function getArticleBySlug(slug: string) {
   }
 
   return getPublishedMockArticles().find((article) => article.slug === slug);
-}
-
-/** Renvoie l'article par slug sans le filtre de longueur : utile pour savoir si
- *  un article court existe (statut "published") et afficher un état éditorial
- *  "en cours d'enrichissement" au lieu d'une 404. */
-export async function getAnyArticleBySlug(slug: string) {
-  if (!slug) {
-    return undefined;
-  }
-
-  const apiArticle = await fetchAnyApiArticleBySlug(slug);
-
-  if (apiArticle !== undefined) {
-    return apiArticle ?? undefined;
-  }
-
-  return getAnyMockArticles().find((article) => article.slug === slug);
 }
 
 export async function getArticleById(id: string) {
@@ -294,22 +257,6 @@ async function fetchApiArticles(category?: CategorySlug) {
   return items.map(mapApiArticle).filter(isArticlePublishable);
 }
 
-/** Identique à fetchApiArticles mais sans le filtre de longueur : renvoie tous
- *  les articles publiés, y compris les courts, pour la section "en cours
- *  d'enrichissement". */
-async function fetchAnyApiArticles(category?: CategorySlug) {
-  const searchParams = category ? `?category=${encodeURIComponent(categoryApiLabels[category])}` : "";
-  const payload = await fetchJson<ApiArticle[] | { value?: ApiArticle[]; articles?: ApiArticle[]; data?: ApiArticle[] }>(`/articles${searchParams}`);
-
-  if (!payload) {
-    return undefined;
-  }
-
-  const items = Array.isArray(payload) ? payload : payload?.articles ?? payload?.data ?? payload?.value ?? [];
-
-  return items.map(mapApiArticle).filter((a) => a.status === "published");
-}
-
 async function fetchApiArticleBySlug(slug: string) {
   const payload = await fetchArticleDetailPayload(slug);
 
@@ -333,36 +280,6 @@ async function fetchApiArticleBySlug(slug: string) {
   // Un article non conforme (trop court, etc.) ne doit pas être exposé publiquement :
   // on le traite comme introuvable pour déclencher une 404 propre sur la page article.
   if (!isArticlePublishable(article)) {
-    return null;
-  }
-
-  return article;
-}
-
-/** Identique à fetchApiArticleBySlug mais sans le filtre de longueur.
- *  Renvoie l'article s'il est publié (même court), ou undefined/null.
- *  Utilisé par la section "en cours d'enrichissement". */
-async function fetchAnyApiArticleBySlug(slug: string) {
-  const payload = await fetchArticleDetailPayload(slug);
-
-  if (payload === null) {
-    return null;
-  }
-
-  const item = unwrapApiArticle(payload);
-
-  if (!item) {
-    warnDev("API article detail returned no usable payload (any).", { slug, payload });
-    return undefined;
-  }
-
-  const article = mapApiArticle(item);
-
-  if (!article.content) {
-    warnDev("API article detail returned no content (any).", { slug, title: article.title });
-  }
-
-  if (article.status !== "published") {
     return null;
   }
 
@@ -579,10 +496,6 @@ function warnDev(message: string, context?: unknown) {
 
 function getPublishedMockArticles() {
   return [...mockArticlesStore];
-}
-
-function getAnyMockArticles() {
-  return [...allMockArticlesStore];
 }
 
 function normalizeArticle(article: Article): Article {
