@@ -9,6 +9,8 @@ export type CategorySlug =
 
 export type ArticleStatus = "draft" | "published" | "scheduled" | "archived";
 
+export type ArticleImageKind = "specific" | "source" | "stock" | "generated" | "fallback";
+
 export type EditorialBadge =
   | "Nouveau"
   | "Mis à jour"
@@ -46,7 +48,7 @@ export type Article = {
   imageAlt?: string;
   imageCredit?: string;
   imageSource?: string;
-  imageKind?: "specific" | "source" | "stock" | "generated" | "fallback";
+  imageKind?: ArticleImageKind;
   eventStatus?: "upcoming" | "live" | "finished" | "analysis" | "evergreen";
   freshnessScore?: number;
   isStale?: boolean;

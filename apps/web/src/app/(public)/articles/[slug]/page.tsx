@@ -9,8 +9,9 @@ import { CategoryBadge } from "@/components/article/category-badge";
 import { EditorialBadge } from "@/components/article/editorial-badge";
 import { RelatedArticles } from "@/components/article/related-articles";
 import { ArticleAssistantPlaceholder } from "@/components/assistant/article-assistant-placeholder";
-import { ImagePlaceholder } from "@/components/media/image-placeholder";
+import { ArticleImage } from "@/components/media/article-image";
 import { Container } from "@/components/ui/container";
+import { getArticleImage } from "@/lib/article-image";
 import { getArticleDisplayIntro } from "@/lib/article-utils";
 import { getAllArticles, getArticleBySlug, getRelatedArticles } from "@/services/articles.service";
 
@@ -29,6 +30,8 @@ export async function generateMetadata({ params }: { params: Promise<{ slug: str
     return {};
   }
 
+  const image = getArticleImage(article);
+
   return {
     title: `${article.title} - Bobo News`,
     description: article.seoDescription ?? article.excerpt,
@@ -38,6 +41,20 @@ export async function generateMetadata({ params }: { params: Promise<{ slug: str
       type: "article",
       publishedTime: article.publishedAt,
       modifiedTime: article.updatedAt,
+      images: [
+        {
+          url: image.src,
+          alt: image.alt,
+          width: 1200,
+          height: 720,
+        },
+      ],
+    },
+    twitter: {
+      card: "summary_large_image",
+      title: article.title,
+      description: article.seoDescription ?? article.excerpt,
+      images: [image.src],
     },
   };
 }
@@ -71,16 +88,23 @@ export default async function ArticlePage({ params }: { params: Promise<{ slug: 
           </div>
           <AdSlot slot="article_top" pagePath={`/articles/${article.slug}`} articleSlug={article.slug} className="my-6 sm:my-8" />
           <div className="relative overflow-hidden">
-            <ImagePlaceholder
-              label={article.imageAlt ?? article.title}
-              category={article.category}
+            <ArticleImage
               src={article.imageUrl}
+              alt={article.imageAlt ?? article.title}
+              category={article.category}
+              imageKind={article.imageKind}
+              imageCredit={article.imageCredit}
+              imageSource={article.imageSource}
+              ratio="hero"
+              priority
+              showCredit
+              id={article.id}
+              slug={article.slug}
+              title={article.title}
+              tags={article.tags}
               className="aspect-[16/9] min-h-0"
             />
           </div>
-          {article.imageCredit ? (
-            <p className="mt-2 text-xs leading-5 text-neutral-500">{article.imageCredit}</p>
-          ) : null}
           <div className="mt-6 sm:mt-8">
             <ArticleBody article={article} />
           </div>

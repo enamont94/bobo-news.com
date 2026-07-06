@@ -1,0 +1,146 @@
+import { getFallbacksForCategory, type ArticleFallbackImage } from "@/data/image-fallbacks";
+import type { Article, ArticleImageKind, CategorySlug } from "@/lib/types";
+
+export type ArticleImageRatio = "hero" | "card" | "related" | "inline" | "thumbnail";
+
+export type ResolvedArticleImage = {
+  src: string;
+  alt: string;
+  category: CategorySlug;
+  imageKind: ArticleImageKind;
+  imageCredit?: string;
+  imageSource?: string;
+  isFallback: boolean;
+  fallback?: ArticleFallbackImage;
+};
+
+type ArticleImageInput = Pick<Article, "id" | "slug" | "title" | "category" | "tags" | "imageUrl" | "imageAlt" | "imageCredit" | "imageSource" | "imageKind">;
+
+const allowedImageKinds: ArticleImageKind[] = ["specific", "source", "stock", "generated", "fallback"];
+
+export function getArticleImage(article: ArticleImageInput): ResolvedArticleImage {
+  const category = article.category;
+  const normalizedKind = normalizeArticleImageKind(article.imageKind, Boolean(article.imageUrl));
+  const imageUrl = normalizeArticleImageUrl(article.imageUrl);
+  const hasValidImage = Boolean(imageUrl);
+
+  if (hasValidImage && imageUrl) {
+    return {
+      src: imageUrl,
+      alt: getImageAlt(article, normalizedKind),
+      category,
+      imageKind: normalizedKind === "fallback" ? "source" : normalizedKind,
+      imageCredit: getImageCredit(normalizedKind, article.imageCredit),
+      imageSource: article.imageSource,
+      isFallback: false,
+    };
+  }
+
+  const fallback = getFallbackImageForArticle(article);
+
+  return {
+    src: fallback.imageUrl,
+    alt: article.imageAlt?.trim() || fallback.alt || `Illustration editoriale pour ${category}`,
+    category,
+    imageKind: "fallback",
+    imageCredit: undefined,
+    imageSource: "fallback",
+    isFallback: true,
+    fallback,
+  };
+}
+
+export function getFallbackImageForArticle(article: Pick<ArticleImageInput, "id" | "slug" | "title" | "category" | "tags">): ArticleFallbackImage {
+  const fallbacks = getFallbacksForCategory(article.category);
+  const seed = getArticleImageSeed(article);
+  const index = stableHash(seed) % fallbacks.length;
+  return fallbacks[index] ?? fallbacks[0];
+}
+
+export function normalizeArticleImageKind(value?: string, hasImage = false): ArticleImageKind {
+  const normalized = value?.trim().toLowerCase();
+
+  if (!normalized) {
+    return hasImage ? "source" : "fallback";
+  }
+
+  if (normalized === "rss" || normalized === "opengraph") {
+    return "source";
+  }
+
+  if (normalized === "manual" || normalized === "licensed") {
+    return hasImage ? "specific" : "fallback";
+  }
+
+  if ((allowedImageKinds as string[]).includes(normalized)) {
+    return normalized as ArticleImageKind;
+  }
+
+  return hasImage ? "source" : "fallback";
+}
+
+export function isValidArticleImageUrl(src?: string) {
+  return Boolean(normalizeArticleImageUrl(src));
+}
+
+export function normalizeArticleImageUrl(src?: string) {
+  const trimmed = src?.trim();
+
+  if (!trimmed) {
+    return undefined;
+  }
+
+  if (/^http:\/\//i.test(trimmed)) {
+    return undefined;
+  }
+
+  if (/\/(?:logo|favicon)(?:[._/-]|$)/i.test(trimmed) || /(?:^|[._/-])(?:pixel|tracking|spacer|blank)(?:[._/-]|$)/i.test(trimmed)) {
+    return undefined;
+  }
+
+  if (trimmed.startsWith("https://") || trimmed.startsWith("/") || trimmed.startsWith("data:image/")) {
+    return trimmed;
+  }
+
+  return undefined;
+}
+
+export function getArticleImageSeed(article: Pick<ArticleImageInput, "id" | "slug" | "title" | "category" | "tags">) {
+  return [article.id, article.slug, article.category, ...(article.tags ?? []), article.title].filter(Boolean).join("|");
+}
+
+export function stableHash(value: string) {
+  let hash = 0;
+
+  for (let i = 0; i < value.length; i += 1) {
+    hash = (hash * 31 + value.charCodeAt(i)) | 0;
+  }
+
+  return Math.abs(hash);
+}
+
+function getImageAlt(article: ArticleImageInput, imageKind: ArticleImageKind) {
+  const explicitAlt = article.imageAlt?.trim();
+
+  if (explicitAlt) {
+    return explicitAlt;
+  }
+
+  if (imageKind === "generated" || imageKind === "fallback") {
+    return `Illustration editoriale pour ${article.category}`;
+  }
+
+  return article.title;
+}
+
+function getImageCredit(imageKind: ArticleImageKind, imageCredit?: string) {
+  if (imageCredit?.trim()) {
+    return imageCredit.trim();
+  }
+
+  if (imageKind === "generated") {
+    return "Illustration generee par IA";
+  }
+
+  return undefined;
+}

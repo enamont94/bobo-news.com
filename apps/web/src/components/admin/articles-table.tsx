@@ -1,5 +1,6 @@
 import Link from "next/link";
-import { Archive, Eye, Pencil, Trash2, UploadCloud } from "lucide-react";
+import { Archive, Eye, Pencil, RotateCcw, UploadCloud } from "lucide-react";
+import { archiveArticleAction, draftArticleAction, publishArticleAction } from "@/app/admin/articles/actions";
 import { StatusBadge } from "@/components/admin/status-badge";
 import { categoryLabels, formatAdminDate } from "@/lib/admin";
 import type { Article } from "@/lib/types";
@@ -59,15 +60,26 @@ export function ArticlesTable({ articles }: { articles: Article[] }) {
                     >
                       <Eye className="h-4 w-4" />
                     </Link>
-                    <button className="touch-target flex items-center justify-center border border-neutral-300 text-neutral-700" aria-label="Publier en mock">
-                      <UploadCloud className="h-4 w-4" />
-                    </button>
-                    <button className="touch-target flex items-center justify-center border border-neutral-300 text-neutral-700" aria-label="Archiver en mock">
-                      <Archive className="h-4 w-4" />
-                    </button>
-                    <button className="touch-target flex items-center justify-center border border-neutral-300 text-neutral-700" aria-label="Supprimer en mock">
-                      <Trash2 className="h-4 w-4" />
-                    </button>
+                    {article.status !== "published" ? (
+                      <form action={publishArticleAction.bind(null, article.id)}>
+                        <button className="touch-target flex items-center justify-center border border-neutral-300 text-neutral-700" aria-label="Publier">
+                          <UploadCloud className="h-4 w-4" />
+                        </button>
+                      </form>
+                    ) : (
+                      <form action={draftArticleAction.bind(null, article.id)}>
+                        <button className="touch-target flex items-center justify-center border border-neutral-300 text-neutral-700" aria-label="Repasser en brouillon">
+                          <RotateCcw className="h-4 w-4" />
+                        </button>
+                      </form>
+                    )}
+                    {article.status !== "archived" ? (
+                      <form action={archiveArticleAction.bind(null, article.id)}>
+                        <button className="touch-target flex items-center justify-center border border-neutral-300 text-neutral-700" aria-label="Archiver">
+                          <Archive className="h-4 w-4" />
+                        </button>
+                      </form>
+                    ) : null}
                   </div>
                 </td>
               </tr>

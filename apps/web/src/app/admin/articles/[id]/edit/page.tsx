@@ -13,7 +13,7 @@ export default async function EditAdminArticlePage({ params }: { params: Promise
 
   return (
     <>
-      <AdminHeader title="Modifier l'article" description="Formulaire prérempli depuis les données mockées du back-office." />
+      <AdminHeader title="Modifier l'article" description="Formulaire pre-rempli depuis les donnees du back-office." />
       <ArticleForm mode="edit" article={article} />
     </>
   );

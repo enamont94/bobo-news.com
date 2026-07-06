@@ -1,4 +1,4 @@
-import { getAdminArticles, getArticleById, getPublishedArticles } from "@/services/articles.service";
+import { getAdminArticleById as fetchAdminArticleById, getAdminArticles, getPublishedArticles } from "@/services/articles.service";
 import { countPublishedByCategoryForDate, getDailyPublishingStatus } from "@/lib/editorial-quota";
 import type { Article, ArticleStatus, CategorySlug } from "@/lib/types";
 
@@ -20,7 +20,7 @@ export const categoryLabels: Record<CategorySlug, string> = {
 };
 
 export function getAdminArticleById(id: string) {
-  return getArticleById(id);
+  return fetchAdminArticleById(id);
 }
 
 export async function getAdminStats() {

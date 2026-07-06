@@ -49,6 +49,9 @@ type ClusterDraftRow = {
   image_prompt?: string;
   content_length?: number;
   publication_blocked_reason?: string;
+  created_at?: string;
+  published_at?: string;
+  updated_at?: string;
 };
 
 type ClusterSourceRow = {
@@ -234,6 +237,8 @@ const routes: Route[] = [
   route("GET", "/analytics/summary", analyticsSummary),
   route("POST", "/ads/click", adClick),
   route("GET", "/articles", articlesList),
+  route("GET", "/articles/admin", adminArticlesList),
+  route("GET", "/articles/admin/:id", adminArticleById),
   route("POST", "/articles", createArticleHandler),
   route("POST", "/articles/import", importArticlesHandler),
   route("GET", "/articles/published", articlesList),
@@ -243,6 +248,7 @@ const routes: Route[] = [
   route("POST", "/articles/:id/publish", publishArticleHandler),
   route("POST", "/articles/:id/unpublish", unpublishArticleHandler),
   route("POST", "/articles/:id/archive", archiveArticleHandler),
+  route("GET", "/articles/slug/:slug", articlesBySlug),
   route("GET", "/articles/:slug", articlesBySlug),
   route("GET", "/publish/status", publishStatus),
 ];
@@ -550,7 +556,7 @@ async function ingestActiveSources(env: Env) {
         item.imageUrl ?? null,
         item.imageAlt ?? item.title,
         source.name ?? null,
-        item.imageUrl ? "rss" : "fallback",
+        item.imageUrl ? "source" : "fallback",
       ).run();
 
         inserted += Number(result.meta.changes ?? 0);
@@ -1252,34 +1258,75 @@ async function publish({ request, env }: RouteContext) {
 
 async function listPublishedArticles({ env, url }: RouteContext) {
   await ensureEditorialMediaSchema(env);
+  await ensureArticlesSchema(env);
   const category = url.searchParams.get("category");
   const limit = limitFromUrl(url, 50);
-  const params: Array<string | number> = [];
+  const normalizedCategory = category ? normalizeCategorySlug(category) : undefined;
 
-  let query = `
+  if (category && !isAllowedCategory(category) && !isAllowedCategory(normalizedCategory ?? "")) {
+    return json([]);
+  }
+
+  const articleParams: Array<string | number> = [];
+  let articleQuery = "SELECT * FROM articles WHERE status = 'published'";
+
+  if (normalizedCategory) {
+    articleQuery += " AND category = ?";
+    articleParams.push(normalizedCategory);
+  }
+
+  articleQuery += " ORDER BY COALESCE(published_at, created_at) DESC LIMIT ?";
+  articleParams.push(limit);
+
+  const articleRows = (await env.DB.prepare(articleQuery).bind(...articleParams).all<ArticleRow>()).results ?? [];
+
+  const draftParams: Array<string | number> = [];
+  let draftQuery = `
     SELECT id, title, slug, excerpt, tags, category, quality_score, created_at, published_at, image_url, image_alt, image_credit, image_source, image_query, image_prompt, image_kind, content_length, publication_blocked_reason
     FROM article_drafts
     WHERE status = 'published'
   `;
 
-  if (category) {
-    if (!isAllowedCategory(category)) {
-      return json([]);
-    }
-
-    query += " AND category = ?";
-    params.push(category);
+  if (normalizedCategory) {
+    draftQuery += " AND category = ?";
+    draftParams.push(normalizedCategory);
   }
 
-  query += " ORDER BY published_at DESC LIMIT ?";
-  params.push(limit);
+  draftQuery += " ORDER BY COALESCE(published_at, created_at) DESC LIMIT ?";
+  draftParams.push(limit);
 
-  const result = await env.DB.prepare(query).bind(...params).all();
-  return json(result.results ?? []);
+  const draftRows = (await env.DB.prepare(draftQuery).bind(...draftParams).all<ClusterDraftRow>()).results ?? [];
+  const bySlug = new Map<string, unknown>();
+
+  for (const row of articleRows) {
+    const article = mapArticleRowToPublicArticle(row);
+    bySlug.set(article.slug, article);
+  }
+
+  for (const row of draftRows) {
+    const article = mapDraftRowToPublicArticle(row);
+    if (article.slug && !bySlug.has(article.slug)) {
+      bySlug.set(article.slug, article);
+    }
+  }
+
+  const articles = [...bySlug.values()]
+    .sort((a, b) => getPublicArticleTime(b) - getPublicArticleTime(a))
+    .slice(0, limit);
+
+  return json(articles);
 }
 
 async function getPublishedArticleBySlug({ env, params }: RouteContext) {
   await ensureEditorialMediaSchema(env);
+  await ensureArticlesSchema(env);
+
+  const row = await env.DB.prepare("SELECT * FROM articles WHERE status = 'published' AND slug = ?").bind(params.slug).first<ArticleRow>();
+
+  if (row) {
+    return json(mapArticleRowToPublicArticle(row));
+  }
+
   const article = await env.DB.prepare(`
     SELECT id, title, slug, excerpt, content, tags, category, quality_score, created_at, published_at, image_url, image_alt, image_credit, image_source, image_query, image_prompt, image_kind, content_length, publication_blocked_reason
     FROM article_drafts
@@ -1291,7 +1338,7 @@ async function getPublishedArticleBySlug({ env, params }: RouteContext) {
   }
 
   const sources = await getArticleSources(env, Number(article.id));
-  return json({ ...article, sources });
+  return json({ ...mapDraftRowToPublicArticle(article), sources });
 }
 
 async function publishStatus({ env }: RouteContext) {
@@ -1749,7 +1796,7 @@ function selectBestClusterImage(items: ClusterSourceRow[]) {
     imageUrl: imageItem.image_url,
     imageAlt: imageItem.image_alt?.trim() || imageItem.title?.trim() || "Illustration éditoriale",
     imageSource: imageItem.image_source?.trim() || imageItem.source_name?.trim() || "RSS",
-    imageKind: imageItem.image_kind?.trim() || "rss",
+    imageKind: normalizeImageKindValue(imageItem.image_kind, Boolean(imageItem.image_url)),
   };
 }
 
@@ -1769,6 +1816,28 @@ function isValidImageUrl(value?: string) {
   }
 
   return /\.(jpe?g|png|webp|gif)(\?.*)?$/i.test(trimmed);
+}
+
+function normalizeImageKindValue(value?: string | null, hasImage = false) {
+  const normalized = value?.trim().toLowerCase();
+
+  if (!normalized) {
+    return hasImage ? "source" : "fallback";
+  }
+
+  if (normalized === "rss" || normalized === "opengraph") {
+    return "source";
+  }
+
+  if (normalized === "manual" || normalized === "licensed") {
+    return hasImage ? "specific" : "fallback";
+  }
+
+  if (["specific", "source", "stock", "generated", "fallback"].includes(normalized)) {
+    return normalized;
+  }
+
+  return hasImage ? "source" : "fallback";
 }
 
 function normalizeQualityScore(value?: unknown) {
@@ -1894,6 +1963,7 @@ async function upsertDraft(
 ) {
   const slug = createDraftSlug(input.draft.title, input.clusterId);
   const tags = input.draft.tags.join(",");
+  const normalizedDraftImageKind = normalizeImageKindValue(input.draft.imageKind, Boolean(input.draft.imageUrl));
 
   if (input.existingDraftId) {
     await env.DB.prepare(`
@@ -1915,7 +1985,7 @@ async function upsertDraft(
       input.draft.imageSource ?? null,
       input.draft.imageQuery ?? null,
       input.draft.imagePrompt ?? null,
-      input.draft.imageKind ?? null,
+      normalizedDraftImageKind,
       input.draft.contentLength ?? input.draft.content.trim().length,
       input.draft.publicationBlockedReason ?? null,
       input.existingDraftId,
@@ -1942,7 +2012,7 @@ async function upsertDraft(
     input.draft.imageSource ?? null,
     input.draft.imageQuery ?? null,
     input.draft.imagePrompt ?? null,
-    input.draft.imageKind ?? null,
+    normalizedDraftImageKind,
     input.draft.contentLength ?? input.draft.content.trim().length,
     input.draft.publicationBlockedReason ?? null,
   ).run();
@@ -2584,7 +2654,7 @@ function mapArticleRowToPublicArticle(row: ArticleRow) {
     image_alt: row.image_alt ?? undefined,
     image_credit: row.image_credit ?? undefined,
     image_source: row.image_source ?? undefined,
-    image_kind: row.image_kind ?? undefined,
+    image_kind: normalizeImageKindValue(row.image_kind, Boolean(row.image_url)),
     source_name: row.source_name ?? undefined,
     source_url: row.source_url ?? undefined,
     source_display: row.source_display ?? undefined,
@@ -2602,6 +2672,39 @@ function mapArticleRowToPublicArticle(row: ArticleRow) {
     related_articles: parseJsonField<string[]>(row.related_articles_json, []),
     is_video: Boolean(row.is_video),
   };
+}
+
+function mapDraftRowToPublicArticle(row: ClusterDraftRow) {
+  return {
+    id: row.id ? String(row.id) : row.slug ?? "",
+    title: row.title ?? "Article sans titre",
+    slug: row.slug ?? "",
+    excerpt: row.excerpt ?? "",
+    content: row.content ?? row.excerpt ?? "",
+    tags: row.tags ?? "",
+    category: normalizeCategorySlug(row.category),
+    quality_score: row.quality_score ?? undefined,
+    score: row.quality_score ?? undefined,
+    created_at: row.created_at ?? undefined,
+    published_at: row.published_at ?? undefined,
+    updated_at: row.updated_at ?? undefined,
+    image_url: row.image_url ?? undefined,
+    image_alt: row.image_alt ?? undefined,
+    image_credit: row.image_credit ?? undefined,
+    image_source: row.image_source ?? undefined,
+    image_kind: normalizeImageKindValue(row.image_kind, Boolean(row.image_url)),
+    image_query: row.image_query ?? undefined,
+    image_prompt: row.image_prompt ?? undefined,
+    content_length: row.content_length ?? row.content?.trim().length ?? 0,
+    publication_blocked_reason: row.publication_blocked_reason ?? undefined,
+    status: "published",
+    source_display: "discreet",
+  };
+}
+
+function getPublicArticleTime(value: unknown) {
+  const record = value as { published_at?: string; publishedAt?: string; created_at?: string; createdAt?: string };
+  return new Date(record.published_at ?? record.publishedAt ?? record.created_at ?? record.createdAt ?? 0).getTime();
 }
 
 function mapArticleInputToRow(body: ArticleWriteBody, existing?: ArticleRow): ArticleRow {
@@ -2645,7 +2748,7 @@ function mapArticleInputToRow(body: ArticleWriteBody, existing?: ArticleRow): Ar
     image_alt: pick("imageAlt", existing?.image_alt),
     image_credit: pick("imageCredit", existing?.image_credit),
     image_source: pick("imageSource", existing?.image_source),
-    image_kind: pick("imageKind", existing?.image_kind),
+    image_kind: normalizeImageKindValue(pick("imageKind", existing?.image_kind), Boolean(pick("imageUrl", existing?.image_url))),
     source_name: pick("sourceName", existing?.source_name),
     source_url: pick("sourceUrl", existing?.source_url),
     source_display: pick("sourceDisplay", existing?.source_display),
@@ -2699,13 +2802,21 @@ async function getArticleRowById(env: Env, id: string) {
 }
 
 async function articlesList(context: RouteContext): Promise<Response> {
+  return listPublishedArticles(context);
+}
+
+async function adminArticlesList(context: RouteContext): Promise<Response> {
+  if (!requireAdmin(context.request, context.env)) {
+    return json({ ok: false, error: "Unauthorized" }, 401);
+  }
+
   const { env, url } = context;
   await ensureArticlesSchema(env);
 
   const category = url.searchParams.get("category");
   const limit = limitFromUrl(url, 50);
   const params: Array<string | number> = [];
-  let query = "SELECT * FROM articles WHERE status = 'published'";
+  let query = "SELECT * FROM articles WHERE 1 = 1";
 
   if (category) {
     query += " AND category = ?";
@@ -2718,12 +2829,9 @@ async function articlesList(context: RouteContext): Promise<Response> {
   const result = await env.DB.prepare(query).bind(...params).all<ArticleRow>();
   const rows = result.results ?? [];
 
-  if (rows.length > 0) {
-    return json(rows.map(mapArticleRowToPublicArticle));
-  }
+  return json(rows.map(mapArticleRowToPublicArticle));
 
   // Fallback : table `articles` vide -> on sert les drafts publiés existants.
-  return listPublishedArticles(context);
 }
 
 async function articlesBySlug(context: RouteContext): Promise<Response> {
@@ -2751,6 +2859,10 @@ async function articlesById(context: RouteContext): Promise<Response> {
   const row = await getArticleRowById(env, params.id);
 
   if (!row) {
+    return json({ error: "Article not found" }, 404);
+  }
+
+  if (row.status !== "published" && !requireAdmin(context.request, context.env)) {
     return json({ error: "Article not found" }, 404);
   }
 

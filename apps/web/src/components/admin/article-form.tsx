@@ -1,9 +1,23 @@
+"use client";
+
+import { useRouter } from "next/navigation";
+import { useMemo, useState, type FormEvent, type ReactNode } from "react";
+import { ArticleImage } from "@/components/media/article-image";
 import { categories } from "@/data/mock-categories";
 import { adminStatusLabels, articleContentToTextarea } from "@/lib/admin";
-import type { Article, ArticleStatus, EditorialBadge } from "@/lib/types";
+import { buildArticlePayload } from "@/lib/admin-articles-api";
+import { normalizeArticleImageKind } from "@/lib/article-image";
+import type { Article, ArticleImageKind, ArticleStatus, EditorialBadge } from "@/lib/types";
 
 const statuses = Object.keys(adminStatusLabels) as ArticleStatus[];
 const badges: EditorialBadge[] = ["Nouveau", "Mis à jour", "En direct", "Analyse", "Flash", "Vidéo"];
+const imageKinds: Array<{ value: ArticleImageKind; label: string }> = [
+  { value: "specific", label: "Specifique" },
+  { value: "source", label: "Source / RSS" },
+  { value: "stock", label: "Stock editorial" },
+  { value: "generated", label: "Generee IA" },
+  { value: "fallback", label: "Fallback editorial" },
+];
 
 type ArticleFormProps = {
   article?: Article;
@@ -11,11 +25,64 @@ type ArticleFormProps = {
 };
 
 export function ArticleForm({ article, mode }: ArticleFormProps) {
+  const router = useRouter();
+  const [pending, setPending] = useState(false);
+  const [message, setMessage] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  const previewCategory = article?.category ?? "france";
+  const previewTitle = article?.title ?? "Apercu image article";
+  const previewKind = normalizeArticleImageKind(article?.imageKind, Boolean(article?.imageUrl));
+  const actionUrl = useMemo(
+    () => (mode === "edit" && article?.id ? `/api/admin/articles/${encodeURIComponent(article.id)}` : "/api/admin/articles"),
+    [article?.id, mode],
+  );
+
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setPending(true);
+    setError(null);
+    setMessage(null);
+
+    try {
+      const formData = new FormData(event.currentTarget);
+      buildArticlePayload(formData);
+
+      const response = await fetch(actionUrl, {
+        method: mode === "edit" ? "PATCH" : "POST",
+        headers: { accept: "application/json" },
+        body: formData,
+      });
+
+      const data = (await response.json().catch(() => undefined)) as
+        | { ok?: boolean; article?: { id?: string; slug?: string }; error?: string }
+        | undefined;
+
+      if (!response.ok || !data?.ok) {
+        throw new Error(data?.error ?? "La sauvegarde a echoue.");
+      }
+
+      setMessage(mode === "create" ? "Article cree." : "Article enregistre.");
+
+      if (mode === "create" && data.article?.id) {
+        router.push(`/admin/articles/${data.article.id}/edit`);
+        router.refresh();
+        return;
+      }
+
+      router.refresh();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Erreur inattendue.");
+    } finally {
+      setPending(false);
+    }
+  }
+
   return (
-    <form className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,320px)]">
+    <form onSubmit={handleSubmit} className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,320px)]">
       <div className="space-y-6">
         <section className="border border-neutral-200 bg-white p-4 sm:p-5">
-          <h2 className="text-lg font-semibold text-neutral-950">Contenu éditorial</h2>
+          <h2 className="text-lg font-semibold text-neutral-950">Contenu editorial</h2>
           <div className="mt-4 grid gap-4 sm:mt-5">
             <Field label="Titre">
               <input name="title" defaultValue={article?.title} className={inputClassName} />
@@ -23,7 +90,7 @@ export function ArticleForm({ article, mode }: ArticleFormProps) {
             <Field label="Slug">
               <input name="slug" defaultValue={article?.slug} placeholder="titre-editorial-propre" className={inputClassName} />
             </Field>
-            <Field label="Chapô / résumé">
+            <Field label="Chapo / resume">
               <textarea name="excerpt" defaultValue={article?.excerpt} rows={4} className={textareaClassName} />
             </Field>
             <Field label="Contenu">
@@ -31,7 +98,7 @@ export function ArticleForm({ article, mode }: ArticleFormProps) {
                 name="content"
                 defaultValue={articleContentToTextarea(article)}
                 rows={12}
-                placeholder="Contexte&#10;...&#10;&#10;Les faits&#10;...&#10;&#10;Ce qu'il faut retenir&#10;..."
+                placeholder={"Contexte\n...\n\nLes faits\n...\n\nCe qu'il faut retenir\n..."}
                 className={textareaClassName}
               />
             </Field>
@@ -48,7 +115,7 @@ export function ArticleForm({ article, mode }: ArticleFormProps) {
               <textarea name="seoDescription" defaultValue={article?.seoDescription ?? article?.excerpt} rows={3} className={textareaClassName} />
             </Field>
             <Field label="Tags">
-              <input name="tags" defaultValue={article?.tags?.join(", ")} placeholder="France, Santé, Météo" className={inputClassName} />
+              <input name="tags" defaultValue={article?.tags?.join(", ")} placeholder="France, Sante, Meteo" className={inputClassName} />
             </Field>
           </div>
         </section>
@@ -58,7 +125,7 @@ export function ArticleForm({ article, mode }: ArticleFormProps) {
         <section className="border border-neutral-200 bg-white p-4 sm:p-5">
           <h2 className="text-base font-semibold text-neutral-950 sm:text-lg">Publication</h2>
           <div className="mt-4 grid gap-4 sm:mt-5">
-            <Field label="Catégorie">
+            <Field label="Categorie">
               <select name="category" defaultValue={article?.category ?? "france"} className={inputClassName}>
                 {categories.map((category) => (
                   <option key={category.slug} value={category.slug}>
@@ -79,7 +146,7 @@ export function ArticleForm({ article, mode }: ArticleFormProps) {
             <Field label="Date de publication">
               <input name="publishedAt" type="datetime-local" defaultValue={toDateTimeLocal(article?.publishedAt)} className={inputClassName} />
             </Field>
-            <Field label="Score éditorial mocké">
+            <Field label="Score editorial mocke">
               <input name="score" type="number" min="0" max="100" defaultValue={article?.score ?? 80} className={inputClassName} />
             </Field>
             <Field label="Badge">
@@ -98,17 +165,31 @@ export function ArticleForm({ article, mode }: ArticleFormProps) {
         <section className="border border-neutral-200 bg-white p-4 sm:p-5">
           <h2 className="text-base font-semibold text-neutral-950 sm:text-lg">Image et source</h2>
           <div className="mt-4 grid gap-4 sm:mt-5">
-            {article?.imageUrl ? (
-              <div className="overflow-hidden border border-neutral-200 bg-neutral-50">
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src={article.imageUrl} alt={article.imageAlt ?? article.title} className="h-44 w-full object-cover" />
-              </div>
-            ) : null}
+            <p className="text-sm leading-6 text-neutral-600">
+              Utiliser une image coherente avec le sujet. Ne pas utiliser d'image trompeuse. Si aucune image fiable n'est disponible,
+              laisser vide : Bobo News utilisera une illustration editoriale adaptee.
+            </p>
+            <div className="overflow-hidden border border-neutral-200 bg-neutral-50">
+              <ArticleImage
+                src={article?.imageUrl}
+                alt={article?.imageAlt ?? previewTitle}
+                category={previewCategory}
+                imageKind={previewKind}
+                imageCredit={article?.imageCredit}
+                imageSource={article?.imageSource}
+                ratio="hero"
+                id={article?.id ?? "admin-preview"}
+                slug={article?.slug ?? "admin-preview"}
+                title={previewTitle}
+                tags={article?.tags}
+                className="h-44 min-h-0"
+              />
+            </div>
             <Field label="Image principale">
               <input name="imageUrl" defaultValue={article?.imageUrl} placeholder="/media/image.jpg" className={inputClassName} />
             </Field>
             <Field label="Alt image">
-              <input name="imageAlt" defaultValue={article?.imageAlt} className={inputClassName} />
+              <input name="imageAlt" defaultValue={article?.imageAlt} placeholder="Description courte et factuelle de l'image" className={inputClassName} />
             </Field>
             <Field label="Credit image">
               <input name="imageCredit" defaultValue={article?.imageCredit} className={inputClassName} />
@@ -117,20 +198,13 @@ export function ArticleForm({ article, mode }: ArticleFormProps) {
               <input name="imageSource" defaultValue={article?.imageSource} className={inputClassName} />
             </Field>
             <Field label="Type image">
-              <select name="imageKind" defaultValue={article?.imageKind ?? "fallback"} className={inputClassName}>
-                <option value="rss">RSS</option>
-                <option value="opengraph">OpenGraph</option>
-                <option value="licensed">Licenciee</option>
-                <option value="generated">Generee</option>
-                <option value="manual">Manuelle</option>
-                <option value="fallback">Fallback</option>
+              <select name="imageKind" defaultValue={previewKind} className={inputClassName}>
+                {imageKinds.map((kind) => (
+                  <option key={kind.value} value={kind.value}>
+                    {kind.label}
+                  </option>
+                ))}
               </select>
-            </Field>
-            <Field label="Image query">
-              <input name="imageQuery" placeholder="Sujet image coherent" className={inputClassName} />
-            </Field>
-            <Field label="Image prompt">
-              <textarea name="imagePrompt" rows={4} placeholder="Scene editoriale sans texte, sans logo, sans watermark" className={textareaClassName} />
             </Field>
             <Field label="Source name">
               <input name="sourceName" defaultValue={article?.sourceName} className={inputClassName} />
@@ -140,7 +214,7 @@ export function ArticleForm({ article, mode }: ArticleFormProps) {
             </Field>
             <div className="grid gap-3">
               <button type="button" className="border border-neutral-300 bg-neutral-50 px-4 py-2 text-sm font-semibold text-neutral-500" disabled>
-                Remplacer l&apos;image
+                Remplacer l'image
               </button>
               <button type="button" className="border border-neutral-300 bg-neutral-50 px-4 py-2 text-sm font-semibold text-neutral-500" disabled>
                 Utiliser fallback categorie
@@ -150,11 +224,10 @@ export function ArticleForm({ article, mode }: ArticleFormProps) {
         </section>
 
         <div className="border border-neutral-200 bg-white p-4 sm:p-5">
-          <p className="text-sm leading-6 text-neutral-600">
-            Enregistrement mocké pour ce MVP. Le formulaire prépare la future persistance base de données.
-          </p>
-          <button type="button" className="mt-4 w-full bg-neutral-950 px-4 py-3 text-sm font-semibold text-white touch-target">
-            {mode === "create" ? "Créer l'article" : "Enregistrer les modifications"}
+          {message ? <p className="text-sm leading-6 text-emerald-700">{message}</p> : null}
+          {error ? <p className="text-sm leading-6 text-red-700">{error}</p> : null}
+          <button type="submit" disabled={pending} className="mt-4 w-full bg-neutral-950 px-4 py-3 text-sm font-semibold text-white touch-target disabled:opacity-60">
+            {pending ? "Enregistrement..." : mode === "create" ? "Creer l'article" : "Enregistrer les modifications"}
           </button>
         </div>
       </aside>
@@ -162,7 +235,7 @@ export function ArticleForm({ article, mode }: ArticleFormProps) {
   );
 }
 
-function Field({ label, children }: { label: string; children: React.ReactNode }) {
+function Field({ label, children }: { label: string; children: ReactNode }) {
   return (
     <label className="block text-sm font-medium text-neutral-700">
       {label}
