@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { AdminHeader } from "@/components/admin/admin-header";
 import { AdminShortcuts } from "@/components/admin/admin-shortcuts";
+import { PipelineControlPanel } from "@/components/admin/pipeline-control-panel";
 import { StatCard } from "@/components/admin/stat-card";
 import { StatusBadge } from "@/components/admin/status-badge";
 import { categoryLabels, formatAdminDate, getAdminStats, getDailyEditorialStatus, getLatestAdminArticles, getTopScoredAdminArticles } from "@/lib/admin";
@@ -70,6 +71,8 @@ export default async function AdminDashboardPage() {
           ))}
         </div>
       </section>
+
+      <PipelineControlPanel />
 
       <section className="mt-6 sm:mt-8">
         <h2 className="mb-3 text-lg font-semibold text-neutral-950 sm:mb-4 sm:text-xl">Raccourcis</h2>
