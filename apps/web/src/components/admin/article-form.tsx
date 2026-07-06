@@ -31,7 +31,9 @@ export function ArticleForm({ article, mode }: ArticleFormProps) {
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [contentLength, setContentLength] = useState(() => articleContentToTextarea(article).trim().length);
+  const [selectedStatus, setSelectedStatus] = useState<ArticleStatus>(article?.status ?? "draft");
   const contentTooShort = contentLength < MIN_PUBLISHED_ARTICLE_CHARACTERS;
+  const blockPublish = selectedStatus === "published" && contentTooShort;
 
   const previewCategory = article?.category ?? "france";
   const previewTitle = article?.title ?? "Apercu image article";
@@ -145,13 +147,18 @@ export function ArticleForm({ article, mode }: ArticleFormProps) {
               </select>
             </Field>
             <Field label="Statut">
-              <select name="status" defaultValue={article?.status ?? "draft"} className={inputClassName}>
+              <select name="status" defaultValue={article?.status ?? "draft"} onChange={(e) => setSelectedStatus(e.target.value as ArticleStatus)} className={inputClassName}>
                 {statuses.map((status) => (
                   <option key={status} value={status}>
                     {adminStatusLabels[status]}
                   </option>
                 ))}
               </select>
+              {blockPublish ? (
+                <p className="mt-1 text-xs font-medium text-red-700">
+                  Publication bloquee : article trop court ({contentLength.toLocaleString("fr-FR")} / {MIN_PUBLISHED_ARTICLE_CHARACTERS.toLocaleString("fr-FR")} caracteres).
+                </p>
+              ) : null}
             </Field>
             <Field label="Date de publication">
               <input name="publishedAt" type="datetime-local" defaultValue={toDateTimeLocal(article?.publishedAt)} className={inputClassName} />
@@ -236,8 +243,14 @@ export function ArticleForm({ article, mode }: ArticleFormProps) {
         <div className="border border-neutral-200 bg-white p-4 sm:p-5">
           {message ? <p className="text-sm leading-6 text-emerald-700">{message}</p> : null}
           {error ? <p className="text-sm leading-6 text-red-700">{error}</p> : null}
-          <button type="submit" disabled={pending} className="mt-4 w-full bg-neutral-950 px-4 py-3 text-sm font-semibold text-white touch-target disabled:opacity-60">
-            {pending ? "Enregistrement..." : mode === "create" ? "Creer l'article" : "Enregistrer les modifications"}
+          {blockPublish ? (
+            <p className="mt-4 text-sm leading-6 text-red-700">
+              {mode === "create" ? "Creation" : "Enregistrement"} impossible en publie : l&apos;article doit contenir au moins{" "}
+              {MIN_PUBLISHED_ARTICLE_CHARACTERS.toLocaleString("fr-FR")} caracteres. Passez en brouillon pour sauvegarder.
+            </p>
+          ) : null}
+          <button type="submit" disabled={pending || blockPublish} className="mt-2 w-full bg-neutral-950 px-4 py-3 text-sm font-semibold text-white touch-target disabled:opacity-60">
+            {pending ? "Enregistrement..." : blockPublish ? "Brouillon seulement" : mode === "create" ? "Creer l'article" : "Enregistrer les modifications"}
           </button>
         </div>
       </aside>

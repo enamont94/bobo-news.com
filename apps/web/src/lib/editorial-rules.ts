@@ -8,6 +8,8 @@ import { CATEGORY_SLUGS } from "@/lib/article-utils";
  * reste en brouillon / incomplet. Source unique de verite cote web.
  */
 export const MIN_PUBLISHED_ARTICLE_CHARACTERS = 10000;
+export const TARGET_ARTICLE_MIN_CHARACTERS = 10000;
+export const TARGET_ARTICLE_MAX_CHARACTERS = 15000;
 
 /** Longueur de contenu normalisee (caracteres utiles, espaces de bord retires). */
 export function getArticleContentLength(content?: string) {
@@ -17,6 +19,15 @@ export function getArticleContentLength(content?: string) {
 /** Vrai si le contenu atteint le minimum editorial publiable. */
 export function isArticleLongEnough(content?: string) {
   return getArticleContentLength(content) >= MIN_PUBLISHED_ARTICLE_CHARACTERS;
+}
+
+export type ArticleLengthStatus = "too-short" | "in-progress" | "target" | "over-max";
+
+export function getArticleLengthStatus(length: number): ArticleLengthStatus {
+  if (length < MIN_PUBLISHED_ARTICLE_CHARACTERS) return "too-short";
+  if (length < TARGET_ARTICLE_MIN_CHARACTERS) return "in-progress";
+  if (length <= TARGET_ARTICLE_MAX_CHARACTERS) return "target";
+  return "over-max";
 }
 
 export type ArticlePublicationIssue = "too-short" | "missing-image";
