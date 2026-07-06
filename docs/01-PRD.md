@@ -44,7 +44,7 @@ Créer une plateforme média capable de publier automatiquement des articles d�
 
 - Avoir un site public crédible.
 - Avoir un back-office clair.
-- Publier 10 à 20 articles par jour.
+- Publier 5 articles par catégorie et par jour (35 articles/jour, 7 catégories × 5).
 - Automatiser la récupération RSS.
 - Mettre en place un scoring éditorial.
 - Publier automatiquement les sujets avec un score ≥ 80.
@@ -171,7 +171,7 @@ Le MVP est validé si :
 ## 9. Décisions validées
 
 - Catégories fixes.
-- 10 à 20 articles par jour.
+- 5 articles par catégorie et par jour (35 articles/jour au total).
 - Publication automatique si score ≥ 80.
 - Articles de 2 000 à 5 000 caractères.
 - Assistant IA sur les pages article.

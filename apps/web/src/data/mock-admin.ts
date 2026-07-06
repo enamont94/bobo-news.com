@@ -1,5 +1,6 @@
 import { adSlotsList } from "@/data/ad-slots";
-import type { AdSlotConfig } from "@/lib/types";
+import { DAILY_CATEGORY_QUOTA, DAILY_TOTAL_TARGET } from "@/lib/editorial-quota";
+import type { AdSlotConfig, CategorySlug } from "@/lib/types";
 
 export type AdminMedia = {
   id: string;
@@ -15,7 +16,8 @@ export type AdminSettings = {
   siteName: string;
   description: string;
   autoPublishThreshold: number;
-  dailyArticleTarget: number;
+  dailyTotalTarget: number;
+  dailyCategoryQuota: Record<CategorySlug, number>;
   assistantEnabledOnArticles: boolean;
   rssEnabled: boolean;
   scoringEnabled: boolean;
@@ -66,7 +68,8 @@ export const adminSettings: AdminSettings = {
   siteName: "Bobo News",
   description: "Média généraliste d'actualité en continu, sobre, fiable et hiérarchisé.",
   autoPublishThreshold: 80,
-  dailyArticleTarget: 15,
+  dailyTotalTarget: DAILY_TOTAL_TARGET,
+  dailyCategoryQuota: DAILY_CATEGORY_QUOTA,
   assistantEnabledOnArticles: true,
   rssEnabled: false,
   scoringEnabled: false,

@@ -1,4 +1,5 @@
 import { getAdminArticles, getArticleById, getPublishedArticles } from "@/services/articles.service";
+import { countPublishedByCategoryForDate, getDailyPublishingStatus } from "@/lib/editorial-quota";
 import type { Article, ArticleStatus, CategorySlug } from "@/lib/types";
 
 export const adminStatusLabels: Record<ArticleStatus, string> = {
@@ -31,6 +32,17 @@ export async function getAdminStats() {
     scheduled: adminArticles.filter((article) => article.status === "scheduled").length,
     total: adminArticles.length,
   };
+}
+
+/**
+ * Statut « Objectif éditorial du jour » : publications d'aujourd'hui par
+ * catégorie face au quota (5/catégorie, 35/jour). Alimenté par les articles
+ * publiés (D1 via le service ; fallback mock). Prêt pour une requête D1 datée.
+ */
+export async function getDailyEditorialStatus() {
+  const published = await getPublishedArticles();
+  const publishedByCategory = countPublishedByCategoryForDate(published);
+  return getDailyPublishingStatus(publishedByCategory);
 }
 
 export async function getLatestAdminArticles(limit = 5) {

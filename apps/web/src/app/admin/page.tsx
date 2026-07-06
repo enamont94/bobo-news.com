@@ -3,11 +3,13 @@ import { AdminHeader } from "@/components/admin/admin-header";
 import { AdminShortcuts } from "@/components/admin/admin-shortcuts";
 import { StatCard } from "@/components/admin/stat-card";
 import { StatusBadge } from "@/components/admin/status-badge";
-import { categoryLabels, formatAdminDate, getAdminStats, getLatestAdminArticles, getTopScoredAdminArticles } from "@/lib/admin";
+import { categoryLabels, formatAdminDate, getAdminStats, getDailyEditorialStatus, getLatestAdminArticles, getTopScoredAdminArticles } from "@/lib/admin";
+import type { CategorySlug } from "@/lib/types";
 
 export default async function AdminDashboardPage() {
-  const [stats, latestArticles, topArticles] = await Promise.all([
+  const [stats, dailyStatus, latestArticles, topArticles] = await Promise.all([
     getAdminStats(),
+    getDailyEditorialStatus(),
     getLatestAdminArticles(5),
     getTopScoredAdminArticles(5),
   ]);
@@ -28,6 +30,45 @@ export default async function AdminDashboardPage() {
         <StatCard label="Brouillons" value={stats.drafts} detail="À compléter avant relecture" />
         <StatCard label="Programmés" value={stats.scheduled} detail="Prêts pour publication future" />
         <StatCard label="Total articles" value={stats.total} detail="Toutes catégories confondues" />
+      </section>
+
+      <section className="mt-6 border border-neutral-200 bg-white p-4 sm:mt-8 sm:p-5">
+        <div className="flex flex-wrap items-end justify-between gap-2">
+          <div>
+            <h2 className="text-lg font-semibold text-neutral-950 sm:text-xl">Objectif éditorial du jour</h2>
+            <p className="mt-1 text-xs text-neutral-500">Publications du jour (Europe/Paris) — cible : 5 / catégorie, {dailyStatus.totalTarget} / jour.</p>
+          </div>
+          <p className="text-2xl font-semibold text-neutral-950">
+            {dailyStatus.totalPublished}
+            <span className="text-base font-normal text-neutral-500"> / {dailyStatus.totalTarget}</span>
+          </p>
+        </div>
+
+        <div className="mt-3 h-2 w-full overflow-hidden rounded bg-neutral-100">
+          <div className="h-full bg-neutral-950" style={{ width: `${Math.round(dailyStatus.progress * 100)}%` }} />
+        </div>
+
+        <div className="mt-4 grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
+          {dailyStatus.categories.map((entry) => (
+            <div key={entry.category} className="flex items-center justify-between gap-3 border border-neutral-200 px-3 py-2">
+              <span className="text-sm font-medium text-neutral-700">{categoryLabels[entry.category as CategorySlug]}</span>
+              <span className="flex items-center gap-2">
+                <span className="text-sm font-semibold text-neutral-950">{entry.published} / {entry.quota}</span>
+                <span
+                  className={`border px-2 py-0.5 text-xs font-semibold ${
+                    entry.isComplete
+                      ? "border-emerald-200 bg-emerald-50 text-emerald-800"
+                      : entry.belowMinimum
+                        ? "border-red-200 bg-red-50 text-red-700"
+                        : "border-amber-200 bg-amber-50 text-amber-800"
+                  }`}
+                >
+                  {entry.isComplete ? "Complet" : entry.belowMinimum ? "En retard" : "En cours"}
+                </span>
+              </span>
+            </div>
+          ))}
+        </div>
       </section>
 
       <section className="mt-6 sm:mt-8">

@@ -2,7 +2,9 @@
 
 ## Volume
 
-10 à 20 articles par jour. Cible : 15.
+Cible : **5 articles par catégorie et par jour**, soit **35 articles par jour** (7 catégories × 5).
+Minimum acceptable temporaire : 3/catégorie si l'actualité est faible. Maximum recommandé : 7/catégorie si actualité forte.
+Aucun article faible ne doit être publié pour remplir artificiellement une catégorie.
 
 ## Publication automatique
 

@@ -1,5 +1,7 @@
 import { categories } from "@/data/mock-categories";
 import type { AdminSettings } from "@/data/mock-admin";
+import { categoryLabels } from "@/lib/admin";
+import { CATEGORY_ORDER } from "@/lib/editorial-quota";
 
 export function SettingsPanel({ settings }: { settings: AdminSettings }) {
   return (
@@ -10,7 +12,18 @@ export function SettingsPanel({ settings }: { settings: AdminSettings }) {
           <ReadOnlyField label="Nom du site" value={settings.siteName} />
           <ReadOnlyField label="Description" value={settings.description} />
           <ReadOnlyField label="Seuil de publication automatique" value={`${settings.autoPublishThreshold}/100`} />
-          <ReadOnlyField label="Nombre cible d'articles par jour" value={String(settings.dailyArticleTarget)} />
+          <ReadOnlyField label="Objectif global" value={`${settings.dailyTotalTarget} articles / jour`} />
+        </div>
+
+        <h3 className="mt-6 text-sm font-semibold text-neutral-950">Objectif par catégorie</h3>
+        <p className="mt-1 text-xs text-neutral-500">5 articles / jour et par catégorie, sans jamais publier de contenu faible.</p>
+        <div className="mt-3 grid gap-2 sm:grid-cols-2">
+          {CATEGORY_ORDER.map((category) => (
+            <div key={category} className="flex items-center justify-between border border-neutral-200 px-3 py-2">
+              <span className="text-sm font-medium text-neutral-700">{categoryLabels[category]}</span>
+              <span className="text-sm font-semibold text-neutral-950">{settings.dailyCategoryQuota[category]} / jour</span>
+            </div>
+          ))}
         </div>
       </section>
 
