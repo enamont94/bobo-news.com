@@ -1,0 +1,103 @@
+import { callWorker } from "./worker-api";
+
+export type PublishResult = {
+  publishedCount: number;
+  ignoredCount: number;
+  ignoredReasons: Record<string, string[]>;
+  errors: string[];
+};
+
+interface DraftRow {
+  id: number;
+  status: string;
+  title?: string;
+  slug?: string;
+  content?: string;
+  category?: string;
+  quality_score?: number;
+  image_url?: string;
+  image_alt?: string;
+  image_kind?: string;
+}
+
+export async function publishAllConformantDrafts(): Promise<PublishResult> {
+  const result: PublishResult = {
+    publishedCount: 0,
+    ignoredCount: 0,
+    ignoredReasons: {},
+    errors: [],
+  };
+
+  // 1. Fetch drafts from the worker
+  const draftsRes = await callWorker<DraftRow[]>("/drafts?limit=100", { method: "GET" });
+
+  if (!draftsRes.ok || !draftsRes.data) {
+    result.errors.push(draftsRes.message ?? "Impossible de récupérer les brouillons.");
+    return result;
+  }
+
+  const drafts = draftsRes.data;
+
+  // 2. Filter drafts for publication
+  for (const draft of drafts) {
+    // Only publish drafts that are not already published
+    if (draft.status === "published") {
+      continue;
+    }
+
+    const title = (draft.title ?? "").trim();
+    const slug = (draft.slug ?? "").trim();
+    const content = (draft.content ?? "").trim();
+    const category = (draft.category ?? "").trim();
+    const qualityScore = draft.quality_score ?? 0;
+    const imageUrl = (draft.image_url ?? "").trim();
+    const imageAlt = (draft.image_alt ?? "").trim();
+    const imageKind = (draft.image_kind ?? "").trim();
+
+    const reasons: string[] = [];
+
+    // Validation rules
+    if (!title) {
+      reasons.push("Titre manquant");
+    }
+    if (!slug) {
+      reasons.push("Slug manquant");
+    }
+    if (!content) {
+      reasons.push("Contenu absent");
+    } else if (content.length < 10000) {
+      reasons.push(`Contenu trop court : ${content.length} caractères (minimum 10 000 requis)`);
+    }
+    if (!category || !["france", "international", "tech", "sport", "politique", "science", "culture"].includes(category)) {
+      reasons.push("Catégorie absente ou incorrecte");
+    }
+    if (qualityScore < 70 || qualityScore === 45) {
+      reasons.push(`Score de qualité insuffisant (${qualityScore}/100)`);
+    }
+    if (!imageUrl || !imageUrl.startsWith("https://") || !imageAlt || imageKind === "fallback") {
+      reasons.push("Image absente, non conforme ou de type fallback");
+    }
+
+    const draftName = title || slug || `Brouillon #${draft.id}`;
+
+    if (reasons.length > 0) {
+      result.ignoredCount++;
+      result.ignoredReasons[draftName] = reasons;
+      continue;
+    }
+
+    // 3. Publish draft by sending id and slug in the JSON body
+    const pubRes = await callWorker<{ ok: boolean; changed: number }>("/publish", {
+      method: "POST",
+      body: JSON.stringify({ id: draft.id, slug: draft.slug }),
+    });
+
+    if (pubRes.ok) {
+      result.publishedCount++;
+    } else {
+      result.errors.push(`Erreur de publication pour "${draftName}" : ${pubRes.message || "Erreur Worker"}`);
+    }
+  }
+
+  return result;
+}

@@ -1237,8 +1237,10 @@ async function publish({ request, env }: RouteContext) {
   await ensureEditorialMediaSchema(env);
   const body = await readJson<{ id?: number; slug?: string }>(request);
 
-  if (!body.id && !body.slug) {
-    return json({ error: "Missing id or slug" }, 400);
+  console.log("[Worker] Reçu payload de publication:", JSON.stringify(body));
+
+  if (!body || (typeof body !== "object") || (!body.id && !body.slug)) {
+    return json({ error: "Identifiant de publication manquant : 'id' ou 'slug' requis dans le corps de la requête." }, 400);
   }
 
   const draft = body.id
@@ -1246,7 +1248,7 @@ async function publish({ request, env }: RouteContext) {
     : await env.DB.prepare("SELECT * FROM article_drafts WHERE slug = ?").bind(body.slug).first<ClusterDraftRow>();
 
   if (!draft?.id) {
-    return json({ error: "Draft not found" }, 404);
+    return json({ error: `Brouillon introuvable pour l'identifiant fourni : id=${body.id ?? 'non spécifié'} slug=${body.slug ?? 'non spécifié'}` }, 404);
   }
 
   const validation = await validateDraftForPublication(env, draft);
@@ -1261,6 +1263,8 @@ async function publish({ request, env }: RouteContext) {
   const result = body.id
     ? await env.DB.prepare("UPDATE article_drafts SET status = 'published', published_at = COALESCE(published_at, CURRENT_TIMESTAMP) WHERE id = ?").bind(body.id).run()
     : await env.DB.prepare("UPDATE article_drafts SET status = 'published', published_at = COALESCE(published_at, CURRENT_TIMESTAMP) WHERE slug = ?").bind(body.slug).run();
+
+  console.log(`[Worker] Article "${draft.title}" publié avec succès !`);
 
   return json({ ok: true, changed: result.meta.changes });
 }
