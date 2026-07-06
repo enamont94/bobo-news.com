@@ -76,7 +76,13 @@ type ApiArticleSource = {
 
 export async function getAllArticles() {
   const apiArticles = await fetchApiArticles();
-  return apiArticles ?? getPublishedMockArticles();
+
+  if (apiArticles !== undefined && apiArticles.length > 0) {
+    return apiArticles;
+  }
+
+  // API n'a retourné aucun article conforme → fallback mocks conformes.
+  return getPublishedMockArticles();
 }
 
 export async function getPublishedArticles() {
@@ -95,12 +101,7 @@ export async function getArticleBySlug(slug: string) {
     return apiArticle ?? undefined;
   }
 
-  const apiArticles = await fetchApiArticles();
-
-  if (apiArticles && !apiArticles.some((article) => article.slug === slug)) {
-    return undefined;
-  }
-
+  // API article absent ou non conforme → fallback mocks conformes.
   return getPublishedMockArticles().find((article) => article.slug === slug);
 }
 
@@ -110,7 +111,10 @@ export async function getArticleById(id: string) {
 
 export async function getArticlesByCategory(category: CategorySlug) {
   const apiArticles = await fetchApiArticles(category);
-  const source = apiArticles ?? getPublishedMockArticles();
+
+  const source = apiArticles !== undefined && apiArticles.length > 0
+    ? apiArticles
+    : getPublishedMockArticles();
 
   return source
     .filter((article) => article.category === category)
