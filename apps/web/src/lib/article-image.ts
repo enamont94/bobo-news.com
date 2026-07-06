@@ -1,6 +1,6 @@
 import { getFallbacksForCategory, type ArticleFallbackImage } from "@/data/image-fallbacks";
 import { getEditorialImageTheme } from "@/lib/editorial-theme";
-import { getLocalStockFallback } from "@/lib/article-image-resolver";
+import { getLocalEditorialImage } from "@/lib/article-image-resolver";
 import type { Article, ArticleImageKind, CategorySlug } from "@/lib/types";
 
 export type ArticleImageRatio = "hero" | "card" | "related" | "inline" | "thumbnail";
@@ -38,7 +38,7 @@ export function getArticleImage(article: ArticleImageInput): ResolvedArticleImag
     };
   }
 
-  const localStock = getLocalStockFallback(article);
+  const localStock = getLocalEditorialImage(article);
 
   if (localStock) {
     return {

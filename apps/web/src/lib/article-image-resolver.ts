@@ -1,6 +1,16 @@
+import { getFallbacksForCategory, type ArticleFallbackImage } from "@/data/image-fallbacks";
 import { getEditorialImageTheme, type EditorialImageTheme } from "@/lib/editorial-theme";
-import type { ArticleFallbackImage } from "@/data/image-fallbacks";
-import type { Article, CategorySlug } from "@/lib/types";
+import type { Article, ArticleImageKind, CategorySlug } from "@/lib/types";
+
+export type ImageResolution = {
+  imageUrl: string | null;
+  imageAlt: string;
+  imageCredit?: string;
+  imageSource?: string;
+  imageKind: ArticleImageKind;
+  imageTheme?: EditorialImageTheme;
+  confidence: number;
+};
 
 type LocalStockEntry = {
   path: string;
@@ -140,27 +150,9 @@ const LOCAL_STOCK_BY_CATEGORY: Record<string, LocalStockEntry[]> = {
   ],
 };
 
-const CATEGORY_ACCENT: Record<string, string> = {
-  france: "bg-blue-500",
-  international: "bg-indigo-500",
-  politique: "bg-rose-500",
-  tech: "bg-cyan-500",
-  sport: "bg-emerald-500",
-  science: "bg-violet-500",
-  culture: "bg-amber-500",
-  defense: "bg-red-500",
-};
+type ArticleForResolution = Pick<Article, "id" | "slug" | "title" | "category" | "tags" | "sourceName" | "sourceUrl" | "imageUrl" | "imageAlt" | "imageCredit" | "imageSource" | "imageKind">;
 
-const CATEGORY_LABEL: Record<string, string> = {
-  france: "France",
-  international: "International",
-  politique: "Politique",
-  tech: "Tech",
-  sport: "Sport",
-  science: "Science",
-  culture: "Culture",
-  defense: "Défense",
-};
+// ── Helpers ──────────────────────────────────────────
 
 function stableHash(value: string) {
   let hash = 0;
@@ -174,25 +166,115 @@ function pickEntry(entries: LocalStockEntry[], seed: string): LocalStockEntry {
   return entries[stableHash(seed) % entries.length];
 }
 
-function buildFallbackImage(
-  entry: LocalStockEntry,
-  category: CategorySlug,
-  fallbackIndex: number,
-): ArticleFallbackImage {
-  return {
-    id: `local-stock-${category}-${fallbackIndex}`,
+function getConfidence(kind: ArticleImageKind): number {
+  switch (kind) {
+    case "specific": return 100;
+    case "source": return 80;
+    case "stock": return 60;
+    case "generated": return 40;
+    case "fallback": return 20;
+  }
+}
+
+// ── Public API ───────────────────────────────────────
+
+export function resolveBestArticleImage(article: ArticleForResolution): ImageResolution {
+  const category = article.category;
+  const imageUrl = normalizeArticleImageUrl(article.imageUrl);
+  const theme = getEditorialImageTheme({
+    title: article.title,
+    tags: article.tags,
+    slug: article.slug,
     category,
-    variant: `local-stock-${fallbackIndex}`,
-    label: CATEGORY_LABEL[category] ?? category,
-    alt: entry.alt,
-    imageUrl: entry.path,
-    className: "bg-cover bg-center",
-    accent: CATEGORY_ACCENT[category] ?? "bg-neutral-500",
-    themes: [],
+    sourceName: article.sourceName,
+  });
+  const altBase = article.imageAlt?.trim() || `Illustration éditoriale pour ${category}`;
+
+  // 1. Image réelle fournie par l'article
+  if (imageUrl) {
+    return {
+      imageUrl,
+      imageAlt: altBase,
+      imageCredit: article.imageCredit,
+      imageSource: article.imageSource,
+      imageKind: "source",
+      imageTheme: theme ?? undefined,
+      confidence: getConfidence("source"),
+    };
+  }
+
+  // 2. OpenGraph / Twitter Card (si sourceUrl disponible — tentative serveur)
+  // Cette étape est gérée côté serveur via extractOpenGraphImage().
+  // Sur le client, on passe directement à l'étape suivante.
+
+  // 3. API d'images éditoriales (si clés configurées)
+  // Stub: l'appel API réel est serveur-only.
+
+  // 4. Image locale éditoriale par thème
+  const localStock = getLocalEditorialImage(article);
+  if (localStock) {
+    return {
+      imageUrl: localStock.imageUrl,
+      imageAlt: localStock.alt,
+      imageCredit: localStock.credit,
+      imageSource: "stock",
+      imageKind: "stock",
+      imageTheme: theme ?? undefined,
+      confidence: getConfidence("stock"),
+    };
+  }
+
+  // 5. Fallback local premium (inline SVG)
+  const fallback = getFallbackImage(article);
+  return {
+    imageUrl: fallback.imageUrl,
+    imageAlt: altBase,
+    imageCredit: undefined,
+    imageSource: "fallback",
+    imageKind: "fallback",
+    imageTheme: theme ?? undefined,
+    confidence: getConfidence("fallback"),
   };
 }
 
-export function getLocalStockFallback(
+export function buildImageSearchQuery(article: Pick<Article, "title" | "category" | "tags" | "sourceName" | "excerpt">): { en: string; fr: string } {
+  const theme = getEditorialImageTheme({
+    title: article.title,
+    tags: article.tags,
+    category: article.category,
+    sourceName: article.sourceName,
+  });
+
+  const parts: string[] = [];
+  const frParts: string[] = [];
+
+  if (article.title) parts.push(article.title);
+  if (theme && !/^(politics|social)/.test(theme)) {
+    parts.push(theme.replace(/-/g, " "));
+    frParts.push(theme.replace(/-/g, " "));
+  }
+  if (article.tags?.length) {
+    parts.push(article.tags.map((t) => t.replace(/-/g, " ")).join(" "));
+  }
+  if (article.sourceName) parts.push(article.sourceName);
+  if (article.excerpt) parts.push(article.excerpt.slice(0, 80));
+
+  const en = parts.filter(Boolean).join(" ").slice(0, 200);
+  const fr = frParts.length ? frParts.join(" ") : en;
+
+  return { en, fr };
+}
+
+export async function searchStockImage(
+  _query: string,
+  _config?: { unsplashKey?: string; pexelsKey?: string },
+): Promise<ImageResolution | null> {
+  // Stub: implémenter avec Unsplash / Pexels côté serveur quand les clés sont disponibles.
+  // Ne jamais exposer les clés côté client.
+  return null;
+}
+
+export function getLocalEditorialImage(
   article: Pick<Article, "id" | "slug" | "title" | "category" | "tags" | "sourceName">,
 ): ArticleFallbackImage | undefined {
   const category = article.category;
@@ -218,5 +300,83 @@ export function getLocalStockFallback(
     return buildFallbackImage(entry, category, 1);
   }
 
+  return undefined;
+}
+
+export function getFallbackImage(
+  article: Pick<Article, "id" | "slug" | "title" | "category" | "tags"> & { sourceName?: string },
+): ArticleFallbackImage {
+  const fallbacks = getFallbacksForCategory(article.category);
+  const seed = [article.id, article.slug, article.category, ...(article.tags ?? []), article.title].filter(Boolean).join("|");
+  const hash = stableHash(seed);
+
+  const theme = getEditorialImageTheme({
+    title: article.title,
+    tags: article.tags,
+    slug: article.slug,
+    category: article.category,
+    sourceName: article.sourceName,
+  });
+
+  if (theme) {
+    const themed = fallbacks.filter((fallback) => fallback.themes.includes(theme));
+    if (themed.length) {
+      return themed[hash % themed.length] ?? themed[0];
+    }
+  }
+
+  return fallbacks[hash % fallbacks.length] ?? fallbacks[0];
+}
+
+
+
+// ── Internal helpers ─────────────────────────────────
+
+const CATEGORY_ACCENT: Record<string, string> = {
+  france: "bg-blue-500",
+  international: "bg-indigo-500",
+  politique: "bg-rose-500",
+  tech: "bg-cyan-500",
+  sport: "bg-emerald-500",
+  science: "bg-violet-500",
+  culture: "bg-amber-500",
+  defense: "bg-red-500",
+};
+
+const CATEGORY_LABEL: Record<string, string> = {
+  france: "France",
+  international: "International",
+  politique: "Politique",
+  tech: "Tech",
+  sport: "Sport",
+  science: "Science",
+  culture: "Culture",
+  defense: "Défense",
+};
+
+function buildFallbackImage(
+  entry: LocalStockEntry,
+  category: CategorySlug,
+  fallbackIndex: number,
+): ArticleFallbackImage {
+  return {
+    id: `local-stock-${category}-${fallbackIndex}`,
+    category,
+    variant: `local-stock-${fallbackIndex}`,
+    label: CATEGORY_LABEL[category] ?? category,
+    alt: entry.alt,
+    imageUrl: entry.path,
+    className: "bg-cover bg-center",
+    accent: CATEGORY_ACCENT[category] ?? "bg-neutral-500",
+    themes: [],
+  };
+}
+
+function normalizeArticleImageUrl(src?: string) {
+  const trimmed = src?.trim();
+  if (!trimmed) return undefined;
+  if (/^http:\/\//i.test(trimmed)) return undefined;
+  if (/\/(?:logo|favicon)(?:[._/-]|$)/i.test(trimmed) || /(?:^|[._/-])(?:pixel|tracking|spacer|blank)(?:[._/-]|$)/i.test(trimmed)) return undefined;
+  if (trimmed.startsWith("https://") || trimmed.startsWith("/") || trimmed.startsWith("data:image/")) return trimmed;
   return undefined;
 }

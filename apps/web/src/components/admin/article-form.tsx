@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useMemo, useState, type FormEvent, type ReactNode } from "react";
+import { useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { ArticleImage } from "@/components/media/article-image";
 import { categories } from "@/data/mock-categories";
 import { adminStatusLabels, articleContentToTextarea } from "@/lib/admin";
@@ -32,6 +32,9 @@ export function ArticleForm({ article, mode }: ArticleFormProps) {
   const [error, setError] = useState<string | null>(null);
   const [contentLength, setContentLength] = useState(() => articleContentToTextarea(article).trim().length);
   const [selectedStatus, setSelectedStatus] = useState<ArticleStatus>(article?.status ?? "draft");
+  const [findImagePending, setFindImagePending] = useState(false);
+  const [findImageTheme, setFindImageTheme] = useState<string | null>(null);
+  const formRef = useRef<HTMLFormElement>(null);
   const contentTooShort = contentLength < MIN_PUBLISHED_ARTICLE_CHARACTERS;
   const blockPublish = selectedStatus === "published" && contentTooShort;
 
@@ -83,8 +86,66 @@ export function ArticleForm({ article, mode }: ArticleFormProps) {
     }
   }
 
+  async function handleFindImage() {
+    setFindImagePending(true);
+    setError(null);
+    setFindImageTheme(null);
+
+    try {
+      const form = formRef.current;
+      if (!form) return;
+
+      const title = new FormData(form).get("title") as string;
+      const sourceUrl = new FormData(form).get("sourceUrl") as string;
+      const category = new FormData(form).get("category") as string;
+      const tagsRaw = new FormData(form).get("tags") as string;
+
+      if (!title && !sourceUrl) {
+        setError("Fournissez un titre ou une URL source pour chercher une image.");
+        return;
+      }
+
+      const response = await fetch("/api/admin/find-image", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          title,
+          sourceUrl,
+          category,
+          tags: tagsRaw ? tagsRaw.split(",").map((t) => t.trim()).filter(Boolean) : [],
+        }),
+      });
+
+      const data = await response.json().catch(() => undefined);
+
+      if (!response.ok || !data?.ok) {
+        throw new Error(data?.error ?? "Impossible de trouver une image.");
+      }
+
+      if (data.detectedTheme) {
+        setFindImageTheme(data.detectedTheme);
+      }
+
+      const suggestions = data.suggestions as Array<{ url: string; kind: string; label: string }> | undefined;
+      if (suggestions && suggestions.length > 0) {
+        const best = suggestions[0];
+        const imageUrlInput = form.querySelector<HTMLInputElement>("[name=imageUrl]");
+        const imageKindSelect = form.querySelector<HTMLSelectElement>("[name=imageKind]");
+        if (imageUrlInput) imageUrlInput.value = best.url;
+        if (imageKindSelect) imageKindSelect.value = best.kind;
+        setMessage(`Image trouvée : ${best.label}`);
+      } else {
+        setMessage("Aucune image source trouvée. Utilisation du fallback automatique.");
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Erreur inattendue.");
+    } finally {
+      setFindImagePending(false);
+    }
+  }
+
   return (
-    <form onSubmit={handleSubmit} className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,320px)]">
+    <form ref={formRef} onSubmit={handleSubmit} className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,320px)]">
       <div className="space-y-6">
         <section className="border border-neutral-200 bg-white p-4 sm:p-5">
           <h2 className="text-lg font-semibold text-neutral-950">Contenu editorial</h2>
@@ -229,14 +290,19 @@ export function ArticleForm({ article, mode }: ArticleFormProps) {
             <Field label="Source URL">
               <input name="sourceUrl" defaultValue={article?.sourceUrl} className={inputClassName} />
             </Field>
-            <div className="grid gap-3">
-              <button type="button" className="border border-neutral-300 bg-neutral-50 px-4 py-2 text-sm font-semibold text-neutral-500" disabled>
-                Remplacer l&apos;image
-              </button>
-              <button type="button" className="border border-neutral-300 bg-neutral-50 px-4 py-2 text-sm font-semibold text-neutral-500" disabled>
-                Utiliser fallback categorie
-              </button>
-            </div>
+            {findImageTheme ? (
+              <p className="text-xs font-medium text-neutral-500">
+                Theme detecte : <span className="text-neutral-950 uppercase tracking-wider">{findImageTheme}</span>
+              </p>
+            ) : null}
+            <button
+              type="button"
+              disabled={findImagePending}
+              onClick={handleFindImage}
+              className="w-full border border-neutral-300 bg-neutral-50 px-4 py-2 text-sm font-semibold text-neutral-950 hover:bg-neutral-100 disabled:opacity-50 touch-target"
+            >
+              {findImagePending ? "Recherche..." : "Trouver une image automatiquement"}
+            </button>
           </div>
         </section>
 
