@@ -8,14 +8,14 @@ type SiteLogoProps = {
 export function SiteLogo({ variant = "header", href }: SiteLogoProps) {
   const sizeConfig = {
     header: {
-      width: 64,
-      height: 64,
-      className: "h-8 w-auto object-contain sm:h-10",
+      width: 76,
+      height: 80,
+      className: "h-14 w-auto sm:h-16",
     },
     footer: {
       width: 70,
       height: 74,
-      className: "h-12 w-auto grayscale",
+      className: "h-16 w-auto grayscale",
     },
     admin: {
       width: 56,
@@ -40,7 +40,11 @@ export function SiteLogo({ variant = "header", href }: SiteLogoProps) {
   );
 
   if (href) {
-    return <a href={href}>{image}</a>;
+    return (
+      <a href={href} aria-label="Accueil Bobo News">
+        {image}
+      </a>
+    );
   }
 
   return image;
