@@ -1,0 +1,44 @@
+01:46:37.036 Running build in Washington, D.C., USA (East) – iad1
+01:46:37.037 Build machine configuration: 4 cores, 8 GB
+01:46:37.151 Cloning github.com/enamont94/bobo-news.com (Branch: codex/responsive-public-mvp, Commit: 1f5723d)
+01:46:37.956 Cloning completed: 805.000ms
+01:46:38.100 Restored build cache from previous deployment (C3FDftFx43Zrpc11YjMD6ZKmMbD6)
+01:46:38.290 Running "vercel build"
+01:46:38.303 Vercel CLI 54.19.0
+01:46:38.669 Warning: Detected "engines": { "node": ">=20" } in your `package.json` that will automatically upgrade when a new major Node.js Version is released. Learn More: https://vercel.link/node-version
+01:46:38.680 Installing dependencies...
+01:46:46.359 
+01:46:46.359 added 335 packages in 8s
+01:46:46.359 
+01:46:46.359 151 packages are looking for funding
+01:46:46.360   run `npm fund` for details
+01:46:46.398 Detected Next.js version: 16.2.10
+01:46:46.399 Running "npm run vercel-build"
+01:46:46.490 
+01:46:46.491 > vercel-build
+01:46:46.491 > npm --prefix apps/web run build
+01:46:46.491 
+01:46:46.587 
+01:46:46.588 > web@0.1.0 build
+01:46:46.588 > next build
+01:46:46.588 
+01:46:47.207   Applying modifyConfig from Vercel
+01:46:47.221 ▲ Next.js 16.2.10 (Turbopack)
+01:46:47.221 
+01:46:47.252   Creating an optimized production build ...
+01:46:51.362 ✓ Compiled successfully in 3.8s
+01:46:51.363   Running TypeScript ...
+01:46:55.300 Failed to type check.
+01:46:55.301 
+01:46:55.301 ./src/components/article/ArticleImage.tsx:73:3
+01:46:55.302 Type error: Duplicate identifier 'fallback'.
+01:46:55.302 
+01:46:55.302   71 |   priority = false,
+01:46:55.302   72 |   className = "",
+01:46:55.302 > 73 |   fallback = "category",
+01:46:55.302      |   ^
+01:46:55.302   74 |   onError,
+01:46:55.302   75 | }: ArticleImageProps) {
+01:46:55.302   76 |   const [imageSrc, setImageSrc] = useState(src);
+01:46:55.328 Next.js build worker exited with code: 1 and signal: null
+01:46:55.367 Error: Command "npm run vercel-build" exited with 1

@@ -1,0 +1,187 @@
+
+ ⛅️ wrangler 4.107.0
+────────────────────
+Successfully created tail, expires at 2026-07-04T06:43:44Z
+Connected to bobonews-automation, waiting for logs...
+POST https://bobonews-automation.nessimrami123.workers.dev/draft?cluster_id=11&force=1 - Ok @ 04/07/2026 02:43:45
+Queue bobonews-news-queue (1 message) - Ok @ 04/07/2026 02:43:51
+  (error) [queue] job failed {
+  type: 'draft',
+  cluster_id: 11,
+  error: 'D1_ERROR: no such column: raw_items.excerpt at offset 97: SQLITE_ERROR'
+}
+GET https://bobonews-automation.nessimrami123.workers.dev/articles - Ok @ 04/07/2026 02:45:52
+GET https://bobonews-automation.nessimrami123.workers.dev/articles?category=Tech - Ok @ 04/07/2026 02:45:53
+GET https://bobonews-automation.nessimrami123.workers.dev/articles?category=Politique - Ok @ 04/07/2026 02:45:53
+GET https://bobonews-automation.nessimrami123.workers.dev/articles?category=International - Ok @ 04/07/2026 02:45:53
+GET https://bobonews-automation.nessimrami123.workers.dev/articles?category=Science - Ok @ 04/07/2026 02:45:53
+GET https://bobonews-automation.nessimrami123.workers.dev/articles?category=France - Ok @ 04/07/2026 02:45:53
+GET https://bobonews-automation.nessimrami123.workers.dev/articles?category=Sport - Ok @ 04/07/2026 02:45:53
+GET https://bobonews-automation.nessimrami123.workers.dev/articles?category=Culture - Ok @ 04/07/2026 02:45:53
+GET https://bobonews-automation.nessimrami123.workers.dev/articles?category=Sport - Ok @ 04/07/2026 02:45:53
+GET https://bobonews-automation.nessimrami123.workers.dev/articles?category=Science - Ok @ 04/07/2026 02:45:53
+GET https://bobonews-automation.nessimrami123.workers.dev/articles?category=Politique - Ok @ 04/07/2026 02:45:53
+GET https://bobonews-automation.nessimrami123.workers.dev/articles/ecologistes-10-000-morts-canicule-reaction-lecornu - Ok @ 04/07/2026 02:45:54
+GET https://bobonews-automation.nessimrami123.workers.dev/articles/exoplanete-wasp-94a-b-nuages-de-roches-29 - Ok @ 04/07/2026 02:45:54
+GET https://bobonews-automation.nessimrami123.workers.dev/articles/la-boussole-des-pigeons-voyageurs-serait-dans-leur-foie-37 - Ok @ 04/07/2026 02:45:54
+GET https://bobonews-automation.nessimrami123.workers.dev/articles/pogacar-seixas-tour-de-france-2026 - Ok @ 04/07/2026 02:45:54
+POST https://bobonews-automation.nessimrami123.workers.dev/draft?cluster_id=11&force=1 - Ok @ 04/07/2026 02:46:54
+Queue bobonews-news-queue (1 message) - Ok @ 04/07/2026 02:47:00
+  (error) [draft] OpenRouter request failed { cluster_id: 11, status: 429 }
+  (warn) [queue] draft job completed without LLM update {
+  cluster_id: 11,
+  message: 'OpenRouter indisponible pour le cluster 11. Fallback conserve.',
+  quality_score: 45
+}
+GET https://bobonews-automation.nessimrami123.workers.dev/draft?cluster_id=11&force=1 - Ok @ 04/07/2026 02:47:53
+GET https://bobonews-automation.nessimrami123.workers.dev/articles - Ok @ 04/07/2026 02:47:53
+GET https://bobonews-automation.nessimrami123.workers.dev/articles - Ok @ 04/07/2026 02:48:21
+GET https://bobonews-automation.nessimrami123.workers.dev/articles - Ok @ 04/07/2026 02:48:21
+POST https://bobonews-automation.nessimrami123.workers.dev/ingest - Ok @ 04/07/2026 02:51:06
+POST https://bobonews-automation.nessimrami123.workers.dev/ingest - Ok @ 04/07/2026 02:51:13
+Queue bobonews-news-queue (1 message) - Ok @ 04/07/2026 02:51:19
+GET https://bobonews-automation.nessimrami123.workers.dev/articles - Ok @ 04/07/2026 02:51:19
+GET https://bobonews-automation.nessimrami123.workers.dev/articles?category=France - Ok @ 04/07/2026 02:51:19
+POST https://bobonews-automation.nessimrami123.workers.dev/cluster - Ok @ 04/07/2026 02:51:19
+Queue bobonews-news-queue (1 message) - Ok @ 04/07/2026 02:51:25
+POST https://bobonews-automation.nessimrami123.workers.dev/draft?cluster_id=38&force=1 - Ok @ 04/07/2026 02:55:40
+Queue bobonews-news-queue (1 message) - Ok @ 04/07/2026 02:55:46
+POST https://bobonews-automation.nessimrami123.workers.dev/publish - Ok @ 04/07/2026 02:56:55
+GET https://bobonews-automation.nessimrami123.workers.dev/articles?category=Sport - Ok @ 04/07/2026 02:57:10
+GET https://bobonews-automation.nessimrami123.workers.dev/articles/france-paraguay-les-bleus-restent-sereins-malgre-la-chaleur-extreme-38 - Ok @ 04/07/2026 02:57:10
+GET https://bobonews-automation.nessimrami123.workers.dev/articles?category=Sport - Ok @ 04/07/2026 02:57:11
+GET https://bobonews-automation.nessimrami123.workers.dev/articles/france-paraguay-les-bleus-restent-sereins-malgre-la-chaleur-extreme-38 - Ok @ 04/07/2026 02:57:11
+GET https://bobonews-automation.nessimrami123.workers.dev/articles - Ok @ 04/07/2026 02:57:11
+GET https://bobonews-automation.nessimrami123.workers.dev/articles - Ok @ 04/07/2026 02:57:11
+GET https://bobonews-automation.nessimrami123.workers.dev/articles?category=Sport - Ok @ 04/07/2026 02:58:39
+GET https://bobonews-automation.nessimrami123.workers.dev/articles/france-paraguay-les-bleus-restent-sereins-malgre-la-chaleur-extreme-38 - Ok @ 04/07/2026 02:58:39
+GET https://bobonews-automation.nessimrami123.workers.dev/articles - Ok @ 04/07/2026 02:58:39
+GET https://bobonews-automation.nessimrami123.workers.dev/articles?category=Sport - Ok @ 04/07/2026 02:58:39
+GET https://bobonews-automation.nessimrami123.workers.dev/articles - Ok @ 04/07/2026 03:02:55
+GET https://bobonews-automation.nessimrami123.workers.dev/articles?category=Tech - Ok @ 04/07/2026 03:02:56
+GET https://bobonews-automation.nessimrami123.workers.dev/articles?category=France - Ok @ 04/07/2026 03:02:56
+GET https://bobonews-automation.nessimrami123.workers.dev/articles?category=Sport - Ok @ 04/07/2026 03:02:56
+GET https://bobonews-automation.nessimrami123.workers.dev/articles?category=Science - Ok @ 04/07/2026 03:02:56
+GET https://bobonews-automation.nessimrami123.workers.dev/articles?category=International - Ok @ 04/07/2026 03:02:56
+GET https://bobonews-automation.nessimrami123.workers.dev/articles?category=Politique - Ok @ 04/07/2026 03:02:56
+GET https://bobonews-automation.nessimrami123.workers.dev/articles?category=Sport - Ok @ 04/07/2026 03:02:56
+GET https://bobonews-automation.nessimrami123.workers.dev/articles - Ok @ 04/07/2026 03:02:56
+GET https://bobonews-automation.nessimrami123.workers.dev/articles - Ok @ 04/07/2026 03:02:56
+GET https://bobonews-automation.nessimrami123.workers.dev/articles - Ok @ 04/07/2026 03:02:56
+GET https://bobonews-automation.nessimrami123.workers.dev/articles - Ok @ 04/07/2026 03:02:56
+GET https://bobonews-automation.nessimrami123.workers.dev/articles - Ok @ 04/07/2026 03:02:56
+GET https://bobonews-automation.nessimrami123.workers.dev/articles - Ok @ 04/07/2026 03:02:56
+GET https://bobonews-automation.nessimrami123.workers.dev/articles - Ok @ 04/07/2026 03:02:56
+GET https://bobonews-automation.nessimrami123.workers.dev/articles?category=Politique - Ok @ 04/07/2026 03:02:56
+GET https://bobonews-automation.nessimrami123.workers.dev/articles?category=Science - Ok @ 04/07/2026 03:02:56
+GET https://bobonews-automation.nessimrami123.workers.dev/articles?category=Culture - Ok @ 04/07/2026 03:02:56
+GET https://bobonews-automation.nessimrami123.workers.dev/articles/ecologistes-10-000-morts-canicule-reaction-lecornu - Ok @ 04/07/2026 03:02:57
+GET https://bobonews-automation.nessimrami123.workers.dev/articles/la-boussole-des-pigeons-voyageurs-serait-dans-leur-foie-37 - Ok @ 04/07/2026 03:02:57
+GET https://bobonews-automation.nessimrami123.workers.dev/articles/pogacar-seixas-tour-de-france-2026 - Ok @ 04/07/2026 03:02:57
+GET https://bobonews-automation.nessimrami123.workers.dev/articles/exoplanete-wasp-94a-b-nuages-de-roches-29 - Ok @ 04/07/2026 03:02:57
+POST https://bobonews-automation.nessimrami123.workers.dev/ingest - Ok @ 04/07/2026 03:04:53
+POST https://bobonews-automation.nessimrami123.workers.dev/cluster - Ok @ 04/07/2026 03:04:54
+Queue bobonews-news-queue (2 messages) - Ok @ 04/07/2026 03:04:59
+  (log) [queue] ingest job completed { source_count: 16, inserted: 275, failed_source_ids: [] }
+  (error) [queue] job failed {
+  type: 'cluster_raw_items',
+  cluster_id: null,
+  error: 'D1_ERROR: table cluster_items has no column named created_at: SQLITE_ERROR'
+}
+POST https://bobonews-automation.nessimrami123.workers.dev/cluster - Ok @ 04/07/2026 03:06:23
+Queue bobonews-news-queue (1 message) - Ok @ 04/07/2026 03:06:28
+  (error) [queue] job failed {
+  type: 'cluster_raw_items',
+  cluster_id: null,
+  error: 'D1_ERROR: table cluster_items has no column named created_at: SQLITE_ERROR'
+}
+GET https://bobonews-automation.nessimrami123.workers.dev/articles - Ok @ 04/07/2026 03:08:00
+GET https://bobonews-automation.nessimrami123.workers.dev/articles?category=International - Ok @ 04/07/2026 03:08:01
+GET https://bobonews-automation.nessimrami123.workers.dev/articles?category=Sport - Ok @ 04/07/2026 03:08:01
+GET https://bobonews-automation.nessimrami123.workers.dev/articles?category=Tech - Ok @ 04/07/2026 03:08:01
+GET https://bobonews-automation.nessimrami123.workers.dev/articles?category=Sport - Ok @ 04/07/2026 03:08:01
+GET https://bobonews-automation.nessimrami123.workers.dev/articles?category=Politique - Ok @ 04/07/2026 03:08:01
+GET https://bobonews-automation.nessimrami123.workers.dev/articles?category=Science - Ok @ 04/07/2026 03:08:01
+GET https://bobonews-automation.nessimrami123.workers.dev/articles?category=France - Ok @ 04/07/2026 03:08:01
+GET https://bobonews-automation.nessimrami123.workers.dev/articles?category=Sport - Ok @ 04/07/2026 03:08:01
+GET https://bobonews-automation.nessimrami123.workers.dev/articles?category=Culture - Ok @ 04/07/2026 03:08:01
+GET https://bobonews-automation.nessimrami123.workers.dev/articles?category=Science - Ok @ 04/07/2026 03:08:01
+GET https://bobonews-automation.nessimrami123.workers.dev/articles?category=Politique - Ok @ 04/07/2026 03:08:01
+GET https://bobonews-automation.nessimrami123.workers.dev/articles/france-paraguay-les-bleus-restent-sereins-malgre-la-chaleur-extreme-38 - Ok @ 04/07/2026 03:08:01
+GET https://bobonews-automation.nessimrami123.workers.dev/articles/ecologistes-10-000-morts-canicule-reaction-lecornu - Ok @ 04/07/2026 03:08:02
+GET https://bobonews-automation.nessimrami123.workers.dev/articles/exoplanete-wasp-94a-b-nuages-de-roches-29 - Ok @ 04/07/2026 03:08:02
+GET https://bobonews-automation.nessimrami123.workers.dev/articles/pogacar-seixas-tour-de-france-2026 - Ok @ 04/07/2026 03:08:02
+GET https://bobonews-automation.nessimrami123.workers.dev/articles/la-boussole-des-pigeons-voyageurs-serait-dans-leur-foie-37 - Ok @ 04/07/2026 03:08:02
+POST https://bobonews-automation.nessimrami123.workers.dev/cluster - Ok @ 04/07/2026 03:08:47
+GET https://bobonews-automation.nessimrami123.workers.dev/articles - Ok @ 04/07/2026 03:10:17
+GET https://bobonews-automation.nessimrami123.workers.dev/cluster/status - Ok @ 04/07/2026 03:10:17
+GET https://bobonews-automation.nessimrami123.workers.dev/drafts - Ok @ 04/07/2026 03:10:17
+GET https://bobonews-automation.nessimrami123.workers.dev/draft/status - Ok @ 04/07/2026 03:10:17
+GET https://bobonews-automation.nessimrami123.workers.dev/clusters - Ok @ 04/07/2026 03:10:17
+GET https://bobonews-automation.nessimrami123.workers.dev/ingest/status - Ok @ 04/07/2026 03:10:17
+GET https://bobonews-automation.nessimrami123.workers.dev/publish/status - Ok @ 04/07/2026 03:10:17
+GET https://bobonews-automation.nessimrami123.workers.dev/articles - Ok @ 04/07/2026 03:10:17
+GET https://bobonews-automation.nessimrami123.workers.dev/articles?category=Sport - Ok @ 04/07/2026 03:10:17
+GET https://bobonews-automation.nessimrami123.workers.dev/articles/pogacar-seixas-tour-de-france-2026 - Ok @ 04/07/2026 03:10:17
+GET https://bobonews-automation.nessimrami123.workers.dev/drafts/1 - Ok @ 04/07/2026 03:10:18
+GET https://bobonews-automation.nessimrami123.workers.dev/articles/la-boussole-des-pigeons-voyageurs-serait-dans-leur-foie-37 - Ok @ 04/07/2026 03:10:18
+GET https://bobonews-automation.nessimrami123.workers.dev/drafts/10 - Ok @ 04/07/2026 03:10:18
+GET https://bobonews-automation.nessimrami123.workers.dev/articles/exoplanete-wasp-94a-b-nuages-de-roches-29 - Ok @ 04/07/2026 03:10:18
+GET https://bobonews-automation.nessimrami123.workers.dev/articles?category=France - Ok @ 04/07/2026 03:10:18
+GET https://bobonews-automation.nessimrami123.workers.dev/articles/ecologistes-10-000-morts-canicule-reaction-lecornu - Ok @ 04/07/2026 03:10:19
+GET https://bobonews-automation.nessimrami123.workers.dev/articles/france-paraguay-les-bleus-restent-sereins-malgre-la-chaleur-extreme-38 - Ok @ 04/07/2026 03:10:19
+GET https://bobonews-automation.nessimrami123.workers.dev/articles?category=International - Ok @ 04/07/2026 03:10:19
+GET https://bobonews-automation.nessimrami123.workers.dev/articles?category=Tech - Ok @ 04/07/2026 03:10:20
+GET https://bobonews-automation.nessimrami123.workers.dev/articles?category=Politique - Ok @ 04/07/2026 03:10:21
+GET https://bobonews-automation.nessimrami123.workers.dev/articles?category=Science - Ok @ 04/07/2026 03:10:22
+GET https://bobonews-automation.nessimrami123.workers.dev/articles?category=Culture - Ok @ 04/07/2026 03:10:23
+Queue bobonews-news-queue (1 message) - Ok @ 04/07/2026 03:08:53
+  (log) [queue] cluster job completed { cluster_count: 200, clustered_items: 250 }
+GET https://bobonews-automation.nessimrami123.workers.dev/health - Ok @ 04/07/2026 03:10:46
+POST https://bobonews-automation.nessimrami123.workers.dev/ingest - Ok @ 04/07/2026 03:10:46
+GET https://bobonews-automation.nessimrami123.workers.dev/articles - Ok @ 04/07/2026 03:10:46
+POST https://bobonews-automation.nessimrami123.workers.dev/cluster - Ok @ 04/07/2026 03:10:46
+POST https://bobonews-automation.nessimrami123.workers.dev/draft - Ok @ 04/07/2026 03:10:46
+POST https://bobonews-automation.nessimrami123.workers.dev/publish?draft_id=3 - Ok @ 04/07/2026 03:10:46
+POST https://bobonews-automation.nessimrami123.workers.dev/queue-ingest - Ok @ 04/07/2026 03:10:46
+POST https://bobonews-automation.nessimrami123.workers.dev/queue-cluster - Ok @ 04/07/2026 03:10:46
+GET https://bobonews-automation.nessimrami123.workers.dev/articles/france-paraguay-les-bleus-restent-sereins-malgre-la-chaleur-extreme-38 - Ok @ 04/07/2026 03:10:46
+POST https://bobonews-automation.nessimrami123.workers.dev/queue-draft - Ok @ 04/07/2026 03:10:46
+POST https://bobonews-automation.nessimrami123.workers.dev/sources/seed - Ok @ 04/07/2026 03:10:47
+GET https://bobonews-automation.nessimrami123.workers.dev/articles/exoplanete-wasp-94a-b-nuages-de-roches-29 - Ok @ 04/07/2026 03:10:46
+POST https://bobonews-automation.nessimrami123.workers.dev/ingest - Ok @ 04/07/2026 03:10:59
+POST https://bobonews-automation.nessimrami123.workers.dev/cluster - Ok @ 04/07/2026 03:10:59
+POST https://bobonews-automation.nessimrami123.workers.dev/draft - Ok @ 04/07/2026 03:11:00
+POST https://bobonews-automation.nessimrami123.workers.dev/publish?draft_id=3 - Ok @ 04/07/2026 03:11:00
+POST https://bobonews-automation.nessimrami123.workers.dev/queue-ingest - Ok @ 04/07/2026 03:11:00
+POST https://bobonews-automation.nessimrami123.workers.dev/queue-cluster - Ok @ 04/07/2026 03:11:00
+POST https://bobonews-automation.nessimrami123.workers.dev/queue-draft - Ok @ 04/07/2026 03:11:00
+POST https://bobonews-automation.nessimrami123.workers.dev/sources/seed - Ok @ 04/07/2026 03:11:00
+GET https://bobonews-automation.nessimrami123.workers.dev/articles - Ok @ 04/07/2026 03:16:02
+GET https://bobonews-automation.nessimrami123.workers.dev/articles?category=Sport - Ok @ 04/07/2026 03:16:02
+GET https://bobonews-automation.nessimrami123.workers.dev/articles/france-paraguay-les-bleus-restent-sereins-malgre-la-chaleur-extreme-38 - Ok @ 04/07/2026 03:22:16
+GET https://bobonews-automation.nessimrami123.workers.dev/articles - Ok @ 04/07/2026 03:22:16
+GET https://bobonews-automation.nessimrami123.workers.dev/articles/france-paraguay-les-bleus-restent-sereins-malgre-la-chaleur-extreme-38 - Ok @ 04/07/2026 03:35:19
+GET https://bobonews-automation.nessimrami123.workers.dev/articles - Ok @ 04/07/2026 03:35:20
+"0 */2 * * *" @ 04/07/2026 04:00:27 - Ok
+  (log) [scheduled] start { cron: '0 */2 * * *' }
+  (log) [scheduled] start ingestion
+  (log) [scheduled] finish ingestion
+  (log) [scheduled] start clustering
+  (log) [scheduled] finish clustering
+Queue bobonews-news-queue (2 messages) - Ok @ 04/07/2026 04:00:36
+  (log) [queue] ingest job completed { source_count: 16, inserted: 2, failed_source_ids: [] }
+  (log) [queue] cluster job completed { cluster_count: 191, clustered_items: 201 }
+GET https://bobonews-automation.nessimrami123.workers.dev/articles - Ok @ 04/07/2026 04:03:17
+GET https://bobonews-automation.nessimrami123.workers.dev/articles?category=Sport - Ok @ 04/07/2026 04:03:17
+GET https://bobonews-automation.nessimrami123.workers.dev/articles - Ok @ 04/07/2026 04:04:53
+GET https://bobonews-automation.nessimrami123.workers.dev/articles?category=Sport - Ok @ 04/07/2026 04:04:54
+GET https://bobonews-automation.nessimrami123.workers.dev/articles - Ok @ 04/07/2026 04:23:17
+GET https://bobonews-automation.nessimrami123.workers.dev/articles?category=Sport - Ok @ 04/07/2026 04:23:18
+GET https://bobonews-automation.nessimrami123.workers.dev/articles?category=France - Ok @ 04/07/2026 04:38:56
+GET https://bobonews-automation.nessimrami123.workers.dev/favicon.ico - Ok @ 04/07/2026 04:38:57
+GET https://bobonews-automation.nessimrami123.workers.dev/robots.txt - Ok @ 04/07/2026 04:38:59
+GET https://bobonews-automation.nessimrami123.workers.dev/articles?category=France - Ok @ 04/07/2026 04:39:17
+GET https://bobonews-automation.nessimrami123.workers.dev/articles?category=France - Ok @ 04/07/2026 04:39:18
+GET https://bobonews-automation.nessimrami123.workers.dev/articles?category=France - Ok @ 04/07/2026 04:39:19
+

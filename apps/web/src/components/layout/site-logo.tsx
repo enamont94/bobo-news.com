@@ -2,9 +2,10 @@ import Image from "next/image";
 
 type SiteLogoProps = {
   variant?: "header" | "footer" | "admin";
+  href?: string;
 };
 
-export function SiteLogo({ variant = "header" }: SiteLogoProps) {
+export function SiteLogo({ variant = "header", href }: SiteLogoProps) {
   const sizeConfig = {
     header: {
       width: 64,
@@ -27,7 +28,7 @@ export function SiteLogo({ variant = "header" }: SiteLogoProps) {
   const src = "/logo.svg";
   const alt = "Bobo News";
 
-  return (
+  const image = (
     <Image
       src={src}
       alt={alt}
@@ -37,4 +38,10 @@ export function SiteLogo({ variant = "header" }: SiteLogoProps) {
       className={config.className}
     />
   );
+
+  if (href) {
+    return <a href={href}>{image}</a>;
+  }
+
+  return image;
 }
