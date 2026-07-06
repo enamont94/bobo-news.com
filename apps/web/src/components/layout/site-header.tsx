@@ -22,7 +22,7 @@ export function SiteHeader() {
           </p>
           <div className="col-start-2 flex justify-center">
             <Link href="/" aria-label="Accueil Bobo News">
-              <Image src="/logo.svg" alt="Bobo News" width={76} height={80} priority className="h-14 w-auto sm:h-16" />
+              <Image src="/logo.svg" alt="Bobo News" width={76} height={80} priority className="h-8 w-auto sm:h-10" />
             </Link>
           </div>
           <div className="col-start-3 flex items-center justify-end gap-4 justify-self-end">
