@@ -10,6 +10,7 @@ import { EditorialBadge } from "@/components/article/editorial-badge";
 import { RelatedArticles } from "@/components/article/related-articles";
 import { ArticleAssistantPlaceholder } from "@/components/assistant/article-assistant-placeholder";
 import { ArticleImage } from "@/components/media/article-image";
+import { ReadingProgress } from "@/components/article/reading-progress";
 import { Container } from "@/components/ui/container";
 import { getArticleImage } from "@/lib/article-image";
 import { getArticleDisplayIntro } from "@/lib/article-utils";
@@ -71,6 +72,7 @@ export default async function ArticlePage({ params }: { params: Promise<{ slug: 
 
   return (
     <>
+      <ReadingProgress />
       <AnalyticsBeacon eventType="page_view" pagePath={`/articles/${article.slug}`} articleSlug={article.slug} category={article.category} />
       <Container className="py-[var(--space-page-y)]">
         <article className="mx-auto max-w-4xl px-0">
