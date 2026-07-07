@@ -1434,7 +1434,6 @@ async function listPublishedArticles({ env, url }: RouteContext) {
     SELECT id, title, slug, excerpt, content, tags, category, quality_score, created_at, published_at, image_url, image_alt, image_credit, image_source, image_query, image_prompt, image_kind, content_length, publication_blocked_reason
     FROM article_drafts
   WHERE status = 'published' AND image_url IS NOT NULL AND image_url != '' AND image_kind IN (${PUBLIC_IMAGE_KIND_SQL}) AND LENGTH(content) >= ?  `;
-`;
 draftParams.push(Number(MIN_PUBLISHED_ARTICLE_CHARACTERS));
 
   if (normalizedCategory) {
