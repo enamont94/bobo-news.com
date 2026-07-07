@@ -18,4 +18,4 @@ queue = "bobonews-news-queue"
 queue = "bobonews-news-queue"
 
 [vars]
-OPENROUTER_MODEL = "openrouter/free"
+OPENROUTER_MODEL = "meta-llama/llama-3.3-70b-instruct:free"

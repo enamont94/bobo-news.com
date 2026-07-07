@@ -1720,8 +1720,8 @@ async function generateLlmDraft(
       },
       body: JSON.stringify({
         model: getOpenRouterModel(env),
-        temperature: 0.2,
-        max_tokens: 16384,
+        temperature: 0.4,
+        max_tokens: 32000,
         messages: [
           {
             role: "system",
@@ -1785,14 +1785,15 @@ Categorie : ${input.category}
 Titre de travail : ${input.clusterTitle}
 
 Consignes editoriales :
-- minimum absolu bloquant 10000 caracteres
+- minimum absolu bloquant 10000 caracteres (environ 1500 mots francais)
 - cible 10000 a 14000 caracteres
 - article complet, utile, neutre, dense et structure
-- couvre introduction, faits, contexte, acteurs, chiffres disponibles, antecedents, enjeux, consequences, reactions sourcees, incertitudes, suite a surveiller et conclusion
-- developpe chaque partie en plusieurs paragraphes pour atteindre la longueur sans remplissage ni repetition
+- Structure OBLIGATOIRE : Introduction (1-2 paragraphes) > Faits principals (2-3 paragraphes) > Contexte et antecedents (2-3 paragraphes) > Acteurs et reactions (2-3 paragraphes) > Enjeux et consequences (2-3 paragraphes) > Ce qui reste incertain (1 paragraphe) > Suite a surveiller (1 paragraphe) > Conclusion (1 paragraphe)
+- DEVELOPPE chaque section en plusieurs paragraphes detailles et argumentes
+- Si les sources sont maigres, utilise le contexte general, les enjeux plus larges, et les consequences potentielles comme matiere
 - si le sujet est sportif et semble termine, privilegie un angle bilan ou analyse
 - n'invente jamais de score si les sources ne le donnent pas
-- si les sources sont insuffisantes pour 10000 caracteres sans inventer, retourne un draft non publiable avec quality_score=45
+- si les sources sont vraiment insuffisantes pour 10000 caracteres sans inventer, retourne un draft non publiable avec quality_score=45
 
 Sources du cluster :
 ${sources}
@@ -2420,7 +2421,7 @@ function getOpenRouterModel(env: Env) {
   const model = env.OPENROUTER_MODEL?.trim();
 
   if (!model || model === "REPLACE_IN_CLOUDFLARE") {
-    return "openrouter/free";
+    return "meta-llama/llama-3.3-70b-instruct:free";
   }
 
   return model;
