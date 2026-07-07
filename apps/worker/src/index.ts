@@ -1720,8 +1720,8 @@ async function generateLlmDraft(
       },
       body: JSON.stringify({
         model: getOpenRouterModel(env),
-        temperature: 0.4,
-        max_tokens: 32000,
+        temperature: 0.5,
+        max_tokens: 48000,
         messages: [
           {
             role: "system",
@@ -2421,7 +2421,7 @@ function getOpenRouterModel(env: Env) {
   const model = env.OPENROUTER_MODEL?.trim();
 
   if (!model || model === "REPLACE_IN_CLOUDFLARE") {
-    return "meta-llama/llama-3.3-70b-instruct:free";
+    return "qwen/qwen3.6-flash";
   }
 
   return model;
