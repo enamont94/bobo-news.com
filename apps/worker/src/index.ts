@@ -2473,9 +2473,9 @@ function parseFeedItems(xml: string): ParsedFeedItem[] {
     for (const block of rssItems) {
       const title = cleanFeedText(firstXmlValue(block, ["title"]));
       const url = cleanFeedText(firstXmlValue(block, ["link"]));
-      const description = sanitizeFeedDescription(firstXmlValue(block, ["description", "content:encoded"]));
+      const rawDescription = firstXmlValue(block, ["description", "content:encoded"]); const description = sanitizeFeedDescription(rawDescription);
       const publishedAt = normalizePublishedAt(firstXmlValue(block, ["pubDate", "dc:date", "published"]));
-      const image = extractFeedImage(block, description, title);
+      const image = extractFeedImage(block, rawDescription, title);
 
       if (!title || !url) {
         continue;
@@ -2492,9 +2492,9 @@ function parseFeedItems(xml: string): ParsedFeedItem[] {
   for (const block of matchXmlBlocks(xml, "entry")) {
       const title = cleanFeedText(firstXmlValue(block, ["title"]));
       const url = cleanFeedText(firstXmlAttribute(block, "link", "href") ?? firstXmlValue(block, ["link"]));
-      const description = sanitizeFeedDescription(firstXmlValue(block, ["summary", "content"]));
+      const rawDescription = firstXmlValue(block, ["summary", "content"]); const description = sanitizeFeedDescription(rawDescription);
       const publishedAt = normalizePublishedAt(firstXmlValue(block, ["published", "updated"]));
-      const image = extractFeedImage(block, description, title);
+      const image = extractFeedImage(block, rawDescription, title);
 
       if (!title || !url) {
         continue;
