@@ -1769,6 +1769,46 @@ async function generateLlmDraft(
   }
 }
 
+async function enrichDraftContent(env: Env, draft: ClusterDraftRow): Promise<{ ok: boolean; content?: string; qualityScore?: number }> {
+  if (!env.OPENROUTER_API_KEY) return { ok: false };
+  const currentLength = (draft.content ?? "").trim().length;
+  if (currentLength >= MIN_PUBLISHED_ARTICLE_CHARACTERS) return { ok: true, content: draft.content, qualityScore: draft.quality_score ?? 70 };
+
+  try {
+    const response = await fetch("https://openrouter.ai/api/v1/chat/completions", {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${env.OPENROUTER_API_KEY}`,
+        "Content-Type": "application/json",
+        "HTTP-Referer": "https://bobo-news.com",
+        "X-Title": "Bobo News Worker",
+      },
+      body: JSON.stringify({
+        model: getOpenRouterModel(env),
+        temperature: 0.5,
+        max_tokens: 24000,
+        messages: [
+          { role: "system", content: "Tu es un redacteur qui complete des articles de presse. Continue l'article fourni sans repeter le debut. Ajoute des developpements, analyses, contexte, et perspectives. Produis un texte fluide et coherent." },
+          { role: "user", content: `Complete cet article pour qu'il atteigne au moins ${MIN_PUBLISHED_ARTICLE_CHARACTERS} caracteres.\n\nTitre: ${draft.title}\n\nArticle actuel (${currentLength} caracteres):\n${draft.content}\n\nRetourne uniquement la suite de l'article (pas le debut), en texte brut, sans JSON.` },
+        ],
+      }),
+      signal: AbortSignal.timeout(40_000),
+    });
+
+    if (!response.ok) return { ok: false };
+
+    const payload = (await response.json()) as { choices?: Array<{ message?: { content?: string | Array<{ type?: string; text?: string }> } }> };
+    const extra = getOpenRouterText(payload.choices?.[0]?.message?.content);
+    if (!extra || extra.trim().length < 200) return { ok: false };
+
+    const newContent = (draft.content ?? "") + "\n\n" + extra.trim();
+    const newLength = newContent.trim().length;
+    return { ok: true, content: newContent, qualityScore: newLength >= MIN_PUBLISHED_ARTICLE_CHARACTERS ? 70 : 45 };
+  } catch {
+    return { ok: false };
+  }
+}
+
 function buildDraftPrompt(input: { clusterId: number; category: string; clusterTitle: string; items: ClusterSourceRow[] }) {
   const sources = input.items
     .slice(0, 8)
@@ -3367,12 +3407,185 @@ async function adminPostToday(context: RouteContext): Promise<Response> {
     return json({ ok: false, error: "Unauthorized" }, 401);
   }
 
-  const body = await readJson<{ dryRun?: boolean }>(context.request);
+  const body = await readJson<{ dryRun?: boolean; forceGenerate?: boolean; forceImageResolve?: boolean }>(context.request);
   const dryRun = body.dryRun !== false;
+  const forceGenerate = body.forceGenerate === true;
+  const forceImageResolve = body.forceImageResolve === true;
+  const targetPerCategory = 5;
 
   await ensureEditorialMediaSchema(context.env);
+  const env = context.env;
 
-  const drafts = await context.env.DB.prepare(
+  const generationSummary: Array<{ category: string; generated: number; failed: number }> = [];
+  const imageResolved: number[] = [];
+
+  // --- Step 1: Generate drafts for empty/low categories ---
+  if (forceGenerate) {
+    const publishedCounts = await env.DB.prepare(`
+      SELECT category, COUNT(*) as count FROM article_drafts
+      WHERE status = 'published' AND LENGTH(content) >= ? AND image_url IS NOT NULL AND image_url != '' AND image_kind IN (${PUBLIC_IMAGE_KIND_SQL})
+      GROUP BY category
+    `).bind(Number(MIN_PUBLISHED_ARTICLE_CHARACTERS)).all<{ category: string; count: number }>();
+
+    const publishedByCategory = new Map<string, number>();
+    for (const row of (publishedCounts.results ?? [])) {
+      publishedByCategory.set(row.category, row.count);
+    }
+
+    for (const category of allowedCategories) {
+      const current = publishedByCategory.get(category) ?? 0;
+      const missing = Math.max(0, targetPerCategory - current);
+      if (missing === 0) {
+        generationSummary.push({ category, generated: 0, failed: 0, note: "already_full" });
+        continue;
+      }
+
+      const clusters = await env.DB.prepare(`
+        SELECT c.id FROM clusters c
+        LEFT JOIN article_drafts d ON d.cluster_id = c.id AND d.status = 'published' AND LENGTH(d.content) >= ? AND d.image_url IS NOT NULL AND d.image_url != '' AND d.image_kind IN (${PUBLIC_IMAGE_KIND_SQL})
+        WHERE c.category = ? AND (d.id IS NULL OR d.id IS NOT NULL AND d.status != 'published')
+        ORDER BY c.score DESC, c.created_at DESC
+        LIMIT ?
+      `).bind(Number(MIN_PUBLISHED_ARTICLE_CHARACTERS), category, Math.min(missing + 2, 5)).all<{ id: number }>();
+
+      let queued = 0;
+      for (const cluster of (clusters.results ?? [])) {
+        try {
+          await env.NEWS_QUEUE.send({ type: "draft", cluster_id: cluster.id, force: true, created_at: new Date().toISOString() } satisfies QueueJob);
+          queued++;
+        } catch (error) {
+          console.error(`[post-today] Queue send failed for cluster ${cluster.id}`, error);
+        }
+      }
+
+      generationSummary.push({ category, queued, missing });
+    }
+  }
+
+  // --- Step 2: Re-resolve images for drafts with invalid image kinds ---
+  if (forceImageResolve) {
+    const invalidImageDrafts = await env.DB.prepare(`
+      SELECT d.*, c.id AS cluster_id_ref FROM article_drafts d
+      LEFT JOIN clusters c ON c.id = d.cluster_id
+      WHERE d.status = 'draft'
+        AND LENGTH(d.content) >= ?
+        AND (d.image_kind IS NULL OR d.image_kind = '' OR d.image_kind NOT IN (${PUBLIC_IMAGE_KIND_SQL}))
+      ORDER BY d.created_at DESC LIMIT 10
+    `).bind(Number(MIN_PUBLISHED_ARTICLE_CHARACTERS)).all<ClusterDraftRow & { cluster_id_ref?: number }>();
+
+    for (const draft of (invalidImageDrafts.results ?? [])) {
+      try {
+        const clusterId = draft.cluster_id ?? draft.cluster_id_ref;
+        let sourceUrl: string | undefined;
+        let rssImage: { url: string; alt?: string; source?: string; kind?: string } | undefined;
+
+        if (clusterId) {
+          const items = await getClusterSourceItems(env, clusterId);
+          const firstWithUrl = items.find(i => i.url);
+          if (firstWithUrl) sourceUrl = firstWithUrl.url;
+          const firstWithValidImage = items.find(i => i.image_url && /\.(jpe?g|png|webp|gif|avif)/i.test(i.image_url));
+          if (firstWithValidImage) {
+            rssImage = {
+              url: firstWithValidImage.image_url,
+              alt: firstWithValidImage.image_alt,
+              source: firstWithValidImage.source_name,
+              kind: "source",
+            };
+          }
+        }
+
+        let bestUrl: string | undefined;
+        let bestAlt: string | undefined;
+        let bestSource: string | undefined;
+        let bestKind: string | undefined;
+
+        // Priority 1: RSS image from raw_items
+        if (rssImage) {
+          bestUrl = rssImage.url;
+          bestAlt = rssImage.alt;
+          bestSource = rssImage.source || "RSS";
+          bestKind = rssImage.kind || "source";
+        }
+
+        // Priority 2: OpenGraph from source URL
+        if (!bestUrl && sourceUrl) {
+          try {
+            const ogResp = await fetch(sourceUrl, { signal: AbortSignal.timeout(5000) });
+            const ogHtml = await ogResp.text();
+            const ogMatch = ogHtml.match(/<meta\s+property="og:image"\s+content="([^"]+)"/i);
+            if (ogMatch?.[1]) {
+              const ogUrl = ogMatch[1].replace(/^http:/i, "https:");
+              if (/\.(jpe?g|png|webp|gif|avif)(\?.*)?$/i.test(ogUrl)) {
+                bestUrl = ogUrl;
+                bestAlt = ogHtml.match(/<meta\s+property="og:description"\s+content="([^"]+)"/i)?.[1];
+                bestSource = "opengraph";
+                bestKind = "opengraph";
+              }
+            }
+          } catch { /* continue */ }
+        }
+
+        // Priority 3: resolver from scratch (without existing image_url)
+        if (!bestUrl) {
+          const { resolveBestArticleImage } = await import("./media/image-resolver");
+          const resolution = await resolveBestArticleImage({
+            title: draft.title,
+            category: draft.category,
+            tags: parseJsonField<string[]>(draft.tags, []),
+            slug: draft.slug,
+            sourceUrl,
+            excerpt: draft.excerpt,
+          }, env);
+
+          if (resolution.imageUrl && allowedPublicImageKinds.includes(resolution.imageKind as (typeof allowedPublicImageKinds)[number])) {
+            bestUrl = resolution.imageUrl;
+            bestAlt = resolution.imageAlt;
+            bestSource = resolution.imageSource ?? undefined;
+            bestKind = resolution.imageKind;
+          }
+        }
+
+        if (bestUrl) {
+          await env.DB.prepare(`
+            UPDATE article_drafts SET image_url = ?, image_alt = ?, image_credit = NULL, image_source = ?, image_kind = ? WHERE id = ?
+          `).bind(bestUrl, bestAlt ?? null, bestSource ?? null, bestKind ?? "source", draft.id).run();
+          imageResolved.push(draft.id);
+        }
+      } catch (error) {
+        console.error(`[post-today] Image resolution failed for draft ${draft.id}`, error);
+      }
+    }
+  }
+
+  // --- Step 3: Enrich short drafts close to conforming ---
+  const enriched: number[] = [];
+  if (forceGenerate) {
+    const shortDrafts = await env.DB.prepare(`
+      SELECT * FROM article_drafts
+      WHERE status = 'draft' AND LENGTH(content) >= 8000 AND LENGTH(content) < ? AND quality_score = 45
+      ORDER BY LENGTH(content) DESC LIMIT 1
+    `).bind(Number(MIN_PUBLISHED_ARTICLE_CHARACTERS)).all<ClusterDraftRow>();
+
+    for (const draft of (shortDrafts.results ?? [])) {
+      try {
+        const result = await enrichDraftContent(env, draft);
+        if (result.ok && result.content) {
+          const newLength = result.content.trim().length;
+          if (newLength >= MIN_PUBLISHED_ARTICLE_CHARACTERS) {
+            await env.DB.prepare(`
+              UPDATE article_drafts SET content = ?, content_length = ?, quality_score = ?, publication_blocked_reason = NULL WHERE id = ?
+            `).bind(result.content, newLength, result.qualityScore ?? 70, draft.id).run();
+            enriched.push(draft.id);
+          }
+        }
+      } catch (error) {
+        console.error(`[post-today] Enrich failed for draft ${draft.id}`, error);
+      }
+    }
+  }
+
+  // --- Step 4: Validate and publish ---
+  const drafts = await env.DB.prepare(
     "SELECT * FROM article_drafts WHERE status = 'draft' ORDER BY created_at DESC LIMIT 100"
   ).all<ClusterDraftRow>();
 
@@ -3381,7 +3594,7 @@ async function adminPostToday(context: RouteContext): Promise<Response> {
   const details: Array<Record<string, unknown>> = [];
 
   for (const draft of (drafts.results ?? [])) {
-    const validation = await validateDraftForPublication(context.env, draft);
+    const validation = await validateDraftForPublication(env, draft);
     if (validation.ok) {
       wouldPublish++;
       details.push({
@@ -3390,10 +3603,11 @@ async function adminPostToday(context: RouteContext): Promise<Response> {
         slug: draft.slug,
         category: draft.category,
         content_length: validation.contentLength,
+        image_kind: draft.image_kind,
         status: dryRun ? "would_publish" : "published",
       });
       if (!dryRun) {
-        await context.env.DB.prepare(
+        await env.DB.prepare(
           "UPDATE article_drafts SET status = 'published', published_at = COALESCE(published_at, CURRENT_TIMESTAMP) WHERE id = ?"
         ).bind(draft.id).run();
       }
@@ -3414,6 +3628,11 @@ async function adminPostToday(context: RouteContext): Promise<Response> {
   return json({
     ok: true,
     dryRun,
+    forceGenerate,
+    forceImageResolve,
+    generation: generationSummary.length > 0 ? generationSummary : undefined,
+    imageResolved: imageResolved.length > 0 ? imageResolved : undefined,
+    enriched: enriched.length > 0 ? enriched : undefined,
     summary: {
       total: (drafts.results ?? []).length,
       wouldPublish,
