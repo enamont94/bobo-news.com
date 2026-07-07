@@ -2,23 +2,10 @@ import { AdminHeader } from "@/components/admin/admin-header";
 import { StatCard } from "@/components/admin/stat-card";
 import { categories } from "@/data/mock-categories";
 import { getAnalyticsSummary } from "@/services/ads.service";
-import nextDynamic from "next/dynamic";
+import { GeoMapClient } from "@/components/admin/geo-map-client";
 import type { GeoPoint } from "@/components/admin/geo-map";
 
 export const dynamic = "force-dynamic";
-
-// Chargement côté client uniquement (le composant utilise window/ResizeObserver)
-const GeoMap = nextDynamic(
-  () => import("@/components/admin/geo-map").then((m) => m.GeoMap),
-  {
-    ssr: false,
-    loading: () => (
-      <div className="flex h-[300px] items-center justify-center rounded border border-neutral-200 bg-neutral-50">
-        <span className="text-sm text-neutral-400">Chargement de la carte…</span>
-      </div>
-    ),
-  },
-);
 
 export default async function AdminTrafficPage() {
   const summary = await getAnalyticsSummary("7d");
@@ -59,7 +46,7 @@ export default async function AdminTrafficPage() {
 
         <Panel title="Geographie approximative" description="Pays, regions et villes agreges cote serveur. Granularite : ville ou zone — aucune adresse precise.">
           {/* Carte de géolocalisation */}
-          <GeoMap points={geoPoints} />
+          <GeoMapClient points={geoPoints} />
 
           {/* Liste texte complémentaire sous la carte */}
           {geoPoints.length > 0 && (
