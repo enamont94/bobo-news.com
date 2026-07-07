@@ -352,11 +352,75 @@ async function runScheduledAutomation(env: Env, cron: string) {
     console.log("[scheduled] start clustering");
     await runCluster(env, "cron");
     console.log("[scheduled] finish clustering");
+
+    console.log("[scheduled] start draft generation");
+    await runAutoDraft(env);
+    console.log("[scheduled] finish draft generation");
+
+    console.log("[scheduled] start auto-publish");
+    const pubResult = await autoPublishConformantDrafts(env);
+    console.log("[scheduled] finish auto-publish", pubResult);
   } catch (error) {
     const message = error instanceof Error ? error.message : "Unexpected scheduled automation error";
     console.error("[scheduled] error", { message });
     throw error;
   }
+}
+
+async function runAutoDraft(env: Env) {
+  const clusters = await env.DB.prepare(`
+    SELECT c.id FROM clusters c
+    LEFT JOIN article_drafts d ON d.cluster_id = c.id
+    WHERE d.id IS NULL OR d.status != 'published'
+    ORDER BY c.created_at DESC
+    LIMIT 50
+  `).all<{ id: number }>();
+
+  const clusterIds = (clusters.results ?? []).map((r) => r.id);
+  if (!clusterIds.length) {
+    console.log("[autoDraft] aucun cluster a traiter");
+    return;
+  }
+
+  let generated = 0;
+  let failed = 0;
+  for (const id of clusterIds) {
+    try {
+      const result = await generateDraftForCluster(env, id, { force: false });
+      if (result.ok) generated++;
+      else failed++;
+    } catch (error) {
+      failed++;
+    }
+  }
+  console.log("[autoDraft] termine", { processed: clusterIds.length, generated, failed });
+}
+
+async function autoPublishConformantDrafts(env: Env) {
+  const drafts = await env.DB.prepare(
+    "SELECT * FROM article_drafts WHERE status = 'draft' ORDER BY created_at DESC LIMIT 100"
+  ).all<ClusterDraftRow>();
+
+  let published = 0;
+  let ignored = 0;
+  const ignoredReasons: Record<string, string[]> = {};
+
+  for (const draft of (drafts.results ?? [])) {
+    const validation = await validateDraftForPublication(env, draft);
+    if (validation.ok) {
+      await env.DB.prepare(
+        "UPDATE article_drafts SET status = 'published', published_at = COALESCE(published_at, CURRENT_TIMESTAMP) WHERE id = ?"
+      ).bind(draft.id).run();
+      published++;
+    } else {
+      ignored++;
+      const name = draft.title || draft.slug || `draft #${draft.id}`;
+      if (!ignoredReasons[name]) ignoredReasons[name] = [];
+      ignoredReasons[name].push(validation.reason ?? "Inconnu");
+    }
+  }
+
+  return { published, ignored, ignoredReasons };
 }
 
 async function runIngest(env: Env, source: "cron" | "http", payload?: Record<string, unknown>) {

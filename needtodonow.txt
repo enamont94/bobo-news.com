@@ -1,46 +1,221 @@
-fix it : 	
-17:50:17.075 Running build in Washington, D.C., USA (East) – iad1
-17:50:17.075 Build machine configuration: 4 cores, 8 GB
-17:50:17.191 Cloning github.com/enamont94/bobo-news.com (Branch: main, Commit: e9ccb33)
-17:50:18.846 Cloning completed: 1.655s
-17:50:19.350 Restored build cache from previous deployment (ATFRaUBThKT8fN2xn1Pj9y9btXyq)
-17:50:19.736 Running "vercel build"
-17:50:19.752 Vercel CLI 54.19.0
-17:50:20.269 Warning: Detected "engines": { "node": ">=20" } in your `package.json` that will automatically upgrade when a new major Node.js Version is released. Learn More: https://vercel.link/node-version
-17:50:20.288 Installing dependencies...
-17:50:28.835 
-17:50:28.835 added 247 packages in 8s
-17:50:28.835 
-17:50:28.835 239 packages are looking for funding
-17:50:28.835   run `npm fund` for details
-17:50:28.882 Detected Next.js version: 16.2.10
-17:50:28.883 Running "npm run vercel-build"
-17:50:28.995 
-17:50:28.995 > vercel-build
-17:50:28.995 > npm --prefix apps/web run build
-17:50:28.995 
-17:50:29.101 
-17:50:29.101 > web@0.1.0 build
-17:50:29.101 > next build
-17:50:29.101 
-17:50:29.829   Applying modifyConfig from Vercel
-17:50:29.844 ▲ Next.js 16.2.10 (Turbopack)
-17:50:29.845 
-17:50:29.884   Creating an optimized production build ...
-17:50:37.115 ✓ Compiled successfully in 6.9s
-17:50:37.116   Running TypeScript ...
-17:50:43.080 Failed to type check.
-17:50:43.080 
-17:50:43.081 ./src/services/editorial-admin.service.ts:153:7
-17:50:43.081 Type error: Type 'string | undefined' is not assignable to type 'string'.
-17:50:43.081   Type 'undefined' is not assignable to type 'string'.
-17:50:43.081 
-17:50:43.081   151 |     return {
-17:50:43.081   152 |       ok: false,
-17:50:43.081 > 153 |       message: getPublicationBlockedMessage(draft, contentLength, sourceCount),
-17:50:43.081       |       ^
-17:50:43.081   154 |     } satisfies EditorialMutationResult;
-17:50:43.082   155 |   }
-17:50:43.082   156 |
-17:50:43.121 Next.js build worker exited with code: 1 and signal: null
-17:50:43.183 Error: Command "npm run vercel-build" exited with 1
+Là, il y a **une vraie amélioration** : le haut de page affiche enfin des **vraies images récupérées** pour les 3 articles principaux.
+
+Mais ce n’est **pas encore validé à 100%**, parce qu’on voit encore des visuels abstraits dans :
+
+```txt
+- Rubriques
+- Vidéos à la une
+- certaines cartes Sport
+- certaines zones secondaires
+```
+
+Donc la bonne conclusion est :
+
+```txt
+✅ Les articles principaux commencent à utiliser de vraies images.
+❌ Le site public affiche encore du stock / abstrait dans certaines sections.
+❌ La règle stricte n’est pas appliquée partout.
+```
+
+Envoie ça au dev :
+
+````txt
+C’est mieux : le hero et les premières cartes affichent maintenant de vraies images récupérées.
+
+Mais ce n’est pas encore validé.
+
+Le screenshot montre encore des visuels abstraits / stock locaux dans plusieurs zones publiques :
+
+- bloc “Rubriques”
+- bloc “Vidéos à la une”
+- cartes Sport secondaires
+- dossiers / catégories en bas de page
+
+Règle finale :
+aucune zone publique ne doit afficher de visuel abstrait, stock local ou gradient.
+
+---
+
+# Ce qui est OK
+
+Les 3 premiers articles semblent maintenant afficher de vraies images :
+
+- France-Paraguay
+- Écologistes / canicule
+- Exoplanète
+
+C’est le comportement attendu.
+
+---
+
+# Ce qui reste KO
+
+Les sections suivantes affichent encore du stock local / abstrait :
+
+```txt
+Rubriques
+Vidéos à la une
+Cartes secondaires Sport
+Dossiers en bas de homepage
+````
+
+Ces blocs doivent soit :
+
+1. afficher une vraie image récupérée automatiquement ;
+2. ou ne pas afficher d’image ;
+3. ou ne pas être rendus publiquement tant qu’ils n’ont pas de vraie image.
+
+Mais ils ne doivent plus afficher :
+
+```txt
+/media/photos/...
+stock
+fallback
+gradient
+bulles
+placeholder
+category image
+```
+
+---
+
+# Audit ciblé demandé
+
+Identifier toutes les sections homepage qui utilisent encore des images locales abstraites.
+
+Fichiers probables :
+
+```txt
+apps/web/src/app/page.tsx
+apps/web/src/components/*
+apps/web/src/services/articles.service.ts
+apps/web/src/lib/article-image-resolver.ts
+apps/web/src/lib/*
+```
+
+Chercher :
+
+```txt
+/media/photos/
+fallback
+stock
+placeholder
+categoryImage
+defaultImage
+rubrique
+video
+heroVideo
+topic
+dossier
+```
+
+Pour chaque section, donner :
+
+```txt
+section :
+source de l’image :
+vient de l’API article : oui/non
+vient d’un fichier local : oui/non
+chemin image :
+à corriger : oui/non
+```
+
+---
+
+# Correction attendue
+
+Pour toutes les sections publiques :
+
+```ts
+const allowedImageKinds = [
+  "source",
+  "opengraph",
+  "wikimedia",
+  "pexels",
+  "unsplash",
+  "google_custom",
+  "bing",
+];
+
+const hasRealImage =
+  article.imageUrl &&
+  allowedImageKinds.includes(article.imageKind);
+```
+
+Si `hasRealImage === false` :
+
+```txt
+- ne pas afficher l’image ;
+- ou ne pas afficher la carte ;
+- mais ne jamais afficher un stock local abstrait.
+```
+
+---
+
+# Cas des Rubriques
+
+Les blocs “Rubriques” en bas peuvent rester, mais sans image abstraite.
+
+Options acceptées :
+
+1. cartes texte-only ;
+2. vraies images récupérées depuis des articles conformes de la rubrique ;
+3. image de rubrique réelle et éditoriale, pas abstraite.
+
+Options interdites :
+
+```txt
+gradient
+bulles
+stock local
+image décorative
+```
+
+---
+
+# Cas Vidéos à la une
+
+Si aucune vraie miniature vidéo n’est disponible :
+
+```txt
+ne pas afficher l’image abstraite
+ne pas afficher le bloc vidéo
+ou afficher une carte texte-only
+```
+
+Mais ne pas utiliser un faux visuel abstrait.
+
+---
+
+# Critère de validation final
+
+La homepage est validée uniquement si :
+
+```txt
+0 image abstraite visible
+0 gradient visible
+0 bulle visible
+0 image stock locale visible
+0 fallback public
+0 carte article non conforme
+```
+
+Même les sections secondaires doivent respecter cette règle.
+
+---
+
+# Rapport attendu
+
+Donne-moi :
+
+1. toutes les sections qui utilisaient encore `/media/photos/` ;
+2. fichiers modifiés ;
+3. logique supprimée ou remplacée ;
+4. preuve que les images des articles viennent bien de l’API ;
+5. preuve qu’aucune section publique n’utilise encore stock/fallback ;
+6. nouveau screenshot homepage complet.
+
+```
+
+Là, tu peux lui dire : **on est passé de “rien ne fonctionne” à “les articles principaux fonctionnent, mais le template homepage garde encore des visuels stock”**. Le problème restant est surtout dans les sections secondaires du front.
+```
