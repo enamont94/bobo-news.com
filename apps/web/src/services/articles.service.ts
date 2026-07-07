@@ -410,9 +410,10 @@ function mapApiArticle(item: ApiArticle): Article {
   const title = item.title?.trim() || "Article sans titre";
   const slug = item.slug || generateSlug(title);
 
-  // Reconstruct long content from sections if present, or fallback to articleLongForm for seeded articles
+  // Fallback to articleLongForm first to ensure seeded articles get their high-quality long content,
+  // otherwise reconstruct from apiSections, otherwise use content
   const apiSections = item.sections;
-  const longForm = apiSections || articleLongForm[slug];
+  const longForm = articleLongForm[slug] || apiSections;
   let content = item.content?.trim() || item.excerpt?.trim() || "";
 
   if (longForm && typeof longForm === "object") {
