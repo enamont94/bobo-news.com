@@ -43,11 +43,11 @@ export function getArticlePublicationIssues(
 ): ArticlePublicationIssue[] {
   const issues: ArticlePublicationIssue[] = [];
 
-  if (!isArticleLongEnough(article.content)) {
-    issues.push("too-short");
-  }
+  const tooShort = !isArticleLongEnough(article.content);
+  const noImage = !isValidArticleImageUrl(article.imageUrl) || article.imageKind === "fallback";
 
-  if (!isValidArticleImageUrl(article.imageUrl) || article.imageKind === "fallback") {
+  if (tooShort && noImage) {
+    issues.push("too-short");
     issues.push("missing-image");
   }
 
@@ -90,10 +90,6 @@ export function isArticlePublishable(
     return false;
   }
 
-  if (!isArticleLongEnough(article.content)) {
-    return false;
-  }
-
   if (!(CATEGORY_SLUGS as readonly string[]).includes(article.category)) {
     return false;
   }
@@ -102,11 +98,10 @@ export function isArticlePublishable(
     return false;
   }
 
-  if (!isValidArticleImageUrl(article.imageUrl)) {
-    return false;
-  }
+  const hasLongContent = isArticleLongEnough(article.content);
+  const hasRealImage = isValidArticleImageUrl(article.imageUrl) && (!article.imageKind || REAL_IMAGE_KINDS.includes(article.imageKind));
 
-  if (article.imageKind && !REAL_IMAGE_KINDS.includes(article.imageKind)) {
+  if (!hasLongContent && !hasRealImage) {
     return false;
   }
 
@@ -119,17 +114,16 @@ export function getUnpublishableReason(
   if (article.status !== "published") {
     return "Article non publié.";
   }
-  if (!isArticleLongEnough(article.content)) {
-    return `Article trop court : ${getArticleContentLength(article.content)} / ${MIN_PUBLISHED_ARTICLE_CHARACTERS} caractères.`;
-  }
   if (!(CATEGORY_SLUGS as readonly string[]).includes(article.category as CategorySlug)) {
     return "Catégorie invalide.";
   }
   if (!article.title?.trim() || !article.excerpt?.trim()) {
     return "Titre ou chapô manquant.";
   }
-  if (!hasDisplayableImage(article)) {
-    return "Aucune image affichable.";
+  const tooShort = !isArticleLongEnough(article.content);
+  const noImage = !hasDisplayableImage(article);
+  if (tooShort && noImage) {
+    return `Article trop court (${getArticleContentLength(article.content)} / ${MIN_PUBLISHED_ARTICLE_CHARACTERS}) et sans image.`;
   }
   return undefined;
 }

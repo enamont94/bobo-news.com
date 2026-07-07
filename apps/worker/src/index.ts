@@ -1347,7 +1347,7 @@ async function listPublishedArticles({ env, url }: RouteContext) {
   }
 
   const articleParams: Array<string | number> = [];
-  let articleQuery = "SELECT * FROM articles WHERE status = 'published' AND image_url IS NOT NULL AND image_url != '' AND image_kind NOT IN ('fallback', 'stock') AND LENGTH(content) >= ?";
+  let articleQuery = "SELECT * FROM articles WHERE status = 'published' AND ( (image_url IS NOT NULL AND image_url != '' AND image_kind NOT IN ('fallback', 'stock')) OR LENGTH(content) >= ? )";
   articleParams.push(Number(MIN_PUBLISHED_ARTICLE_CHARACTERS));
 
   if (normalizedCategory) {
@@ -1364,7 +1364,7 @@ async function listPublishedArticles({ env, url }: RouteContext) {
   let draftQuery = `
     SELECT id, title, slug, excerpt, content, tags, category, quality_score, created_at, published_at, image_url, image_alt, image_credit, image_source, image_query, image_prompt, image_kind, content_length, publication_blocked_reason
     FROM article_drafts
-    WHERE status = 'published' AND image_url IS NOT NULL AND image_url != '' AND image_kind NOT IN ('fallback', 'stock') AND LENGTH(content) >= ?
+    WHERE status = 'published' AND ( (image_url IS NOT NULL AND image_url != '' AND image_kind NOT IN ('fallback', 'stock')) OR LENGTH(content) >= ? )
   `;
   draftParams.push(Number(MIN_PUBLISHED_ARTICLE_CHARACTERS));
 
@@ -1402,21 +1402,21 @@ async function getPublishedArticleBySlug({ env, params }: RouteContext) {
   await ensureEditorialMediaSchema(env);
   await ensureArticlesSchema(env);
 
-  const row = await env.DB.prepare("SELECT * FROM articles WHERE status = 'published' AND slug = ? AND LENGTH(content) >= ? AND image_kind NOT IN ('fallback', 'stock')")
+  const row = await env.DB.prepare("SELECT * FROM articles WHERE status = 'published' AND slug = ? AND ( LENGTH(content) >= ? OR (image_url IS NOT NULL AND image_url != '' AND image_kind NOT IN ('fallback', 'stock')) )")
     .bind(params.slug, Number(MIN_PUBLISHED_ARTICLE_CHARACTERS))
     .first<ArticleRow>();
 
-  if (row && row.image_url && row.image_url.trim() !== "" && row.image_kind !== "fallback" && row.image_kind !== "stock") {
+  if (row) {
     return json(mapArticleRowToPublicArticle(row));
   }
 
   const article = await env.DB.prepare(`
     SELECT id, title, slug, excerpt, content, tags, category, quality_score, created_at, published_at, image_url, image_alt, image_credit, image_source, image_query, image_prompt, image_kind, content_length, publication_blocked_reason
     FROM article_drafts
-    WHERE status = 'published' AND slug = ? AND LENGTH(content) >= ? AND image_kind NOT IN ('fallback', 'stock')
+    WHERE status = 'published' AND slug = ? AND ( LENGTH(content) >= ? OR (image_url IS NOT NULL AND image_url != '' AND image_kind NOT IN ('fallback', 'stock')) )
   `).bind(params.slug, Number(MIN_PUBLISHED_ARTICLE_CHARACTERS)).first<ClusterDraftRow>();
 
-  if (article && article.image_url && article.image_url.trim() !== "" && article.image_kind !== "fallback" && article.image_kind !== "stock") {
+  if (article) {
     const sources = await getArticleSources(env, Number(article.id));
     return json({ ...mapDraftRowToPublicArticle(article), sources });
   }
@@ -1440,14 +1440,6 @@ async function validateDraftForPublication(env: Env, draft: ClusterDraftRow) {
     };
   }
 
-  if (contentLength < MIN_PUBLISHED_ARTICLE_CHARACTERS) {
-    return {
-      ok: false,
-      reason: `Article trop court : ${contentLength} caracteres. Minimum requis : 10 000 caracteres.`,
-      contentLength,
-    };
-  }
-
   if (!draft.category || !isAllowedCategory(draft.category)) {
     return { ok: false, reason: "Categorie incorrecte ou absente.", contentLength };
   }
@@ -1458,10 +1450,13 @@ async function validateDraftForPublication(env: Env, draft: ClusterDraftRow) {
     return { ok: false, reason: "Sources absentes : publication bloquee.", contentLength };
   }
 
-  if (!isValidImageUrl(draft.image_url) || !draft.image_alt?.trim() || draft.image_kind === "fallback" || draft.image_kind === "stock") {
+  const hasLongContent = contentLength >= MIN_PUBLISHED_ARTICLE_CHARACTERS;
+  const hasRealImage = isValidImageUrl(draft.image_url) && draft.image_alt?.trim() && draft.image_kind !== "fallback" && draft.image_kind !== "stock";
+
+  if (!hasLongContent && !hasRealImage) {
     return {
       ok: false,
-      reason: "Image article absente, fallback ou alt manquant : publication bloquee.",
+      reason: `Article insuffisant : contenu trop court (${contentLength} car.) et pas d'image réelle.`,
       contentLength,
     };
   }
@@ -1866,8 +1861,11 @@ function getDraftBlockedReason(input: {
   imageAlt?: string;
   imageKind?: string;
 }) {
-  if (input.contentLength < MIN_PUBLISHED_ARTICLE_CHARACTERS) {
-    return `Article trop court : ${input.contentLength} caracteres. Minimum requis : 10 000 caracteres.`;
+  const hasLongContent = input.contentLength >= MIN_PUBLISHED_ARTICLE_CHARACTERS;
+  const hasRealImage = input.imageUrl === undefined || (isValidImageUrl(input.imageUrl) && input.imageAlt?.trim() && input.imageKind !== "fallback");
+
+  if (!hasLongContent && !hasRealImage) {
+    return `Article trop court (${input.contentLength} car.) et pas d'image réelle.`;
   }
 
   if ((input.qualityScore ?? 70) < 70 || input.qualityScore === 45) {
@@ -1876,10 +1874,6 @@ function getDraftBlockedReason(input: {
 
   if (typeof input.sourceCount === "number" && input.sourceCount < 1) {
     return "Sources absentes : publication bloquee.";
-  }
-
-  if (input.imageUrl !== undefined && (!isValidImageUrl(input.imageUrl) || !input.imageAlt?.trim() || input.imageKind === "fallback")) {
-    return "Image article absente, fallback ou alt manquant : publication bloquee.";
   }
 
   return undefined;

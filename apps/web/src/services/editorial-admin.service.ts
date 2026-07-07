@@ -145,7 +145,9 @@ export async function publishEditorialDraft(input: { id?: string | number; slug?
   const contentLength = getDraftContentLength(draft);
   const sourceCount = draft?.sources?.length ?? 0;
 
-  if (draft && ((draft.quality_score ?? 0) < 70 || contentLength < MIN_PUBLISHABLE_ARTICLE_CHARACTERS || sourceCount < 1 || !hasUsableDraftImage(draft))) {
+  const draftTooShort = contentLength < MIN_PUBLISHABLE_ARTICLE_CHARACTERS;
+  const draftNoImage = !hasUsableDraftImage(draft);
+  if (draft && ((draft.quality_score ?? 0) < 70 || sourceCount < 1 || (draftTooShort && draftNoImage))) {
     return {
       ok: false,
       message: getPublicationBlockedMessage(draft, contentLength, sourceCount),
@@ -168,15 +170,18 @@ function getPublicationBlockedMessage(draft: WorkerDraft, contentLength: number,
     return "Ce draft n'est pas publiable : il s'agit d'un fallback ou d'un contenu editorial insuffisant.";
   }
 
-  if (contentLength < MIN_PUBLISHABLE_ARTICLE_CHARACTERS) {
-    return `Article trop court : ${contentLength} caracteres. Minimum requis : 10 000 caracteres.`;
-  }
+  const tooShort = contentLength < MIN_PUBLISHABLE_ARTICLE_CHARACTERS;
+  const noImage = !hasUsableDraftImage(draft);
 
   if (sourceCount < 1) {
     return "Sources absentes : publication bloquee.";
   }
 
-  return "Image article absente, fallback ou alt manquant : publication bloquee.";
+  if (tooShort && noImage) {
+    return `Article trop court (${contentLength} car.) et pas d'image réelle.`;
+  }
+
+  return undefined;
 }
 export async function regenerateEditorialDraft(input: { clusterId?: string | number }) {
   if (!input.clusterId) {

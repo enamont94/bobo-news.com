@@ -56,18 +56,13 @@ export async function publishAllConformantDrafts(): Promise<PublishResult> {
 
     const reasons: string[] = [];
 
-    // Validation rules
     if (!title) {
       reasons.push("Titre manquant");
     }
     if (!slug) {
       reasons.push("Slug manquant");
     }
-    if (!content) {
-      reasons.push("Contenu absent");
-    } else if (content.length < 10000) {
-      reasons.push(`Contenu trop court : ${content.length} caractères (minimum 10 000 requis)`);
-    }
+
     const ALLOWED_CATEGORIES = ["france", "international", "tech", "sport", "politique", "science", "culture"];
     if (!category || !ALLOWED_CATEGORIES.includes(category.toLowerCase())) {
       reasons.push("Catégorie absente ou incorrecte");
@@ -75,10 +70,14 @@ export async function publishAllConformantDrafts(): Promise<PublishResult> {
     if (qualityScore < 70 || qualityScore === 45) {
       reasons.push(`Score de qualité insuffisant (${qualityScore}/100)`);
     }
+
+    const hasLongContent = content.length >= 10000;
     const isRootRelative = imageUrl.startsWith("/") && !imageUrl.startsWith("//");
     const isValidUrl = isRootRelative || imageUrl.startsWith("https://");
-    if (!isValidUrl || !imageAlt || imageKind === "fallback" || imageKind === "stock") {
-      reasons.push("Image absente, non conforme ou de type fallback/stock");
+    const hasRealImage = isValidUrl && imageAlt && imageKind !== "fallback" && imageKind !== "stock";
+
+    if (!hasLongContent && !hasRealImage) {
+      reasons.push("Article trop court et sans image réelle");
     }
 
     const draftName = title || slug || `Brouillon #${draft.id}`;
