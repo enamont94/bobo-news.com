@@ -1346,7 +1346,7 @@ async function listPublishedArticles({ env, url }: RouteContext) {
   }
 
   const articleParams: Array<string | number> = [];
-  let articleQuery = "SELECT * FROM articles WHERE status = 'published'";
+  let articleQuery = "SELECT * FROM articles WHERE status = 'published' AND image_url IS NOT NULL AND image_url != '' AND image_kind != 'fallback'";
 
   if (normalizedCategory) {
     articleQuery += " AND category = ?";
@@ -1362,7 +1362,7 @@ async function listPublishedArticles({ env, url }: RouteContext) {
   let draftQuery = `
     SELECT id, title, slug, excerpt, tags, category, quality_score, created_at, published_at, image_url, image_alt, image_credit, image_source, image_query, image_prompt, image_kind, content_length, publication_blocked_reason
     FROM article_drafts
-    WHERE status = 'published'
+    WHERE status = 'published' AND image_url IS NOT NULL AND image_url != '' AND image_kind != 'fallback'
   `;
 
   if (normalizedCategory) {
@@ -3274,9 +3274,10 @@ async function imagesBackfill(context: RouteContext): Promise<Response> {
     if (!clusterId) return null;
 
     const rawItems = await env.DB.prepare(`
-      SELECT ri.image_url, ri.image_alt, ri.url, ri.title, ri.source_name
+      SELECT ri.image_url, ri.image_alt, ri.url, ri.title, s.name as source_name
       FROM cluster_items ci
       JOIN raw_items ri ON ri.id = ci.raw_item_id
+      LEFT JOIN sources s ON s.id = ri.source_id
       WHERE ci.cluster_id = ?
       ORDER BY ri.published_at DESC
     `).bind(Number(clusterId)).all();
