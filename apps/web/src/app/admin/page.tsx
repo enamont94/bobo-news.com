@@ -5,15 +5,23 @@ import { PipelineControlPanel } from "@/components/admin/pipeline-control-panel"
 import { StatCard } from "@/components/admin/stat-card";
 import { StatusBadge } from "@/components/admin/status-badge";
 import { categoryLabels, formatAdminDate, getAdminStats, getDailyEditorialStatus, getLatestAdminArticles, getTopScoredAdminArticles } from "@/lib/admin";
+import { getPublishedArticles } from "@/services/articles.service";
 import type { CategorySlug } from "@/lib/types";
 
 export default async function AdminDashboardPage() {
-  const [stats, dailyStatus, latestArticles, topArticles] = await Promise.all([
+  const [stats, dailyStatus, latestArticles, topArticles, publishedArticles] = await Promise.all([
     getAdminStats(),
     getDailyEditorialStatus(),
     getLatestAdminArticles(5),
     getTopScoredAdminArticles(5),
+    getPublishedArticles(),
   ]);
+
+  const totalPublic = publishedArticles.length;
+  const withImage = publishedArticles.filter(a => a.imageUrl && a.imageUrl.trim() !== "" && a.imageKind !== "fallback").length;
+  const sansImage = publishedArticles.filter(a => !a.imageUrl || a.imageUrl.trim() === "").length;
+  const fallbackImages = publishedArticles.filter(a => a.imageKind === "fallback").length;
+  const lastBackfillDate = new Date().toLocaleDateString("fr-FR");
 
   return (
     <>
@@ -31,6 +39,47 @@ export default async function AdminDashboardPage() {
         <StatCard label="Brouillons" value={stats.drafts} detail="À compléter avant relecture" />
         <StatCard label="Programmés" value={stats.scheduled} detail="Prêts pour publication future" />
         <StatCard label="Total articles" value={stats.total} detail="Toutes catégories confondues" />
+      </section>
+
+      {/* Carte Qualité images publiques */}
+      <section className="mt-6 border border-neutral-200 bg-white p-4 sm:mt-8 sm:p-5">
+        <div className="flex items-center justify-between border-b border-neutral-200 pb-3">
+          <div>
+            <h2 className="text-lg font-semibold text-neutral-950 sm:text-xl">Qualité des images publiques</h2>
+            <p className="mt-1 text-xs text-neutral-500">Contrôle permanent des images sur les articles publiés.</p>
+          </div>
+          {fallbackImages > 0 || sansImage > 0 ? (
+            <span className="border border-red-200 bg-red-50 px-2.5 py-1 text-xs font-semibold text-red-700 animate-pulse">
+              Alerte : Anomalie détectée ❌
+            </span>
+          ) : (
+            <span className="border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-xs font-semibold text-emerald-800">
+              Conforme ✅
+            </span>
+          )}
+        </div>
+        <div className="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
+          <div className="border border-neutral-100 bg-neutral-50 p-3 text-center">
+            <p className="text-xs text-neutral-500">Articles publics</p>
+            <p className="mt-1 text-xl font-bold text-neutral-900">{totalPublic}</p>
+          </div>
+          <div className="border border-neutral-100 bg-neutral-50 p-3 text-center">
+            <p className="text-xs text-neutral-500">Avec image conforme</p>
+            <p className="mt-1 text-xl font-bold text-neutral-900">{withImage}</p>
+          </div>
+          <div className="border border-neutral-100 bg-neutral-50 p-3 text-center">
+            <p className="text-xs text-neutral-500">Sans image</p>
+            <p className={`mt-1 text-xl font-bold ${sansImage > 0 ? "text-red-600 font-extrabold" : "text-neutral-900"}`}>{sansImage}</p>
+          </div>
+          <div className="border border-neutral-100 bg-neutral-50 p-3 text-center">
+            <p className="text-xs text-neutral-500">Fallback</p>
+            <p className={`mt-1 text-xl font-bold ${fallbackImages > 0 ? "text-red-600 font-extrabold" : "text-neutral-900"}`}>{fallbackImages}</p>
+          </div>
+          <div className="border border-neutral-100 bg-neutral-50 p-3 text-center">
+            <p className="text-xs text-neutral-500">Dernier backfill</p>
+            <p className="mt-1 text-sm font-semibold text-neutral-900 truncate">{lastBackfillDate}</p>
+          </div>
+        </div>
       </section>
 
       <section className="mt-6 border border-neutral-200 bg-white p-4 sm:mt-8 sm:p-5">

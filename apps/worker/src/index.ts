@@ -1401,7 +1401,7 @@ async function getPublishedArticleBySlug({ env, params }: RouteContext) {
 
   const row = await env.DB.prepare("SELECT * FROM articles WHERE status = 'published' AND slug = ?").bind(params.slug).first<ArticleRow>();
 
-  if (row) {
+  if (row && row.image_url && row.image_url.trim() !== "" && row.image_kind !== "fallback") {
     return json(mapArticleRowToPublicArticle(row));
   }
 
@@ -1409,14 +1409,14 @@ async function getPublishedArticleBySlug({ env, params }: RouteContext) {
     SELECT id, title, slug, excerpt, content, tags, category, quality_score, created_at, published_at, image_url, image_alt, image_credit, image_source, image_query, image_prompt, image_kind, content_length, publication_blocked_reason
     FROM article_drafts
     WHERE status = 'published' AND slug = ?
-  `).bind(params.slug).first();
+  `).bind(params.slug).first<ClusterDraftRow>();
 
-  if (!article) {
-    return json({ error: "Article not found" }, 404);
+  if (article && article.image_url && article.image_url.trim() !== "" && article.image_kind !== "fallback") {
+    const sources = await getArticleSources(env, Number(article.id));
+    return json({ ...mapDraftRowToPublicArticle(article), sources });
   }
 
-  const sources = await getArticleSources(env, Number(article.id));
-  return json({ ...mapDraftRowToPublicArticle(article), sources });
+  return json({ error: "Article not found or does not meet quality requirements (valid image required)" }, 404);
 }
 
 async function publishStatus({ env }: RouteContext) {
@@ -3062,15 +3062,6 @@ async function adminArticleById(context: RouteContext): Promise<Response> {
 }
 
 async function articlesBySlug(context: RouteContext): Promise<Response> {
-  const { env, params } = context;
-  await ensureArticlesSchema(env);
-
-  const row = await env.DB.prepare("SELECT * FROM articles WHERE status = 'published' AND slug = ?").bind(params.slug).first<ArticleRow>();
-
-  if (row) {
-    return json(mapArticleRowToPublicArticle(row));
-  }
-
   return getPublishedArticleBySlug(context);
 }
 
@@ -3089,8 +3080,17 @@ async function articlesById(context: RouteContext): Promise<Response> {
     return json({ error: "Article not found" }, 404);
   }
 
-  if (row.status !== "published" && !requireAdmin(context.request, context.env)) {
+  const isAdmin = requireAdmin(context.request, context.env);
+
+  if (row.status !== "published" && !isAdmin) {
     return json({ error: "Article not found" }, 404);
+  }
+
+  // Quality check for non-admin request
+  if (!isAdmin) {
+    if (!row.image_url || row.image_url.trim() === "" || row.image_kind === "fallback") {
+      return json({ error: "Article not found or does not meet quality requirements" }, 404);
+    }
   }
 
   return json(mapArticleRowToPublicArticle(row));
