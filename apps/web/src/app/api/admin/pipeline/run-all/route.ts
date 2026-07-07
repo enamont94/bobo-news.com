@@ -7,7 +7,7 @@ type Step = "ingest" | "cluster" | "draft" | "publish";
 const STEPS: { name: Step; path: string; label: string; method: string }[] = [
   { name: "ingest", path: "/ingest", label: "Collecte RSS", method: "POST" },
   { name: "cluster", path: "/cluster", label: "Regroupement", method: "POST" },
-  { name: "draft", path: "/draft", label: "Génération brouillons", method: "POST" },
+  { name: "draft", path: "/draft/all", label: "Génération brouillons", method: "POST" },
 ];
 
 export async function POST() {

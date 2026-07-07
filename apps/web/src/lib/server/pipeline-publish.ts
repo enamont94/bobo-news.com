@@ -68,13 +68,16 @@ export async function publishAllConformantDrafts(): Promise<PublishResult> {
     } else if (content.length < 10000) {
       reasons.push(`Contenu trop court : ${content.length} caractères (minimum 10 000 requis)`);
     }
-    if (!category || !["france", "international", "tech", "sport", "politique", "science", "culture"].includes(category)) {
+    const ALLOWED_CATEGORIES = ["france", "international", "tech", "sport", "politique", "science", "culture"];
+    if (!category || !ALLOWED_CATEGORIES.includes(category.toLowerCase())) {
       reasons.push("Catégorie absente ou incorrecte");
     }
     if (qualityScore < 70 || qualityScore === 45) {
       reasons.push(`Score de qualité insuffisant (${qualityScore}/100)`);
     }
-    if (!imageUrl || !imageUrl.startsWith("https://") || !imageAlt || imageKind === "fallback") {
+    const isRootRelative = imageUrl.startsWith("/") && !imageUrl.startsWith("//");
+    const isValidUrl = isRootRelative || imageUrl.startsWith("https://");
+    if (!isValidUrl || !imageAlt || imageKind === "fallback") {
       reasons.push("Image absente, non conforme ou de type fallback");
     }
 

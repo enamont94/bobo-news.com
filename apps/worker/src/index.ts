@@ -136,6 +136,17 @@ type ClusterRow = {
 
 const allowedCategories = ["France", "International", "Tech", "Sport", "Politique", "Science", "Culture"] as const;
 
+// Mots-clés de catégorie pour le classifieur de repli.
+const categoryKeywords: Record<string, string[]> = {
+  France: ["france", "français", "francais", "hexagone", "paris", "lyon", "marseille", "nation"],
+  International: ["monde", "international", "europe", "usa", "états-unis", "etats-unis", "chine", "russie", "onu", "g7", "g20", "ukraine", "afrique", "asie"],
+  Tech: ["tech", "technologie", "ia", "intelligence artificielle", "openai", "google", "apple", "microsoft", "numérique", "numerique", "logiciel", "smartphone", "cyber", "bitcoin", "blockchain"],
+  Sport: ["sport", "football", "rugby", "tennis", "basket", "cyclisme", "jeux olympiques", "ligue 1", "champions", "match", "score", "joueur", "champion"],
+  Politique: ["politique", "gouvernement", "président", "president", "assemblée", "assemblee", "sénat", "senat", "loi", "vote", "élection", "election", "parti", "ministre"],
+  Science: ["science", "recherche", "étude", "etude", "médecine", "medecine", "santé", "sante", "climt", "climat", "espace", "nasa", "biologie", "physique"],
+  Culture: ["culture", "cinéma", "cinema", "musique", "livre", "théâtre", "theatre", "exposition", "festival", "art", "série", "serie"],
+};
+
 /**
  * Regle editoriale bloquante Bobo News : un article publie doit faire au minimum
  * 10 000 caracteres. En dessous, il reste en brouillon / incomplet et n'est jamais
@@ -205,6 +216,7 @@ const protectedPaths = new Set([
   "/ingest",
   "/cluster",
   "/draft",
+  "/draft/all",
   "/publish",
   "/analytics/event",
   "/analytics/summary",
@@ -237,6 +249,7 @@ const routes: Route[] = [
   route("POST", "/queue-cluster", queueCluster),
   route("GET", "/draft", draft),
   route("POST", "/draft", draft),
+  route("POST", "/draft/all", draftAll),
   route("GET", "/drafts", listDrafts),
   route("GET", "/drafts/:id", getDraft),
   route("GET", "/draft/status", draftStatus),
@@ -786,8 +799,10 @@ async function rawItemsSchema({ env }: RouteContext) {
 
 async function ingest({ request, env }: RouteContext) {
   const body = await readJson<Record<string, unknown>>(request);
-  await runIngest(env, "http", body);
-  return json({ ok: true, queued: true, message: "L'ingestion RSS a ete mise en file d'attente." });
+  // Si appelé via HTTP par le back-office, exécuter de manière synchrone.
+  const result = await ingestActiveSources(env);
+  console.log("[ingest] HTTP synchronous run completed", result);
+  return json({ ok: true, source_count: result.source_count, inserted: result.inserted, failed: result.failed_source_ids.length });
 }
 
 async function listRawItems({ env, url }: RouteContext) {
@@ -1144,9 +1159,10 @@ async function analyticsSchema(env: Env) {
 }
 
 async function cluster({ request, env }: RouteContext) {
-  const body = await readJson<Record<string, unknown>>(request);
-  await runCluster(env, "http", body);
-  return json({ ok: true, queued: true });
+  // Si appelé via HTTP par le back-office, exécuter de manière synchrone.
+  const result = await clusterPendingRawItems(env);
+  console.log("[cluster] HTTP synchronous run completed", result);
+  return json({ ok: true, cluster_count: result.cluster_count, clustered_items: result.clustered_items });
 }
 
 async function listClusters({ env, url }: RouteContext) {
@@ -1189,19 +1205,61 @@ async function draft({ request, env }: RouteContext) {
   const clusterId = numberFromUnknown(body.cluster_id ?? body.clusterId ?? requestUrl.searchParams.get("cluster_id"));
   const force = booleanFromUnknown(body.force ?? requestUrl.searchParams.get("force"));
 
+  if (clusterId) {
+    // Génération synchrone pour un cluster spécifique.
+    const result = await generateDraftForCluster(env, clusterId, { force });
+    return json({ ok: result.ok, cluster_id: clusterId, draftId: result.draftId, qualityScore: result.qualityScore, message: result.message });
+  }
+
+  // Sans cluster_id : mise en file d'attente pour tous.
   await env.NEWS_QUEUE.send({
     type: "draft",
-    ...(clusterId ? { cluster_id: clusterId } : {}),
-    ...(force ? { force: true } : {}),
     created_at: new Date().toISOString(),
   } satisfies QueueJob);
 
   return json({
     ok: true,
     queued: true,
-    cluster_id: clusterId ?? null,
-    message: "La regeneration du draft a ete mise en file d'attente.",
+    message: "La regeneration des drafts a ete mise en file d'attente.",
   });
+}
+
+async function draftAll({ env }: RouteContext) {
+  await ensureEditorialMediaSchema(env);
+
+  // Récupérer tous les clusters sans draft encore généré (ou avec un draft non publié).
+  const clusters = await env.DB.prepare(`
+    SELECT c.id FROM clusters c
+    LEFT JOIN article_drafts d ON d.cluster_id = c.id
+    WHERE d.id IS NULL OR d.status != 'published'
+    ORDER BY c.created_at DESC
+    LIMIT 50
+  `).all<{ id: number }>();
+
+  const clusterIds = (clusters.results ?? []).map((r) => r.id);
+
+  if (!clusterIds.length) {
+    return json({ ok: true, processed: 0, generated: 0, failed: 0, message: "Aucun cluster a traiter." });
+  }
+
+  let generated = 0;
+  let failed = 0;
+
+  for (const id of clusterIds) {
+    try {
+      const result = await generateDraftForCluster(env, id, { force: false });
+      if (result.ok) {
+        generated++;
+      } else {
+        failed++;
+      }
+    } catch (error) {
+      failed++;
+      console.error("[draftAll] Error generating draft for cluster", { cluster_id: id, error: error instanceof Error ? error.message : "Unknown" });
+    }
+  }
+
+  return json({ ok: true, processed: clusterIds.length, generated, failed });
 }
 
 async function listDrafts({ env, url }: RouteContext) {
@@ -1875,9 +1933,14 @@ function isValidImageUrl(value?: string) {
 
   const trimmed = value.trim();
 
-  // https uniquement (pas de mixed-content ni de domaine non securise).
-  if (!/^https:\/\//i.test(trimmed)) {
-    return false;
+  // Accepter les chemins root-relative (/images/...) en plus des URLs https.
+  const isRootRelative = trimmed.startsWith("/") && !trimmed.startsWith("//");
+
+  if (!isRootRelative) {
+    // https uniquement (pas de mixed-content ni de domaine non securise).
+    if (!/^https:\/\//i.test(trimmed)) {
+      return false;
+    }
   }
 
   // On ecarte les pixels de tracking, spacers et logos.
@@ -1893,6 +1956,11 @@ function isValidImageUrl(value?: string) {
   // Extension clairement non-image : on rejette.
   if (/\.(html?|php|aspx?|jsp|js|css|json|xml|svg|mp4|webm|pdf)(\?.*)?$/i.test(trimmed)) {
     return false;
+  }
+
+  // Chemins root-relative sans extension reconnue : accepter.
+  if (isRootRelative) {
+    return true;
   }
 
   // Sinon (endpoint CDN sans extension type .../image/1234) on accepte :
@@ -2252,8 +2320,19 @@ function normalizeCategoryValue(value?: string) {
   }
 
   const cleaned = decodeHtmlEntities(value).trim().toLowerCase();
-  const match = allowedCategories.find((category) => category.toLowerCase() === cleaned);
-  return match ?? "International";
+
+  // Correspondance exacte (insensible à la casse).
+  const exactMatch = allowedCategories.find((category) => category.toLowerCase() === cleaned);
+  if (exactMatch) return exactMatch;
+
+  // Classifieur par mots-clés : on cherche si le texte contient un mot-clé de catégorie.
+  for (const [cat, keywords] of Object.entries(categoryKeywords)) {
+    if (keywords.some((kw) => cleaned.includes(kw))) {
+      return cat as (typeof allowedCategories)[number];
+    }
+  }
+
+  return "International";
 }
 
 function getOpenRouterModel(env: Env) {
@@ -2896,27 +2975,66 @@ async function adminArticlesList(context: RouteContext): Promise<Response> {
   }
 
   const { env, url } = context;
+  await ensureEditorialMediaSchema(env);
   await ensureArticlesSchema(env);
 
   const category = url.searchParams.get("category");
+  const status = url.searchParams.get("status"); // ex: 'published', 'draft', ou null pour tout
   const limit = limitFromUrl(url, 50);
-  const params: Array<string | number> = [];
-  let query = "SELECT * FROM articles WHERE 1 = 1";
 
+  // --- Table articles ---
+  const articleParams: Array<string | number> = [];
+  let articleQuery = "SELECT * FROM articles WHERE 1 = 1";
   if (category) {
-    query += " AND category = ?";
-    params.push(normalizeCategorySlug(category));
+    articleQuery += " AND category = ?";
+    articleParams.push(normalizeCategorySlug(category));
+  }
+  if (status) {
+    articleQuery += " AND status = ?";
+    articleParams.push(status);
+  }
+  articleQuery += " ORDER BY COALESCE(published_at, created_at) DESC LIMIT ?";
+  articleParams.push(limit);
+  const articleRows = (await env.DB.prepare(articleQuery).bind(...articleParams).all<ArticleRow>()).results ?? [];
+
+  // --- Table article_drafts ---
+  const draftParams: Array<string | number> = [];
+  let draftQuery = `
+    SELECT id, title, slug, excerpt, tags, category, quality_score, status, created_at, published_at,
+           image_url, image_alt, image_credit, image_source, image_query, image_prompt, image_kind,
+           content_length, publication_blocked_reason
+    FROM article_drafts WHERE 1 = 1
+  `;
+  if (category) {
+    draftQuery += " AND category = ?";
+    draftParams.push(normalizeCategorySlug(category));
+  }
+  if (status) {
+    draftQuery += " AND status = ?";
+    draftParams.push(status);
+  }
+  draftQuery += " ORDER BY COALESCE(published_at, created_at) DESC LIMIT ?";
+  draftParams.push(limit);
+  const draftRows = (await env.DB.prepare(draftQuery).bind(...draftParams).all<ClusterDraftRow>()).results ?? [];
+
+  // Fusionner par slug, articles ayant priorité.
+  const bySlug = new Map<string, unknown>();
+  for (const row of articleRows) {
+    const article = mapArticleRowToPublicArticle(row);
+    bySlug.set(article.slug, article);
+  }
+  for (const row of draftRows) {
+    const article = mapDraftRowToPublicArticle(row);
+    if (article.slug && !bySlug.has(article.slug)) {
+      bySlug.set(article.slug, article);
+    }
   }
 
-  query += " ORDER BY COALESCE(published_at, created_at) DESC LIMIT ?";
-  params.push(limit);
+  const articles = [...bySlug.values()]
+    .sort((a, b) => getPublicArticleTime(b) - getPublicArticleTime(a))
+    .slice(0, limit);
 
-  const result = await env.DB.prepare(query).bind(...params).all<ArticleRow>();
-  const rows = result.results ?? [];
-
-  return json(rows.map(mapArticleRowToPublicArticle));
-
-  // Fallback : table `articles` vide -> on sert les drafts publiés existants.
+  return json(articles);
 }
 
 async function adminArticleById(context: RouteContext): Promise<Response> {
