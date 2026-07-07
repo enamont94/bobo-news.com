@@ -1303,8 +1303,11 @@ async function draft({ request, env }: RouteContext) {
   });
 }
 
-async function draftAll({ env }: RouteContext) {
+async function draftAll({ request, env }: RouteContext) {
   await ensureEditorialMediaSchema(env);
+
+  const body = await readJson<{ force?: boolean }>(request);
+  const force = body.force === true;
 
   // Récupérer tous les clusters sans draft encore généré (ou avec un draft non publié).
   const clusters = await env.DB.prepare(`
@@ -1326,7 +1329,7 @@ async function draftAll({ env }: RouteContext) {
 
   for (const id of clusterIds) {
     try {
-      const result = await generateDraftForCluster(env, id, { force: false });
+      const result = await generateDraftForCluster(env, id, { force });
       if (result.ok) {
         generated++;
       } else {
@@ -1338,7 +1341,7 @@ async function draftAll({ env }: RouteContext) {
     }
   }
 
-  return json({ ok: true, processed: clusterIds.length, generated, failed });
+  return json({ ok: true, force, processed: clusterIds.length, generated, failed });
 }
 
 async function listDrafts({ env, url }: RouteContext) {
