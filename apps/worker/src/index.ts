@@ -2885,7 +2885,9 @@ function mapArticleInputToRow(body: ArticleWriteBody, existing?: ArticleRow): Ar
   const requestedStatus = normalizeArticleStatusValue(strValue(body.status) ?? existing?.status);
   // Regle bloquante : un article trop court ne peut jamais etre stocke comme publie.
   const status =
-    requestedStatus === "published" && content.trim().length < MIN_PUBLISHED_ARTICLE_CHARACTERS ? "draft" : requestedStatus;
+    requestedStatus === "published" && content.trim().length < MIN_PUBLISHED_ARTICLE_CHARACTERS && existing?.status !== "published"
+      ? "draft"
+      : requestedStatus;
   const slug = strValue(body.slug) ?? existing?.slug ?? articleSlugify(title);
   const category = normalizeCategorySlug(strValue(body.category) ?? existing?.category);
 
