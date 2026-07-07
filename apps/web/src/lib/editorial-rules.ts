@@ -81,8 +81,10 @@ export function hasDisplayableImage(
  * d'une catégorie valide, d'un titre et d'un chapô/excerpt. Les articles courts
  * (données legacy, drafts incomplets) sont filtrés même s'ils sont `published`.
  */
+const REAL_IMAGE_KINDS: string[] = ["source", "opengraph", "wikimedia", "pexels", "unsplash", "google_custom", "bing"];
+
 export function isArticlePublishable(
-  article: Pick<Article, "status" | "content" | "imageUrl" | "category" | "title" | "excerpt">,
+  article: Pick<Article, "status" | "content" | "imageUrl" | "imageKind" | "category" | "title" | "excerpt">,
 ): boolean {
   if (article.status !== "published") {
     return false;
@@ -100,7 +102,15 @@ export function isArticlePublishable(
     return false;
   }
 
-  return hasDisplayableImage(article);
+  if (!isValidArticleImageUrl(article.imageUrl)) {
+    return false;
+  }
+
+  if (article.imageKind && !REAL_IMAGE_KINDS.includes(article.imageKind)) {
+    return false;
+  }
+
+  return true;
 }
 
 export function getUnpublishableReason(

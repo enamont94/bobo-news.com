@@ -1,50 +1,213 @@
-Oui, cette version est bonne à envoyer.
+Là, le screenshot prouve une chose : **la homepage publique n’applique toujours pas la règle stricte**.
 
-Je te conseille juste d’ajouter **une précision importante** : selon le schéma actuel, il n’y a peut-être pas de colonne `content_length`. Le dev doit donc calculer la longueur depuis le champ réel de contenu (`content`, `body`, `article_content`, etc.) ou ajouter proprement une colonne dérivée si nécessaire.
+Donc il y a seulement 3 possibilités :
 
-Ajoute ce bloc avant la section **#3 Corriger les routes publiques** :
+1. **Le Worker n’est pas déployé avec les nouveaux filtres stricts**.
+2. **Le front ne consomme pas le bon endpoint API**.
+3. **Le front utilise encore des données statiques / cache / mock / ancien build Vercel**.
 
-```txt
-Note technique importante :
-Si la colonne `content_length` n’existe pas en base, ne pas inventer de champ.
+Envoie ce prompt au dev :
 
-Le dev doit vérifier le schéma exact des tables `articles` et `article_drafts`.
+````txt
+STOP. Le screenshot de production montre encore des images abstraites / stock locales en public.
 
-La règle des 10 000 caractères doit être appliquée à partir du vrai champ contenu existant, par exemple :
+Donc la correction n’est pas effective côté site.
 
-- content ;
-- body ;
-- article_content ;
-- generated_content ;
-- tout autre champ réellement utilisé par l’article public.
+Je ne veux plus d’explication théorique.
+Je veux identifier pourquoi la homepage affiche encore ces articles non conformes.
 
-Si nécessaire, calculer la longueur côté SQL avec LENGTH(content) ou côté TypeScript après mapping.
+Objectif immédiat :
+prouver d’où viennent les données affichées sur la homepage.
 
-Ne pas casser les routes si `content_length` n’existe pas.
-```
+---
 
-Et dans la requête SQL, remplace :
+# 1. Vérifier l’API réellement utilisée par le front
 
-```sql
-AND content_length >= 10000
-```
+Dans le code front, identifier exactement l’URL appelée pour charger les articles :
 
-par :
+- variable d’environnement ;
+- service articles ;
+- fetch ;
+- fallback local ;
+- mock ;
+- données statiques ;
+- ISR/cache Next.js.
 
-```sql
-AND LENGTH(content) >= 10000
-```
-
-ou mieux :
+Fichiers à vérifier :
 
 ```txt
-AND longueur_du_champ_contenu_reel >= 10000
-```
+apps/web/src/services/articles.service.ts
+apps/web/src/app/page.tsx
+apps/web/src/lib/*
+apps/web/.env*
+vercel env
+````
 
-Version finale de la règle à faire respecter :
+Rapport attendu :
 
 ```txt
-Pas de vraie image récupérée automatiquement + pas de contenu long = pas de publication publique.
+URL API utilisée par le front :
+endpoint appelé :
+mode de rendu : SSR / SSG / ISR / client fetch :
+cache activé : oui/non :
+données mock/static utilisées : oui/non :
 ```
 
-Tu peux l’envoyer comme ça.
+---
+
+# 2. Comparer API Worker vs site public
+
+Faire ces deux tests :
+
+```txt
+GET https://bobonews-automation.nessimrami123.workers.dev/articles
+```
+
+Puis inspecter la homepage publique.
+
+Pour le premier article visible sur le site :
+
+```txt
+Titre affiché :
+Slug affiché :
+Image affichée :
+Existe dans l’API Worker actuelle : oui/non
+image_kind dans l’API :
+contentLength dans l’API :
+```
+
+Si le site affiche un article qui ne devrait pas être dans l’API, alors le front n’utilise pas les données actuelles.
+
+---
+
+# 3. Vérifier le DOM réel
+
+Sur la homepage, inspecter le hero article “L’OTAN acte une hausse progressive des dépenses de défense”.
+
+Donner :
+
+```txt
+src réel de l’image dans le DOM :
+background-image réel :
+URL de l’image :
+image_kind API correspondant :
+```
+
+Si le DOM contient :
+
+```txt
+/media/photos/...
+```
+
+alors le front affiche encore du stock local, ce qui est interdit.
+
+---
+
+# 4. Vérifier les filtres publics côté Worker
+
+La route publique `/articles` doit exclure :
+
+```txt
+image_kind = stock
+image_kind = fallback
+contentLength < 10000
+image_url null
+image_url vide
+```
+
+Tester directement :
+
+```txt
+GET /articles
+```
+
+Critère attendu :
+
+```txt
+0 article avec image_kind=stock
+0 article avec image_kind=fallback
+0 article avec contentLength < 10000
+```
+
+Si `/articles` retourne encore des articles `stock` ou courts, le Worker n’est pas corrigé ou pas déployé.
+
+---
+
+# 5. Vérifier le déploiement Vercel
+
+Même si le Worker est bon, le site peut rester vieux.
+
+Vérifier :
+
+```txt
+dernier commit déployé sur Vercel :
+heure du dernier déploiement :
+variables d’environnement Vercel :
+NEXT_PUBLIC_API_URL :
+API_BASE_URL :
+cache / ISR :
+```
+
+Puis forcer un redeploy propre du front uniquement après confirmation.
+
+---
+
+# 6. Supprimer tout fallback visuel public côté front
+
+Chercher dans le front :
+
+```txt
+/media/photos/
+fallback
+stock
+placeholder
+gradient
+bubbles
+defaultImage
+categoryImage
+```
+
+Si une fonction remplace l’image API par une image locale, la supprimer pour le public.
+
+Le front doit afficher uniquement `article.imageUrl`.
+
+Si l’article n’est pas conforme, il ne doit pas être rendu.
+
+---
+
+# 7. Critère de validation
+
+C’est validé uniquement si la homepage publique affiche :
+
+```txt
+aucune image abstraite
+aucune image stock locale
+aucun gradient
+aucune bulle
+aucun article court
+aucun article non conforme
+```
+
+Si cela donne une homepage vide temporairement, c’est acceptable.
+
+---
+
+# 8. Rapport attendu
+
+Donne-moi :
+
+1. URL API réellement utilisée par le front ;
+2. résultat exact de GET /articles ;
+3. liste des articles encore retournés avec image_kind/contentLength ;
+4. preuve DOM du hero actuel ;
+5. preuve que le front n’utilise pas de mock/static/cache ;
+6. dernier déploiement Vercel ;
+7. dernier déploiement Worker ;
+8. conclusion : problème Worker, front, cache ou données statiques ;
+9. patch minimal proposé.
+
+```
+
+Là, il ne faut plus discuter “image_url” ou “stock”. Le vrai test maintenant c’est : **est-ce que le site consomme vraiment l’API corrigée ?**  
+Vu ton screenshot, je pense fortement que le front affiche encore un ancien état, un cache, ou des images locales forcées.
+```

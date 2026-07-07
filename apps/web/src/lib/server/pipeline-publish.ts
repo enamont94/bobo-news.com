@@ -77,8 +77,8 @@ export async function publishAllConformantDrafts(): Promise<PublishResult> {
     }
     const isRootRelative = imageUrl.startsWith("/") && !imageUrl.startsWith("//");
     const isValidUrl = isRootRelative || imageUrl.startsWith("https://");
-    if (!isValidUrl || !imageAlt || imageKind === "fallback") {
-      reasons.push("Image absente, non conforme ou de type fallback");
+    if (!isValidUrl || !imageAlt || imageKind === "fallback" || imageKind === "stock") {
+      reasons.push("Image absente, non conforme ou de type fallback/stock");
     }
 
     const draftName = title || slug || `Brouillon #${draft.id}`;
