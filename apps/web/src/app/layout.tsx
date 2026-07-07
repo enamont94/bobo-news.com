@@ -14,16 +14,21 @@ const geistMono = Geist_Mono({
 });
 
 const SITE_NAME = "Bobo News";
-const SITE_DESCRIPTION = "Bobo News publie une sélection claire, fiable et hiérarchisée de l'actualité.";
+const SITE_TAGLINE = "Le média pour tous";
+const SITE_DESCRIPTION = "L'actualité essentielle, fiable et indépendante.";
 const SITE_URL = "https://bobo-news.com";
 
 export const metadata: Metadata = {
   metadataBase: new URL(SITE_URL),
   title: {
-    template: `%s - ${SITE_NAME}`,
-    default: `${SITE_NAME} - Actualité essentielle, fiable et indépendante`,
+    template: `%s | ${SITE_NAME}`,
+    default: `${SITE_NAME} — ${SITE_TAGLINE}`,
   },
   description: SITE_DESCRIPTION,
+  applicationName: SITE_NAME,
+  authors: [{ name: SITE_NAME }],
+  creator: SITE_NAME,
+  publisher: SITE_NAME,
   robots: {
     index: true,
     follow: true,
@@ -39,18 +44,29 @@ export const metadata: Metadata = {
     type: "website",
     locale: "fr_FR",
     siteName: SITE_NAME,
-    title: `${SITE_NAME} - Actualité essentielle, fiable et indépendante`,
+    title: `${SITE_NAME} — ${SITE_TAGLINE}`,
     description: SITE_DESCRIPTION,
     url: SITE_URL,
+    images: [
+      {
+        url: "/og/bobo-news-og.svg",
+        width: 1200,
+        height: 630,
+        alt: `${SITE_NAME} — ${SITE_TAGLINE}`,
+      },
+    ],
   },
   twitter: {
     card: "summary_large_image",
-    title: `${SITE_NAME} - Actualité essentielle, fiable et indépendante`,
+    title: `${SITE_NAME} — ${SITE_TAGLINE}`,
     description: SITE_DESCRIPTION,
+    images: ["/og/bobo-news-og.svg"],
   },
   icons: {
-    icon: "/favicon.ico",
+    icon: "/logo.svg",
+    apple: "/logo.svg",
   },
+  manifest: "/manifest.json",
 };
 
 export default function RootLayout({

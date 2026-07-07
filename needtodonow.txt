@@ -1,133 +1,56 @@
-Là, il y a **une vraie amélioration** : le haut de page affiche enfin des **vraies images récupérées** pour les 3 articles principaux.
-
-Mais ce n’est **pas encore validé à 100%**, parce qu’on voit encore des visuels abstraits dans :
-
-```txt
-- Rubriques
-- Vidéos à la une
-- certaines cartes Sport
-- certaines zones secondaires
-```
-
-Donc la bonne conclusion est :
-
-```txt
-✅ Les articles principaux commencent à utiliser de vraies images.
-❌ Le site public affiche encore du stock / abstrait dans certaines sections.
-❌ La règle stricte n’est pas appliquée partout.
-```
-
-Envoie ça au dev :
+Voici le **prompt séparé pour le dev site / front / admin** uniquement.
 
 ````txt
-C’est mieux : le hero et les premières cartes affichent maintenant de vraies images récupérées.
+Tu es Lead Frontend Engineer / Next.js Engineer sur Bobo News.
 
-Mais ce n’est pas encore validé.
+Ta mission :
+corriger tout ce qui concerne le site public, le dashboard admin, les métadonnées, le branding, l’affichage des articles et la section de pilotage éditorial.
 
-Le screenshot montre encore des visuels abstraits / stock locaux dans plusieurs zones publiques :
+Important :
+ce prompt concerne uniquement le front / site / admin.
 
-- bloc “Rubriques”
-- bloc “Vidéos à la une”
-- cartes Sport secondaires
-- dossiers / catégories en bas de page
+Ne touche pas au Worker Cloudflare, aux routes backend, à D1, aux queues ou au cron sauf si c’est strictement nécessaire pour brancher un endpoint existant.
 
-Règle finale :
-aucune zone publique ne doit afficher de visuel abstrait, stock local ou gradient.
+Objectif :
+le frontend ne doit plus jamais afficher publiquement un article non conforme, une image stock locale, une image abstraite ou un contenu trop court.
 
----
+--------------------------------------------------
+1. CONTEXTE PRODUIT
+--------------------------------------------------
 
-# Ce qui est OK
+Nom du média :
+Bobo News
 
-Les 3 premiers articles semblent maintenant afficher de vraies images :
+Signature :
+Le média pour tous
 
-- France-Paraguay
-- Écologistes / canicule
-- Exoplanète
+Positionnement :
+média français simple, fiable, accessible, premium.
 
-C’est le comportement attendu.
+Catégories publiques :
+- France
+- International
+- Tech
+- Sport
+- Politique
+- Science
+- Culture
 
----
+Objectif éditorial :
+5 articles par catégorie par jour, soit 35 articles/jour au total.
 
-# Ce qui reste KO
+Le front doit afficher uniquement les contenus conformes reçus depuis l’API.
 
-Les sections suivantes affichent encore du stock local / abstrait :
+--------------------------------------------------
+2. OBJECTIF FRONT FINAL
+--------------------------------------------------
 
-```txt
-Rubriques
-Vidéos à la une
-Cartes secondaires Sport
-Dossiers en bas de homepage
-````
+Le site public doit afficher uniquement des articles conformes.
 
-Ces blocs doivent soit :
-
-1. afficher une vraie image récupérée automatiquement ;
-2. ou ne pas afficher d’image ;
-3. ou ne pas être rendus publiquement tant qu’ils n’ont pas de vraie image.
-
-Mais ils ne doivent plus afficher :
-
-```txt
-/media/photos/...
-stock
-fallback
-gradient
-bulles
-placeholder
-category image
-```
-
----
-
-# Audit ciblé demandé
-
-Identifier toutes les sections homepage qui utilisent encore des images locales abstraites.
-
-Fichiers probables :
-
-```txt
-apps/web/src/app/page.tsx
-apps/web/src/components/*
-apps/web/src/services/articles.service.ts
-apps/web/src/lib/article-image-resolver.ts
-apps/web/src/lib/*
-```
-
-Chercher :
-
-```txt
-/media/photos/
-fallback
-stock
-placeholder
-categoryImage
-defaultImage
-rubrique
-video
-heroVideo
-topic
-dossier
-```
-
-Pour chaque section, donner :
-
-```txt
-section :
-source de l’image :
-vient de l’API article : oui/non
-vient d’un fichier local : oui/non
-chemin image :
-à corriger : oui/non
-```
-
----
-
-# Correction attendue
-
-Pour toutes les sections publiques :
+Un article public conforme doit avoir :
 
 ```ts
-const allowedImageKinds = [
+const allowedPublicImageKinds = [
   "source",
   "opengraph",
   "wikimedia",
@@ -139,83 +62,691 @@ const allowedImageKinds = [
 
 const hasRealImage =
   article.imageUrl &&
-  allowedImageKinds.includes(article.imageKind);
-```
+  article.imageUrl.trim() !== "" &&
+  allowedPublicImageKinds.includes(article.imageKind);
 
-Si `hasRealImage === false` :
+const hasLongContent =
+  article.contentLength >= 10000 ||
+  article.content?.length >= 10000;
 
-```txt
-- ne pas afficher l’image ;
-- ou ne pas afficher la carte ;
-- mais ne jamais afficher un stock local abstrait.
-```
+const isPublicArticleValid =
+  article.status === "published" &&
+  hasRealImage &&
+  hasLongContent;
+````
+
+Si un article n’est pas conforme :
+
+* ne pas l’afficher sur la homepage ;
+* ne pas l’afficher dans les catégories ;
+* ne pas l’afficher dans les tendances ;
+* ne pas l’afficher dans “À suivre” ;
+* ne pas l’afficher dans “La sélection essentielle” ;
+* ne pas l’afficher dans les articles liés ;
+* ne pas l’afficher dans la recherche ;
+* ne pas l’afficher dans les blocs secondaires.
+
+Mieux vaut une section vide qu’une section remplie de faux articles.
 
 ---
 
-# Cas des Rubriques
+3. INTERDICTIONS ABSOLUES EN PUBLIC
 
-Les blocs “Rubriques” en bas peuvent rester, mais sans image abstraite.
+---
+
+Le site public ne doit plus afficher :
+
+* image_kind = fallback ;
+* image_kind = stock ;
+* image locale générique ;
+* image abstraite ;
+* gradient ;
+* bulles ;
+* placeholder ;
+* image décorative ;
+* image de catégorie ;
+* image générée IA ;
+* image “photo-like” inventée ;
+* image locale `/media/photos/...` utilisée comme compensation.
+
+Les fichiers locaux peuvent exister pour l’admin ou les brouillons, mais pas pour le public.
+
+---
+
+4. FICHIERS À AUDITER EN PRIORITÉ
+
+---
+
+Auditer et corriger en priorité :
+
+```txt
+apps/web/src/app/page.tsx
+apps/web/src/app/layout.tsx
+apps/web/src/app/admin/page.tsx
+apps/web/src/services/articles.service.ts
+apps/web/src/components/*
+apps/web/src/lib/*
+apps/web/src/app/articles/*
+apps/web/src/app/[category]/*
+apps/web/src/app/search/*
+apps/web/public/*
+```
+
+Chercher dans tout le front :
+
+```txt
+/media/photos/
+fallback
+stock
+placeholder
+defaultImage
+categoryImage
+rubrique
+video
+heroVideo
+topic
+dossier
+bubbles
+gradient
+backgroundImage
+```
+
+Pour chaque occurrence, vérifier si elle est utilisée publiquement.
+
+Si oui :
+
+* la supprimer ;
+* ou la remplacer par une vraie image article conforme ;
+* ou rendre la section text-only ;
+* ou masquer la section.
+
+---
+
+5. SERVICE ARTICLES : FILTRE DE SÉCURITÉ
+
+---
+
+Dans `articles.service.ts` ou le service équivalent, créer une fonction centrale :
+
+```ts
+export const allowedPublicImageKinds = [
+  "source",
+  "opengraph",
+  "wikimedia",
+  "pexels",
+  "unsplash",
+  "google_custom",
+  "bing",
+] as const;
+
+export function isPublicArticleValid(article: Article): boolean {
+  const contentLength =
+    article.contentLength ??
+    article.content?.length ??
+    article.body?.length ??
+    article.excerpt?.length ??
+    0;
+
+  return (
+    article.status === "published" &&
+    contentLength >= 10000 &&
+    Boolean(article.imageUrl?.trim()) &&
+    allowedPublicImageKinds.includes(article.imageKind as any)
+  );
+}
+```
+
+Puis appliquer ce filtre à toutes les listes publiques :
+
+```ts
+const publicArticles = articles.filter(isPublicArticleValid);
+```
+
+Important :
+ce filtre frontend est une sécurité supplémentaire.
+Le backend doit aussi filtrer, mais le front ne doit jamais compenser un backend permissif.
+
+---
+
+6. HOMEPAGE
+
+---
+
+La homepage doit être corrigée entièrement.
+
+Sections à vérifier :
+
+* Hero principal ;
+* articles secondaires du hero ;
+* À suivre ;
+* La sélection essentielle ;
+* Rubriques ;
+* Tendances ;
+* Vidéos à la une ;
+* En continu ;
+* dossiers / catégories en bas ;
+* footer si contenu dynamique.
+
+Règle :
+chaque carte article visible doit venir d’un article conforme.
+
+Si une section n’a pas assez d’articles conformes :
+
+* afficher moins d’articles ;
+* masquer la section ;
+* ou afficher une version text-only sans image ;
+* mais ne jamais utiliser de stock local ou de gradient.
+
+Pour les blocs “Rubriques” :
+les images abstraites doivent disparaître.
 
 Options acceptées :
 
-1. cartes texte-only ;
-2. vraies images récupérées depuis des articles conformes de la rubrique ;
-3. image de rubrique réelle et éditoriale, pas abstraite.
+1. rubrique text-only ;
+2. image issue du meilleur article conforme de la rubrique ;
+3. vraie image éditoriale récupérée depuis l’API.
 
 Options interdites :
 
+* gradient ;
+* bulles ;
+* stock local ;
+* image décorative.
+
+Pour “Vidéos à la une” :
+si aucune vraie miniature vidéo n’existe :
+
+* masquer le bloc ;
+* ou version text-only ;
+* mais pas de faux visuel abstrait.
+
+---
+
+7. PAGES CATÉGORIES
+
+---
+
+Chaque page catégorie doit afficher uniquement des articles conformes.
+
+Exemple :
+`/france`, `/international`, `/tech`, `/sport`, `/politique`, `/science`, `/culture`
+
+Règle :
+
+* filtrer les articles non conformes ;
+* ne pas afficher de fallback ;
+* ne pas afficher d’image stock locale ;
+* si aucun article conforme, afficher un état vide propre.
+
+État vide recommandé :
+
 ```txt
-gradient
-bulles
-stock local
-image décorative
+Aucun article conforme disponible pour le moment.
+La rédaction automatique prépare de nouveaux contenus.
 ```
 
 ---
 
-# Cas Vidéos à la une
-
-Si aucune vraie miniature vidéo n’est disponible :
-
-```txt
-ne pas afficher l’image abstraite
-ne pas afficher le bloc vidéo
-ou afficher une carte texte-only
-```
-
-Mais ne pas utiliser un faux visuel abstrait.
+8. PAGES ARTICLE
 
 ---
 
-# Critère de validation final
+Une page article ne doit pas rendre un article non conforme.
 
-La homepage est validée uniquement si :
+Si l’API renvoie 404 :
 
-```txt
-0 image abstraite visible
-0 gradient visible
-0 bulle visible
-0 image stock locale visible
-0 fallback public
-0 carte article non conforme
-```
+* afficher page 404 propre.
 
-Même les sections secondaires doivent respecter cette règle.
+Si l’API renvoie un article mais qu’il est non conforme côté front :
+
+* ne pas l’afficher ;
+* déclencher `notFound()` côté Next si possible.
+
+Vérifier :
+
+* image hero article ;
+* métadonnées article ;
+* JSON-LD ;
+* articles liés ;
+* sidebar ;
+* recommandations.
+
+Tous les articles liés doivent aussi être conformes.
 
 ---
 
-# Rapport attendu
+9. MÉTADONNÉES GLOBALES
 
-Donne-moi :
+---
 
-1. toutes les sections qui utilisaient encore `/media/photos/` ;
-2. fichiers modifiés ;
-3. logique supprimée ou remplacée ;
-4. preuve que les images des articles viennent bien de l’API ;
-5. preuve qu’aucune section publique n’utilise encore stock/fallback ;
-6. nouveau screenshot homepage complet.
+Corriger les métadonnées globales dans Next.js.
+
+Objectif :
+vrai rendu média.
+
+À mettre dans `layout.tsx` ou équivalent :
+
+```ts
+export const metadata = {
+  title: {
+    default: "Bobo News — Le média pour tous",
+    template: "%s | Bobo News",
+  },
+  description: "L’actualité essentielle, fiable et indépendante.",
+  applicationName: "Bobo News",
+  authors: [{ name: "Bobo News" }],
+  creator: "Bobo News",
+  publisher: "Bobo News",
+  metadataBase: new URL("https://bobo-news.com"),
+  openGraph: {
+    type: "website",
+    locale: "fr_FR",
+    url: "https://bobo-news.com",
+    siteName: "Bobo News",
+    title: "Bobo News — Le média pour tous",
+    description: "L’actualité essentielle, fiable et indépendante.",
+    images: [
+      {
+        url: "/og/bobo-news-og.png",
+        width: 1200,
+        height: 630,
+        alt: "Bobo News — Le média pour tous",
+      },
+    ],
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: "Bobo News — Le média pour tous",
+    description: "L’actualité essentielle, fiable et indépendante.",
+    images: ["/og/bobo-news-og.png"],
+  },
+};
+```
+
+Adapter si l’URL de production réelle est différente.
+
+---
+
+10. MÉTADONNÉES ARTICLE
+
+---
+
+Pour chaque page article, générer des métadonnées dynamiques :
+
+```ts
+title: `${article.title} | Bobo News`
+description: article.excerpt || article.description
+openGraph.title = article.title
+openGraph.description = article.excerpt
+openGraph.images = [article.imageUrl]
+twitter.images = [article.imageUrl]
+canonical = article.url
+```
+
+Important :
+l’image Open Graph d’un article doit être la vraie image de l’article, pas le logo par défaut, sauf si aucune image conforme — mais dans ce cas l’article ne doit pas être public.
+
+---
+
+11. JSON-LD / STRUCTURED DATA
+
+---
+
+Ajouter ou corriger les données structurées.
+
+### Organization / NewsMediaOrganization
+
+Sur le layout global :
+
+```json
+{
+  "@context": "https://schema.org",
+  "@type": "NewsMediaOrganization",
+  "name": "Bobo News",
+  "alternateName": "Bobo News — Le média pour tous",
+  "url": "https://bobo-news.com",
+  "logo": "https://bobo-news.com/logo.png",
+  "sameAs": []
+}
+```
+
+### NewsArticle
+
+Sur chaque article conforme :
+
+```json
+{
+  "@context": "https://schema.org",
+  "@type": "NewsArticle",
+  "headline": "Titre de l’article",
+  "description": "Description de l’article",
+  "image": ["image_url"],
+  "datePublished": "published_at",
+  "dateModified": "updated_at",
+  "author": {
+    "@type": "Organization",
+    "name": "Bobo News"
+  },
+  "publisher": {
+    "@type": "NewsMediaOrganization",
+    "name": "Bobo News",
+    "logo": {
+      "@type": "ImageObject",
+      "url": "https://bobo-news.com/logo.png"
+    }
+  }
+}
+```
+
+---
+
+12. BRANDING / LOGO
+
+---
+
+Le site doit afficher proprement :
+
+* logo Bobo News ;
+* nom Bobo News si nécessaire ;
+* signature “Le média pour tous”.
+
+Vérifier :
+
+* header ;
+* footer ;
+* metadata ;
+* Open Graph image ;
+* favicon ;
+* manifest ;
+* admin dashboard.
+
+Créer ou corriger :
+
+* `/public/logo.png`
+* `/public/icon.png`
+* `/public/favicon.ico`
+* `/public/og/bobo-news-og.png`
+* manifest si nécessaire
+
+Ne pas exposer un logo cassé ou minuscule.
+
+---
+
+13. DASHBOARD ADMIN : SECTION PILOTAGE ÉDITORIAL
+
+---
+
+Créer ou améliorer une section dashboard :
+
+Titre :
+“Pilotage éditorial du jour”
+
+Objectif :
+permettre de savoir où on en est par rapport au quota quotidien.
+
+Afficher :
+
+* objectif total : 35 articles/jour ;
+* objectif par catégorie : 5 ;
+* publiés aujourd’hui ;
+* publiés aujourd’hui par catégorie ;
+* manquants par catégorie ;
+* drafts prêts ;
+* drafts bloqués ;
+* articles sans image réelle ;
+* articles avec image stock/fallback ;
+* articles trop courts ;
+* dernière ingestion ;
+* dernier backfill image ;
+* dernier cycle de publication.
+
+Catégories à afficher :
+
+* France
+* International
+* Tech
+* Sport
+* Politique
+* Science
+* Culture
+
+Présentation attendue :
+tableau clair ou cartes KPI.
+
+---
+
+14. DASHBOARD : BOUTON “POSTER”
+
+---
+
+Ajouter un bouton principal :
+
+Libellé :
+“Poster”
+ou
+“Compléter la journée”
+
+Comportement :
+quand je clique, le front appelle une route backend/admin existante ou à créer côté Worker.
+
+Le front doit gérer :
+
+* loading state ;
+* disabled state pendant exécution ;
+* succès ;
+* erreur ;
+* rapport retourné ;
+* nombre d’articles publiés ;
+* ce qui manque encore ;
+* raisons de blocage.
+
+UI attendue après clic :
+
+```txt
+Cycle lancé.
+Articles publiés : X
+Articles manquants : Y
+Catégories complètes : ...
+Catégories incomplètes : ...
+Bloqués sans image : ...
+Bloqués contenu trop court : ...
+```
+
+Important :
+le front ne doit pas simuler le résultat.
+Il affiche le résultat réel retourné par l’API.
+
+Si l’endpoint backend n’existe pas encore :
+
+* créer l’interface frontend prête ;
+* désactiver proprement le bouton ;
+* afficher “Endpoint backend non disponible” ;
+* documenter l’URL attendue.
+
+Endpoint attendu côté front, à adapter selon backend :
+
+```txt
+POST /admin/editorial/post-today
+```
+
+Payload possible :
+
+```json
+{
+  "date": "today",
+  "targetPerCategory": 5,
+  "dryRun": false
+}
+```
+
+---
+
+15. DASHBOARD : QUALITÉ DES ARTICLES
+
+---
+
+Ajouter une section qualité :
+
+Pour chaque problème :
+
+* nombre d’articles publics trop courts ;
+* nombre d’articles publics sans vraie image ;
+* nombre d’articles image_kind stock ;
+* nombre d’articles image_kind fallback ;
+* nombre d’articles non conformes masqués ;
+* drafts prêts ;
+* drafts bloqués.
+
+Afficher clairement :
+
+* conforme ;
+* attention ;
+* critique.
+
+Le but :
+en ouvrant le dashboard, je dois comprendre immédiatement pourquoi le site n’a pas publié 35 articles.
+
+---
+
+16. FRONT : NE PAS UTILISER DE MOCK OU CACHE TROMPEUR
+
+---
+
+Vérifier que le site n’utilise pas :
+
+* mock data ;
+* articles statiques ;
+* ancien JSON local ;
+* fallback silencieux ;
+* ISR trop long ;
+* cache impossible à purger.
+
+Pour les pages publiques, utiliser une stratégie claire :
+
+Option recommandée :
+
+* `fetch(..., { next: { revalidate: 60 } })`
+  ou
+* `cache: "no-store"` pour l’admin.
+
+Admin :
+
+* toujours données fraîches ;
+* pas de cache trompeur.
+
+Public :
+
+* cache court accepté ;
+* mais pas de données statiques périmées.
+
+---
+
+17. SECTIONS PUBLIQUES À NETTOYER
+
+---
+
+Nettoyer toutes les sections qui affichent encore des visuels abstraits :
+
+* Rubriques ;
+* Vidéos à la une ;
+* cartes Sport secondaires ;
+* dossiers en bas ;
+* tendances ;
+* mini cartes ;
+* thumbnails ;
+* carousel éventuel ;
+* hero secondaire.
+
+Pour chaque section :
+si l’image vient de `/media/photos/` et que c’est public :
+
+* supprimer ;
+* ou remplacer par une image issue d’un article conforme ;
+* ou rendre text-only ;
+* ou masquer.
+
+Aucune image abstraite visible en public.
+
+---
+
+18. TESTS FRONT
+
+---
+
+Après modification, lancer :
+
+```bash
+npm run typecheck
+npm run lint
+npm run build
+```
+
+Si certains scripts n’existent pas :
+
+* le signaler ;
+* lancer l’équivalent disponible.
+
+Tester manuellement :
+
+* homepage ;
+* une page catégorie ;
+* une page article conforme ;
+* une page article non conforme / 404 ;
+* dashboard admin ;
+* bouton Poster ;
+* métadonnées avec inspection HTML ;
+* Open Graph image.
+
+---
+
+19. CRITÈRES D’ACCEPTATION FRONT
+
+---
+
+Le travail front/admin est validé uniquement si :
+
+* la homepage ne montre aucune image stock/fallback/gradient ;
+* toutes les cartes articles visibles sont conformes ;
+* aucun article court n’est visible publiquement ;
+* les sections secondaires ne trichent pas avec des images locales ;
+* les pages catégories filtrent correctement ;
+* les pages articles non conformes ne s’affichent pas ;
+* les métadonnées Bobo News sont propres ;
+* les métadonnées article utilisent la vraie image article ;
+* le dashboard affiche les quotas quotidiens ;
+* le dashboard affiche les raisons de blocage ;
+* le bouton “Poster” existe et appelle l’endpoint réel ou affiche clairement qu’il manque ;
+* aucun mock ou cache trompeur ne reste actif.
+
+---
+
+20. RAPPORT FINAL ATTENDU
+
+---
+
+À la fin, donne-moi un rapport structuré avec :
+
+1. fichiers modifiés ;
+2. composants modifiés ;
+3. services modifiés ;
+4. métadonnées corrigées ;
+5. sections homepage corrigées ;
+6. logique de filtre public ajoutée ;
+7. logique admin ajoutée ;
+8. bouton “Poster” ajouté ;
+9. endpoints appelés par le dashboard ;
+10. résultat typecheck/lint/build ;
+11. preuve qu’aucune image `/media/photos/` abstraite n’est visible publiquement ;
+12. preuve que les articles courts sont exclus ;
+13. capture homepage complète ;
+14. capture dashboard ;
+15. points restant dépendants du backend/Worker.
+
+Règle finale :
+le frontend ne doit plus jamais rendre public un contenu non conforme.
 
 ```
 
-Là, tu peux lui dire : **on est passé de “rien ne fonctionne” à “les articles principaux fonctionnent, mais le template homepage garde encore des visuels stock”**. Le problème restant est surtout dans les sections secondaires du front.
+Ce prompt est uniquement pour le **site / front / admin**.  
+Après, tu pourras envoyer un second prompt séparé au dev **Cloudflare Worker / D1 / pipeline automatique**.
 ```

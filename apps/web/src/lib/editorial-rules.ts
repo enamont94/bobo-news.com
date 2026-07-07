@@ -101,7 +101,7 @@ export function isArticlePublishable(
   const hasLongContent = isArticleLongEnough(article.content);
   const hasRealImage = isValidArticleImageUrl(article.imageUrl) && (!article.imageKind || REAL_IMAGE_KINDS.includes(article.imageKind));
 
-  if (!hasLongContent && !hasRealImage) {
+  if (!hasLongContent || !hasRealImage) {
     return false;
   }
 
@@ -109,21 +109,26 @@ export function isArticlePublishable(
 }
 
 export function getUnpublishableReason(
-  article: Pick<Article, "status" | "content" | "imageUrl" | "category" | "title" | "excerpt">,
+  article: Pick<Article, "status" | "content" | "imageUrl" | "imageKind" | "category" | "title" | "excerpt">,
 ): string | undefined {
   if (article.status !== "published") {
     return "Article non publié.";
   }
-  if (!(CATEGORY_SLUGS as readonly string[]).includes(article.category as CategorySlug)) {
-    return "Catégorie invalide.";
-  }
   if (!article.title?.trim() || !article.excerpt?.trim()) {
     return "Titre ou chapô manquant.";
   }
+  if (!(CATEGORY_SLUGS as readonly string[]).includes(article.category as CategorySlug)) {
+    return "Catégorie invalide.";
+  }
+
   const tooShort = !isArticleLongEnough(article.content);
-  const noImage = !hasDisplayableImage(article);
-  if (tooShort && noImage) {
-    return `Article trop court (${getArticleContentLength(article.content)} / ${MIN_PUBLISHED_ARTICLE_CHARACTERS}) et sans image.`;
+  const noRealImage = !isValidArticleImageUrl(article.imageUrl) || (!!article.imageKind && !REAL_IMAGE_KINDS.includes(article.imageKind));
+
+  if (tooShort) {
+    return `Article trop court : ${getArticleContentLength(article.content)} / ${MIN_PUBLISHED_ARTICLE_CHARACTERS} caractères.`;
+  }
+  if (noRealImage) {
+    return "Image absente ou non conforme (stock/fallback).";
   }
   return undefined;
 }

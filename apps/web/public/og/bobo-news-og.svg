@@ -1,0 +1,6 @@
+<svg width="1200" height="630" viewBox="0 0 1200 630" xmlns="http://www.w3.org/2000/svg">
+  <rect width="1200" height="630" fill="#0a0a0a"/>
+  <text x="600" y="280" font-family="system-ui, sans-serif" font-size="72" font-weight="700" fill="#ffffff" text-anchor="middle" letter-spacing="-0.02em">Bobo News</text>
+  <text x="600" y="350" font-family="system-ui, sans-serif" font-size="28" font-weight="400" fill="#a3a3a3" text-anchor="middle">Le média pour tous</text>
+  <text x="600" y="460" font-family="system-ui, sans-serif" font-size="18" font-weight="300" fill="#525252" text-anchor="middle">L'actualité essentielle, fiable et indépendante</text>
+</svg>
