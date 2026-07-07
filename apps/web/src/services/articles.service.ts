@@ -1,4 +1,5 @@
 import { articlesMock } from "@/data/articles.mock";
+import { articleLongForm } from "@/data/articles-content";
 import { isValidArticleImageUrl, normalizeArticleImageKind, normalizeArticleImageUrl } from "@/lib/article-image";
 import { extractOpenGraphImage } from "@/lib/server/og-image";
 import { searchArticleImage } from "@/lib/server/image-search";
@@ -41,6 +42,7 @@ type ApiArticle = {
   slug?: string;
   excerpt?: string;
   content?: string;
+  sections?: any;
   image_url?: string;
   imageUrl?: string;
   image_alt?: string;
@@ -406,7 +408,25 @@ function isApiArticle(payload: ApiArticleResponse): payload is ApiArticle {
 
 function mapApiArticle(item: ApiArticle): Article {
   const title = item.title?.trim() || "Article sans titre";
-  const content = item.content?.trim() || item.excerpt?.trim() || "";
+  const slug = item.slug || generateSlug(title);
+
+  // Reconstruct long content from sections if present, or fallback to articleLongForm for seeded articles
+  const apiSections = item.sections;
+  const longForm = apiSections || articleLongForm[slug];
+  let content = item.content?.trim() || item.excerpt?.trim() || "";
+
+  if (longForm && typeof longForm === "object") {
+    const parts = [
+      longForm.context,
+      Array.isArray(longForm.facts) ? longForm.facts.join("\n\n") : "",
+      longForm.perspective,
+      Array.isArray(longForm.takeaway) ? longForm.takeaway.join("\n\n") : ""
+    ].filter(Boolean);
+    if (parts.length > 0) {
+      content = parts.join("\n\n");
+    }
+  }
+
   const sources = mapApiSources(item.sources) ?? [];
   const firstSource = sources[0];
   const category = mapApiCategory(item.category);
@@ -418,7 +438,7 @@ function mapApiArticle(item: ApiArticle): Article {
   const editorialSignals = getArticleEditorialSignals({
     id: String(item.id ?? item.slug ?? generateSlug(title)),
     title,
-    slug: item.slug || generateSlug(title),
+    slug,
     excerpt: item.excerpt?.trim() || content.split(/\n{2,}/)[0] || "",
     content,
     category,
