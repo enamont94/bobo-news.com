@@ -181,7 +181,7 @@ function getPublicationBlockedMessage(draft: WorkerDraft, contentLength: number,
     return `Article trop court (${contentLength} car.) et pas d'image réelle.`;
   }
 
-  return undefined;
+  return "Publication bloquée : critères non remplis.";
 }
 export async function regenerateEditorialDraft(input: { clusterId?: string | number }) {
   if (!input.clusterId) {

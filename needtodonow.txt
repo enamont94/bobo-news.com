@@ -1,213 +1,46 @@
-Là, le screenshot prouve une chose : **la homepage publique n’applique toujours pas la règle stricte**.
-
-Donc il y a seulement 3 possibilités :
-
-1. **Le Worker n’est pas déployé avec les nouveaux filtres stricts**.
-2. **Le front ne consomme pas le bon endpoint API**.
-3. **Le front utilise encore des données statiques / cache / mock / ancien build Vercel**.
-
-Envoie ce prompt au dev :
-
-````txt
-STOP. Le screenshot de production montre encore des images abstraites / stock locales en public.
-
-Donc la correction n’est pas effective côté site.
-
-Je ne veux plus d’explication théorique.
-Je veux identifier pourquoi la homepage affiche encore ces articles non conformes.
-
-Objectif immédiat :
-prouver d’où viennent les données affichées sur la homepage.
-
----
-
-# 1. Vérifier l’API réellement utilisée par le front
-
-Dans le code front, identifier exactement l’URL appelée pour charger les articles :
-
-- variable d’environnement ;
-- service articles ;
-- fetch ;
-- fallback local ;
-- mock ;
-- données statiques ;
-- ISR/cache Next.js.
-
-Fichiers à vérifier :
-
-```txt
-apps/web/src/services/articles.service.ts
-apps/web/src/app/page.tsx
-apps/web/src/lib/*
-apps/web/.env*
-vercel env
-````
-
-Rapport attendu :
-
-```txt
-URL API utilisée par le front :
-endpoint appelé :
-mode de rendu : SSR / SSG / ISR / client fetch :
-cache activé : oui/non :
-données mock/static utilisées : oui/non :
-```
-
----
-
-# 2. Comparer API Worker vs site public
-
-Faire ces deux tests :
-
-```txt
-GET https://bobonews-automation.nessimrami123.workers.dev/articles
-```
-
-Puis inspecter la homepage publique.
-
-Pour le premier article visible sur le site :
-
-```txt
-Titre affiché :
-Slug affiché :
-Image affichée :
-Existe dans l’API Worker actuelle : oui/non
-image_kind dans l’API :
-contentLength dans l’API :
-```
-
-Si le site affiche un article qui ne devrait pas être dans l’API, alors le front n’utilise pas les données actuelles.
-
----
-
-# 3. Vérifier le DOM réel
-
-Sur la homepage, inspecter le hero article “L’OTAN acte une hausse progressive des dépenses de défense”.
-
-Donner :
-
-```txt
-src réel de l’image dans le DOM :
-background-image réel :
-URL de l’image :
-image_kind API correspondant :
-```
-
-Si le DOM contient :
-
-```txt
-/media/photos/...
-```
-
-alors le front affiche encore du stock local, ce qui est interdit.
-
----
-
-# 4. Vérifier les filtres publics côté Worker
-
-La route publique `/articles` doit exclure :
-
-```txt
-image_kind = stock
-image_kind = fallback
-contentLength < 10000
-image_url null
-image_url vide
-```
-
-Tester directement :
-
-```txt
-GET /articles
-```
-
-Critère attendu :
-
-```txt
-0 article avec image_kind=stock
-0 article avec image_kind=fallback
-0 article avec contentLength < 10000
-```
-
-Si `/articles` retourne encore des articles `stock` ou courts, le Worker n’est pas corrigé ou pas déployé.
-
----
-
-# 5. Vérifier le déploiement Vercel
-
-Même si le Worker est bon, le site peut rester vieux.
-
-Vérifier :
-
-```txt
-dernier commit déployé sur Vercel :
-heure du dernier déploiement :
-variables d’environnement Vercel :
-NEXT_PUBLIC_API_URL :
-API_BASE_URL :
-cache / ISR :
-```
-
-Puis forcer un redeploy propre du front uniquement après confirmation.
-
----
-
-# 6. Supprimer tout fallback visuel public côté front
-
-Chercher dans le front :
-
-```txt
-/media/photos/
-fallback
-stock
-placeholder
-gradient
-bubbles
-defaultImage
-categoryImage
-```
-
-Si une fonction remplace l’image API par une image locale, la supprimer pour le public.
-
-Le front doit afficher uniquement `article.imageUrl`.
-
-Si l’article n’est pas conforme, il ne doit pas être rendu.
-
----
-
-# 7. Critère de validation
-
-C’est validé uniquement si la homepage publique affiche :
-
-```txt
-aucune image abstraite
-aucune image stock locale
-aucun gradient
-aucune bulle
-aucun article court
-aucun article non conforme
-```
-
-Si cela donne une homepage vide temporairement, c’est acceptable.
-
----
-
-# 8. Rapport attendu
-
-Donne-moi :
-
-1. URL API réellement utilisée par le front ;
-2. résultat exact de GET /articles ;
-3. liste des articles encore retournés avec image_kind/contentLength ;
-4. preuve DOM du hero actuel ;
-5. preuve que le front n’utilise pas de mock/static/cache ;
-6. dernier déploiement Vercel ;
-7. dernier déploiement Worker ;
-8. conclusion : problème Worker, front, cache ou données statiques ;
-9. patch minimal proposé.
-
-```
-
-Là, il ne faut plus discuter “image_url” ou “stock”. Le vrai test maintenant c’est : **est-ce que le site consomme vraiment l’API corrigée ?**  
-Vu ton screenshot, je pense fortement que le front affiche encore un ancien état, un cache, ou des images locales forcées.
-```
+fix it : 	
+17:50:17.075 Running build in Washington, D.C., USA (East) – iad1
+17:50:17.075 Build machine configuration: 4 cores, 8 GB
+17:50:17.191 Cloning github.com/enamont94/bobo-news.com (Branch: main, Commit: e9ccb33)
+17:50:18.846 Cloning completed: 1.655s
+17:50:19.350 Restored build cache from previous deployment (ATFRaUBThKT8fN2xn1Pj9y9btXyq)
+17:50:19.736 Running "vercel build"
+17:50:19.752 Vercel CLI 54.19.0
+17:50:20.269 Warning: Detected "engines": { "node": ">=20" } in your `package.json` that will automatically upgrade when a new major Node.js Version is released. Learn More: https://vercel.link/node-version
+17:50:20.288 Installing dependencies...
+17:50:28.835 
+17:50:28.835 added 247 packages in 8s
+17:50:28.835 
+17:50:28.835 239 packages are looking for funding
+17:50:28.835   run `npm fund` for details
+17:50:28.882 Detected Next.js version: 16.2.10
+17:50:28.883 Running "npm run vercel-build"
+17:50:28.995 
+17:50:28.995 > vercel-build
+17:50:28.995 > npm --prefix apps/web run build
+17:50:28.995 
+17:50:29.101 
+17:50:29.101 > web@0.1.0 build
+17:50:29.101 > next build
+17:50:29.101 
+17:50:29.829   Applying modifyConfig from Vercel
+17:50:29.844 ▲ Next.js 16.2.10 (Turbopack)
+17:50:29.845 
+17:50:29.884   Creating an optimized production build ...
+17:50:37.115 ✓ Compiled successfully in 6.9s
+17:50:37.116   Running TypeScript ...
+17:50:43.080 Failed to type check.
+17:50:43.080 
+17:50:43.081 ./src/services/editorial-admin.service.ts:153:7
+17:50:43.081 Type error: Type 'string | undefined' is not assignable to type 'string'.
+17:50:43.081   Type 'undefined' is not assignable to type 'string'.
+17:50:43.081 
+17:50:43.081   151 |     return {
+17:50:43.081   152 |       ok: false,
+17:50:43.081 > 153 |       message: getPublicationBlockedMessage(draft, contentLength, sourceCount),
+17:50:43.081       |       ^
+17:50:43.081   154 |     } satisfies EditorialMutationResult;
+17:50:43.082   155 |   }
+17:50:43.082   156 |
+17:50:43.121 Next.js build worker exited with code: 1 and signal: null
+17:50:43.183 Error: Command "npm run vercel-build" exited with 1
