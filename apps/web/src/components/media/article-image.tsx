@@ -81,8 +81,9 @@ export function ArticleImage({
   // 2. Local stock (theme/category) if not errored
   // 3. Global final fallback newsroom.webp
   const { finalSrc, finalAlt, isFallback, resolvedKind } = useMemo(() => {
-    // 1. Try original src
-    if (src && src.trim().length > 0 && !erroredUrls.has(src)) {
+    // 1. Try original src (skip inline SVG fallbacks)
+    const isDataImageSvg = src?.startsWith("data:image/svg+xml");
+    if (src && src.trim().length > 0 && !erroredUrls.has(src) && !isDataImageSvg) {
       return {
         finalSrc: src,
         finalAlt: alt,

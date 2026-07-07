@@ -1,6 +1,6 @@
-import { getFallbacksForCategory, type ArticleFallbackImage } from "@/data/image-fallbacks";
 import { getEditorialImageTheme } from "@/lib/editorial-theme";
 import type { Article, ArticleImageKind, CategorySlug } from "@/lib/types";
+import type { ArticleFallbackImage } from "@/data/image-fallbacks";
 
 export type ImageResolution = {
   imageUrl: string | null;
@@ -378,16 +378,29 @@ export async function resolveBestArticleImage(article: ArticleForResolution): Pr
     };
   }
 
-  // 5. Fallback final (gradient)
-  const fallback = getFallbackImage(article);
+  // 5. Fallback final : ne JAMAIS retourner de data:image SVG
+  const genericEntries = LOCAL_STOCK_BY_THEME.generic ?? [];
+  if (genericEntries.length > 0) {
+    const genericSeed = [article.id, article.slug, article.category, ...(article.tags ?? []), article.title].filter(Boolean).join("|");
+    const entry = pickEntry(genericEntries, genericSeed);
+    return {
+      imageUrl: entry.path,
+      imageAlt: entry.alt || altBase,
+      imageCredit: entry.credit,
+      imageSource: "local",
+      imageKind: "stock",
+      imageTheme: theme,
+      confidence: 40,
+      provider: "local",
+    };
+  }
+
   return {
-    imageUrl: fallback.imageUrl,
+    imageUrl: null,
     imageAlt: altBase,
-    imageCredit: undefined,
-    imageSource: "fallback",
     imageKind: "fallback",
     imageTheme: theme,
-    confidence: 20,
+    confidence: 0,
     provider: "fallback",
   };
 }
@@ -444,32 +457,14 @@ export function getLocalEditorialImage(
     return buildFallbackImage(entry, category, 1);
   }
 
-  return undefined;
-}
-
-export function getFallbackImage(
-  article: Pick<Article, "id" | "slug" | "title" | "category" | "tags"> & { sourceName?: string },
-): ArticleFallbackImage {
-  const fallbacks = getFallbacksForCategory(article.category);
-  const seed = [article.id, article.slug, article.category, ...(article.tags ?? []), article.title].filter(Boolean).join("|");
-  const hash = stableHash(seed);
-
-  const theme = getEditorialImageTheme({
-    title: article.title,
-    tags: article.tags,
-    slug: article.slug,
-    category: article.category,
-    sourceName: article.sourceName,
-  });
-
-  if (theme) {
-    const themed = fallbacks.filter((fallback) => fallback.themes.includes(theme));
-    if (themed.length) {
-      return themed[hash % themed.length] ?? themed[0];
-    }
+  // Fallback générique pour toute catégorie non listée
+  const genericEntries = LOCAL_STOCK_BY_THEME.generic ?? [];
+  if (genericEntries.length > 0) {
+    const entry = pickEntry(genericEntries, seed);
+    return buildFallbackImage(entry, "france" as CategorySlug, 2);
   }
 
-  return fallbacks[hash % fallbacks.length] ?? fallbacks[0];
+  return undefined;
 }
 
 // ── Internal helpers ─────────────────────────────────
@@ -519,6 +514,7 @@ function normalizeArticleImageUrl(src?: string) {
   if (!trimmed) return undefined;
   if (/\/(?:logo|favicon)(?:[._/-]|$)/i.test(trimmed) || /(?:^|[._/-])(?:pixel|tracking|spacer|blank)(?:[._/-]|$)/i.test(trimmed)) return undefined;
   if (/^http:\/\//i.test(trimmed)) return trimmed.replace(/^http:/i, "https:");
+  if (trimmed.startsWith("data:image/svg+xml")) return undefined;
   if (trimmed.startsWith("https://") || trimmed.startsWith("/") || trimmed.startsWith("data:image/")) return trimmed;
   return undefined;
 }

@@ -135,6 +135,10 @@ export function normalizeArticleImageUrl(src?: string) {
     return trimmed.replace(/^http:/i, "https:");
   }
 
+  if (trimmed.startsWith("data:image/svg+xml")) {
+    return undefined;
+  }
+
   if (trimmed.startsWith("https://") || trimmed.startsWith("/") || trimmed.startsWith("data:image/")) {
     return trimmed;
   }
