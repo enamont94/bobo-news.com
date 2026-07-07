@@ -18,4 +18,4 @@ queue = "bobonews-news-queue"
 queue = "bobonews-news-queue"
 
 [vars]
-OPENROUTER_MODEL = "openai/gpt-oss-120b:free"
+OPENROUTER_MODEL = "openrouter/free"
