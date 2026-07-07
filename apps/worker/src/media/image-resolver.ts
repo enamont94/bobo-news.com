@@ -243,8 +243,8 @@ export type ImageResolution = {
   imageAlt: string;
   imageCredit?: string;
   imageSource?: string;
-  imageKind: "specific" | "source" | "stock" | "generated" | "fallback";
-  imageTheme: string;
+  imageKind: "specific" | "source" | "opengraph" | "wikimedia" | "pexels" | "unsplash" | "google_custom" | "bing" | "stock" | "generated" | "fallback";  imageTheme: string;
+    imageTheme: string;
   confidence: number;
   provider?: "rss" | "opengraph" | "google" | "bing" | "unsplash" | "pexels" | "wikimedia" | "local" | "fallback";
 };
@@ -321,7 +321,7 @@ export async function resolveBestArticleImage(
           imageAlt: og.alt || altBase,
           imageCredit: article.sourceName,
           imageSource: article.sourceName ?? "opengraph",
-          imageKind: "source",
+          imageKind: "opengraph",
           imageTheme: theme,
           confidence: 65,
           provider: "opengraph",
@@ -346,8 +346,7 @@ export async function resolveBestArticleImage(
         imageAlt: result.alt || altBase,
         imageCredit: result.credit,
         imageSource: result.source,
-        imageKind: "stock",
-        imageTheme: theme,
+        imageKind: result.source === "google" ? "google_custom" : result.source === "unsplash" ? "unsplash" : result.source === "pexels" ? "pexels" : result.source === "wikimedia" ? "wikimedia" : "stock",        imageTheme: theme,
         confidence,
         provider: result.source,
       };
