@@ -3230,8 +3230,8 @@ async function imagesBackfill(context: RouteContext): Promise<Response> {
     status?: string;
   }>(context.request);
 
-  const dryRun = body.dryRun === true;
-  const limit = typeof body.limit === "number" ? Math.max(1, Math.min(body.limit, 200)) : 0;
+  const dryRun = body.dryRun !== false;
+  const limit = typeof body.limit === "number" ? Math.max(1, Math.min(body.limit, 10)) : 5;
   const statusFilter = body.status?.trim().toLowerCase();
 
   await ensureEditorialMediaSchema(context.env);
