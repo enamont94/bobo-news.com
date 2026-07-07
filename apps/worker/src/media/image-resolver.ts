@@ -243,8 +243,8 @@ export type ImageResolution = {
   imageAlt: string;
   imageCredit?: string;
   imageSource?: string;
-  imageKind: "specific" | "source" | "opengraph" | "wikimedia" | "pexels" | "unsplash" | "google_custom" | "bing" | "stock" | "generated" | "fallback";  imageTheme: string;
-    imageTheme: string;
+  imageKind: "specific" | "source" | "opengraph" | "wikimedia" | "pexels" | "unsplash" | "google_custom" | "bing" | "stock" | "generated" | "fallback";
+  imageTheme: string;
   confidence: number;
   provider?: "rss" | "opengraph" | "google" | "bing" | "unsplash" | "pexels" | "wikimedia" | "local" | "fallback";
 };

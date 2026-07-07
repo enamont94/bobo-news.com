@@ -280,6 +280,8 @@ const routes: Route[] = [
   route("GET", "/articles/:slug", articlesBySlug),
   route("GET", "/publish/status", publishStatus),
   route("POST", "/images/backfill", imagesBackfill),
+  route("GET", "/admin/editorial/status", adminEditorialStatus),
+  route("POST", "/admin/editorial/post-today", adminPostToday),
 ];
 
 export default {
@@ -1716,7 +1718,7 @@ async function generateLlmDraft(
       body: JSON.stringify({
         model: getOpenRouterModel(env),
         temperature: 0.2,
-        max_tokens: 12000,
+        max_tokens: 16384,
         messages: [
           {
             role: "system",
@@ -2415,7 +2417,7 @@ function getOpenRouterModel(env: Env) {
   const model = env.OPENROUTER_MODEL?.trim();
 
   if (!model || model === "REPLACE_IN_CLOUDFLARE") {
-    return "openai/gpt-oss-20b:free";
+    return "qwen/qwen-2.5-72b-instruct:free";
   }
 
   return model;
@@ -3294,6 +3296,127 @@ function unpublishArticleHandler(context: RouteContext) {
 
 function archiveArticleHandler(context: RouteContext) {
   return setArticleStatusHandler(context, "archived");
+}
+
+async function adminEditorialStatus(context: RouteContext): Promise<Response> {
+  if (!requireAdmin(context.request, context.env)) {
+    return json({ ok: false, error: "Unauthorized" }, 401);
+  }
+
+  await ensureEditorialMediaSchema(context.env);
+
+  const [totalDrafts, publishedDrafts, draftDrafts, articlesCount, publishedArticles] = await Promise.all([
+    context.env.DB.prepare("SELECT COUNT(*) AS count FROM article_drafts").first<{ count: number }>(),
+    context.env.DB.prepare("SELECT COUNT(*) AS count FROM article_drafts WHERE status = 'published'").first<{ count: number }>(),
+    context.env.DB.prepare("SELECT COUNT(*) AS count FROM article_drafts WHERE status = 'draft'").first<{ count: number }>(),
+    context.env.DB.prepare("SELECT COUNT(*) AS count FROM articles").first<{ count: number }>(),
+    context.env.DB.prepare("SELECT COUNT(*) AS count FROM articles WHERE status = 'published'").first<{ count: number }>(),
+  ]);
+
+  const [blockedReasons, categoryCounts, closestToConforming] = await Promise.all([
+    context.env.DB.prepare(`
+      SELECT publication_blocked_reason, COUNT(*) AS count
+      FROM article_drafts WHERE status = 'draft'
+      GROUP BY publication_blocked_reason
+      ORDER BY count DESC
+    `).all<{ publication_blocked_reason?: string; count?: number }>(),
+    context.env.DB.prepare(`
+      SELECT category, COUNT(*) AS total,
+        SUM(CASE WHEN status = 'published' THEN 1 ELSE 0 END) AS published,
+        SUM(CASE WHEN status = 'draft' THEN 1 ELSE 0 END) AS draft
+      FROM article_drafts
+      GROUP BY category
+      ORDER BY total DESC
+    `).all(),
+    context.env.DB.prepare(`
+      SELECT id, title, slug, category, content_length, quality_score, publication_blocked_reason, created_at
+      FROM article_drafts
+      WHERE status = 'draft'
+      ORDER BY content_length DESC
+      LIMIT 10
+    `).all(),
+  ]);
+
+  return json({
+    ok: true,
+    target: { daily: 35 },
+    drafts: {
+      total: totalDrafts?.count ?? 0,
+      published: publishedDrafts?.count ?? 0,
+      draft: draftDrafts?.count ?? 0,
+    },
+    articles: {
+      total: articlesCount?.count ?? 0,
+      published: publishedArticles?.count ?? 0,
+    },
+    blockedReasons: (blockedReasons.results ?? []).map((r) => ({
+      reason: r.publication_blocked_reason ?? "Aucune raison",
+      count: r.count ?? 0,
+    })),
+    categoryCounts: categoryCounts.results ?? [],
+    closestToConforming: closestToConforming.results ?? [],
+  });
+}
+
+async function adminPostToday(context: RouteContext): Promise<Response> {
+  if (!requireAdmin(context.request, context.env)) {
+    return json({ ok: false, error: "Unauthorized" }, 401);
+  }
+
+  const body = await readJson<{ dryRun?: boolean }>(context.request);
+  const dryRun = body.dryRun !== false;
+
+  await ensureEditorialMediaSchema(context.env);
+
+  const drafts = await context.env.DB.prepare(
+    "SELECT * FROM article_drafts WHERE status = 'draft' ORDER BY created_at DESC LIMIT 100"
+  ).all<ClusterDraftRow>();
+
+  let wouldPublish = 0;
+  let blocked = 0;
+  const details: Array<Record<string, unknown>> = [];
+
+  for (const draft of (drafts.results ?? [])) {
+    const validation = await validateDraftForPublication(context.env, draft);
+    if (validation.ok) {
+      wouldPublish++;
+      details.push({
+        id: draft.id,
+        title: draft.title,
+        slug: draft.slug,
+        category: draft.category,
+        content_length: validation.contentLength,
+        status: dryRun ? "would_publish" : "published",
+      });
+      if (!dryRun) {
+        await context.env.DB.prepare(
+          "UPDATE article_drafts SET status = 'published', published_at = COALESCE(published_at, CURRENT_TIMESTAMP) WHERE id = ?"
+        ).bind(draft.id).run();
+      }
+    } else {
+      blocked++;
+      details.push({
+        id: draft.id,
+        title: draft.title,
+        slug: draft.slug,
+        category: draft.category,
+        blocked_reason: validation.reason,
+        content_length: validation.contentLength,
+        status: "blocked",
+      });
+    }
+  }
+
+  return json({
+    ok: true,
+    dryRun,
+    summary: {
+      total: (drafts.results ?? []).length,
+      wouldPublish,
+      blocked,
+    },
+    details,
+  });
 }
 
 async function imagesBackfill(context: RouteContext): Promise<Response> {
