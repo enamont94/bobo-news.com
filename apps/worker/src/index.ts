@@ -4668,7 +4668,7 @@ async function adminEditorialGenerateMissing(context: RouteContext): Promise<Res
     }
 
     const clustersQuery = `
-      SELECT c.id, c.title
+      SELECT c.id, c.main_title AS title
       FROM clusters c
       LEFT JOIN article_drafts d ON d.cluster_id = c.id AND d.status = 'published' AND LENGTH(d.content) >= 10000 AND d.image_url IS NOT NULL AND d.image_url != '' AND d.image_kind IN (${PUBLIC_IMAGE_KIND_SQL})
       WHERE LOWER(c.category) = LOWER(?) AND d.id IS NULL
