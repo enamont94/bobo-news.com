@@ -1337,6 +1337,7 @@ async function publish({ request, env }: RouteContext) {
 async function listPublishedArticles({ env, url }: RouteContext) {
   await ensureEditorialMediaSchema(env);
   await ensureArticlesSchema(env);
+
   const category = url.searchParams.get("category");
   const limit = limitFromUrl(url, 50);
   const normalizedCategory = category ? normalizeCategorySlug(category) : undefined;
@@ -1346,7 +1347,8 @@ async function listPublishedArticles({ env, url }: RouteContext) {
   }
 
   const articleParams: Array<string | number> = [];
-  let articleQuery = "SELECT * FROM articles WHERE status = 'published' AND image_url IS NOT NULL AND image_url != '' AND image_kind != 'fallback'";
+  let articleQuery = "SELECT * FROM articles WHERE status = 'published' AND image_url IS NOT NULL AND image_url != '' AND image_kind != 'fallback' AND LENGTH(content) >= ?";
+  articleParams.push(Number(MIN_PUBLISHED_ARTICLE_CHARACTERS));
 
   if (normalizedCategory) {
     articleQuery += " AND category = ?";
@@ -1360,10 +1362,11 @@ async function listPublishedArticles({ env, url }: RouteContext) {
 
   const draftParams: Array<string | number> = [];
   let draftQuery = `
-    SELECT id, title, slug, excerpt, tags, category, quality_score, created_at, published_at, image_url, image_alt, image_credit, image_source, image_query, image_prompt, image_kind, content_length, publication_blocked_reason
+    SELECT id, title, slug, excerpt, content, tags, category, quality_score, created_at, published_at, image_url, image_alt, image_credit, image_source, image_query, image_prompt, image_kind, content_length, publication_blocked_reason
     FROM article_drafts
-    WHERE status = 'published' AND image_url IS NOT NULL AND image_url != '' AND image_kind != 'fallback'
+    WHERE status = 'published' AND image_url IS NOT NULL AND image_url != '' AND image_kind != 'fallback' AND LENGTH(content) >= ?
   `;
+  draftParams.push(Number(MIN_PUBLISHED_ARTICLE_CHARACTERS));
 
   if (normalizedCategory) {
     draftQuery += " AND category = ?";
@@ -1399,7 +1402,9 @@ async function getPublishedArticleBySlug({ env, params }: RouteContext) {
   await ensureEditorialMediaSchema(env);
   await ensureArticlesSchema(env);
 
-  const row = await env.DB.prepare("SELECT * FROM articles WHERE status = 'published' AND slug = ?").bind(params.slug).first<ArticleRow>();
+  const row = await env.DB.prepare("SELECT * FROM articles WHERE status = 'published' AND slug = ? AND LENGTH(content) >= ?")
+    .bind(params.slug, Number(MIN_PUBLISHED_ARTICLE_CHARACTERS))
+    .first<ArticleRow>();
 
   if (row && row.image_url && row.image_url.trim() !== "" && row.image_kind !== "fallback") {
     return json(mapArticleRowToPublicArticle(row));
@@ -1408,8 +1413,8 @@ async function getPublishedArticleBySlug({ env, params }: RouteContext) {
   const article = await env.DB.prepare(`
     SELECT id, title, slug, excerpt, content, tags, category, quality_score, created_at, published_at, image_url, image_alt, image_credit, image_source, image_query, image_prompt, image_kind, content_length, publication_blocked_reason
     FROM article_drafts
-    WHERE status = 'published' AND slug = ?
-  `).bind(params.slug).first<ClusterDraftRow>();
+    WHERE status = 'published' AND slug = ? AND LENGTH(content) >= ?
+  `).bind(params.slug, Number(MIN_PUBLISHED_ARTICLE_CHARACTERS)).first<ClusterDraftRow>();
 
   if (article && article.image_url && article.image_url.trim() !== "" && article.image_kind !== "fallback") {
     const sources = await getArticleSources(env, Number(article.id));

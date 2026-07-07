@@ -122,6 +122,9 @@ export async function getEditorialDraftById(id: string | number) {
 }
 
 export function getDraftContentLength(draft?: WorkerDraft) {
+  // Note technique : la colonne content_length n'existe que dans article_drafts,
+  // pas dans articles. On ne l'invente pas si absente. On calcule la longueur
+  // depuis le vrai champ contenu (content) en fallback, cote TypeScript.
   return draft?.content_length ?? draft?.content?.trim().length ?? 0;
 }
 
