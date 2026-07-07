@@ -136,6 +136,12 @@ type ClusterRow = {
 
 const allowedCategories = ["France", "International", "Tech", "Sport", "Politique", "Science", "Culture"] as const;
 
+const allowedPublicImageKinds = ["source", "opengraph", "wikimedia", "pexels", "unsplash", "google_custom", "bing"] as const;
+const PUBLIC_IMAGE_KIND_SQL = allowedPublicImageKinds.map((kind) => `'${kind}'`).join(", ");
+function hasConformPublicImage(imageUrl?: string | null, imageKind?: string | null) {
+    return Boolean(imageUrl && imageUrl.trim() !== "") && allowedPublicImageKinds.includes((imageKind ?? "") as (typeof allowedPublicImageKinds)[number]);
+}
+
 // Mots-clés de catégorie pour le classifieur de repli.
 const categoryKeywords: Record<string, string[]> = {
   France: ["france", "français", "francais", "hexagone", "paris", "lyon", "marseille", "nation"],
@@ -1411,8 +1417,7 @@ async function listPublishedArticles({ env, url }: RouteContext) {
   }
 
   const articleParams: Array<string | number> = [];
-  let articleQuery = "SELECT * FROM articles WHERE status = 'published' AND image_url IS NOT NULL AND image_url != '' AND image_kind NOT IN ('fallback', 'stock') AND LENGTH(content) >= ?";
-  articleParams.push(Number(MIN_PUBLISHED_ARTICLE_CHARACTERS));
+    let articleQuery = `SELECT * FROM articles WHERE status = 'published' AND image_url IS NOT NULL AND image_url != '' AND image_kind IN (${PUBLIC_IMAGE_KIND_SQL}) AND LENGTH(content) >= ?`;  articleParams.push(Number(MIN_PUBLISHED_ARTICLE_CHARACTERS));
 
   if (normalizedCategory) {
     articleQuery += " AND category = ?";
@@ -1428,9 +1433,9 @@ async function listPublishedArticles({ env, url }: RouteContext) {
   let draftQuery = `
     SELECT id, title, slug, excerpt, content, tags, category, quality_score, created_at, published_at, image_url, image_alt, image_credit, image_source, image_query, image_prompt, image_kind, content_length, publication_blocked_reason
     FROM article_drafts
-    WHERE status = 'published' AND image_url IS NOT NULL AND image_url != '' AND image_kind NOT IN ('fallback', 'stock') AND LENGTH(content) >= ?
-  `;
-  draftParams.push(Number(MIN_PUBLISHED_ARTICLE_CHARACTERS));
+  WHERE status = 'published' AND image_url IS NOT NULL AND image_url != '' AND image_kind IN (${PUBLIC_IMAGE_KIND_SQL}) AND LENGTH(content) >= ?  `;
+`;
+draftParams.push(Number(MIN_PUBLISHED_ARTICLE_CHARACTERS));
 
   if (normalizedCategory) {
     draftQuery += " AND category = ?";
@@ -1466,7 +1471,7 @@ async function getPublishedArticleBySlug({ env, params }: RouteContext) {
   await ensureEditorialMediaSchema(env);
   await ensureArticlesSchema(env);
 
-  const row = await env.DB.prepare("SELECT * FROM articles WHERE status = 'published' AND slug = ? AND LENGTH(content) >= ? AND image_kind NOT IN ('fallback', 'stock')")
+      const row = await env.DB.prepare(`SELECT * FROM articles WHERE status = 'published' AND slug = ? AND LENGTH(content) >= ? AND image_url IS NOT NULL AND image_url != '' AND image_kind IN (${PUBLIC_IMAGE_KIND_SQL})`)
     .bind(params.slug, Number(MIN_PUBLISHED_ARTICLE_CHARACTERS))
     .first<ArticleRow>();
 
@@ -1477,7 +1482,7 @@ async function getPublishedArticleBySlug({ env, params }: RouteContext) {
   const article = await env.DB.prepare(`
     SELECT id, title, slug, excerpt, content, tags, category, quality_score, created_at, published_at, image_url, image_alt, image_credit, image_source, image_query, image_prompt, image_kind, content_length, publication_blocked_reason
     FROM article_drafts
-    WHERE status = 'published' AND slug = ? AND LENGTH(content) >= ? AND image_kind NOT IN ('fallback', 'stock')
+        WHERE status = 'published' AND slug = ? AND LENGTH(content) >= ? AND image_url IS NOT NULL AND image_url != '' AND image_kind IN (${PUBLIC_IMAGE_KIND_SQL})
   `).bind(params.slug, Number(MIN_PUBLISHED_ARTICLE_CHARACTERS)).first<ClusterDraftRow>();
 
   if (article) {
@@ -1496,42 +1501,34 @@ async function publishStatus({ env }: RouteContext) {
 async function validateDraftForPublication(env: Env, draft: ClusterDraftRow) {
   const contentLength = (draft.content ?? "").trim().length;
 
-  if ((draft.quality_score ?? 0) < 70 || draft.quality_score === 45) {
-    return {
-      ok: false,
-      reason: "Ce draft n'est pas publiable : il s'agit d'un fallback ou d'un contenu editorial insuffisant.",
-      contentLength,
-    };
-  }
+    if ((draft.quality_score ?? 0) < 70 || draft.quality_score === 45) {
+        return { ok: false, reason: "generation_failed", contentLength };
+          }
 
-  if (!draft.category || !isAllowedCategory(draft.category)) {
-    return { ok: false, reason: "Categorie incorrecte ou absente.", contentLength };
-  }
+            if (!draft.category || !isAllowedCategory(draft.category)) {
+                return { ok: false, reason: "invalid_category", contentLength };
+                  }
 
-  const sources = await getArticleSources(env, Number(draft.id));
+                    const sources = await getArticleSources(env, Number(draft.id));
 
-  if (!sources.length) {
-    return { ok: false, reason: "Sources absentes : publication bloquee.", contentLength };
-  }
+                      if (!sources.length) {
+                          return { ok: false, reason: "missing_source", contentLength };
+                            }
 
-  if (contentLength < MIN_PUBLISHED_ARTICLE_CHARACTERS) {
-    return {
-      ok: false,
-      reason: `Article trop court : ${contentLength} caracteres. Minimum requis : 10 000 caracteres.`,
-      contentLength,
-    };
-  }
+                              if (contentLength < MIN_PUBLISHED_ARTICLE_CHARACTERS) {
+                                  return { ok: false, reason: "content_too_short", contentLength };
+                                    }
 
-  if (!isValidImageUrl(draft.image_url) || !draft.image_alt?.trim() || draft.image_kind === "fallback" || draft.image_kind === "stock") {
-    return {
-      ok: false,
-      reason: "Image article absente, fallback ou alt manquant : publication bloquee.",
-      contentLength,
-    };
-  }
+                                      if (!draft.image_url?.trim() || !isValidImageUrl(draft.image_url)) {
+                                          return { ok: false, reason: "missing_image", contentLength };
+                                            }
 
-  return { ok: true, reason: undefined, contentLength };
-}
+                                              if (!allowedPublicImageKinds.includes(normalizeImageKindValue(draft.image_kind, true) as (typeof allowedPublicImageKinds)[number])) {
+                                                  return { ok: false, reason: "invalid_image_kind", contentLength };
+                                                    }
+
+                                                      return { ok: true, reason: undefined, contentLength };
+                                                      }
 
 async function generateDraftForCluster(
   env: Env,
@@ -2045,25 +2042,29 @@ function isValidImageUrl(value?: string) {
 }
 
 function normalizeImageKindValue(value?: string | null, hasImage = false) {
-  const normalized = value?.trim().toLowerCase();
+    const normalized = value?.trim().toLowerCase();
 
-  if (!normalized) {
+    if (!normalized) {
+          return hasImage ? "source" : "fallback";
+    }
+
+    if (normalized === "rss") {
+          return "source";
+    }
+
+    if (normalized === "manual" || normalized === "licensed") {
+          return hasImage ? "specific" : "fallback";
+    }
+
+    if (allowedPublicImageKinds.includes(normalized as (typeof allowedPublicImageKinds)[number])) {
+          return normalized;
+    }
+
+    if (["specific", "source", "stock", "generated", "fallback"].includes(normalized)) {
+          return normalized;
+    }
+
     return hasImage ? "source" : "fallback";
-  }
-
-  if (normalized === "rss" || normalized === "opengraph") {
-    return "source";
-  }
-
-  if (normalized === "manual" || normalized === "licensed") {
-    return hasImage ? "specific" : "fallback";
-  }
-
-  if (["specific", "source", "stock", "generated", "fallback"].includes(normalized)) {
-    return normalized;
-  }
-
-  return hasImage ? "source" : "fallback";
 }
 
 function normalizeQualityScore(value?: unknown) {
@@ -3157,9 +3158,16 @@ async function articlesById(context: RouteContext): Promise<Response> {
 
   // Quality check for non-admin request
   if (!isAdmin) {
-    if (!row.image_url || row.image_url.trim() === "" || row.image_kind === "fallback") {
-      return json({ error: "Article not found or does not meet quality requirements" }, 404);
-    }
+      const contentLength = (row.content ?? "").trim().length;
+          const isPublicValid =
+                row.status === "published" &&
+                      contentLength >= MIN_PUBLISHED_ARTICLE_CHARACTERS &&
+                            hasConformPublicImage(row.image_url, normalizeImageKindValue(row.image_kind, Boolean(row.image_url)));
+
+                                if (!isPublicValid) {
+                                      return json({ error: "Article not found or does not meet quality requirements" }, 404);
+                                          }
+                                            }
   }
 
   return json(mapArticleRowToPublicArticle(row));
