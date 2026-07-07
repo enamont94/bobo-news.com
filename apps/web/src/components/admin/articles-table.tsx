@@ -61,7 +61,7 @@ export function ArticlesTable({ articles }: { articles: Article[] }) {
                 </td>
                 <td className="px-4 py-4 font-medium text-neutral-700">{categoryLabels[article.category]}</td>
                 <td className="px-4 py-4">
-                  <StatusBadge status={article.status} />
+                  <StatusBadge article={article} />
                 </td>
                 <td className="px-4 py-4 text-neutral-600">{formatAdminDate(article.publishedAt)}</td>
                 <td className="px-4 py-4 text-neutral-600">

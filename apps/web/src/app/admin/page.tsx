@@ -2,32 +2,40 @@ import Link from "next/link";
 import { AdminHeader } from "@/components/admin/admin-header";
 import { AdminShortcuts } from "@/components/admin/admin-shortcuts";
 import { PipelineControlPanel } from "@/components/admin/pipeline-control-panel";
+import { RepairArticlesPanel } from "@/components/admin/repair-articles-panel";
 import { StatCard } from "@/components/admin/stat-card";
 import { StatusBadge } from "@/components/admin/status-badge";
 import { categoryLabels, formatAdminDate, getAdminStats, getDailyEditorialStatus, getLatestAdminArticles, getTopScoredAdminArticles } from "@/lib/admin";
-import { getPublishedArticles } from "@/services/articles.service";
+import { getPublishedArticles, getAdminArticles } from "@/services/articles.service";
+import { isArticlePublishable } from "@/lib/editorial-rules";
 import type { CategorySlug } from "@/lib/types";
 
 export default async function AdminDashboardPage() {
-  const [stats, dailyStatus, latestArticles, topArticles, publishedArticles] = await Promise.all([
+  const [stats, dailyStatus, latestArticles, topArticles, allAdminArticles] = await Promise.all([
     getAdminStats(),
     getDailyEditorialStatus(),
     getLatestAdminArticles(5),
     getTopScoredAdminArticles(5),
-    getPublishedArticles(),
+    getAdminArticles(),
   ]);
 
-  const totalPublic = publishedArticles.length;
-  const withImage = publishedArticles.filter(a => a.imageUrl && a.imageUrl.trim() !== "" && a.imageKind !== "fallback").length;
-  const sansImage = publishedArticles.filter(a => !a.imageUrl || a.imageUrl.trim() === "").length;
-  const fallbackImages = publishedArticles.filter(a => a.imageKind === "fallback").length;
+  const publishedInBase = allAdminArticles.filter(a => a.status === "published");
+  const totalPublishedInBase = publishedInBase.length;
+  const publicConforming = publishedInBase.filter(isArticlePublishable).length;
+  const blockedPublic = publishedInBase.filter(a => !isArticlePublishable(a)).length;
+
+  const contenuTropCourt = publishedInBase.filter(a => (a.content ?? "").trim().length < 10000).length;
+  const imageStock = publishedInBase.filter(a => a.imageKind === "stock").length;
+  const imageFallback = publishedInBase.filter(a => a.imageKind === "fallback").length;
+  const imageManquante = publishedInBase.filter(a => !a.imageUrl || a.imageUrl.trim() === "").length;
+
   const lastBackfillDate = new Date().toLocaleDateString("fr-FR");
 
   return (
     <>
       <AdminHeader
         title="Dashboard"
-        description="Vue de pilotage éditoriale mockée pour suivre la production, les brouillons et les articles prêts à publier."
+        description="Vue de pilotage éditoriale pour suivre la production, les brouillons et les articles conformes."
         action={
           <Link href="/admin/articles/new" className="touch-target inline-flex bg-neutral-950 px-4 py-3 text-sm font-semibold text-white">
             Nouvel article
@@ -35,22 +43,22 @@ export default async function AdminDashboardPage() {
         }
       />
       <section className="grid gap-3 sm:grid-cols-2 sm:gap-4 xl:grid-cols-4">
-        <StatCard label="Articles publiés" value={stats.published} detail="Visibles sur le site public" />
+        <StatCard label="Articles publiés (Base)" value={totalPublishedInBase} detail="Tous les articles publiés en base" />
+        <StatCard label="Public conforme" value={publicConforming} detail="Actuellement visibles en ligne" />
+        <StatCard label="Bloqués public" value={blockedPublic} detail="Non conformes aux règles strictes" />
         <StatCard label="Brouillons" value={stats.drafts} detail="À compléter avant relecture" />
-        <StatCard label="Programmés" value={stats.scheduled} detail="Prêts pour publication future" />
-        <StatCard label="Total articles" value={stats.total} detail="Toutes catégories confondues" />
       </section>
 
       {/* Carte Qualité images publiques */}
       <section className="mt-6 border border-neutral-200 bg-white p-4 sm:mt-8 sm:p-5">
         <div className="flex items-center justify-between border-b border-neutral-200 pb-3">
           <div>
-            <h2 className="text-lg font-semibold text-neutral-950 sm:text-xl">Qualité des images publiques</h2>
-            <p className="mt-1 text-xs text-neutral-500">Contrôle permanent des images sur les articles publiés.</p>
+            <h2 className="text-lg font-semibold text-neutral-950 sm:text-xl">Qualité et Conformité Publique</h2>
+            <p className="mt-1 text-xs text-neutral-500">Contrôle permanent des règles de publication sur les articles de la base.</p>
           </div>
-          {fallbackImages > 0 || sansImage > 0 ? (
+          {blockedPublic > 0 ? (
             <span className="border border-red-200 bg-red-50 px-2.5 py-1 text-xs font-semibold text-red-700 animate-pulse">
-              Alerte : Anomalie détectée ❌
+              Alerte : {blockedPublic} article(s) bloqué(s) ❌
             </span>
           ) : (
             <span className="border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-xs font-semibold text-emerald-800">
@@ -58,26 +66,34 @@ export default async function AdminDashboardPage() {
             </span>
           )}
         </div>
-        <div className="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
+        <div className="mt-4 grid gap-3 grid-cols-2 sm:grid-cols-4 xl:grid-cols-7">
           <div className="border border-neutral-100 bg-neutral-50 p-3 text-center">
-            <p className="text-xs text-neutral-500">Articles publics</p>
-            <p className="mt-1 text-xl font-bold text-neutral-900">{totalPublic}</p>
+            <p className="text-xs text-neutral-500 font-medium">Publié en base</p>
+            <p className="mt-1 text-xl font-bold text-neutral-900">{totalPublishedInBase}</p>
           </div>
           <div className="border border-neutral-100 bg-neutral-50 p-3 text-center">
-            <p className="text-xs text-neutral-500">Avec image conforme</p>
-            <p className="mt-1 text-xl font-bold text-neutral-900">{withImage}</p>
+            <p className="text-xs text-neutral-500 font-medium">Public conforme</p>
+            <p className="mt-1 text-xl font-bold text-emerald-600">{publicConforming}</p>
           </div>
           <div className="border border-neutral-100 bg-neutral-50 p-3 text-center">
-            <p className="text-xs text-neutral-500">Sans image</p>
-            <p className={`mt-1 text-xl font-bold ${sansImage > 0 ? "text-red-600 font-extrabold" : "text-neutral-900"}`}>{sansImage}</p>
+            <p className="text-xs text-neutral-500 font-medium">Bloqué public</p>
+            <p className={`mt-1 text-xl font-bold ${blockedPublic > 0 ? "text-red-600 font-extrabold" : "text-neutral-900"}`}>{blockedPublic}</p>
           </div>
           <div className="border border-neutral-100 bg-neutral-50 p-3 text-center">
-            <p className="text-xs text-neutral-500">Fallback</p>
-            <p className={`mt-1 text-xl font-bold ${fallbackImages > 0 ? "text-red-600 font-extrabold" : "text-neutral-900"}`}>{fallbackImages}</p>
+            <p className="text-xs text-neutral-500 font-medium">Contenu trop court</p>
+            <p className={`mt-1 text-xl font-bold ${contenuTropCourt > 0 ? "text-amber-600 font-extrabold" : "text-neutral-900"}`}>{contenuTropCourt}</p>
           </div>
           <div className="border border-neutral-100 bg-neutral-50 p-3 text-center">
-            <p className="text-xs text-neutral-500">Dernier backfill</p>
-            <p className="mt-1 text-sm font-semibold text-neutral-900 truncate">{lastBackfillDate}</p>
+            <p className="text-xs text-neutral-500 font-medium">Image stock</p>
+            <p className={`mt-1 text-xl font-bold ${imageStock > 0 ? "text-amber-600 font-extrabold" : "text-neutral-900"}`}>{imageStock}</p>
+          </div>
+          <div className="border border-neutral-100 bg-neutral-50 p-3 text-center">
+            <p className="text-xs text-neutral-500 font-medium">Image fallback</p>
+            <p className={`mt-1 text-xl font-bold ${imageFallback > 0 ? "text-amber-600 font-extrabold" : "text-neutral-900"}`}>{imageFallback}</p>
+          </div>
+          <div className="border border-neutral-100 bg-neutral-50 p-3 text-center">
+            <p className="text-xs text-neutral-500 font-medium">Image manquante</p>
+            <p className={`mt-1 text-xl font-bold ${imageManquante > 0 ? "text-red-600 font-extrabold" : "text-neutral-900"}`}>{imageManquante}</p>
           </div>
         </div>
       </section>
@@ -122,6 +138,7 @@ export default async function AdminDashboardPage() {
       </section>
 
       <PipelineControlPanel />
+      <RepairArticlesPanel />
 
       <section className="mt-6 sm:mt-8">
         <h2 className="mb-3 text-lg font-semibold text-neutral-950 sm:mb-4 sm:text-xl">Raccourcis</h2>
@@ -136,7 +153,7 @@ export default async function AdminDashboardPage() {
               <article key={article.id} className="py-4">
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="text-xs font-semibold text-neutral-500">{categoryLabels[article.category]}</span>
-                  <StatusBadge status={article.status} />
+                  <StatusBadge article={article} />
                 </div>
                 <h3 className="mt-2 font-semibold text-neutral-950">{article.title}</h3>
                 <p className="mt-1 text-sm text-neutral-600">{formatAdminDate(article.publishedAt)}</p>

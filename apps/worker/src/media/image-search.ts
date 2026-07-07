@@ -2,12 +2,12 @@ export type ImageSearchResult = {
   url: string;
   alt: string;
   credit?: string;
-  source: "google" | "unsplash" | "pexels" | "wikimedia";
+  source: "google" | "unsplash" | "pexels" | "wikimedia" | "bing";
   width?: number;
   height?: number;
 };
 
-type SearchProvider = "google" | "unsplash" | "pexels" | "wikimedia";
+type SearchProvider = "google" | "unsplash" | "pexels" | "wikimedia" | "bing";
 
 const BLOCKED_PATTERNS = [
   /logo/i,
@@ -347,13 +347,61 @@ async function searchPexels(query: string, env: any): Promise<ImageSearchResult 
   }
 }
 
+async function searchBing(query: string, env: any): Promise<ImageSearchResult | null> {
+  const apiKey = env.BING_SEARCH_API_KEY;
+  if (!apiKey) return null;
+
+  try {
+    const params = new URLSearchParams({
+      q: query,
+      imageType: "Photo",
+      aspect: "Wide",
+      count: "5",
+      safeSearch: "Strict",
+    });
+
+    const response = await fetch(`https://api.bing.microsoft.com/v7.0/images/search?${params}`, {
+      headers: {
+        "Ocp-Apim-Subscription-Key": apiKey,
+        "User-Agent": "BoboNews/1.0 (image-search)",
+      },
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT),
+    });
+
+    if (!response.ok) return null;
+
+    const data: any = await response.json();
+    const value = data?.value;
+
+    if (!value?.length) return null;
+
+    for (const item of value) {
+      const contentUrl = item.contentUrl;
+      if (!contentUrl || !isImageValid(contentUrl)) continue;
+
+      return {
+        url: contentUrl,
+        alt: item.name ?? query,
+        credit: item.hostPageDomainFriendlyName ? `Photo via ${item.hostPageDomainFriendlyName}` : "Bing Images",
+        source: "bing",
+        width: item.width || undefined,
+        height: item.height || undefined,
+      };
+    }
+
+    return null;
+  } catch {
+    return null;
+  }
+}
+
 export async function searchArticleImage(
   title: string,
   tags: string[] | undefined,
   category: string | undefined,
   env: any,
   options?: { preferProvider?: SearchProvider },
-): Promise<ImageSearchResult | null> {
+ ): Promise<ImageSearchResult | null> {
   const query = buildSearchQuery(title, tags, category);
   if (!query) return null;
 
@@ -376,6 +424,11 @@ export async function searchArticleImage(
       name: "pexels",
       search: searchPexels,
       enabled: (env) => Boolean(env.PEXELS_API_KEY),
+    },
+    {
+      name: "bing",
+      search: searchBing,
+      enabled: (env) => Boolean(env.BING_SEARCH_API_KEY),
     },
     {
       name: "wikimedia",

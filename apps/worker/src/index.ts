@@ -282,6 +282,8 @@ const routes: Route[] = [
   route("POST", "/images/backfill", imagesBackfill),
   route("GET", "/admin/editorial/status", adminEditorialStatus),
   route("POST", "/admin/editorial/post-today", adminPostToday),
+  route("POST", "/admin/editorial/repair-existing", adminEditorialRepairExisting),
+  route("POST", "/admin/editorial/generate-missing", adminEditorialGenerateMissing),
 ];
 
 export default {
@@ -3416,7 +3418,7 @@ async function adminPostToday(context: RouteContext): Promise<Response> {
   await ensureEditorialMediaSchema(context.env);
   const env = context.env;
 
-  const generationSummary: Array<{ category: string; generated: number; failed: number }> = [];
+  const generationSummary: Array<{ category: string; generated?: number; failed?: number; queued?: number; missing?: number; note?: string }> = [];
   const imageResolved: number[] = [];
 
   // --- Step 1: Generate drafts for empty/low categories ---
@@ -3486,7 +3488,7 @@ async function adminPostToday(context: RouteContext): Promise<Response> {
           const firstWithValidImage = items.find(i => i.image_url && /\.(jpe?g|png|webp|gif|avif)/i.test(i.image_url));
           if (firstWithValidImage) {
             rssImage = {
-              url: firstWithValidImage.image_url,
+              url: firstWithValidImage.image_url!,
               alt: firstWithValidImage.image_alt,
               source: firstWithValidImage.source_name,
               kind: "source",
@@ -3529,12 +3531,12 @@ async function adminPostToday(context: RouteContext): Promise<Response> {
         if (!bestUrl) {
           const { resolveBestArticleImage } = await import("./media/image-resolver");
           const resolution = await resolveBestArticleImage({
-            title: draft.title,
-            category: draft.category,
+            title: draft.title || "",
+            category: draft.category || "",
             tags: parseJsonField<string[]>(draft.tags, []),
-            slug: draft.slug,
+            slug: draft.slug || "",
             sourceUrl,
-            excerpt: draft.excerpt,
+            excerpt: draft.excerpt || undefined,
           }, env);
 
           if (resolution.imageUrl && allowedPublicImageKinds.includes(resolution.imageKind as (typeof allowedPublicImageKinds)[number])) {
@@ -3549,7 +3551,7 @@ async function adminPostToday(context: RouteContext): Promise<Response> {
           await env.DB.prepare(`
             UPDATE article_drafts SET image_url = ?, image_alt = ?, image_credit = NULL, image_source = ?, image_kind = ? WHERE id = ?
           `).bind(bestUrl, bestAlt ?? null, bestSource ?? null, bestKind ?? "source", draft.id).run();
-          imageResolved.push(draft.id);
+          imageResolved.push(Number(draft.id));
         }
       } catch (error) {
         console.error(`[post-today] Image resolution failed for draft ${draft.id}`, error);
@@ -3575,7 +3577,7 @@ async function adminPostToday(context: RouteContext): Promise<Response> {
             await env.DB.prepare(`
               UPDATE article_drafts SET content = ?, content_length = ?, quality_score = ?, publication_blocked_reason = NULL WHERE id = ?
             `).bind(result.content, newLength, result.qualityScore ?? 70, draft.id).run();
-            enriched.push(draft.id);
+            enriched.push(Number(draft.id));
           }
         }
       } catch (error) {
@@ -3908,5 +3910,946 @@ async function imagesBackfill(context: RouteContext): Promise<Response> {
     limit: limit > 0 ? limit : null,
     statusFilter: statusFilter ?? null,
     details,
+  });
+}
+
+async function callOpenRouter(env: Env, systemPrompt: string, userPrompt: string, maxTokens = 16000): Promise<string> {
+  if (!env.OPENROUTER_API_KEY) {
+    throw new Error("OPENROUTER_API_KEY is missing");
+  }
+  const response = await fetch("https://openrouter.ai/api/v1/chat/completions", {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${env.OPENROUTER_API_KEY}`,
+      "Content-Type": "application/json",
+      "HTTP-Referer": "https://bobo-news.com",
+      "X-Title": "Bobo News Worker",
+    },
+    body: JSON.stringify({
+      model: getOpenRouterModel(env),
+      temperature: 0.7,
+      max_tokens: maxTokens,
+      messages: [
+        { role: "system", content: systemPrompt },
+        { role: "user", content: userPrompt }
+      ],
+    }),
+    signal: AbortSignal.timeout(60_000),
+  });
+
+  if (!response.ok) {
+    throw new Error(`OpenRouter returned status ${response.status}`);
+  }
+
+  const payload = await response.json() as any;
+  const choice = payload.choices?.[0]?.message?.content;
+  const text = getOpenRouterText(choice);
+  if (!text) {
+    throw new Error("OpenRouter returned empty text");
+  }
+  return text.trim();
+}
+
+async function repairContentLlm(env: Env, article: {
+  title: string;
+  category: string;
+  excerpt: string;
+  content: string;
+  sources: any[];
+}): Promise<string> {
+  const parts = [
+    { name: "Introduction et Contexte", instruction: "Rédige l'introduction et le contexte historique ou situationnel global de ce sujet. Explique pourquoi cette actualité est importante." },
+    { name: "Faits principaux et Détails", instruction: "Décris en grand détail les faits récents, les événements marquants, les chiffres précis et les données clés." },
+    { name: "Analyse et Enjeux", instruction: "Propose une analyse approfondie des mécanismes sous-jacents, des enjeux économiques, politiques ou sociétaux." },
+    { name: "Conséquences à court et long terme", instruction: "Analyse l'impact immédiat et futur de ces événements sur les différents acteurs concernés." },
+    { name: "Réactions des acteurs officiels et du public", instruction: "Présente les déclarations officielles, les prises de position politiques, et les réactions du public ou des experts." },
+    { name: "Perspectives et points à surveiller", instruction: "Détaille ce qu'il faut surveiller dans les semaines ou mois à venir. Quelles sont les inconnues ?" },
+    { name: "Synthèse et Conclusion générale", instruction: "Rédige une conclusion journalistique de haut niveau synthétisant l'ensemble de l'article." },
+  ];
+
+  let combinedContent = "";
+  const sourcesText = article.sources.length > 0
+    ? article.sources.map((s, i) => `${i + 1}. ${s.title ?? ""} (${s.url ?? ""})`).join("\n")
+    : "Aucune source externe explicite.";
+
+  const systemPrompt = `Tu es rédacteur en chef pour Bobo News, un média d'actualité français exigeant. Tu rédiges un article de presse extrêmement complet, neutre, fluide et documenté. Tu dois écrire en français.`;
+
+  for (const part of parts) {
+    const userPrompt = `Titre : ${article.title}
+Catégorie : ${article.category}
+Résumé/Chapeau : ${article.excerpt}
+Sources d'information :
+${sourcesText}
+
+Consignes pour la section : "${part.name}"
+${part.instruction}
+
+Rédige un développement substantiel, fluide, de plus de 1500 caractères, sans répéter les autres sections.
+Retourne UNIQUEMENT le texte rédigé de cette partie en français, sans introduction de ta part, sans formatage markdown complexe ni JSON.`;
+
+    try {
+      const partText = await callOpenRouter(env, systemPrompt, userPrompt, 8000);
+      if (partText && partText.trim().length > 100) {
+        combinedContent += `## ${part.name}\n\n${partText.trim()}\n\n`;
+      }
+    } catch (err) {
+      console.error(`Error generating part ${part.name}:`, err);
+    }
+  }
+
+  if (combinedContent.trim().length >= 10000) {
+    return combinedContent.trim();
+  }
+
+  if (combinedContent.trim().length < 10000) {
+    const retryUserPrompt = `Rédige un article complet et extrêmement long (au moins 10 000 caractères) sur le sujet suivant :
+Titre : ${article.title}
+Catégorie : ${article.category}
+Résumé : ${article.excerpt}
+Sources :
+${sourcesText}
+
+Ancien contenu incomplet :
+${article.content}
+
+L'article doit être long et structuré en plusieurs parties. Retourne uniquement l'article complet en français.`;
+    try {
+      const retryText = await callOpenRouter(env, systemPrompt, retryUserPrompt, 32000);
+      if (retryText && retryText.trim().length >= 10000) {
+        return retryText.trim();
+      }
+    } catch (retryErr) {
+      console.error("Retry generation failed:", retryErr);
+    }
+  }
+
+  return combinedContent.trim();
+}
+
+async function fetchOpenGraphImage(url: string): Promise<{ imageUrl: string; imageAlt?: string } | null> {
+  try {
+    const response = await fetch(url, { signal: AbortSignal.timeout(5000) });
+    if (!response.ok) return null;
+    const html = await response.text();
+    const ogMatch = html.match(/<meta\s+(?:property|name)="og:image"\s+content="([^"]+)"/i)
+      || html.match(/<meta\s+content="([^"]+)"\s+(?:property|name)="og:image"/i)
+      || html.match(/<meta\s+(?:property|name)="twitter:image"\s+content="([^"]+)"/i)
+      || html.match(/<meta\s+content="([^"]+)"\s+(?:property|name)="twitter:image"/i);
+    
+    if (ogMatch?.[1]) {
+      const imageUrl = ogMatch[1].replace(/^http:/i, "https:");
+      const altMatch = html.match(/<meta\s+(?:property|name)="og:image:alt"\s+content="([^"]+)"/i)
+        || html.match(/<meta\s+content="([^"]+)"\s+(?:property|name)="og:image:alt"/i);
+      return {
+        imageUrl,
+        imageAlt: altMatch?.[1] || undefined,
+      };
+    }
+  } catch {
+    // ignore
+  }
+  return null;
+}
+
+async function repairImageForArticle(env: Env, candidate: {
+  id: string | number;
+  title: string;
+  category: string;
+  tags: string[];
+  sourceUrl?: string;
+  sources: any[];
+  clusterId?: number;
+}): Promise<{ imageUrl: string; imageAlt: string; imageCredit?: string; imageSource?: string; imageKind: string } | null> {
+  const tags = candidate.tags || [];
+  const category = candidate.category;
+  const title = candidate.title;
+
+  const { searchArticleImage, validateCandidateImage } = await import("./media/image-search");
+
+  // Helper to validate and verify it is not stock/fallback
+  function isImageOk(url: string | null | undefined, kind: string | null | undefined) {
+    if (!url || url.trim() === "") return false;
+    return kind !== "stock" && kind !== "fallback";
+  }
+
+  // 1 & 2: Search raw_items image_url & raw_items OpenGraph from cluster
+  const clusterId = candidate.clusterId;
+  if (clusterId) {
+    const rawItems = await env.DB.prepare(`
+      SELECT ri.image_url, ri.image_alt, ri.url, ri.title, s.name as source_name
+      FROM cluster_items ci
+      JOIN raw_items ri ON ri.id = ci.raw_item_id
+      LEFT JOIN sources s ON s.id = ri.source_id
+      WHERE ci.cluster_id = ?
+      ORDER BY ri.published_at DESC
+    `).bind(Number(clusterId)).all();
+    const items = rawItems.results ?? [];
+
+    // Step 1: raw_items.image_url
+    for (const item of items) {
+      const url = (item as any).image_url;
+      if (url && isValidImageUrl(url)) {
+        return {
+          imageUrl: url,
+          imageAlt: (item as any).image_alt || (item as any).title || title,
+          imageCredit: (item as any).source_name || "RSS",
+          imageSource: (item as any).source_name || "RSS",
+          imageKind: "source",
+        };
+      }
+    }
+
+    // Step 2: raw_items.url -> OpenGraph
+    for (const item of items) {
+      const sourceUrl = (item as any).url;
+      if (sourceUrl) {
+        const og = await fetchOpenGraphImage(sourceUrl);
+        if (og && validateCandidateImage({ url: og.imageUrl, alt: og.imageAlt })) {
+          return {
+            imageUrl: og.imageUrl,
+            imageAlt: og.imageAlt || (item as any).title || title,
+            imageCredit: (item as any).source_name || "opengraph",
+            imageSource: (item as any).source_name || "opengraph",
+            imageKind: "opengraph",
+          };
+        }
+      }
+    }
+  }
+
+  // Step 3: source_url -> OpenGraph / Twitter Card
+  if (candidate.sourceUrl) {
+    const og = await fetchOpenGraphImage(candidate.sourceUrl);
+    if (og && validateCandidateImage({ url: og.imageUrl, alt: og.imageAlt })) {
+      return {
+        imageUrl: og.imageUrl,
+        imageAlt: og.imageAlt || title,
+        imageCredit: "opengraph",
+        imageSource: "opengraph",
+        imageKind: "opengraph",
+      };
+    }
+  }
+
+  // Step 4: sources_json -> OpenGraph / Twitter Card
+  for (const src of candidate.sources) {
+    const srcUrl = src.url;
+    if (srcUrl) {
+      const og = await fetchOpenGraphImage(srcUrl);
+      if (og && validateCandidateImage({ url: og.imageUrl, alt: og.imageAlt })) {
+        return {
+          imageUrl: og.imageUrl,
+          imageAlt: og.imageAlt || title,
+          imageCredit: src.source_name || "opengraph",
+          imageSource: src.source_name || "opengraph",
+          imageKind: "opengraph",
+        };
+      }
+    }
+  }
+
+  // Step 5 to 9: searchArticleImage
+  const searchRes = await searchArticleImage(title, tags, category, env);
+  if (searchRes && searchRes.url && validateCandidateImage(searchRes)) {
+    let kind = "stock";
+    if (searchRes.source === "google") kind = "google_custom";
+    else if (searchRes.source === "unsplash") kind = "unsplash";
+    else if (searchRes.source === "pexels") kind = "pexels";
+    else if (searchRes.source === "wikimedia") kind = "wikimedia";
+    else if (searchRes.source === "bing") kind = "bing";
+
+    if (kind !== "stock" && kind !== "fallback") {
+      return {
+        imageUrl: searchRes.url,
+        imageAlt: searchRes.alt || title,
+        imageCredit: searchRes.credit,
+        imageSource: searchRes.source,
+        imageKind: kind,
+      };
+    }
+  }
+
+  return null;
+}
+
+async function adminEditorialRepairExisting(context: RouteContext): Promise<Response> {
+  if (!requireAdmin(context.request, context.env)) {
+    return json({ ok: false, error: "Unauthorized" }, 401);
+  }
+
+  const body = await readJson<{
+    dryRun?: boolean;
+    limit?: number;
+    category?: string;
+    repairContent?: boolean;
+    repairImages?: boolean;
+    publishIfValid?: boolean;
+  }>(context.request);
+
+  const dryRun = body.dryRun !== false;
+  const limit = typeof body.limit === "number" ? Math.max(1, Math.min(body.limit, 100)) : 10;
+  const categoryFilter = body.category?.trim();
+  const repairContent = body.repairContent !== false;
+  const repairImages = body.repairImages !== false;
+  const publishIfValid = body.publishIfValid !== false;
+
+  const env = context.env;
+  await ensureEditorialMediaSchema(env);
+  await ensureArticlesSchema(env);
+
+  // Ensure publication_blocked_reason column exists in articles
+  const articleCols = await getTableColumns(env, "articles");
+  await ensureColumn(env, "articles", articleCols, "publication_blocked_reason", "TEXT");
+
+  // Helper to check conformity
+  function isConforming(content: string, imageUrl: string | null, imageKind: string | null, status: string) {
+    if (status !== 'published') return false;
+    if ((content ?? '').trim().length < 10000) return false;
+    if (!imageUrl || imageUrl.trim() === '') return false;
+    return allowedPublicImageKinds.includes(imageKind as any);
+  }
+
+  // 1. Fetch from articles
+  let articlesQuery = "SELECT * FROM articles";
+  const articlesParams: any[] = [];
+  if (categoryFilter) {
+    articlesQuery += " WHERE category = ?";
+    articlesParams.push(normalizeCategorySlug(categoryFilter));
+  }
+  articlesQuery += " ORDER BY COALESCE(published_at, created_at) DESC";
+  const articlesResult = await env.DB.prepare(articlesQuery).bind(...articlesParams).all<ArticleRow>();
+  const articlesList = articlesResult.results ?? [];
+
+  // 2. Fetch from drafts
+  let draftsQuery = "SELECT * FROM article_drafts";
+  const draftsParams: any[] = [];
+  if (categoryFilter) {
+    draftsQuery += " WHERE category = ?";
+    draftsParams.push(normalizeCategorySlug(categoryFilter));
+  }
+  draftsQuery += " ORDER BY COALESCE(published_at, created_at) DESC";
+  const draftsResult = await env.DB.prepare(draftsQuery).bind(...draftsParams).all<ClusterDraftRow>();
+  const draftsList = draftsResult.results ?? [];
+
+  // Merge and filter for non-conforming
+  const candidates: any[] = [];
+  for (const row of articlesList) {
+    const content = row.content ?? "";
+    const imageUrl = row.image_url ?? null;
+    const imageKind = row.image_kind ?? null;
+    const status = row.status ?? "draft";
+    if (!isConforming(content, imageUrl, imageKind, status)) {
+      candidates.push({
+        sourceTable: "articles",
+        rawRow: row,
+        id: row.id,
+        title: row.title,
+        slug: row.slug,
+        status,
+        content,
+        imageUrl,
+        imageKind,
+        publicationBlockedReason: (row as any).publication_blocked_reason ?? null,
+      });
+    }
+  }
+
+  for (const row of draftsList) {
+    const content = row.content ?? "";
+    const imageUrl = row.image_url ?? null;
+    const imageKind = row.image_kind ?? null;
+    const status = row.status ?? "draft";
+    if (!isConforming(content, imageUrl, imageKind, status)) {
+      candidates.push({
+        sourceTable: "article_drafts",
+        rawRow: row,
+        id: row.id!,
+        title: row.title,
+        slug: row.slug,
+        status,
+        content,
+        imageUrl,
+        imageKind,
+        publicationBlockedReason: row.publication_blocked_reason ?? null,
+      });
+    }
+  }
+
+  // Sort by date desc
+  candidates.sort((a, b) => {
+    const dateA = new Date(a.rawRow.published_at ?? a.rawRow.created_at ?? 0).getTime();
+    const dateB = new Date(b.rawRow.published_at ?? b.rawRow.created_at ?? 0).getTime();
+    return dateB - dateA;
+  });
+
+  const targets = candidates.slice(0, limit);
+  const reports: any[] = [];
+
+  for (const candidate of targets) {
+    const title = candidate.title;
+    const slug = candidate.slug;
+    const statusBefore = candidate.status;
+    const contentLengthBefore = (candidate.content ?? "").trim().length;
+    const imageKindBefore = candidate.imageKind;
+    const imageUrlBefore = candidate.imageUrl;
+    const publicationBlockedReasonBefore = candidate.publicationBlockedReason;
+
+    let currentContent = candidate.content ?? "";
+    let currentImageUrl = candidate.imageUrl;
+    let currentImageKind = candidate.imageKind;
+    let currentStatus = candidate.status;
+    let currentBlockedReason = candidate.publicationBlockedReason;
+
+    // Gather sources
+    let sources: any[] = [];
+    if (candidate.sourceTable === "articles") {
+      try {
+        sources = JSON.parse(candidate.rawRow.sources_json || "[]");
+      } catch {
+        sources = [];
+      }
+      if (!sources.length && candidate.rawRow.source_url) {
+        sources = [{ title: candidate.rawRow.source_name || title, url: candidate.rawRow.source_url }];
+      }
+    } else {
+      sources = await getArticleSources(env, Number(candidate.id));
+    }
+
+    // 1. Repair content if < 10000
+    let contentRepaired = false;
+    if (repairContent && currentContent.trim().length < 10000) {
+      try {
+        const newContent = await repairContentLlm(env, {
+          title,
+          category: candidate.rawRow.category ?? "france",
+          excerpt: candidate.rawRow.excerpt ?? candidate.rawRow.chapo ?? "",
+          content: currentContent,
+          sources
+        });
+        if (newContent && newContent.trim().length >= 10000) {
+          currentContent = newContent;
+          contentRepaired = true;
+        }
+      } catch (err) {
+        console.error("Content repair failed for candidate:", slug, err);
+      }
+    }
+
+    // 2. Repair image if stock/fallback/missing
+    let imageRepaired = false;
+    if (repairImages && (!currentImageUrl || currentImageKind === "stock" || currentImageKind === "fallback")) {
+      try {
+        const resolvedImage = await repairImageForArticle(env, {
+          id: candidate.id,
+          title,
+          category: candidate.rawRow.category ?? "france",
+          tags: Array.isArray(candidate.rawRow.tags)
+            ? candidate.rawRow.tags
+            : typeof candidate.rawRow.tags === "string"
+              ? (candidate.rawRow.tags as string).split(",").map(t => t.trim()).filter(Boolean)
+              : [],
+          sourceUrl: candidate.rawRow.source_url || undefined,
+          sources,
+          clusterId: candidate.rawRow.cluster_id ? Number(candidate.rawRow.cluster_id) : undefined,
+        });
+
+        if (resolvedImage && resolvedImage.imageUrl) {
+          currentImageUrl = resolvedImage.imageUrl;
+          currentImageKind = resolvedImage.imageKind;
+          imageRepaired = true;
+        }
+      } catch (err) {
+        console.error("Image repair failed for candidate:", slug, err);
+      }
+    }
+
+    // 3. Determine publishability & status
+    const currentLength = currentContent.trim().length;
+    let isNowConforming = false;
+    let willPublish = false;
+
+    if (currentLength < 10000) {
+      currentBlockedReason = "content_too_short";
+    } else if (!currentImageUrl || currentImageUrl.trim() === "") {
+      currentBlockedReason = "missing_image";
+    } else if (!allowedPublicImageKinds.includes(currentImageKind as any)) {
+      currentBlockedReason = "invalid_image_kind";
+    } else {
+      currentBlockedReason = null;
+      isNowConforming = true;
+      if (publishIfValid) {
+        currentStatus = "published";
+        willPublish = true;
+      }
+    }
+
+    // If still not conforming, do not publish
+    if (!isNowConforming) {
+      if (candidate.status === "published") {
+        currentStatus = "draft";
+      }
+    }
+
+    // Persist changes if not dryRun
+    if (!dryRun) {
+      if (candidate.sourceTable === "articles") {
+        await env.DB.prepare(`
+          UPDATE articles
+          SET content = ?, image_url = ?, image_kind = ?, status = ?, publication_blocked_reason = ?, updated_at = CURRENT_TIMESTAMP
+          WHERE id = ?
+        `).bind(currentContent, currentImageUrl, currentImageKind, currentStatus, currentBlockedReason, String(candidate.id)).run();
+      } else {
+        await env.DB.prepare(`
+          UPDATE article_drafts
+          SET content = ?, image_url = ?, image_kind = ?, status = ?, publication_blocked_reason = ?, content_length = ?, updated_at = CURRENT_TIMESTAMP
+          WHERE id = ?
+        `).bind(currentContent, currentImageUrl, currentImageKind, currentStatus, currentBlockedReason, currentLength, Number(candidate.id)).run();
+      }
+    }
+
+    reports.push({
+      title,
+      slug,
+      status: currentStatus,
+      contentLengthBefore,
+      contentLengthAfter: currentLength,
+      imageKindBefore,
+      imageKindAfter: currentImageKind,
+      imageUrlBefore,
+      imageUrlAfter: currentImageUrl,
+      publicationBlockedReasonBefore,
+      publicationBlockedReasonAfter: currentBlockedReason,
+      publicConforming: isNowConforming,
+      wouldPublish: willPublish,
+    });
+  }
+
+  const repairedCount = reports.filter(r => r.publicConforming).length;
+  const blockedCount = reports.filter(r => !r.publicConforming).length;
+
+  const reasons: Record<string, number> = {};
+  for (const r of reports) {
+    if (r.publicationBlockedReasonAfter) {
+      reasons[r.publicationBlockedReasonAfter] = (reasons[r.publicationBlockedReasonAfter] || 0) + 1;
+    }
+  }
+
+  return json({
+    ok: true,
+    dryRun,
+    processedCount: reports.length,
+    repairedCount,
+    blockedCount,
+    reasons,
+    details: reports
+  });
+}
+
+function getTodayParisDateStr() {
+  const dateObj = new Date();
+  const formatter = new Intl.DateTimeFormat("en-US", {
+    timeZone: "Europe/Paris",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit"
+  });
+  const parts = formatter.formatToParts(dateObj);
+  const day = parts.find(p => p.type === 'day')?.value;
+  const month = parts.find(p => p.type === 'month')?.value;
+  const year = parts.find(p => p.type === 'year')?.value;
+  return `${year}-${month}-${day}`; // YYYY-MM-DD
+}
+
+function isSameParisDate(dateText: string | null | undefined, targetDateStr: string) {
+  if (!dateText) return false;
+  try {
+    const dateObj = new Date(dateText);
+    const formatter = new Intl.DateTimeFormat("en-US", {
+      timeZone: "Europe/Paris",
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit"
+    });
+    const parts = formatter.formatToParts(dateObj);
+    const day = parts.find(p => p.type === 'day')?.value;
+    const month = parts.find(p => p.type === 'month')?.value;
+    const year = parts.find(p => p.type === 'year')?.value;
+    const dateStr = `${year}-${month}-${day}`; // YYYY-MM-DD
+    return dateStr === targetDateStr;
+  } catch {
+    return false;
+  }
+}
+
+async function getMissingEditorialTargets(env: Env, targetDateStr: string, targetPerCategory = 5) {
+  interface ArticleQueryRow {
+    title: string;
+    slug: string;
+    content?: string;
+    category: string;
+    image_url?: string | null;
+    image_kind?: string | null;
+    published_at?: string;
+    status: string;
+  }
+
+  const articlesRes = await env.DB.prepare(`
+    SELECT title, slug, content, category, image_url, image_kind, published_at, status
+    FROM articles
+    WHERE status = 'published'
+  `).all<ArticleQueryRow>();
+  const articles = articlesRes.results ?? [];
+
+  const draftsRes = await env.DB.prepare(`
+    SELECT title, slug, content, category, image_url, image_kind, published_at, status
+    FROM article_drafts
+    WHERE status = 'published'
+  `).all<ArticleQueryRow>();
+  const drafts = draftsRes.results ?? [];
+
+  const allPublished = new Map<string, ArticleQueryRow>();
+  for (const a of articles) {
+    allPublished.set(a.slug, a);
+  }
+  for (const d of drafts) {
+    if (!allPublished.has(d.slug)) {
+      allPublished.set(d.slug, d);
+    }
+  }
+
+  const validPublishedList = [...allPublished.values()].filter(art => {
+    const contentLength = (art.content ?? "").trim().length;
+    const hasImage = Boolean(art.image_url && art.image_url.trim() !== "");
+    const isImageConform = hasImage && art.image_kind && allowedPublicImageKinds.includes(art.image_kind as any);
+    const dateMatch = isSameParisDate(art.published_at, targetDateStr);
+    return contentLength >= 10000 && isImageConform && dateMatch;
+  });
+
+  const categoriesStats: Record<string, { target: number; publishedValid: number; missing: number }> = {};
+  for (const cat of allowedCategories) {
+    categoriesStats[cat] = {
+      target: targetPerCategory,
+      publishedValid: 0,
+      missing: targetPerCategory,
+    };
+  }
+
+  for (const art of validPublishedList) {
+    const cat = allowedCategories.find(c => c.toLowerCase() === (art.category ?? "").toLowerCase());
+    if (cat) {
+      categoriesStats[cat].publishedValid++;
+      categoriesStats[cat].missing = Math.max(0, targetPerCategory - categoriesStats[cat].publishedValid);
+    }
+  }
+
+  const publishedValidTotal = validPublishedList.length;
+  const missingTotal = Object.values(categoriesStats).reduce((acc, c) => acc + c.missing, 0);
+
+  return {
+    date: targetDateStr,
+    targetPerCategory,
+    targetTotal: targetPerCategory * allowedCategories.length,
+    publishedValidTotal,
+    missingTotal,
+    categories: categoriesStats,
+  };
+}
+
+async function validatePublicArticle(env: Env, article: { id?: string | number; content: string; imageUrl?: string | null; imageKind?: string | null; sourceTable: "articles" | "article_drafts" }) {
+  const contentLength = (article.content ?? "").trim().length;
+
+  if (contentLength < 10000) {
+    return { valid: false, contentLength, imageValid: false, reason: "content_too_short" };
+  }
+
+  const hasImage = Boolean(article.imageUrl && article.imageUrl.trim() !== "");
+  if (!hasImage) {
+    return { valid: false, contentLength, imageValid: false, reason: "missing_image" };
+  }
+
+  const isImageConform = article.imageKind && allowedPublicImageKinds.includes(article.imageKind as any);
+  if (!isImageConform) {
+    return { valid: false, contentLength, imageValid: false, reason: "invalid_image_kind" };
+  }
+
+  let sourcesCount = 0;
+  if (article.sourceTable === "articles") {
+    const row = await env.DB.prepare("SELECT sources_json, source_url FROM articles WHERE id = ?").bind(String(article.id)).first<any>();
+    if (row) {
+      try {
+        const parsed = JSON.parse(row.sources_json || "[]");
+        sourcesCount = parsed.length;
+      } catch {
+        sourcesCount = 0;
+      }
+      if (!sourcesCount && row.source_url) {
+        sourcesCount = 1;
+      }
+    }
+  } else {
+    const sources = await getArticleSources(env, Number(article.id));
+    sourcesCount = sources.length;
+  }
+
+  if (sourcesCount < 1) {
+    return { valid: false, contentLength, imageValid: true, reason: "missing_source" };
+  }
+
+  return { valid: true, contentLength, imageValid: true, reason: null };
+}
+
+async function adminEditorialGenerateMissing(context: RouteContext): Promise<Response> {
+  if (!requireAdmin(context.request, context.env)) {
+    return json({ ok: false, error: "Unauthorized" }, 401);
+  }
+
+  const body = await readJson<{
+    date?: string;
+    targetPerCategory?: number;
+    dryRun?: boolean;
+    categories?: string[];
+    forceGenerate?: boolean;
+    forceImageResolve?: boolean;
+    publishIfValid?: boolean;
+  }>(context.request);
+
+  const dryRun = body.dryRun !== false;
+  const targetPerCategory = typeof body.targetPerCategory === "number" ? body.targetPerCategory : 5;
+  const dateStr = body.date === "today" || !body.date ? getTodayParisDateStr() : body.date;
+  const forceGenerate = body.forceGenerate !== false;
+  const forceImageResolve = body.forceImageResolve !== false;
+  const publishIfValid = body.publishIfValid !== false;
+
+  const env = context.env;
+  await ensureEditorialMediaSchema(env);
+  await ensureArticlesSchema(env);
+
+  const initialTargets = await getMissingEditorialTargets(env, dateStr, targetPerCategory);
+
+  const categoriesBreakdown: Record<string, {
+    target: number;
+    before: number;
+    generated: number;
+    published: number;
+    blocked: number;
+    after: number;
+    missing: number;
+  }> = {};
+
+  for (const cat of allowedCategories) {
+    const catTarget = initialTargets.categories[cat];
+    categoriesBreakdown[cat] = {
+      target: targetPerCategory,
+      before: catTarget.publishedValid,
+      generated: 0,
+      published: 0,
+      blocked: 0,
+      after: catTarget.publishedValid,
+      missing: catTarget.missing,
+    };
+  }
+
+  const publishedArticlesReport: any[] = [];
+  const blockedArticlesReport: any[] = [];
+
+  const categoriesToProcess: Array<typeof allowedCategories[number]> = Array.isArray(body.categories)
+    ? body.categories
+        .map(c => allowedCategories.find(ac => ac.toLowerCase() === String(c).toLowerCase()))
+        .filter((c): c is typeof allowedCategories[number] => Boolean(c))
+    : [...allowedCategories];
+
+  for (const categoryName of categoriesToProcess) {
+    const catSlug = normalizeCategorySlug(categoryName);
+    const catTarget = categoriesBreakdown[categoryName];
+    let missingCount = catTarget.missing;
+
+    if (missingCount <= 0) {
+      continue;
+    }
+
+    const clustersQuery = `
+      SELECT c.id, c.title
+      FROM clusters c
+      LEFT JOIN article_drafts d ON d.cluster_id = c.id AND d.status = 'published' AND LENGTH(d.content) >= 10000 AND d.image_url IS NOT NULL AND d.image_url != '' AND d.image_kind IN (${PUBLIC_IMAGE_KIND_SQL})
+      WHERE LOWER(c.category) = LOWER(?) AND d.id IS NULL
+      ORDER BY c.score DESC, c.created_at DESC
+      LIMIT ?
+    `;
+    const clustersRes = await env.DB.prepare(clustersQuery).bind(catSlug, missingCount).all<{ id: number; title: string }>();
+    const clusters = clustersRes.results ?? [];
+
+    for (const cluster of clusters) {
+      catTarget.generated++;
+
+      if (dryRun) {
+        const simulatedLength = 11200;
+        const simulatedImageKind = "opengraph";
+        const simulatedImageUrl = `https://images.unsplash.com/photo-mock-simulated-${cluster.id}`;
+        
+        catTarget.published++;
+        catTarget.after++;
+        catTarget.missing = Math.max(0, catTarget.missing - 1);
+
+        publishedArticlesReport.push({
+          title: cluster.title,
+          slug: `${cluster.title.toLowerCase().replace(/[^a-z0-9]+/g, "-")}-${cluster.id}`,
+          category: categoryName,
+          contentLength: simulatedLength,
+          image_kind: simulatedImageKind,
+          image_url: simulatedImageUrl,
+        });
+      } else {
+        try {
+          const genResult = await generateDraftForCluster(env, cluster.id, { force: true });
+          if (genResult.ok && genResult.draftId) {
+            const draft = await env.DB.prepare("SELECT * FROM article_drafts WHERE id = ?").bind(genResult.draftId).first<any>();
+            if (draft) {
+              let draftContent = draft.content ?? "";
+              let draftImageUrl = draft.image_url ?? null;
+              let draftImageKind = draft.image_kind ?? null;
+              let draftImageAlt = draft.image_alt ?? "";
+              let draftImageCredit = draft.image_credit ?? null;
+              let draftImageSource = draft.image_source ?? null;
+
+              const sources = await getArticleSources(env, Number(draft.id));
+
+              if (forceGenerate && draftContent.trim().length < 10000) {
+                const newContent = await repairContentLlm(env, {
+                  title: draft.title,
+                  category: draft.category || catSlug,
+                  excerpt: draft.excerpt || "",
+                  content: draftContent,
+                  sources,
+                });
+                if (newContent && newContent.trim().length >= 10000) {
+                  draftContent = newContent;
+                  await env.DB.prepare("UPDATE article_drafts SET content = ?, content_length = ? WHERE id = ?")
+                    .bind(draftContent, draftContent.trim().length, Number(draft.id)).run();
+                }
+              }
+
+              if (forceImageResolve && (!draftImageUrl || draftImageKind === "stock" || draftImageKind === "fallback")) {
+                const resolvedImage = await repairImageForArticle(env, {
+                  id: draft.id,
+                  title: draft.title,
+                  category: draft.category || catSlug,
+                  tags: typeof draft.tags === "string" ? draft.tags.split(",").map((t: string) => t.trim()).filter(Boolean) : [],
+                  sourceUrl: draft.source_url || undefined,
+                  sources,
+                  clusterId: cluster.id,
+                });
+                if (resolvedImage && resolvedImage.imageUrl) {
+                  draftImageUrl = resolvedImage.imageUrl;
+                  draftImageKind = resolvedImage.imageKind;
+                  draftImageAlt = resolvedImage.imageAlt;
+                  draftImageCredit = resolvedImage.imageCredit ?? null;
+                  draftImageSource = resolvedImage.imageSource ?? null;
+
+                  await env.DB.prepare(`
+                    UPDATE article_drafts
+                    SET image_url = ?, image_kind = ?, image_alt = ?, image_credit = ?, image_source = ?
+                    WHERE id = ?
+                  `).bind(draftImageUrl, draftImageKind, draftImageAlt, draftImageCredit, draftImageSource, Number(draft.id)).run();
+                }
+              }
+
+              const validation = await validatePublicArticle(env, {
+                id: draft.id,
+                content: draftContent,
+                imageUrl: draftImageUrl,
+                imageKind: draftImageKind,
+                sourceTable: "article_drafts",
+              });
+
+              if (validation.valid && publishIfValid) {
+                await env.DB.prepare(`
+                  UPDATE article_drafts
+                  SET status = 'published', published_at = COALESCE(published_at, CURRENT_TIMESTAMP), publication_blocked_reason = NULL
+                  WHERE id = ?
+                `).bind(Number(draft.id)).run();
+
+                catTarget.published++;
+                catTarget.after++;
+                catTarget.missing = Math.max(0, catTarget.missing - 1);
+
+                publishedArticlesReport.push({
+                  title: draft.title,
+                  slug: draft.slug,
+                  category: categoryName,
+                  contentLength: validation.contentLength,
+                  image_kind: draftImageKind,
+                  image_url: draftImageUrl,
+                });
+              } else {
+                const blockedReason = validation.reason || "blocked_by_user";
+                await env.DB.prepare(`
+                  UPDATE article_drafts
+                  SET status = 'draft', publication_blocked_reason = ?
+                  WHERE id = ?
+                `).bind(blockedReason, Number(draft.id)).run();
+
+                catTarget.blocked++;
+
+                blockedArticlesReport.push({
+                  title: draft.title,
+                  category: categoryName,
+                  reason: blockedReason,
+                  contentLength: validation.contentLength,
+                  image_kind: draftImageKind,
+                });
+              }
+            } else {
+              catTarget.blocked++;
+              blockedArticlesReport.push({
+                title: cluster.title,
+                category: categoryName,
+                reason: "generation_failed",
+                contentLength: 0,
+                image_kind: "none",
+              });
+            }
+          } else {
+            catTarget.blocked++;
+            blockedArticlesReport.push({
+              title: cluster.title,
+              category: categoryName,
+              reason: genResult.message || "generation_failed",
+              contentLength: 0,
+              image_kind: "none",
+            });
+          }
+        } catch (err) {
+          console.error("Failed to generate missing article:", cluster.id, err);
+          catTarget.blocked++;
+          blockedArticlesReport.push({
+            title: cluster.title,
+            category: categoryName,
+            reason: err instanceof Error ? err.message : "unexpected_error",
+            contentLength: 0,
+            image_kind: "none",
+          });
+        }
+      }
+    }
+  }
+
+  const publishedBefore = initialTargets.publishedValidTotal;
+  const publishedNow = publishedArticlesReport.length;
+  const publishedAfter = publishedBefore + publishedNow;
+  const missingAfter = Object.values(categoriesBreakdown).reduce((acc, c) => acc + c.missing, 0);
+
+  return json({
+    ok: true,
+    dryRun,
+    date: dateStr,
+    targetPerCategory,
+    targetTotal: targetPerCategory * allowedCategories.length,
+    publishedBefore,
+    publishedNow,
+    publishedAfter,
+    missingAfter,
+    categories: categoriesBreakdown,
+    publishedArticles: publishedArticlesReport,
+    blockedArticles: blockedArticlesReport,
   });
 }

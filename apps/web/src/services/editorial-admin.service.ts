@@ -225,6 +225,183 @@ export async function generateEditorialDraft(input: { category: string; limit?: 
   );
 }
 
+export type RepairResultDetail = {
+  title: string;
+  slug: string;
+  status: string;
+  contentLengthBefore: number;
+  contentLengthAfter: number;
+  imageKindBefore: string | null;
+  imageKindAfter: string | null;
+  imageUrlBefore: string | null;
+  imageUrlAfter: string | null;
+  publicationBlockedReasonBefore: string | null;
+  publicationBlockedReasonAfter: string | null;
+  publicConforming: boolean;
+  wouldPublish: boolean;
+};
+
+export type RepairResult = {
+  ok: boolean;
+  dryRun: boolean;
+  processedCount: number;
+  repairedCount: number;
+  blockedCount: number;
+  reasons: Record<string, number>;
+  details: RepairResultDetail[];
+  error?: string;
+};
+
+export async function repairExistingArticles(payload: {
+  dryRun: boolean;
+  limit: number;
+  category?: string;
+  repairContent: boolean;
+  repairImages: boolean;
+  publishIfValid: boolean;
+}): Promise<RepairResult> {
+  try {
+    const response = await fetch(`${getApiBaseUrl()}/admin/editorial/repair-existing`, {
+      method: "POST",
+      headers: {
+        accept: "application/json",
+        authorization: `Bearer ${getAdminSecret()}`,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify(payload),
+      cache: "no-store",
+    });
+
+    const result = await response.json() as RepairResult;
+    if (!response.ok) {
+      return {
+        ok: false,
+        dryRun: payload.dryRun,
+        processedCount: 0,
+        repairedCount: 0,
+        blockedCount: 0,
+        reasons: {},
+        details: [],
+        error: (result as any).error ?? `Erreur ${response.status}`,
+      };
+    }
+    return result;
+  } catch (error) {
+    return {
+      ok: false,
+      dryRun: payload.dryRun,
+      processedCount: 0,
+      repairedCount: 0,
+      blockedCount: 0,
+      reasons: {},
+      details: [],
+      error: error instanceof Error ? error.message : "Erreur inconnue.",
+    };
+  }
+}
+
+export type GenerateMissingResultDetailCategory = {
+  target: number;
+  before: number;
+  generated: number;
+  published: number;
+  blocked: number;
+  after: number;
+  missing: number;
+};
+
+export type GenerateMissingResultDetailArticle = {
+  title: string;
+  slug: string;
+  category: string;
+  contentLength: number;
+  image_kind: string | null;
+  image_url: string | null;
+};
+
+export type GenerateMissingResultBlockedArticle = {
+  title: string;
+  category: string;
+  reason: string;
+  contentLength: number;
+  image_kind: string | null;
+};
+
+export type GenerateMissingResult = {
+  ok: boolean;
+  dryRun: boolean;
+  date: string;
+  targetPerCategory: number;
+  targetTotal: number;
+  publishedBefore: number;
+  publishedNow: number;
+  publishedAfter: number;
+  missingAfter: number;
+  categories: Record<string, GenerateMissingResultDetailCategory>;
+  publishedArticles: GenerateMissingResultDetailArticle[];
+  blockedArticles: GenerateMissingResultBlockedArticle[];
+  error?: string;
+};
+
+export async function generateMissingArticles(payload: {
+  date?: string;
+  targetPerCategory?: number;
+  dryRun?: boolean;
+  categories?: string[];
+  forceGenerate?: boolean;
+  forceImageResolve?: boolean;
+  publishIfValid?: boolean;
+}): Promise<GenerateMissingResult> {
+  try {
+    const response = await fetch(`${getApiBaseUrl()}/admin/editorial/generate-missing`, {
+      method: "POST",
+      headers: {
+        accept: "application/json",
+        authorization: `Bearer ${getAdminSecret()}`,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify(payload),
+      cache: "no-store",
+    });
+
+    const result = await response.json() as GenerateMissingResult;
+    if (!response.ok) {
+      return {
+        ok: false,
+        dryRun: payload.dryRun !== false,
+        date: "",
+        targetPerCategory: 5,
+        targetTotal: 35,
+        publishedBefore: 0,
+        publishedNow: 0,
+        publishedAfter: 0,
+        missingAfter: 35,
+        categories: {},
+        publishedArticles: [],
+        blockedArticles: [],
+        error: (result as any).error ?? `Erreur ${response.status}`,
+      };
+    }
+    return result;
+  } catch (error) {
+    return {
+      ok: false,
+      dryRun: payload.dryRun !== false,
+      date: "",
+      targetPerCategory: 5,
+      targetTotal: 35,
+      publishedBefore: 0,
+      publishedNow: 0,
+      publishedAfter: 0,
+      missingAfter: 35,
+      categories: {},
+      publishedArticles: [],
+      blockedArticles: [],
+      error: error instanceof Error ? error.message : "Erreur inconnue.",
+    };
+  }
+}
+
 function getApiBaseUrl() {
   return (process.env.NEXT_PUBLIC_BOBONEWS_API_URL ?? process.env.VITE_BOBONEWS_API_URL ?? DEFAULT_API_URL).replace(/\/$/, "");
 }

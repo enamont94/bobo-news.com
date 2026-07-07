@@ -339,14 +339,15 @@ export async function resolveBestArticleImage(
       let confidence = 70;
       if (result.source === "google") confidence = 85;
       else if (result.source === "unsplash" || result.source === "pexels") confidence = 80;
-      else if (result.source === "wikimedia") confidence = 75;
+      else if (result.source === "wikimedia" || result.source === "bing") confidence = 75;
 
       return {
         imageUrl: result.url,
         imageAlt: result.alt || altBase,
         imageCredit: result.credit,
         imageSource: result.source,
-        imageKind: result.source === "google" ? "google_custom" : result.source === "unsplash" ? "unsplash" : result.source === "pexels" ? "pexels" : result.source === "wikimedia" ? "wikimedia" : "stock",        imageTheme: theme,
+        imageKind: result.source === "google" ? "google_custom" : result.source === "unsplash" ? "unsplash" : result.source === "pexels" ? "pexels" : result.source === "wikimedia" ? "wikimedia" : result.source === "bing" ? "bing" : "stock",
+        imageTheme: theme,
         confidence,
         provider: result.source,
       };

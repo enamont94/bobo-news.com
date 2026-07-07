@@ -49,7 +49,49 @@ export function PipelineControlPanel() {
     message?: string;
   } | null>(null);
 
-  const isAnyLoading = Object.values(states).some((s) => s.loading) || diagnosticLoading;
+  const [generateLoading, setGenerateLoading] = useState(false);
+  const [generateResult, setGenerateResult] = useState<any | null>(null);
+  const [generateError, setGenerateError] = useState<string | null>(null);
+  const [isDryRun, setIsDryRun] = useState(true);
+
+  const isAnyLoading = Object.values(states).some((s) => s.loading) || diagnosticLoading || generateLoading;
+
+  const handleGenerateMissing = async () => {
+    setGenerateLoading(true);
+    setGenerateError(null);
+    setGenerateResult(null);
+
+    try {
+      const response = await fetch("/api/admin/editorial/generate-missing", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          date: "today",
+          targetPerCategory: 5,
+          dryRun: isDryRun,
+          forceGenerate: true,
+          forceImageResolve: true,
+          publishIfValid: true,
+        }),
+      });
+
+      const data = await response.json();
+      if (!response.ok || !data.ok) {
+        setGenerateError(data.error || "Une erreur s'est produite lors de la génération.");
+      } else {
+        setGenerateResult(data);
+        if (!isDryRun) {
+          setTimeout(() => router.refresh(), 1500);
+        }
+      }
+    } catch (err) {
+      setGenerateError(err instanceof Error ? err.message : "Erreur de connexion.");
+    } finally {
+      setGenerateLoading(false);
+    }
+  };
 
   const runAction = useCallback(
     async (id: ActionId, endpoint: string) => {
@@ -192,6 +234,151 @@ export function PipelineControlPanel() {
       <p className="mt-1 text-xs text-neutral-500">
         Lancez manuellement les étapes de production éditoriale. Chaque action déclenche l&apos;endpoint Worker correspondant.
       </p>
+
+      {/* Bouton principal de génération automatique */}
+      <div className="mt-4 mb-6 border-b border-neutral-100 pb-5">
+        <div className="flex items-center gap-2">
+          <span className="bg-neutral-950 text-white text-[10px] font-bold px-2 py-0.5 rounded uppercase">Recommandé</span>
+          <h3 className="text-sm font-bold text-neutral-900">Génération Automatisée Globale</h3>
+        </div>
+        <p className="mt-1 text-xs text-neutral-500">
+          Génère automatiquement les articles manquants pour atteindre 5 par catégorie.
+        </p>
+        <div className="mt-3 flex flex-wrap items-center gap-3">
+          <button
+            type="button"
+            onClick={handleGenerateMissing}
+            disabled={isAnyLoading}
+            className={`touch-target px-5 py-3 text-sm font-bold text-white transition bg-emerald-700 hover:bg-emerald-800 disabled:opacity-50 disabled:cursor-not-allowed`}
+          >
+            {generateLoading ? "Génération en cours..." : "Générer les articles manquants"}
+          </button>
+          
+          <label className="flex items-center gap-2 text-xs font-semibold text-neutral-700 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={isDryRun}
+              onChange={(e) => setIsDryRun(e.target.checked)}
+              className="h-4 w-4"
+              disabled={generateLoading}
+            />
+            Simulation seulement (Dry Run)
+          </label>
+        </div>
+
+        {generateError && (
+          <div className="mt-3 rounded border border-red-200 bg-red-50 p-3 text-xs text-red-800 font-mono">
+            <strong>Erreur du Worker :</strong> {generateError}
+          </div>
+        )}
+
+        {generateResult && (
+          <div className="mt-4 rounded border border-neutral-200 bg-neutral-50 p-4 space-y-4">
+            <div className="flex items-center justify-between border-b border-neutral-200 pb-2">
+              <h4 className="text-sm font-bold text-neutral-900">
+                Rapport de génération {generateResult.dryRun ? "(Simulation)" : "(Réel)"} - {generateResult.date}
+              </h4>
+              <span className={`px-2 py-0.5 text-xs font-semibold rounded ${generateResult.dryRun ? "bg-amber-100 text-amber-800" : "bg-emerald-100 text-emerald-800"}`}>
+                {generateResult.dryRun ? "Dry Run" : "Réel"}
+              </span>
+            </div>
+
+            <div className="grid gap-3 text-center grid-cols-2 sm:grid-cols-4">
+              <div className="bg-white border border-neutral-100 p-2.5 rounded">
+                <p className="text-[10px] text-neutral-500 uppercase font-bold">Publiés Avant</p>
+                <p className="text-lg font-bold text-neutral-950">{generateResult.publishedBefore}</p>
+              </div>
+              <div className="bg-white border border-neutral-100 p-2.5 rounded">
+                <p className="text-[10px] text-neutral-500 uppercase font-bold">Générés et Publiés</p>
+                <p className="text-lg font-bold text-emerald-600">+{generateResult.publishedNow}</p>
+              </div>
+              <div className="bg-white border border-neutral-100 p-2.5 rounded">
+                <p className="text-[10px] text-neutral-500 uppercase font-bold">Bloqués (Qualité)</p>
+                <p className={`text-lg font-bold ${generateResult.blockedArticles.length > 0 ? "text-red-600 font-extrabold" : "text-neutral-900"}`}>{generateResult.blockedArticles.length}</p>
+              </div>
+              <div className="bg-white border border-neutral-100 p-2.5 rounded">
+                <p className="text-[10px] text-neutral-500 uppercase font-bold">Cible Restante</p>
+                <p className="text-lg font-bold text-neutral-950">{generateResult.missingAfter} / {generateResult.targetTotal}</p>
+              </div>
+            </div>
+
+            {/* Category table */}
+            <div className="overflow-x-auto border border-neutral-200 bg-white rounded">
+              <table className="w-full border-collapse text-left text-xs">
+                <thead>
+                  <tr className="border-b border-neutral-200 bg-neutral-50 text-[10px] uppercase font-bold text-neutral-500">
+                    <th className="p-2">Catégorie</th>
+                    <th className="p-2 text-center">Cible</th>
+                    <th className="p-2 text-center">Avant</th>
+                    <th className="p-2 text-center">Générés</th>
+                    <th className="p-2 text-center">Publiés</th>
+                    <th className="p-2 text-center">Bloqués</th>
+                    <th className="p-2 text-center">Après</th>
+                    <th className="p-2 text-center">Manquant</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-neutral-200">
+                  {Object.entries(generateResult.categories).map(([cat, stat]: [string, any]) => (
+                    <tr key={cat} className="hover:bg-neutral-50">
+                      <td className="p-2 font-bold text-neutral-900">{cat}</td>
+                      <td className="p-2 text-center">{stat.target}</td>
+                      <td className="p-2 text-center">{stat.before}</td>
+                      <td className="p-2 text-center">{stat.generated}</td>
+                      <td className="p-2 text-center text-emerald-600 font-semibold">+{stat.published}</td>
+                      <td className={`p-2 text-center font-semibold ${stat.blocked > 0 ? "text-red-500" : "text-neutral-500"}`}>{stat.blocked}</td>
+                      <td className="p-2 text-center font-bold">{stat.after}</td>
+                      <td className={`p-2 text-center font-bold ${stat.missing > 0 ? "text-amber-600" : "text-emerald-600"}`}>{stat.missing}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+
+            {/* Details of published articles */}
+            {generateResult.publishedArticles.length > 0 && (
+              <div className="space-y-1.5">
+                <p className="text-xs font-bold text-neutral-800">Articles générés et publiés :</p>
+                <div className="max-h-40 overflow-y-auto space-y-1">
+                  {generateResult.publishedArticles.map((art: any, idx: number) => (
+                    <div key={idx} className="flex items-center justify-between text-xs bg-white border border-neutral-100 p-2 rounded">
+                      <div className="flex items-center gap-2 truncate">
+                        <span className="bg-emerald-100 text-emerald-800 text-[10px] font-bold px-1.5 py-0.5 rounded uppercase">{art.category}</span>
+                        <span className="font-semibold text-neutral-900 truncate" title={art.title}>{art.title}</span>
+                      </div>
+                      <div className="flex items-center gap-3 font-mono text-[10px] text-neutral-500">
+                        <span>{art.contentLength.toLocaleString()} chars</span>
+                        <span className="bg-neutral-100 text-neutral-800 px-1 rounded">{art.image_kind}</span>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {/* Details of blocked articles */}
+            {generateResult.blockedArticles.length > 0 && (
+              <div className="space-y-1.5">
+                <p className="text-xs font-bold text-neutral-800">Articles bloqués (non conformes) :</p>
+                <div className="max-h-40 overflow-y-auto space-y-1">
+                  {generateResult.blockedArticles.map((art: any, idx: number) => (
+                    <div key={idx} className="flex items-center justify-between text-xs bg-white border border-neutral-100 p-2 rounded">
+                      <div className="flex items-center gap-2 truncate">
+                        <span className="bg-red-100 text-red-800 text-[10px] font-bold px-1.5 py-0.5 rounded uppercase">{art.category}</span>
+                        <span className="font-semibold text-neutral-950 truncate" title={art.title}>{art.title}</span>
+                      </div>
+                      <div className="flex items-center gap-3 font-mono text-[10px]">
+                        <span className="bg-red-50 text-red-700 border border-red-100 px-1.5 py-0.5 rounded">{art.reason}</span>
+                        <span className="text-neutral-500">{art.contentLength.toLocaleString()} chars</span>
+                        <span className="bg-neutral-100 text-neutral-600 px-1 rounded">{art.image_kind || "n/a"}</span>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+      </div>
 
       <div className="mt-4 flex flex-wrap items-center gap-3">
         {ACTIONS.map((action) => {
