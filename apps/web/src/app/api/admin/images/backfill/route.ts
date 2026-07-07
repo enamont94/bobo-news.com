@@ -28,7 +28,8 @@ export async function POST(request: NextRequest) {
       const imageUrl = (article.image_url ?? article.imageUrl) as string | undefined;
       const imageKind = (article.image_kind ?? article.imageKind) as string | undefined;
 
-      if (!imageUrl || imageKind === "fallback") {
+      const shouldProcess = (!imageUrl || imageKind === "fallback" || (includeStock && imageKind === "stock"));
+if (shouldProcess) {
         processedCount++;
 
         const tags = Array.isArray(article.tags)
