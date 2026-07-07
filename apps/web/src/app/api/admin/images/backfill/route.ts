@@ -7,6 +7,7 @@ export async function POST(request: NextRequest) {
   try {
     const body = await request.json().catch(() => ({}));
     const dryRun = body.dryRun === true;
+    const includeStock = body.includeStock === true;
     const limit = typeof body.limit === "number" ? Math.max(1, Math.min(body.limit, 100)) : 0;
     const statusFilter = typeof body.status === "string" ? body.status.trim().toLowerCase() : undefined;
 
