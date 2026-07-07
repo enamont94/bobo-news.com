@@ -273,6 +273,7 @@ const routes: Route[] = [
   route("GET", "/articles/slug/:slug", articlesBySlug),
   route("GET", "/articles/:slug", articlesBySlug),
   route("GET", "/publish/status", publishStatus),
+  route("POST", "/images/backfill", imagesBackfill),
 ];
 
 export default {
@@ -3216,4 +3217,272 @@ function unpublishArticleHandler(context: RouteContext) {
 
 function archiveArticleHandler(context: RouteContext) {
   return setArticleStatusHandler(context, "archived");
+}
+
+async function imagesBackfill(context: RouteContext): Promise<Response> {
+  if (!requireAdmin(context.request, context.env)) {
+    return json({ ok: false, error: "Unauthorized" }, 401);
+  }
+
+  const body = await readJson<{
+    dryRun?: boolean;
+    limit?: number;
+    status?: string;
+  }>(context.request);
+
+  const dryRun = body.dryRun === true;
+  const limit = typeof body.limit === "number" ? Math.max(1, Math.min(body.limit, 200)) : 0;
+  const statusFilter = body.status?.trim().toLowerCase();
+
+  await ensureEditorialMediaSchema(context.env);
+  await ensureArticlesSchema(context.env);
+
+  // --- Fetch articles without image_url ---
+  const articleParams: Array<string | number> = [];
+  let articleQuery = "SELECT * FROM articles WHERE (image_url IS NULL OR image_url = '' OR image_kind = 'fallback')";
+  if (statusFilter) {
+    articleQuery += " AND status = ?";
+    articleParams.push(statusFilter);
+  }
+  articleQuery += " ORDER BY COALESCE(published_at, created_at) DESC";
+  const articleRows = (await context.env.DB.prepare(articleQuery).bind(...articleParams).all<ArticleRow>()).results ?? [];
+
+  // --- Fetch drafts without image_url ---
+  const draftParams: Array<string | number> = [];
+  let draftQuery = `
+    SELECT d.*, c.id AS cluster_id_ref
+    FROM article_drafts d
+    LEFT JOIN clusters c ON c.id = d.cluster_id
+    WHERE (d.image_url IS NULL OR d.image_url = '' OR d.image_kind = 'fallback')
+  `;
+  if (statusFilter) {
+    draftQuery += " AND d.status = ?";
+    draftParams.push(statusFilter);
+  }
+  draftQuery += " ORDER BY COALESCE(d.published_at, d.created_at) DESC";
+  const draftRows = (await context.env.DB.prepare(draftQuery).bind(...draftParams).all()).results ?? [];
+
+  let processedCount = 0;
+  let backfilledCount = 0;
+  const details: Array<Record<string, unknown>> = [];
+
+  // Helper: try raw_items chain for a draft
+  async function findRawItemImage(env: Env, draft: Record<string, unknown>): Promise<{ imageUrl?: string; imageAlt?: string; imageSource?: string; provider?: string } | null> {
+    const clusterId = (draft as any).cluster_id ?? (draft as any).cluster_id_ref;
+    if (!clusterId) return null;
+
+    const rawItems = await env.DB.prepare(`
+      SELECT ri.image_url, ri.image_alt, ri.url, ri.title, ri.source_name
+      FROM cluster_items ci
+      JOIN raw_items ri ON ri.id = ci.raw_item_id
+      WHERE ci.cluster_id = ?
+      ORDER BY ri.published_at DESC
+    `).bind(Number(clusterId)).all();
+
+    const items = rawItems.results ?? [] as Array<Record<string, unknown>>;
+
+    // Priority 1: raw_items.image_url
+    for (const item of items) {
+      const url = (item as any).image_url as string | undefined;
+      if (url && isValidImageUrl(url)) {
+        return {
+          imageUrl: url,
+          imageAlt: (item as any).image_alt as string || (item as any).title as string || undefined,
+          imageSource: (item as any).source_name as string || "RSS",
+          provider: "raw_items",
+        };
+      }
+    }
+
+    // Priority 2: OpenGraph from raw_items.url
+    for (const item of items) {
+      const sourceUrl = (item as any).url as string | undefined;
+      if (sourceUrl) {
+        try {
+          const response = await fetch(sourceUrl, { signal: AbortSignal.timeout(5000) });
+          const html = await response.text();
+          const ogMatch = html.match(/<meta\s+property="og:image"\s+content="([^"]+)"/i);
+          if (ogMatch?.[1]) {
+            const ogUrl = ogMatch[1].replace(/^http:/i, "https:");
+            if (isValidImageUrl(ogUrl)) {
+              return {
+                imageUrl: ogUrl,
+                imageAlt: html.match(/<meta\s+property="og:description"\s+content="([^"]+)"/i)?.[1] || (item as any).title as string || undefined,
+                imageSource: "opengraph",
+                provider: "opengraph",
+              };
+            }
+          }
+        } catch {
+          continue;
+        }
+      }
+    }
+
+    return null;
+  }
+
+  // --- Process articles ---
+  for (const row of articleRows) {
+    if (limit > 0 && processedCount >= limit) break;
+    processedCount++;
+
+    const item: Record<string, unknown> = {
+      id: row.id,
+      slug: row.slug,
+      title: row.title,
+      category: row.category,
+      source: "articles",
+    };
+
+    try {
+      const { resolveBestArticleImage } = await import("./media/image-resolver");
+      const resolution = await resolveBestArticleImage({
+        title: row.title,
+        category: row.category,
+        tags: parseJsonField<string[]>(row.tags_json, []),
+        slug: row.slug,
+        sourceName: row.source_name ?? undefined,
+        sourceUrl: row.source_url ?? undefined,
+        excerpt: row.excerpt,
+      }, context.env);
+
+      if (resolution.imageUrl) {
+        item.imageUrl = resolution.imageUrl;
+        item.imageAlt = resolution.imageAlt;
+        item.imageCredit = resolution.imageCredit ?? null;
+        item.imageSource = resolution.imageSource ?? null;
+        item.imageKind = resolution.imageKind;
+        item.provider = resolution.provider;
+        item.confidence = resolution.confidence;
+
+        if (!dryRun) {
+          const updateRow = mapArticleInputToRow({
+            title: row.title,
+            slug: row.slug,
+            excerpt: row.excerpt,
+            content: row.content,
+            category: row.category,
+            status: row.status as string,
+            imageUrl: resolution.imageUrl,
+            imageAlt: resolution.imageAlt,
+            imageCredit: resolution.imageCredit,
+            imageSource: resolution.imageSource,
+            imageKind: resolution.imageKind,
+            sourceName: row.source_name ?? undefined,
+            sourceUrl: row.source_url ?? undefined,
+          }, row);
+          await upsertArticleRow(context.env, updateRow);
+        }
+        backfilledCount++;
+      } else {
+        item.skipped = true;
+        item.reason = "Aucune image trouvée";
+      }
+    } catch (error) {
+      item.skipped = true;
+      item.reason = error instanceof Error ? error.message : "Erreur inconnue";
+    }
+
+    details.push(item);
+  }
+
+  // --- Process drafts ---
+  for (const draft of draftRows) {
+    if (limit > 0 && processedCount >= limit) break;
+    processedCount++;
+
+    const draftRecord = draft as Record<string, unknown>;
+    const draftId = draftRecord.id;
+    const item: Record<string, unknown> = {
+      id: draftId,
+      slug: draftRecord.slug,
+      title: draftRecord.title,
+      category: draftRecord.category,
+      source: "article_drafts",
+    };
+
+    try {
+      // Priority 1: raw_items.image_url
+      const rawImage = await findRawItemImage(context.env, draftRecord);
+      if (rawImage) {
+        item.imageUrl = rawImage.imageUrl;
+        item.imageAlt = rawImage.imageAlt;
+        item.imageSource = rawImage.imageSource;
+        item.imageKind = "source";
+        item.provider = rawImage.provider;
+        item.confidence = 85;
+
+        if (!dryRun) {
+          const now = new Date().toISOString();
+          await context.env.DB.prepare(`
+            UPDATE article_drafts SET
+              image_url = ?, image_alt = ?, image_source = ?, image_kind = 'source'
+            WHERE id = ?
+          `).bind(rawImage.imageUrl, rawImage.imageAlt ?? null, rawImage.imageSource ?? null, draftId).run();
+        }
+        backfilledCount++;
+        details.push(item);
+        continue;
+      }
+
+      // Priority 2: resolver fallback (Wikimedia → local stock)
+      const { resolveBestArticleImage } = await import("./media/image-resolver");
+      const resolution = await resolveBestArticleImage({
+        title: (draftRecord.title as string) ?? "",
+        category: (draftRecord.category as string) ?? "",
+        tags: parseJsonField<string[]>((draftRecord as any).tags, []),
+        slug: (draftRecord.slug as string) ?? "",
+        sourceName: (draftRecord as any).source_name as string | undefined,
+        sourceUrl: (draftRecord as any).source_url as string | undefined,
+        excerpt: (draftRecord as any).excerpt as string | undefined,
+      }, context.env);
+
+      if (resolution.imageUrl) {
+        item.imageUrl = resolution.imageUrl;
+        item.imageAlt = resolution.imageAlt;
+        item.imageCredit = resolution.imageCredit ?? null;
+        item.imageSource = resolution.imageSource ?? null;
+        item.imageKind = resolution.imageKind;
+        item.provider = resolution.provider;
+        item.confidence = resolution.confidence;
+
+        if (!dryRun) {
+          const now = new Date().toISOString();
+          await context.env.DB.prepare(`
+            UPDATE article_drafts SET
+              image_url = ?, image_alt = ?, image_credit = ?, image_source = ?, image_kind = ?
+            WHERE id = ?
+          `).bind(
+            resolution.imageUrl,
+            resolution.imageAlt,
+            resolution.imageCredit ?? null,
+            resolution.imageSource ?? null,
+            resolution.imageKind,
+            draftId,
+          ).run();
+        }
+        backfilledCount++;
+      } else {
+        item.skipped = true;
+        item.reason = "Aucune image trouvée";
+      }
+    } catch (error) {
+      item.skipped = true;
+      item.reason = error instanceof Error ? error.message : "Erreur inconnue";
+    }
+
+    details.push(item);
+  }
+
+  return json({
+    ok: true,
+    dryRun,
+    processedCount,
+    backfilledCount,
+    skippedCount: details.filter((d) => d.skipped).length,
+    limit: limit > 0 ? limit : null,
+    statusFilter: statusFilter ?? null,
+    details,
+  });
 }
