@@ -3168,8 +3168,7 @@ async function articlesById(context: RouteContext): Promise<Response> {
                                       return json({ error: "Article not found or does not meet quality requirements" }, 404);
                                           }
                                             }
-  }
-
+  
   return json(mapArticleRowToPublicArticle(row));
 }
 
