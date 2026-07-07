@@ -1,0 +1,16 @@
+{
+  "name": "Bobo News",
+  "short_name": "Bobo News",
+  "description": "L'actualité essentielle, fiable et indépendante.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#ffffff",
+  "theme_color": "#0a0a0a",
+  "icons": [
+    {
+      "src": "/logo.svg",
+      "sizes": "32x32",
+      "type": "image/svg+xml"
+    }
+  ]
+}
