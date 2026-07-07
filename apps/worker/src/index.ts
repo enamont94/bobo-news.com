@@ -2420,7 +2420,7 @@ function getOpenRouterModel(env: Env) {
   const model = env.OPENROUTER_MODEL?.trim();
 
   if (!model || model === "REPLACE_IN_CLOUDFLARE") {
-    return "qwen/qwen-2.5-72b-instruct:free";
+    return "openai/gpt-oss-120b:free";
   }
 
   return model;
