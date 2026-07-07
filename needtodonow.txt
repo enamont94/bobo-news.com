@@ -1,125 +1,45 @@
-Voici le prompt à envoyer au dev maintenant :
+Oui, là ça prouve une chose : **le patch OpenGraph seul ne suffit pas tant que les anciens articles ne sont pas enrichis ou que le pipeline ne régénère pas des articles avec `image_url` rempli**.
+
+Le site affiche encore les anciens articles avec `image_kind=fallback`. Il faut maintenant demander au dev de faire **le backfill image contrôlé**, pas refaire du design.
+
+Voici le prompt à envoyer :
 
 ````txt
-Tu es DevOps / Cloudflare Worker Engineer sur Bobo News.
+Le site affiche encore des images abstraites.
 
-Contexte :
-Le patch OpenGraph pour les images a été appliqué et commité sur `main`.
+Donc maintenant, on arrête les changements front et on passe à l’étape obligatoire : remplir `image_url` en base pour les articles existants.
 
-Commit :
-f13ee26
-
-Fichier modifié :
-apps/worker/src/media/image-resolver.ts
-
-Objectif immédiat :
-Déployer le Worker Cloudflare actuel depuis le repo, puis vérifier que la production est alignée et que les champs image sont bien exposés dans l’API.
-
-Important :
-Ne fais pas de backfill massif.
-Ne modifie pas D1 manuellement.
-Ne change pas les secrets.
-Ne change pas la Queue.
-Ne change pas le Cron.
-Ne change pas le DNS.
-Ne modifie pas d’autres fichiers.
-Ne corrige pas le message de commit, ce n’est pas important.
-
----
-
-# 1. Mettre à jour le repo local
-
-Depuis la machine de déploiement :
-
-```bash
-git pull origin main
-git log --oneline -5
-````
-
-Vérifier que le commit suivant est bien présent :
-
-```txt
-f13ee26
-```
-
----
-
-# 2. Vérifier la configuration Worker
-
-Depuis le repo :
-
-```bash
-cd apps/worker
-```
-
-Vérifier rapidement :
-
-```txt
-wrangler.toml
-```
-
-Configuration attendue :
-
-```txt
-name = "bobonews-automation"
-D1 binding = DB
-database_name = "bobonews-db"
-database_id = "5c2ed537-da5d-4045-aaf9-41fcad9f44db"
-Queue binding = NEWS_QUEUE
-queue = "bobonews-news-queue"
-Cron = 0 */2 * * *
-```
-
-Ne pas déployer si un de ces éléments ne correspond pas.
-
----
-
-# 3. Lancer le typecheck
-
-```bash
-npm run typecheck
-```
-
-Si le typecheck échoue :
-
-* ne déploie pas ;
-* copie-colle l’erreur complète ;
-* attends validation.
-
----
-
-# 4. Déployer le Worker
-
-Si le typecheck passe :
-
-```bash
-npm run deploy
-```
-
-ou :
-
-```bash
-wrangler deploy
-```
+Diagnostic :
+- Le Worker a été corrigé côté image resolver.
+- Mais les articles visibles sur le site sont déjà en base.
+- Ils ont toujours `image_url = NULL`.
+- Donc le front continue logiquement à afficher les fallbacks.
+- Il faut enrichir les anciens articles via un backfill image contrôlé.
 
 Objectif :
-déployer le Worker `bobonews-automation` avec le code actuel du repo.
+Remplir `image_url`, `image_alt`, `image_credit`, `image_source`, `image_kind` pour les articles existants dans D1.
+
+Priorité :
+1. utiliser `raw_items.image_url` si disponible ;
+2. sinon utiliser `raw_items.url` pour extraire `og:image` / `twitter:image` ;
+3. sinon utiliser Wikimedia ;
+4. sinon utiliser photo locale thématique ;
+5. fallback abstrait uniquement en dernier recours.
 
 ---
 
-# 5. Vérifications GET après déploiement
+# 1. Vérification post-déploiement obligatoire
 
-Après déploiement, tester :
+Avant le backfill, vérifier :
 
 ```txt
-GET https://bobonews-automation.nessimrami123.workers.dev/health
-GET https://bobonews-automation.nessimrami123.workers.dev/articles
-GET https://bobonews-automation.nessimrami123.workers.dev/articles?category=International
-GET https://bobonews-automation.nessimrami123.workers.dev/articles/art-001
-GET https://bobonews-automation.nessimrami123.workers.dev/publish/status
-```
+GET /articles
+GET /articles?category=International
+GET /articles/art-001
+GET /publish/status
+````
 
-Vérifier dans `/articles` que les champs suivants apparaissent :
+Confirmer que `/articles` retourne bien les clés :
 
 ```txt
 image_url
@@ -129,66 +49,192 @@ image_source
 image_kind
 ```
 
-Même si `image_url` est null, je veux voir la clé dans le JSON.
+Si `image_kind` n’apparaît pas :
 
-Point critique :
-Avant déploiement, `image_kind` n’apparaissait pas.
-Après déploiement, `image_kind` doit apparaître au minimum avec `"fallback"`.
-
----
-
-# 6. Test pipeline contrôlé
-
-Une fois la production alignée, lancer seulement un petit test pipeline.
-
-Routes à utiliser avec `Authorization: Bearer ADMIN_SECRET` :
-
-```txt
-POST /ingest
-POST /cluster
-POST /draft
-```
-
-Ne lance pas `/images/backfill`.
-Ne lance pas de backfill massif.
-
-Objectif :
-générer ou enrichir quelques nouveaux drafts pour voir si le patch OpenGraph remplit maintenant `image_url`.
+* le Worker n’est pas à jour ;
+* arrêter ;
+* ne pas lancer le backfill.
 
 ---
 
-# 7. Audit D1 après test pipeline
+# 2. Audit D1 actuel
 
-Après le test pipeline, lancer :
+Lancer :
 
 ```sql
 SELECT id, slug, title, status, image_url, image_alt, image_source, image_kind
+FROM articles
+ORDER BY created_at DESC
+LIMIT 20;
+
+SELECT id, slug, title, status, image_url, image_alt, image_source, image_kind
 FROM article_drafts
 ORDER BY created_at DESC
-LIMIT 10;
+LIMIT 20;
 ```
 
-Résultat attendu :
-
-* `image_kind` rempli ;
-* idéalement `image_url` rempli ;
-* si `image_url` reste null, noter la raison probable.
+Objectif :
+confirmer quels articles visibles ont encore `image_url IS NULL`.
 
 ---
 
-# 8. Ce qu’on veut valider
+# 3. Créer ou utiliser un endpoint backfill image
 
-Le patch doit permettre cet ordre de résolution image :
+Créer si absent :
 
 ```txt
-1. image déjà stockée
-2. OpenGraph / Twitter image depuis sourceUrl
-3. Wikimedia
-4. autres providers si clés ajoutées plus tard
-5. photo locale thématique
+POST /images/backfill
 ```
 
-Le but est que les nouveaux drafts/articles aient enfin de vraies photos.
+Protégé par :
+
+```txt
+Authorization: Bearer ADMIN_SECRET
+```
+
+Payload attendu :
+
+```json
+{
+  "dryRun": true,
+  "limit": 5,
+  "status": "published"
+}
+```
+
+Comportement :
+
+* récupérer les articles/drafts sans `image_url` ;
+* retrouver les raw_items associés via `cluster_id → cluster_items → raw_items` ;
+* essayer `raw_items.image_url` ;
+* sinon essayer OpenGraph depuis `raw_items.url` ;
+* sinon Wikimedia ;
+* sinon fallback local photo-like ;
+* retourner un rapport sans modifier si `dryRun=true`.
+
+---
+
+# 4. Dry-run obligatoire
+
+Lancer d’abord :
+
+```txt
+POST /images/backfill
+{
+  "dryRun": true,
+  "limit": 5,
+  "status": "published"
+}
+```
+
+Rapport attendu :
+
+```json
+{
+  "ok": true,
+  "processed": 5,
+  "wouldUpdate": 5,
+  "items": [
+    {
+      "id": "...",
+      "slug": "...",
+      "title": "...",
+      "provider": "opengraph",
+      "image_url": "https://...",
+      "image_source": "...",
+      "image_kind": "opengraph",
+      "confidence": 65
+    }
+  ]
+}
+```
+
+Si le dry-run ne trouve aucune image :
+
+* afficher pourquoi ;
+* ne pas lancer le réel.
+
+---
+
+# 5. Backfill réel limité
+
+Si le dry-run est bon, lancer seulement :
+
+```txt
+POST /images/backfill
+{
+  "dryRun": false,
+  "limit": 5,
+  "status": "published"
+}
+```
+
+Pas plus de 5 au début.
+
+Puis vérifier D1 :
+
+```sql
+SELECT id, slug, title, status, image_url, image_alt, image_source, image_kind
+FROM articles
+WHERE image_url IS NOT NULL AND image_url != ''
+ORDER BY updated_at DESC
+LIMIT 10;
+```
+
+---
+
+# 6. Vérification API après backfill
+
+Tester :
+
+```txt
+GET /articles
+GET /articles?category=International
+GET /articles/[slug]
+```
+
+Vérifier que les articles retournent maintenant :
+
+```json
+{
+  "image_url": "https://...",
+  "image_alt": "...",
+  "image_source": "...",
+  "image_kind": "opengraph"
+}
+```
+
+---
+
+# 7. Vérification site
+
+Après backfill, le site doit afficher de vraies photos.
+
+Tester :
+
+* homepage ;
+* À suivre ;
+* sélection essentielle ;
+* tendances ;
+* page article ;
+* catégories.
+
+Les images abstraites doivent disparaître progressivement à mesure que les articles sont enrichis.
+
+---
+
+# 8. Interdictions
+
+Ne fais pas :
+
+* nouveau fallback abstrait ;
+* modification CSS ;
+* modification UI ;
+* suppression d’articles ;
+* migration D1 destructive ;
+* backfill massif ;
+* écrasement d’une image existante valide ;
+* scraping Google Images direct.
 
 ---
 
@@ -196,23 +242,20 @@ Le but est que les nouveaux drafts/articles aient enfin de vraies photos.
 
 Après exécution, donne-moi :
 
-1. `git log --oneline -5`
-2. résultat `npm run typecheck`
-3. résultat `npm run deploy`
-4. réponse `/health`
-5. est-ce que `/articles` contient `image_kind` ? oui/non
-6. est-ce que `/articles` contient `image_url` ? oui/non
-7. exemple d’un article JSON avec les champs image
-8. réponse `/publish/status`
-9. résultat SQL des 10 derniers `article_drafts`
-10. conclusion :
+1. Est-ce que le Worker déployé retourne `image_kind` ?
+2. Est-ce que `/articles` retourne `image_url` ?
+3. Résultat du dry-run backfill limit 5.
+4. Providers utilisés : raw_items, opengraph, wikimedia, local.
+5. Résultat du backfill réel limit 5.
+6. Requête D1 montrant les articles avec `image_url`.
+7. Exemple JSON API avec `image_url`.
+8. Capture ou confirmation que le site affiche enfin des photos.
+9. Prochaine étape pour backfill complet.
 
-* redéploiement OK ou non
-* image_url commence à se remplir ou non
-* prochaine action nécessaire
+````
 
-Priorité absolue :
-obtenir des vraies photos sur les nouveaux articles, pas créer de nouveaux fallbacks abstraits.
+Phrase importante à ajouter :
 
-```
-```
+```txt
+Le problème actuel n’est plus le composant image. Le problème est que les articles déjà publiés ont encore `image_url = NULL`. Il faut donc faire un backfill image contrôlé en base.
+````

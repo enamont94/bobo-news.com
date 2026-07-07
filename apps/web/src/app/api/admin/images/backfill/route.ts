@@ -1,31 +1,43 @@
-import { NextResponse } from "next/server";
+import { NextRequest, NextResponse } from "next/server";
 import { getAdminArticlesFromWorker, updateAdminArticle } from "@/lib/admin-articles-api";
 import { resolveBestArticleImage } from "@/lib/article-image-resolver";
 import type { ArticleStatus, CategorySlug } from "@/lib/types";
 
-export async function POST() {
+export async function POST(request: NextRequest) {
   try {
+    const body = await request.json().catch(() => ({}));
+    const dryRun = body.dryRun === true;
+    const limit = typeof body.limit === "number" ? Math.max(1, Math.min(body.limit, 100)) : 0;
+    const statusFilter = typeof body.status === "string" ? body.status.trim().toLowerCase() : undefined;
+
     const rawArticles = await getAdminArticlesFromWorker();
     const articles = Array.isArray(rawArticles) ? rawArticles : [];
-    
+
     let processedCount = 0;
     let backfilledCount = 0;
     const details = [];
 
     for (const article of articles) {
+      if (limit > 0 && processedCount >= limit) break;
+
       const id = String(article.id);
+      const articleStatus = ((article.status ?? article.status) as string)?.trim().toLowerCase();
+      if (statusFilter && articleStatus !== statusFilter) continue;
+
       const imageUrl = (article.image_url ?? article.imageUrl) as string | undefined;
       const imageKind = (article.image_kind ?? article.imageKind) as string | undefined;
-      
+
       if (!imageUrl || imageKind === "fallback") {
         processedCount++;
-        
-        const tags = Array.isArray(article.tags) 
-          ? article.tags 
-          : typeof article.tags === "string" 
+
+        const tags = Array.isArray(article.tags)
+          ? article.tags
+          : typeof article.tags === "string"
             ? (article.tags as string).split(",").map(t => t.trim()).filter(Boolean)
             : [];
-            
+
+        const sourceUrl = (article.source_url ?? article.sourceUrl) as string | undefined;
+
         const articleToResolve = {
           id,
           slug: (article.slug ?? id) as string,
@@ -33,12 +45,28 @@ export async function POST() {
           category: (article.category ?? "france") as CategorySlug,
           tags,
           sourceName: (article.source_name ?? article.sourceName) as string | undefined,
-          sourceUrl: (article.source_url ?? article.sourceUrl) as string | undefined,
+          sourceUrl,
           excerpt: (article.excerpt ?? article.chapo ?? "") as string,
         };
 
         const resolution = await resolveBestArticleImage(articleToResolve);
-        
+
+        const item = {
+          id,
+          slug: articleToResolve.slug,
+          title: articleToResolve.title,
+          category: articleToResolve.category,
+          imageUrl: resolution.imageUrl,
+          imageAlt: resolution.imageAlt,
+          imageCredit: resolution.imageCredit,
+          imageSource: resolution.imageSource,
+          imageKind: resolution.imageKind,
+          provider: resolution.provider,
+          confidence: resolution.confidence,
+          skipped: false,
+          reason: null as string | null,
+        };
+
         if (resolution.imageUrl && resolution.imageKind !== "fallback") {
           const payload = {
             title: articleToResolve.title,
@@ -61,26 +89,30 @@ export async function POST() {
             sourceName: articleToResolve.sourceName,
             sourceUrl: articleToResolve.sourceUrl,
           };
-          
-          await updateAdminArticle(id, payload);
+
+          if (!dryRun) {
+            await updateAdminArticle(id, payload);
+          }
           backfilledCount++;
-          details.push({
-            id,
-            title: payload.title,
-            category: payload.category,
-            imageUrl: resolution.imageUrl,
-            imageKind: resolution.imageKind,
-            provider: resolution.provider,
-            confidence: resolution.confidence,
-          });
+        } else {
+          item.skipped = true;
+          item.reason = !resolution.imageUrl
+            ? "Aucune image trouvée"
+            : `Image de type fallback (${resolution.imageKind})`;
         }
+
+        details.push(item);
       }
     }
 
     return NextResponse.json({
       ok: true,
+      dryRun,
       processedCount,
       backfilledCount,
+      skippedCount: details.filter((d) => d.skipped).length,
+      limit: limit > 0 ? limit : null,
+      statusFilter: statusFilter ?? null,
       details,
     });
   } catch (error) {
@@ -89,7 +121,7 @@ export async function POST() {
         ok: false,
         error: error instanceof Error ? error.message : "Erreur inattendue lors du backfill.",
       },
-      { status: 500 }
+      { status: 500 },
     );
   }
 }
