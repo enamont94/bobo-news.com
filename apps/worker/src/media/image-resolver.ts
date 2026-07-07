@@ -321,7 +321,7 @@ export async function resolveBestArticleImage(
           imageAlt: og.alt || altBase,
           imageCredit: article.sourceName,
           imageSource: article.sourceName ?? "opengraph",
-          imageKind: "opengraph",
+          imageKind: "source",
           imageTheme: theme,
           confidence: 65,
           provider: "opengraph",
