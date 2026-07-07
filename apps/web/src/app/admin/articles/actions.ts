@@ -30,16 +30,19 @@ export async function updateArticleAction(id: string, formData: FormData) {
 export async function publishArticleAction(id: string) {
   await publishAdminArticle(id);
   revalidateArticlePaths();
+  redirect("/admin/articles");
 }
 
 export async function archiveArticleAction(id: string) {
   await archiveAdminArticle(id);
   revalidateArticlePaths();
+  redirect("/admin/articles");
 }
 
 export async function draftArticleAction(id: string) {
   await unpublishAdminArticle(id);
   revalidateArticlePaths();
+  redirect("/admin/articles");
 }
 
 function revalidateArticlePaths(slug?: string) {
