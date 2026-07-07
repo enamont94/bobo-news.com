@@ -2,11 +2,35 @@ import { AdminHeader } from "@/components/admin/admin-header";
 import { StatCard } from "@/components/admin/stat-card";
 import { categories } from "@/data/mock-categories";
 import { getAnalyticsSummary } from "@/services/ads.service";
+import nextDynamic from "next/dynamic";
+import type { GeoPoint } from "@/components/admin/geo-map";
 
 export const dynamic = "force-dynamic";
 
+// Chargement côté client uniquement (le composant utilise window/ResizeObserver)
+const GeoMap = nextDynamic(
+  () => import("@/components/admin/geo-map").then((m) => m.GeoMap),
+  {
+    ssr: false,
+    loading: () => (
+      <div className="flex h-[300px] items-center justify-center rounded border border-neutral-200 bg-neutral-50">
+        <span className="text-sm text-neutral-400">Chargement de la carte…</span>
+      </div>
+    ),
+  },
+);
+
 export default async function AdminTrafficPage() {
   const summary = await getAnalyticsSummary("7d");
+
+  const geoPoints: GeoPoint[] = (summary?.geo ?? []).map((item) => ({
+    country: item.country,
+    region: item.region,
+    city: item.city,
+    sessions: item.sessions,
+    pageViews: item.pageViews,
+    activeUsers: item.activeUsers,
+  }));
 
   return (
     <>
@@ -33,13 +57,22 @@ export default async function AdminTrafficPage() {
           />
         </Panel>
 
-        <Panel title="Geographie approximative" description="Pays, regions et villes agreges cote serveur.">
-          <SummaryList
-            items={(summary?.geo ?? []).slice(0, 8).map((item) => ({
-              label: [item.country, item.region, item.city].filter(Boolean).join(" - ") || "Geographie inconnue",
-              value: `${item.sessions ?? 0} sessions - ${item.pageViews ?? 0} vues`,
-            }))}
-          />
+        <Panel title="Geographie approximative" description="Pays, regions et villes agreges cote serveur. Granularite : ville ou zone — aucune adresse precise.">
+          {/* Carte de géolocalisation */}
+          <GeoMap points={geoPoints} />
+
+          {/* Liste texte complémentaire sous la carte */}
+          {geoPoints.length > 0 && (
+            <div className="mt-4">
+              <p className="mb-2 text-xs font-medium uppercase tracking-wide text-neutral-400">Détail par zone</p>
+              <SummaryList
+                items={geoPoints.slice(0, 8).map((item) => ({
+                  label: [item.city, item.region, item.country].filter(Boolean).join(" — ") || "Geographie inconnue",
+                  value: `${item.sessions ?? 0} sessions — ${item.pageViews ?? 0} vues${(item.activeUsers ?? 0) > 0 ? ` — ${item.activeUsers} actif(s)` : ""}`,
+                }))}
+              />
+            </div>
+          )}
         </Panel>
       </div>
 

@@ -54,7 +54,7 @@ export type AnalyticsSummaryResponse = {
   topPages?: Array<{ pagePath?: string; articleSlug?: string; views?: number; clicks?: number }>;
   topArticles?: Array<{ articleSlug?: string; title?: string; views?: number; clicks?: number }>;
   trafficSources?: Array<{ source?: string; visits?: number }>;
-  geo?: Array<{ country?: string; region?: string; city?: string; sessions?: number; pageViews?: number }>;
+  geo?: Array<{ country?: string; region?: string; city?: string; sessions?: number; pageViews?: number; activeUsers?: number }>;
   devices?: Array<{ deviceType?: string; browser?: string; sessions?: number; pageViews?: number }>;
   ads?: Array<{ slotId?: string; impressions?: number; clicks?: number; ctr?: number }>;
   consent?: {

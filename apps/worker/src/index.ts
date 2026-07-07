@@ -983,12 +983,18 @@ async function analyticsSummary({ env, url }: RouteContext) {
       LIMIT 10
     `).bind(since).all(),
     env.DB.prepare(`
-      SELECT country, region, city, COUNT(*) AS sessions, COUNT(*) AS pageViews
+      SELECT
+        country,
+        region,
+        city,
+        COUNT(*) AS sessions,
+        COUNT(*) AS pageViews,
+        COUNT(DISTINCT CASE WHEN created_at >= datetime('now', '-30 minutes') THEN session_id END) AS activeUsers
       FROM traffic_events
       WHERE created_at >= datetime('now', ?)
       GROUP BY country, region, city
       ORDER BY sessions DESC
-      LIMIT 10
+      LIMIT 20
     `).bind(since).all(),
     env.DB.prepare(`
       SELECT device_type AS deviceType, browser, COUNT(*) AS sessions, COUNT(*) AS pageViews
