@@ -249,6 +249,33 @@ export type ImageResolution = {
   provider?: "rss" | "opengraph" | "google" | "bing" | "unsplash" | "pexels" | "wikimedia" | "local" | "fallback";
 };
 
+async function extractOpenGraphImage(sourceUrl: string): Promise<{ url: string; alt?: string } | null> {
+  try {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 3500);
+    const response = await fetch(sourceUrl, {
+      headers: { "User-Agent": "Mozilla/5.0 (compatible; BoboNewsBot/1.0)" },
+      redirect: "follow",
+      signal: controller.signal,
+    });
+    clearTimeout(timeout);
+    if (!response.ok) return null;
+
+    const html = await response.text();
+    const ogMatch = html.match(/<meta[^>]+property=["']og:image["'][^>]+content=["']([^"']+)["']/i)
+      ?? html.match(/<meta[^>]+content=["']([^"']+)["'][^>]+property=["']og:image["']/i);
+    const twitterMatch = html.match(/<meta[^>]+name=["']twitter:image["'][^>]+content=["']([^"']+)["']/i);
+    const altMatch = html.match(/<meta[^>]+property=["']og:image:alt["'][^>]+content=["']([^"']+)["']/i);
+
+    const url = ogMatch?.[1] ?? twitterMatch?.[1];
+    if (!url) return null;
+
+    return { url, alt: altMatch?.[1] };
+  } catch {
+    return null;
+  }
+}
+
 export async function resolveBestArticleImage(
   article: {
     title: string;
@@ -282,6 +309,27 @@ export async function resolveBestArticleImage(
       confidence: 100,
       provider: isLocal ? "local" : "rss",
     };
+  }
+
+  // 1.5 OpenGraph / Twitter image depuis sourceUrl
+  if (article.sourceUrl) {
+    try {
+      const og = await extractOpenGraphImage(article.sourceUrl);
+      if (og && validateCandidateImage({ url: og.url, alt: og.alt })) {
+        return {
+          imageUrl: og.url,
+          imageAlt: og.alt || altBase,
+          imageCredit: article.sourceName,
+          imageSource: article.sourceName ?? "opengraph",
+          imageKind: "opengraph",
+          imageTheme: theme,
+          confidence: 65,
+          provider: "opengraph",
+        };
+      }
+    } catch {
+      // Echec silencieux : on continue vers les autres tiers (search APIs, local, fallback).
+    }
   }
 
   // 2. Search APIs
