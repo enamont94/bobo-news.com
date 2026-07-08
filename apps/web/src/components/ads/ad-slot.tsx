@@ -39,20 +39,25 @@ export async function AdSlot({ slot, pagePath, articleSlug, format, label, activ
     ? [config.partnerName, resolvedLabel].filter(Boolean).join(" - ") || resolvedLabel
     : config.placeholder;
 
+  const isSidebar = slot.toLowerCase().includes("sidebar");
+  const maxHClass = isSidebar ? "max-h-[300px]" : "max-h-[150px] md:max-h-[220px]";
+  const resolvedMaxHeight = isSidebar ? "300px" : "220px";
+
   const content = (
     <div
       className={cn(
         "relative flex items-center justify-center overflow-hidden border border-neutral-200 bg-neutral-50 px-4 py-3 text-center text-xs font-medium uppercase tracking-wide text-neutral-500",
         formatClassName[resolvedFormat],
+        maxHClass,
         className,
       )}
-      style={{ aspectRatio }}
+      style={{ aspectRatio, maxHeight: resolvedMaxHeight }}
       aria-label={`Emplacement publicitaire ${slot}`}
     >
       {isActive && resolvedMediaUrl ? (
-        <div className="absolute inset-0">
+        <div className="absolute inset-0 h-full w-full">
           {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src={resolvedMediaUrl} alt={resolvedAlt} className="h-full w-full object-contain" loading="lazy" />
+          <img src={resolvedMediaUrl} alt={resolvedAlt} className="h-full w-full object-cover object-center" loading="lazy" />
         </div>
       ) : (
         <div className="flex min-h-full w-full items-center justify-center">
@@ -63,7 +68,7 @@ export async function AdSlot({ slot, pagePath, articleSlug, format, label, activ
   );
 
   return (
-    <aside className={cn("relative", formatClassName[resolvedFormat], className)}>
+    <aside className={cn("relative", formatClassName[resolvedFormat], maxHClass, className)}>
       {isActive && resolvedTargetUrl ? (
         <a
           href={buildAdClickHref({

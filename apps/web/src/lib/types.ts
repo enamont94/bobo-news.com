@@ -80,6 +80,7 @@ export type Dossier = {
   title: string;
   description: string;
   category: CategorySlug;
+  imageUrl?: string;
 };
 
 export type Video = {

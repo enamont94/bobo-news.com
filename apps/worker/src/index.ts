@@ -3112,7 +3112,7 @@ async function adminArticlesList(context: RouteContext): Promise<Response> {
   const articleParams: Array<string | number> = [];
   let articleQuery = "SELECT * FROM articles WHERE 1 = 1";
   if (category) {
-    articleQuery += " AND category = ?";
+    articleQuery += " AND LOWER(category) = LOWER(?)";
     articleParams.push(normalizeCategorySlug(category));
   }
   if (status) {
@@ -3132,7 +3132,7 @@ async function adminArticlesList(context: RouteContext): Promise<Response> {
     FROM article_drafts WHERE 1 = 1
   `;
   if (category) {
-    draftQuery += " AND category = ?";
+    draftQuery += " AND LOWER(category) = LOWER(?)";
     draftParams.push(normalizeCategorySlug(category));
   }
   if (status) {
@@ -4213,7 +4213,7 @@ async function adminEditorialRepairExisting(context: RouteContext): Promise<Resp
   let articlesQuery = "SELECT * FROM articles";
   const articlesParams: any[] = [];
   if (categoryFilter) {
-    articlesQuery += " WHERE category = ?";
+    articlesQuery += " WHERE LOWER(category) = LOWER(?)";
     articlesParams.push(normalizeCategorySlug(categoryFilter));
   }
   articlesQuery += " ORDER BY COALESCE(published_at, created_at) DESC";
@@ -4224,7 +4224,7 @@ async function adminEditorialRepairExisting(context: RouteContext): Promise<Resp
   let draftsQuery = "SELECT * FROM article_drafts";
   const draftsParams: any[] = [];
   if (categoryFilter) {
-    draftsQuery += " WHERE category = ?";
+    draftsQuery += " WHERE LOWER(category) = LOWER(?)";
     draftsParams.push(normalizeCategorySlug(categoryFilter));
   }
   draftsQuery += " ORDER BY COALESCE(published_at, created_at) DESC";

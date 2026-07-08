@@ -80,13 +80,7 @@ type ApiArticleSource = {
 
 export async function getAllArticles() {
   const apiArticles = await fetchApiArticles();
-
-  if (apiArticles !== undefined && apiArticles.length > 0) {
-    return apiArticles;
-  }
-
-  // API n'a retourné aucun article conforme → fallback mocks conformes.
-  return getPublishedMockArticles();
+  return apiArticles ?? [];
 }
 
 export async function getPublishedArticles() {
@@ -101,15 +95,11 @@ export async function getArticleBySlug(slug: string) {
 
   const apiArticle = await fetchApiArticleBySlug(slug);
 
-  // Article API trouvé et conforme → on le retourne.
   if (apiArticle !== undefined && apiArticle !== null) {
     return enrichArticleImage(apiArticle);
   }
 
-  // Article API absent (null = 404, undefined = erreur réseau) ou trop court :
-  // fallback vers les mocks conformes.
-  const mock = getPublishedMockArticles().find((article) => article.slug === slug);
-  return mock ? enrichArticleImage(mock) : undefined;
+  return undefined;
 }
 
 export async function getArticleById(id: string) {
@@ -119,13 +109,10 @@ export async function getArticleById(id: string) {
 
 export async function getArticlesByCategory(category: CategorySlug) {
   const apiArticles = await fetchApiArticles(category);
-
-  const source = apiArticles !== undefined && apiArticles.length > 0
-    ? apiArticles
-    : getPublishedMockArticles();
+  const source = apiArticles ?? [];
 
   return source
-    .filter((article) => article.category === category)
+    .filter((article) => article.category.toLowerCase() === category.toLowerCase())
     .sort(byEditorialRelevance);
 }
 
