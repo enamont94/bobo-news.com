@@ -15,93 +15,109 @@ type CategoryPageViewProps = {
 };
 
 export async function CategoryPageView({ category, articles }: CategoryPageViewProps) {
-  const categoryArticles = rankCategoryArticles(articles.filter((article) => article.category.toLowerCase() === category.slug.toLowerCase()));
+  // Deduplicate articles by slug to prevent duplicate cards
+  const seenSlugs = new Set<string>();
+  const uniqueArticles = articles.filter((article) => {
+    if (!article.slug) return false;
+    const slugKey = article.slug.toLowerCase();
+    if (seenSlugs.has(slugKey)) return false;
+    seenSlugs.add(slugKey);
+    return true;
+  });
+
+  const categoryArticles = rankCategoryArticles(uniqueArticles.filter((article) => article.category.toLowerCase() === category.slug.toLowerCase()));
+
+  if (categoryArticles.length === 0) {
+    return (
+      <div className="space-y-[var(--space-section)]">
+        <AnalyticsBeacon eventType="page_view" pagePath={`/${category.slug}`} category={category.label} />
+        <section className="border-b border-neutral-200 pb-4">
+          <h1 className="text-2xl font-bold text-neutral-950 sm:text-3xl md:text-4xl">{category.label}</h1>
+          <p className="mt-2 max-w-2xl text-sm font-medium leading-6 text-neutral-700 sm:mt-3 sm:text-base sm:leading-7">{category.description}</p>
+        </section>
+        <EmptyState
+          title="Aucun article publié dans cette rubrique"
+          description="Les prochains articles publiés dans cette catégorie apparaîtront ici automatiquement."
+        />
+      </div>
+    );
+  }
+
   const hero = pickHeroArticle(category.slug, categoryArticles);
   const heroId = hero?.id;
-  const remainingAfterHero = takeUnique(categoryArticles.filter((article) => article.id !== heroId), 10);
+  
+  const remainingAfterHero = categoryArticles.filter((article) => article.id !== heroId);
   const selectionArticles = remainingAfterHero.slice(0, 4);
-  const remainingAfterSelection = remainingAfterHero.slice(selectionArticles.length);
-  const followArticles = remainingAfterSelection.slice(0, 4);
-  const timelineArticles = remainingAfterSelection.slice(followArticles.length, followArticles.length + 4);
+  const followArticles = remainingAfterHero.slice(selectionArticles.length, selectionArticles.length + 4);
+  const timelineArticles = remainingAfterHero.slice(selectionArticles.length + followArticles.length, selectionArticles.length + followArticles.length + 4);
+  
   const rubriques = getCategoryDossiers(category.slug);
 
   return (
     <div className="space-y-[var(--space-section)]">
       <AnalyticsBeacon eventType="page_view" pagePath={`/${category.slug}`} category={category.label} />
-      <section className="grid gap-4 sm:gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(280px,520px)] lg:items-start">
-        <div>
-          <h1 className="text-2xl font-bold text-neutral-950 sm:text-3xl md:text-4xl">{category.label}</h1>
-          <p className="mt-2 max-w-2xl text-sm font-medium leading-6 text-neutral-700 sm:mt-3 sm:text-base sm:leading-7">{category.description}</p>
-        </div>
-        <AdSlot slot="category_sidebar" pagePath={`/${category.slug}`} className="min-h-20" />
+      
+      {/* Category Header (Title + Description) without Top-Ad to eliminate vertical blank spacer */}
+      <section className="border-b border-neutral-200 pb-4">
+        <h1 className="text-2xl font-bold text-neutral-950 sm:text-3xl md:text-4xl">{category.label}</h1>
+        <p className="mt-2 max-w-2xl text-sm font-medium leading-6 text-neutral-700 sm:mt-3 sm:text-base sm:leading-7">{category.description}</p>
       </section>
 
-      {hero ? (
-        <section className="grid gap-6 border-b border-neutral-200 pb-6 sm:gap-8 sm:pb-8 xl:grid-cols-[minmax(0,1fr)_minmax(300px,420px)]">
-          <HeroArticle article={hero} />
-          <aside className="space-y-4">
-            {selectionArticles.length ? (
-              <section>
-                <SectionHeader title="La sélection essentielle" />
-                <div className="grid gap-4">
-                  {selectionArticles.map((article) => (
-                    <ArticleCard key={article.id} article={article} compact />
-                  ))}
-                </div>
-              </section>
-            ) : (
-              <EmptyState
-                title={category.slug === "sport" ? "La rubrique Sport est en cours d'actualisation" : "Aucune sélection disponible"}
-                description={
-                  category.slug === "sport"
-                    ? "Les derniers résultats et analyses seront publiés prochainement."
-                    : "Les prochains articles publiés dans cette rubrique apparaîtront ici automatiquement."
-                }
-              />
-            )}
-          </aside>
-        </section>
-      ) : category.slug === "sport" && categoryArticles.length > 0 ? (
-        <EmptyState
-          title="La rubrique Sport est en cours d'actualisation"
-          description="Les derniers résultats et analyses seront publiés prochainement."
-        />
-      ) : (
-        <EmptyState
-          title="Aucun article publié dans cette rubrique"
-          description="Les prochains articles publiés dans cette catégorie apparaîtront ici automatiquement."
-        />
-      )}
+      {/* Main 2-column layout */}
+      <div className="grid gap-8 lg:grid-cols-[1fr_320px] lg:items-start">
+        {/* Left Column: Hero Article + Follow Articles */}
+        <div className="space-y-8">
+          {hero && <HeroArticle article={hero} />}
+          
+          {followArticles.length > 0 && (
+            <div className="space-y-6">
+              <SectionHeader title="Dernières publications" />
+              <div className="divide-y divide-neutral-200 border-y border-neutral-200">
+                {followArticles.map((article) => (
+                  <ArticleCard key={article.id} article={article} horizontal className="py-4" />
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
 
-      {followArticles.length ? (
-        <section>
+        {/* Right Column: Sidebar */}
+        <aside className="space-y-8">
+          {selectionArticles.length > 0 && (
+            <div className="space-y-4">
+              <SectionHeader title="La sélection essentielle" />
+              <div className="grid gap-4">
+                {selectionArticles.map((article) => (
+                  <ArticleCard key={article.id} article={article} compact />
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Partner Ad Slot placed in the sidebar below the Selection */}
+          <AdSlot slot="category_sidebar" pagePath={`/${category.slug}`} />
+        </aside>
+      </div>
+
+      {/* Bottom section: À suivre (Timeline Feed) */}
+      {timelineArticles.length > 0 && (
+        <section className="border-t border-neutral-200 pt-8">
           <SectionHeader title="À suivre" />
-          <LatestNews articles={followArticles} />
-        </section>
-      ) : (
-        <EmptyState
-          title="Aucun autre article publié pour le moment"
-          description={category.slug === "sport" ? "La rubrique Sport sera enrichie au fil des prochaines publications." : "De nouveaux articles viendront compléter cette rubrique prochainement."}
-        />
-      )}
-
-      {timelineArticles.length ? (
-        <section>
-          <SectionHeader title="En continu" />
           <LiveFeed articles={timelineArticles} />
         </section>
-      ) : null}
+      )}
 
-      <DossierSection dossiers={rubriques.length > 0 ? rubriques : dossiers} />
-
-      <AdSlot slot="category_sidebar" pagePath={`/${category.slug}`} />
+      {/* Sport Dossiers / Rubriques Section */}
+      {rubriques.length > 0 && (
+        <DossierSection dossiers={rubriques} />
+      )}
     </div>
   );
 }
 
 function pickHeroArticle(categorySlug: Category["slug"], articles: Article[]) {
   if (categorySlug === "sport") {
-    return articles.find((article) => !article.isStale) ?? undefined;
+    return articles.find((article) => !article.isStale) ?? articles[0];
   }
 
   return articles[0];
