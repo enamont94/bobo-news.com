@@ -29,7 +29,8 @@ export function normalizeArticleStatus(status?: string): ArticleStatus {
 }
 
 export function normalizeCategory(category?: string): CategorySlug {
-  return CATEGORY_SLUGS.includes(category as CategorySlug) ? (category as CategorySlug) : "france";
+  const normalized = String(category || "").trim().toLowerCase();
+  return CATEGORY_SLUGS.includes(normalized as CategorySlug) ? (normalized as CategorySlug) : "france";
 }
 
 export function normalizeBadge(badge?: string): EditorialBadge | undefined {

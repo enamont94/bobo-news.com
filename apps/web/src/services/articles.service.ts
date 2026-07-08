@@ -83,8 +83,12 @@ export async function getAllArticles() {
   return apiArticles ?? [];
 }
 
-export async function getPublishedArticles() {
+export async function getPublicArticles() {
   return (await getAllArticles()).filter(isArticlePublishable);
+}
+
+export async function getPublishedArticles() {
+  return getPublicArticles();
 }
 
 export async function getArticleBySlug(slug: string) {
@@ -107,13 +111,25 @@ export async function getArticleById(id: string) {
   return article ? enrichArticleImage(article) : undefined;
 }
 
-export async function getArticlesByCategory(category: CategorySlug) {
+export async function getPublicArticlesByCategory(category: CategorySlug) {
   const apiArticles = await fetchApiArticles(category);
   const source = apiArticles ?? [];
 
   return source
     .filter((article) => article.category.toLowerCase() === category.toLowerCase())
     .sort(byEditorialRelevance);
+}
+
+export async function getArticlesByCategory(category: CategorySlug) {
+  return getPublicArticlesByCategory(category);
+}
+
+export function isPublicArticleValid(article: any): boolean {
+  return isArticlePublishable(article);
+}
+
+export function getCategorySlug(category?: string): CategorySlug {
+  return normalizeCategory(category);
 }
 
 export async function searchArticles(query: string) {
@@ -311,7 +327,7 @@ async function fetchArticleDetailPayload(slug: string): Promise<ApiArticleRespon
   try {
     const response = await fetch(`${getApiBaseUrl()}/articles/${encodeURIComponent(slug)}`, {
       headers: { accept: "application/json" },
-      next: { revalidate: 60 },
+      cache: "no-store",
     });
 
     if (response.status === 404) {
@@ -332,7 +348,7 @@ async function fetchJson<T>(path: string): Promise<T | undefined> {
   try {
     const response = await fetch(`${getApiBaseUrl()}${path}`, {
       headers: { accept: "application/json" },
-      next: { revalidate: 60 },
+      cache: "no-store",
     });
 
     if (!response.ok) {

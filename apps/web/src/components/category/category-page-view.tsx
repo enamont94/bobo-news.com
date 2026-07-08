@@ -15,7 +15,7 @@ type CategoryPageViewProps = {
 };
 
 export async function CategoryPageView({ category, articles }: CategoryPageViewProps) {
-  const categoryArticles = rankCategoryArticles(articles.filter((article) => article.category === category.slug));
+  const categoryArticles = rankCategoryArticles(articles.filter((article) => article.category.toLowerCase() === category.slug.toLowerCase()));
   const hero = pickHeroArticle(category.slug, categoryArticles);
   const heroId = hero?.id;
   const remainingAfterHero = takeUnique(categoryArticles.filter((article) => article.id !== heroId), 10);

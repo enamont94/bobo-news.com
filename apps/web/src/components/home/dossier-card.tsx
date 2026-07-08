@@ -1,4 +1,6 @@
+import Link from "next/link";
 import { ArticleImage } from "@/components/media/article-image";
+import { routes } from "@/lib/routes";
 import type { Dossier } from "@/lib/types";
 
 type DossierCardProps = {
@@ -24,9 +26,12 @@ export function DossierCard({ dossier }: DossierCardProps) {
       <div className="p-4">
         <h3 className="text-base font-semibold text-neutral-950">{dossier.title}</h3>
         <p className="mt-2 text-sm leading-6 text-neutral-600">{dossier.description}</p>
-        <button className="touch-target mt-4 w-full border border-neutral-200 px-4 py-2 text-sm font-semibold text-neutral-950">
+        <Link
+          href={routes.category(dossier.category)}
+          className="touch-target mt-4 block w-full border border-neutral-200 px-4 py-2 text-center text-sm font-semibold text-neutral-950 hover:bg-neutral-50"
+        >
           Lire le dossier
-        </button>
+        </Link>
       </div>
     </article>
   );
