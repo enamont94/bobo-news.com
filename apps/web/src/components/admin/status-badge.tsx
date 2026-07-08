@@ -16,16 +16,16 @@ export function StatusBadge({ status, article }: { status?: ArticleStatus; artic
 
     if (!isConforming) {
       const reasons: string[] = [];
-      if (contentLength < 10000) reasons.push("Contenu trop court");
-      if (!hasImage) reasons.push("Image manquante");
-      else if (imageKind === "stock") reasons.push("Image stock");
-      else if (imageKind === "fallback") reasons.push("Image fallback");
+      if (contentLength < 10000) reasons.push("Bloqué contenu court");
+      if (!hasImage) reasons.push("Bloqué image manquante");
+      else if (imageKind === "stock") reasons.push("Bloqué image stock");
+      else if (imageKind === "fallback") reasons.push("Bloqué image fallback");
       else if (!isImageConform) reasons.push("Image non conforme");
 
       return (
         <span className="inline-flex flex-col gap-1 items-start">
           <span className="inline-flex rounded-full border border-red-200 bg-red-50 px-2 py-1 text-xs font-semibold text-red-800">
-            Publié en base, mais bloqué public
+            Publié en base, mais bloqué public ⚠️
           </span>
           {reasons.map((r, i) => (
             <span key={i} className="inline-flex rounded border border-amber-200 bg-amber-50 px-1.5 py-0.5 text-[10px] font-medium text-amber-800">
@@ -37,7 +37,7 @@ export function StatusBadge({ status, article }: { status?: ArticleStatus; artic
     } else {
       return (
         <span className="inline-flex rounded-full border border-emerald-200 bg-emerald-50 px-2 py-1 text-xs font-semibold text-emerald-800">
-          Public conforme
+          Publié public ✅
         </span>
       );
     }

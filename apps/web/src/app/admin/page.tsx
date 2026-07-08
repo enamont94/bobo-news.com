@@ -163,7 +163,7 @@ export default async function AdminDashboardPage() {
         </section>
 
         <section className="border border-neutral-200 bg-white p-4 sm:p-5">
-          <h2 className="text-lg font-semibold text-neutral-950 sm:text-xl">Meilleurs scores mockés</h2>
+          <h2 className="text-lg font-semibold text-neutral-950 sm:text-xl">Meilleurs scores éditoriaux</h2>
           <div className="mt-4 divide-y divide-neutral-200">
             {topArticles.map((article) => (
               <article key={article.id} className="flex gap-4 py-4">

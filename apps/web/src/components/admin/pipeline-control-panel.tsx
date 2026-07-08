@@ -56,10 +56,29 @@ export function PipelineControlPanel() {
 
   const isAnyLoading = Object.values(states).some((s) => s.loading) || diagnosticLoading || generateLoading;
 
-  const handleGenerateMissing = async () => {
+  const handleGenerateMissing = async (isLimited = false) => {
     setGenerateLoading(true);
     setGenerateError(null);
     setGenerateResult(null);
+
+    const payload = isLimited
+      ? {
+          date: "today",
+          targetPerCategory: 1,
+          dryRun: false,
+          categories: ["France", "International", "Tech", "Sport", "Politique", "Science", "Culture"],
+          forceGenerate: true,
+          forceImageResolve: true,
+          publishIfValid: true,
+        }
+      : {
+          date: "today",
+          targetPerCategory: 5,
+          dryRun: isDryRun,
+          forceGenerate: true,
+          forceImageResolve: true,
+          publishIfValid: true,
+        };
 
     try {
       const response = await fetch("/api/admin/editorial/generate-missing", {
@@ -67,14 +86,7 @@ export function PipelineControlPanel() {
         headers: {
           "Content-Type": "application/json",
         },
-        body: JSON.stringify({
-          date: "today",
-          targetPerCategory: 5,
-          dryRun: isDryRun,
-          forceGenerate: true,
-          forceImageResolve: true,
-          publishIfValid: true,
-        }),
+        body: JSON.stringify(payload),
       });
 
       const data = await response.json();
@@ -82,7 +94,7 @@ export function PipelineControlPanel() {
         setGenerateError(data.error || "Une erreur s'est produite lors de la génération.");
       } else {
         setGenerateResult(data);
-        if (!isDryRun) {
+        if (!isDryRun || isLimited) {
           setTimeout(() => router.refresh(), 1500);
         }
       }
@@ -242,16 +254,25 @@ export function PipelineControlPanel() {
           <h3 className="text-sm font-bold text-neutral-900">Génération Automatisée Globale</h3>
         </div>
         <p className="mt-1 text-xs text-neutral-500">
-          Génère automatiquement les articles manquants pour atteindre 5 par catégorie.
+          Génère les articles manquants. Vous pouvez lancer une simulation (Dry Run) ou une génération réelle contrôlée.
         </p>
         <div className="mt-3 flex flex-wrap items-center gap-3">
           <button
             type="button"
-            onClick={handleGenerateMissing}
+            onClick={() => handleGenerateMissing(false)}
+            disabled={isAnyLoading}
+            className={`touch-target px-5 py-3 text-sm font-bold text-white transition bg-neutral-900 hover:bg-neutral-800 disabled:opacity-50 disabled:cursor-not-allowed`}
+          >
+            {generateLoading ? "Génération en cours..." : "Générer les articles manquants"}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => handleGenerateMissing(true)}
             disabled={isAnyLoading}
             className={`touch-target px-5 py-3 text-sm font-bold text-white transition bg-emerald-700 hover:bg-emerald-800 disabled:opacity-50 disabled:cursor-not-allowed`}
           >
-            {generateLoading ? "Génération en cours..." : "Générer les articles manquants"}
+            {generateLoading ? "Génération en cours..." : "Génération réelle limitée (1/catégorie)"}
           </button>
           
           <label className="flex items-center gap-2 text-xs font-semibold text-neutral-700 cursor-pointer">
@@ -285,20 +306,36 @@ export function PipelineControlPanel() {
 
             <div className="grid gap-3 text-center grid-cols-2 sm:grid-cols-4">
               <div className="bg-white border border-neutral-100 p-2.5 rounded">
-                <p className="text-[10px] text-neutral-500 uppercase font-bold">Publiés Avant</p>
-                <p className="text-lg font-bold text-neutral-950">{generateResult.publishedBefore}</p>
+                <p className="text-[10px] text-neutral-500 uppercase font-bold">
+                  {generateResult.dryRun ? "Articles qui seraient générés" : "Publiés Avant"}
+                </p>
+                <p className="text-lg font-bold text-neutral-950">
+                  {generateResult.dryRun ? `+${generateResult.publishedNow}` : generateResult.publishedBefore}
+                </p>
               </div>
               <div className="bg-white border border-neutral-100 p-2.5 rounded">
-                <p className="text-[10px] text-neutral-500 uppercase font-bold">Générés et Publiés</p>
-                <p className="text-lg font-bold text-emerald-600">+{generateResult.publishedNow}</p>
+                <p className="text-[10px] text-neutral-500 uppercase font-bold">
+                  {generateResult.dryRun ? "Articles qui seraient publiés" : "Générés et Publiés"}
+                </p>
+                <p className="text-lg font-bold text-emerald-600">
+                  +{generateResult.publishedNow}
+                </p>
               </div>
               <div className="bg-white border border-neutral-100 p-2.5 rounded">
-                <p className="text-[10px] text-neutral-500 uppercase font-bold">Bloqués (Qualité)</p>
-                <p className={`text-lg font-bold ${generateResult.blockedArticles.length > 0 ? "text-red-600 font-extrabold" : "text-neutral-900"}`}>{generateResult.blockedArticles.length}</p>
+                <p className="text-[10px] text-neutral-500 uppercase font-bold">
+                  {generateResult.dryRun ? "Articles réellement publiés" : "Bloqués (Qualité)"}
+                </p>
+                <p className="text-lg font-bold text-neutral-950">
+                  {generateResult.dryRun ? "0" : generateResult.blockedArticles.length}
+                </p>
               </div>
               <div className="bg-white border border-neutral-100 p-2.5 rounded">
-                <p className="text-[10px] text-neutral-500 uppercase font-bold">Cible Restante</p>
-                <p className="text-lg font-bold text-neutral-950">{generateResult.missingAfter} / {generateResult.targetTotal}</p>
+                <p className="text-[10px] text-neutral-500 uppercase font-bold">
+                  {generateResult.dryRun ? "Mode" : "Cible Restante"}
+                </p>
+                <p className="text-lg font-bold text-neutral-950">
+                  {generateResult.dryRun ? "Simulation" : `${generateResult.missingAfter} / ${generateResult.targetTotal}`}
+                </p>
               </div>
             </div>
 
