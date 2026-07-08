@@ -1427,7 +1427,7 @@ async function listPublishedArticles({ env, url }: RouteContext) {
     let articleQuery = `SELECT * FROM articles WHERE status = 'published' AND image_url IS NOT NULL AND image_url != '' AND image_kind IN (${PUBLIC_IMAGE_KIND_SQL}) AND LENGTH(content) >= ?`;  articleParams.push(Number(MIN_PUBLISHED_ARTICLE_CHARACTERS));
 
   if (normalizedCategory) {
-    articleQuery += " AND category = ?";
+    articleQuery += " AND LOWER(category) = LOWER(?)";
     articleParams.push(normalizedCategory);
   }
 
@@ -1444,7 +1444,7 @@ async function listPublishedArticles({ env, url }: RouteContext) {
 draftParams.push(Number(MIN_PUBLISHED_ARTICLE_CHARACTERS));
 
   if (normalizedCategory) {
-    draftQuery += " AND category = ?";
+    draftQuery += " AND LOWER(category) = LOWER(?)";
     draftParams.push(normalizedCategory);
   }
 
@@ -2378,8 +2378,9 @@ async function readJson<T>(request: Request): Promise<T> {
   return request.json() as Promise<T>;
 }
 
-function isAllowedCategory(category: string): category is (typeof allowedCategories)[number] {
-  return allowedCategories.includes(category as (typeof allowedCategories)[number]);
+function isAllowedCategory(category: string): boolean {
+  const normalized = category.trim().toLowerCase();
+  return allowedCategories.some((c) => c.toLowerCase() === normalized);
 }
 
 function limitFromUrl(url: URL, fallback = 100) {
