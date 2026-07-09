@@ -19,16 +19,37 @@ type RepairResultDetail = {
   wouldPublish: boolean;
 };
 
+type RepairFailure = {
+  slug: string;
+  step: string;
+  reason: string;
+};
+
 type RepairResult = {
   ok: boolean;
   dryRun: boolean;
+  durationMs?: number;
+  stoppedEarly?: boolean;
+  openRouterOutage?: string | null;
+  candidatesTotal?: number;
   processedCount: number;
+  analyzedCount?: number;
+  tooShortCount?: number;
+  contentRepairedCount?: number;
+  imageRepairedCount?: number;
   repairedCount: number;
   blockedCount: number;
+  skippedCount?: number;
+  failedCount?: number;
+  failures?: RepairFailure[];
   reasons: Record<string, number>;
   details: RepairResultDetail[];
   error?: string;
 };
+
+// Au-dela de cette duree, le front abandonne l'attente et affiche une erreur
+// claire au lieu de rester sur "Réparation en cours...".
+const REPAIR_CLIENT_TIMEOUT_MS = 180_000;
 
 export function RepairArticlesPanel() {
   const router = useRouter();
@@ -45,6 +66,7 @@ export function RepairArticlesPanel() {
   const handleRunRepair = async () => {
     setLoading(true);
     setResult(null);
+    const startedAt = Date.now();
 
     try {
       const response = await fetch("/api/admin/editorial/repair-existing", {
@@ -60,23 +82,46 @@ export function RepairArticlesPanel() {
           repairImages,
           publishIfValid,
         }),
+        signal: AbortSignal.timeout(REPAIR_CLIENT_TIMEOUT_MS),
       });
 
-      const data = await response.json();
+      const data = await response.json().catch(() => null);
+
+      if (!data) {
+        setResult({
+          ok: false,
+          dryRun,
+          durationMs: Date.now() - startedAt,
+          processedCount: 0,
+          repairedCount: 0,
+          blockedCount: 0,
+          reasons: {},
+          details: [],
+          error: `Réponse invalide du serveur (HTTP ${response.status}).`,
+        });
+        return;
+      }
+
       setResult(data);
       if (data.ok && !dryRun) {
         setTimeout(() => router.refresh(), 1500);
       }
     } catch (error) {
+      const isTimeout = error instanceof Error && (error.name === "TimeoutError" || error.name === "AbortError");
       setResult({
         ok: false,
         dryRun,
+        durationMs: Date.now() - startedAt,
         processedCount: 0,
         repairedCount: 0,
         blockedCount: 0,
         reasons: {},
         details: [],
-        error: error instanceof Error ? error.message : "Erreur de connexion.",
+        error: isTimeout
+          ? `La réparation a dépassé ${Math.round(REPAIR_CLIENT_TIMEOUT_MS / 1000)} secondes et a été interrompue côté interface. Réduisez la limite d'articles puis relancez.`
+          : error instanceof Error
+            ? error.message
+            : "Erreur de connexion.",
       });
     } finally {
       setLoading(false);
@@ -225,26 +270,72 @@ export function RepairArticlesPanel() {
                 <div className="rounded border border-red-200 bg-red-50 p-4 text-sm text-red-800">
                   <p className="font-semibold">Une erreur s&apos;est produite :</p>
                   <p className="mt-1 font-mono text-xs">{result.error}</p>
+                  {typeof result.durationMs === "number" && (
+                    <p className="mt-1 text-xs text-red-600">Durée avant échec : {Math.round(result.durationMs / 1000)} s</p>
+                  )}
+                  <p className="mt-2 text-xs">Vous pouvez relancer la réparation avec une limite plus faible ou en Dry Run.</p>
                 </div>
               )}
 
               {/* Results Summary */}
               {result && result.ok && (
                 <div className="space-y-4">
-                  <div className="grid gap-3 rounded border border-neutral-100 bg-neutral-50 p-4 sm:grid-cols-3">
+                  {result.stoppedEarly && (
+                    <div className="rounded border border-amber-200 bg-amber-50 p-3 text-xs text-amber-800">
+                      Budget temps atteint : la réparation s&apos;est arrêtée proprement avant de traiter tous les candidats
+                      ({result.processedCount} traités sur {result.candidatesTotal ?? "?"} non conformes). Relancez pour continuer.
+                    </div>
+                  )}
+                  {result.openRouterOutage && (
+                    <div className="rounded border border-red-200 bg-red-50 p-3 text-xs text-red-800">
+                      <strong>OpenRouter indisponible pendant la réparation :</strong> {result.openRouterOutage}
+                    </div>
+                  )}
+
+                  <div className="grid gap-3 rounded border border-neutral-100 bg-neutral-50 p-4 grid-cols-2 sm:grid-cols-3 lg:grid-cols-6">
                     <div className="text-center">
-                      <p className="text-xs font-medium text-neutral-500">Articles analysés</p>
-                      <p className="mt-1 text-2xl font-bold text-neutral-950">{result.processedCount}</p>
+                      <p className="text-xs font-medium text-neutral-500">Analysés</p>
+                      <p className="mt-1 text-2xl font-bold text-neutral-950">{result.analyzedCount ?? result.processedCount}</p>
                     </div>
                     <div className="text-center">
-                      <p className="text-xs font-medium text-neutral-500">Conformes / Réparés</p>
+                      <p className="text-xs font-medium text-neutral-500">Trop courts</p>
+                      <p className="mt-1 text-2xl font-bold text-neutral-950">{result.tooShortCount ?? "—"}</p>
+                    </div>
+                    <div className="text-center">
+                      <p className="text-xs font-medium text-neutral-500">Réparés</p>
                       <p className="mt-1 text-2xl font-bold text-emerald-600">{result.repairedCount}</p>
                     </div>
                     <div className="text-center">
-                      <p className="text-xs font-medium text-neutral-500">Restent Bloqués</p>
-                      <p className="mt-1 text-2xl font-bold text-amber-600">{result.blockedCount}</p>
+                      <p className="text-xs font-medium text-neutral-500">Ignorés</p>
+                      <p className="mt-1 text-2xl font-bold text-neutral-500">{result.skippedCount ?? 0}</p>
+                    </div>
+                    <div className="text-center">
+                      <p className="text-xs font-medium text-neutral-500">Échecs</p>
+                      <p className="mt-1 text-2xl font-bold text-red-600">{result.failedCount ?? 0}</p>
+                    </div>
+                    <div className="text-center">
+                      <p className="text-xs font-medium text-neutral-500">Durée</p>
+                      <p className="mt-1 text-2xl font-bold text-neutral-950">
+                        {typeof result.durationMs === "number" ? `${Math.round(result.durationMs / 1000)} s` : "—"}
+                      </p>
                     </div>
                   </div>
+
+                  {/* Failure reasons */}
+                  {(result.failures?.length ?? 0) > 0 && (
+                    <div className="rounded border border-red-100 bg-red-50/50 p-3">
+                      <p className="text-xs font-bold text-red-800">Raisons des échecs :</p>
+                      <div className="mt-2 max-h-32 space-y-1 overflow-y-auto">
+                        {result.failures!.map((failure, idx) => (
+                          <p key={idx} className="text-xs text-red-700">
+                            <span className="font-mono font-semibold">{failure.slug}</span>{" "}
+                            <span className="rounded bg-red-100 px-1 py-0.5 text-[10px] uppercase">{failure.step}</span>{" "}
+                            {failure.reason}
+                          </p>
+                        ))}
+                      </div>
+                    </div>
+                  )}
 
                   {/* Details Table */}
                   <div className="overflow-x-auto border border-neutral-200">

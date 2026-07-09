@@ -241,16 +241,50 @@ export type RepairResultDetail = {
   wouldPublish: boolean;
 };
 
+export type RepairFailure = {
+  slug: string;
+  step: string;
+  reason: string;
+};
+
 export type RepairResult = {
   ok: boolean;
+  success?: boolean;
+  stage?: string;
   dryRun: boolean;
+  durationMs?: number;
+  timeBudgetMs?: number;
+  stoppedEarly?: boolean;
+  openRouterOutage?: string | null;
+  candidatesTotal?: number;
   processedCount: number;
+  analyzedCount?: number;
+  tooShortCount?: number;
+  contentRepairedCount?: number;
+  imageRepairedCount?: number;
   repairedCount: number;
   blockedCount: number;
+  skippedCount?: number;
+  failedCount?: number;
+  failures?: RepairFailure[];
   reasons: Record<string, number>;
   details: RepairResultDetail[];
   error?: string;
 };
+
+const EMPTY_REPAIR_RESULT: Omit<RepairResult, "ok" | "dryRun" | "error"> = {
+  processedCount: 0,
+  repairedCount: 0,
+  blockedCount: 0,
+  reasons: {},
+  details: [],
+  failures: [],
+};
+
+// Timeout cote Next : budget Worker (90 s max) + marge reseau. L'interface ne
+// doit jamais rester bloquee sur "Réparation en cours...".
+const REPAIR_WORKER_BUDGET_MS = 100_000;
+const REPAIR_FETCH_TIMEOUT_MS = 150_000;
 
 export async function repairExistingArticles(payload: {
   dryRun: boolean;
@@ -259,6 +293,7 @@ export async function repairExistingArticles(payload: {
   repairContent: boolean;
   repairImages: boolean;
   publishIfValid: boolean;
+  timeBudgetMs?: number;
 }): Promise<RepairResult> {
   try {
     const response = await fetch(`${getApiBaseUrl()}/admin/editorial/repair-existing`, {
@@ -268,34 +303,47 @@ export async function repairExistingArticles(payload: {
         authorization: `Bearer ${getAdminSecret()}`,
         "content-type": "application/json",
       },
-      body: JSON.stringify(payload),
+      body: JSON.stringify({
+        timeBudgetMs: REPAIR_WORKER_BUDGET_MS,
+        ...payload,
+      }),
       cache: "no-store",
+      signal: AbortSignal.timeout(REPAIR_FETCH_TIMEOUT_MS),
     });
 
-    const result = await response.json() as RepairResult;
-    if (!response.ok) {
+    const result = await response.json().catch(() => null) as RepairResult | null;
+
+    if (!result) {
       return {
+        ...EMPTY_REPAIR_RESULT,
         ok: false,
         dryRun: payload.dryRun,
-        processedCount: 0,
-        repairedCount: 0,
-        blockedCount: 0,
-        reasons: {},
-        details: [],
-        error: (result as any).error ?? `Erreur ${response.status}`,
+        error: `Le Worker a retourne une reponse non JSON (HTTP ${response.status}).`,
       };
     }
+
+    if (!response.ok || result.ok === false) {
+      return {
+        ...EMPTY_REPAIR_RESULT,
+        ...result,
+        ok: false,
+        dryRun: payload.dryRun,
+        error: result.error ?? `Erreur ${response.status}`,
+      };
+    }
+
     return result;
   } catch (error) {
+    const isTimeout = error instanceof Error && (error.name === "TimeoutError" || error.name === "AbortError");
     return {
+      ...EMPTY_REPAIR_RESULT,
       ok: false,
       dryRun: payload.dryRun,
-      processedCount: 0,
-      repairedCount: 0,
-      blockedCount: 0,
-      reasons: {},
-      details: [],
-      error: error instanceof Error ? error.message : "Erreur inconnue.",
+      error: isTimeout
+        ? `La reparation a depasse le delai maximal de ${Math.round(REPAIR_FETCH_TIMEOUT_MS / 1000)} secondes. Relancez avec une limite d'articles plus faible.`
+        : error instanceof Error
+          ? error.message
+          : "Erreur inconnue.",
     };
   }
 }
@@ -456,7 +504,7 @@ async function fetchWorker<T>(path: string, errors: string[], headers?: HeadersI
   }
 }
 
-async function mutateAdminWorker<T extends { ok?: boolean; changed?: number }>(
+export async function mutateAdminWorker<T extends { ok?: boolean; changed?: number }>(
   path: string,
   body: Record<string, unknown>,
   messages: {

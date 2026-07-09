@@ -1,6 +1,10 @@
 import { NextResponse } from "next/server";
 import { generateMissingArticles } from "@/services/editorial-admin.service";
 
+// La generation reelle de plusieurs articles peut durer plusieurs minutes :
+// on etend la limite d'execution Vercel au maximum disponible.
+export const maxDuration = 300;
+
 export async function POST(request: Request) {
   if (!process.env.ADMIN_SECRET) {
     return NextResponse.json(

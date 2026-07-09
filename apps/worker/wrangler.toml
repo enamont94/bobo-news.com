@@ -19,3 +19,5 @@ queue = "bobonews-news-queue"
 
 [vars]
 OPENROUTER_MODEL = "qwen/qwen3.6-flash"
+# Modele de secours gratuit : reste utilisable meme si les credits payants sont epuises (HTTP 402).
+OPENROUTER_FALLBACK_MODEL = "openai/gpt-oss-120b:free"

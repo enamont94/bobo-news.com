@@ -4,6 +4,7 @@ type Env = {
   ADMIN_SECRET?: string;
   OPENROUTER_API_KEY?: string;
   OPENROUTER_MODEL?: string;
+  OPENROUTER_FALLBACK_MODEL?: string;
 };
 
 type RouteContext = {
@@ -91,6 +92,8 @@ type GenerateDraftResult = {
   draftId?: number;
   qualityScore?: number;
   fallbackKept?: boolean;
+  errorStatus?: number;
+  errorModel?: string;
 };
 
 type SourceRow = {
@@ -284,6 +287,8 @@ const routes: Route[] = [
   route("POST", "/admin/editorial/post-today", adminPostToday),
   route("POST", "/admin/editorial/repair-existing", adminEditorialRepairExisting),
   route("POST", "/admin/editorial/generate-missing", adminEditorialGenerateMissing),
+  route("GET", "/admin/editorial/openrouter-diagnostic", adminOpenRouterDiagnostic),
+  route("POST", "/admin/editorial/openrouter-diagnostic", adminOpenRouterDiagnostic),
 ];
 
 export default {
@@ -1584,53 +1589,40 @@ async function generateDraftForCluster(
   }
 
   const category = normalizeCategoryValue(cluster.category ?? existingDraft?.category ?? items[0]?.category);
-  const generatedDraft = await generateLlmDraft(env, {
+  const generation = await generateLlmDraft(env, {
     clusterId,
     category,
     clusterTitle: getClusterDisplayTitle(cluster) ?? decodeHtmlEntities(existingDraft?.title ?? items[0]?.title ?? `Cluster ${clusterId}`),
     items,
   });
 
-  if (!generatedDraft) {
-    if (existingDraft) {
-      return {
-        ok: false,
-        message: `OpenRouter indisponible pour le cluster ${clusterId}. Fallback conserve.`,
-        draftId: existingDraft.id,
-        qualityScore: existingDraft.quality_score ?? 45,
-        fallbackKept: true,
-      };
-    }
+  if (!generation.draft) {
+    // Garde-fou : plus aucun draft vide n'est cree quand le LLM echoue.
+    // On trace l'echec (draft existant ou log seul) et on remonte la cause exacte.
+    const failureMessage = `Generation LLM impossible pour le cluster ${clusterId} [modele: ${generation.model ?? "inconnu"}, HTTP: ${generation.status ?? "n/a"}] : ${generation.failure ?? "raison inconnue"}`;
 
-    const firstSourceUrl = items.find(item => item.url)?.url;
-    const enrichedFallbackDraft = await enrichDraftWithResolvedImage(
-      buildFallbackDraft(clusterId, category, getClusterDisplayTitle(cluster), items),
-      bestImage,
-      env,
-      category,
-      firstSourceUrl
-    );
-    const fallbackDraft = finalizeDraftForStorage(enrichedFallbackDraft, items.length);
-    const draftId = await upsertDraft(env, {
+    await recordDraftGenerationFailure(env, {
       clusterId,
-      existingDraftId: undefined,
-      category,
-      qualityScore: 45,
-      draft: fallbackDraft,
+      existingDraftId: existingDraft?.id,
+      model: generation.model,
+      status: generation.status,
+      failure: generation.failure ?? "raison inconnue",
     });
 
     return {
       ok: false,
-      message: `OpenRouter indisponible pour le cluster ${clusterId}. Fallback cree.`,
-      draftId,
-      qualityScore: 45,
-      fallbackKept: true,
+      message: failureMessage,
+      draftId: existingDraft?.id,
+      qualityScore: existingDraft?.quality_score,
+      fallbackKept: Boolean(existingDraft),
+      errorStatus: generation.status,
+      errorModel: generation.model,
     };
   }
 
   const firstSourceUrl = items.find(item => item.url)?.url;
   const enrichedMergedDraft = await enrichDraftWithResolvedImage(
-    generatedDraft,
+    generation.draft,
     bestImage,
     env,
     category,
@@ -1646,12 +1638,97 @@ async function generateDraftForCluster(
     draft: mergedDraft,
   });
 
+  await markDraftGenerationSuccess(env, draftId, generation.model ?? getOpenRouterModel(env));
+
   return {
     ok: true,
     message: `Draft regenere pour le cluster ${clusterId}.`,
     draftId,
     qualityScore,
   };
+}
+
+async function ensureGenerationTrackingColumns(env: Env) {
+  const draftCols = await getTableColumns(env, "article_drafts");
+  await ensureColumn(env, "article_drafts", draftCols, "failure_reason", "TEXT");
+  await ensureColumn(env, "article_drafts", draftCols, "generation_provider", "TEXT");
+  await ensureColumn(env, "article_drafts", draftCols, "generation_model", "TEXT");
+  await ensureColumn(env, "article_drafts", draftCols, "generation_attempts", "INTEGER DEFAULT 0");
+  await ensureColumn(env, "article_drafts", draftCols, "last_generation_error", "TEXT");
+  // Plusieurs UPDATE (reparation, echec generation) ecrivent updated_at :
+  // la colonne manquait en production et faisait crasher la reparation reelle.
+  await ensureColumn(env, "article_drafts", draftCols, "updated_at", "TEXT");
+
+  const articleCols = await getTableColumns(env, "articles");
+  await ensureColumn(env, "articles", articleCols, "updated_at", "TEXT");
+}
+
+async function recordDraftGenerationFailure(env: Env, input: {
+  clusterId: number;
+  existingDraftId?: number;
+  model?: string;
+  status?: number;
+  failure: string;
+}) {
+  console.error(JSON.stringify({
+    stage: "openrouter_generation",
+    event: "generation_failed",
+    ref: input.clusterId,
+    draftId: input.existingDraftId ?? null,
+    model: input.model ?? null,
+    status: input.status ?? null,
+    success: false,
+    error: input.failure,
+  }));
+
+  if (!input.existingDraftId) {
+    return;
+  }
+
+  try {
+    await ensureGenerationTrackingColumns(env);
+    await env.DB.prepare(`
+      UPDATE article_drafts
+      SET failure_reason = ?,
+          generation_provider = 'openrouter',
+          generation_model = ?,
+          generation_attempts = COALESCE(generation_attempts, 0) + 1,
+          last_generation_error = ?,
+          status = CASE WHEN status = 'published' THEN status ELSE 'repair_needed' END,
+          updated_at = CURRENT_TIMESTAMP
+      WHERE id = ?
+    `).bind(
+      `openrouter_${input.status ?? "error"}`,
+      input.model ?? null,
+      input.failure.slice(0, 500),
+      input.existingDraftId,
+    ).run();
+  } catch (error) {
+    console.error("[draft] unable to record generation failure", {
+      draft_id: input.existingDraftId,
+      error: error instanceof Error ? error.message : "Unknown error",
+    });
+  }
+}
+
+async function markDraftGenerationSuccess(env: Env, draftId: number, model: string) {
+  try {
+    await ensureGenerationTrackingColumns(env);
+    await env.DB.prepare(`
+      UPDATE article_drafts
+      SET failure_reason = NULL,
+          generation_provider = 'openrouter',
+          generation_model = ?,
+          generation_attempts = COALESCE(generation_attempts, 0) + 1,
+          last_generation_error = NULL
+      WHERE id = ?
+    `).bind(model, draftId).run();
+  } catch (error) {
+    console.error("[draft] unable to record generation success", {
+      draft_id: draftId,
+      error: error instanceof Error ? error.message : "Unknown error",
+    });
+  }
 }
 
 async function getClusterSourceItems(env: Env, clusterId: number) {
@@ -1697,6 +1774,14 @@ async function getExistingDraftForCluster(env: Env, clusterId: number) {
   }
 }
 
+type LlmDraftResult = {
+  draft: GeneratedDraftPayload | null;
+  model?: string;
+  status?: number;
+  durationMs?: number;
+  failure?: string;
+};
+
 async function generateLlmDraft(
   env: Env,
   input: {
@@ -1705,109 +1790,85 @@ async function generateLlmDraft(
     clusterTitle: string;
     items: ClusterSourceRow[];
   },
-): Promise<GeneratedDraftPayload | null> {
-  if (!env.OPENROUTER_API_KEY) {
-    console.warn("[draft] OPENROUTER_API_KEY missing", { cluster_id: input.clusterId });
-    return null;
-  }
-
+): Promise<LlmDraftResult> {
   try {
-    const response = await fetch("https://openrouter.ai/api/v1/chat/completions", {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${env.OPENROUTER_API_KEY}`,
-        "Content-Type": "application/json",
-        "HTTP-Referer": "https://bobo-news.com",
-        "X-Title": "Bobo News Worker",
-      },
-      body: JSON.stringify({
-        model: getOpenRouterModel(env),
-        temperature: 0.5,
-        max_tokens: 48000,
-        messages: [
-          {
-            role: "system",
-            content: STRICT_DRAFT_SYSTEM_PROMPT,
-          },
-          {
-            role: "user",
-            content: buildDraftPrompt(input),
-          },
-        ],
-      }),
-      signal: AbortSignal.timeout(60_000),
+    const result = await openRouterChat(env, {
+      systemPrompt: STRICT_DRAFT_SYSTEM_PROMPT,
+      userPrompt: buildDraftPrompt(input),
+      temperature: 0.5,
+      // 14 000 caracteres francais ~ 5 500 tokens : 8 000 suffit et empeche le
+      // modele de depasser la cible (ce qui faisait exploser le temps de reponse).
+      // Cela reduit aussi le montant pre-autorise par OpenRouter (limite les 402).
+      maxTokens: 8_000,
+      // La generation d'un article complet prend regulierement 50-90 s.
+      timeoutMs: 150_000,
+      stage: "openrouter_generation",
+      ref: input.clusterId,
     });
 
-    if (!response.ok) {
-      console.error("[draft] OpenRouter request failed", {
-        cluster_id: input.clusterId,
-        status: response.status,
-      });
-      return null;
+    const draft = parseGeneratedDraft(result.text, input.clusterId);
+
+    if (!draft) {
+      return {
+        draft: null,
+        model: result.model,
+        status: result.status,
+        durationMs: result.durationMs,
+        failure: "Reponse LLM non exploitable (JSON invalide ou champs manquants)",
+      };
     }
 
-    const payload = (await response.json()) as {
-      choices?: Array<{
-        message?: {
-          content?: string | Array<{ type?: string; text?: string }>;
-        };
-      }>;
-    };
+    console.log(JSON.stringify({
+      stage: "openrouter_generation",
+      event: "draft_parsed",
+      ref: input.clusterId,
+      model: result.model,
+      status: result.status,
+      durationMs: result.durationMs,
+      contentLength: draft.content.trim().length,
+      qualityScore: draft.qualityScore ?? null,
+      success: true,
+    }));
 
-    const content = getOpenRouterText(payload.choices?.[0]?.message?.content);
-
-    if (!content) {
-      console.error("[draft] OpenRouter returned empty content", { cluster_id: input.clusterId });
-      return null;
-    }
-
-    return parseGeneratedDraft(content, input.clusterId);
+    return { draft, model: result.model, status: result.status, durationMs: result.durationMs };
   } catch (error) {
-    console.error("[draft] OpenRouter exception", {
-      cluster_id: input.clusterId,
-      error: error instanceof Error ? error.message : "Unknown error",
-    });
-    return null;
+    if (error instanceof OpenRouterError) {
+      return { draft: null, model: error.model, status: error.status, failure: error.message };
+    }
+
+    return {
+      draft: null,
+      failure: error instanceof Error ? error.message : "Erreur inconnue",
+    };
   }
 }
 
-async function enrichDraftContent(env: Env, draft: ClusterDraftRow): Promise<{ ok: boolean; content?: string; qualityScore?: number }> {
-  if (!env.OPENROUTER_API_KEY) return { ok: false };
+async function enrichDraftContent(env: Env, draft: ClusterDraftRow): Promise<{ ok: boolean; content?: string; qualityScore?: number; error?: string }> {
   const currentLength = (draft.content ?? "").trim().length;
   if (currentLength >= MIN_PUBLISHED_ARTICLE_CHARACTERS) return { ok: true, content: draft.content, qualityScore: draft.quality_score ?? 70 };
 
   try {
-    const response = await fetch("https://openrouter.ai/api/v1/chat/completions", {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${env.OPENROUTER_API_KEY}`,
-        "Content-Type": "application/json",
-        "HTTP-Referer": "https://bobo-news.com",
-        "X-Title": "Bobo News Worker",
-      },
-      body: JSON.stringify({
-        model: getOpenRouterModel(env),
-        temperature: 0.5,
-        max_tokens: 24000,
-        messages: [
-          { role: "system", content: "Tu es un redacteur qui complete des articles de presse. Continue l'article fourni sans repeter le debut. Ajoute des developpements, analyses, contexte, et perspectives. Produis un texte fluide et coherent." },
-          { role: "user", content: `Complete cet article pour qu'il atteigne au moins ${MIN_PUBLISHED_ARTICLE_CHARACTERS} caracteres.\n\nTitre: ${draft.title}\n\nArticle actuel (${currentLength} caracteres):\n${draft.content}\n\nRetourne uniquement la suite de l'article (pas le debut), en texte brut, sans JSON.` },
-        ],
-      }),
-      signal: AbortSignal.timeout(40_000),
+    const result = await openRouterChat(env, {
+      systemPrompt: "Tu es un redacteur qui complete des articles de presse. Continue l'article fourni sans repeter le debut. Ajoute des developpements, analyses, contexte, et perspectives. Produis un texte fluide et coherent.",
+      userPrompt: `Complete cet article pour qu'il atteigne au moins ${MIN_PUBLISHED_ARTICLE_CHARACTERS} caracteres.\n\nTitre: ${draft.title}\n\nArticle actuel (${currentLength} caracteres):\n${draft.content}\n\nRetourne uniquement la suite de l'article (pas le debut), en texte brut, sans JSON.`,
+      temperature: 0.5,
+      maxTokens: 12_000,
+      timeoutMs: 40_000,
+      stage: "openrouter_enrich",
+      ref: draft.id,
     });
 
-    if (!response.ok) return { ok: false };
-
-    const payload = (await response.json()) as { choices?: Array<{ message?: { content?: string | Array<{ type?: string; text?: string }> } }> };
-    const extra = getOpenRouterText(payload.choices?.[0]?.message?.content);
-    if (!extra || extra.trim().length < 200) return { ok: false };
+    const extra = result.text;
+    if (!extra || extra.trim().length < 200) return { ok: false, error: "Complement trop court" };
 
     const newContent = (draft.content ?? "") + "\n\n" + extra.trim();
     const newLength = newContent.trim().length;
     return { ok: true, content: newContent, qualityScore: newLength >= MIN_PUBLISHED_ARTICLE_CHARACTERS ? 70 : 45 };
-  } catch {
-    return { ok: false };
+  } catch (error) {
+    if (isOpenRouterOutage(error)) {
+      throw error;
+    }
+    return { ok: false, error: error instanceof Error ? error.message : "Erreur inconnue" };
   }
 }
 
@@ -1923,28 +1984,6 @@ function parseGeneratedDraft(content: string, clusterId: number): GeneratedDraft
     });
     return null;
   }
-}
-
-function buildFallbackDraft(clusterId: number, category: string, clusterTitle: string | undefined, items: ClusterSourceRow[]): GeneratedDraftPayload {
-  const cleanedTitle = decodeHtmlEntities(clusterTitle ?? items[0]?.title ?? `Cluster ${clusterId}`);
-  const leadTitles = items
-    .slice(0, 5)
-    .map((item) => item.title)
-    .filter(Boolean)
-    .join(" | ");
-
-  return {
-    title: cleanedTitle,
-    excerpt: `Plusieurs sources rapportent des informations concernant : ${cleanedTitle}. Ce sujet est couvert par ${items.length} article(s) de la categorie ${category}.`,
-    content: `${cleanedTitle}\n\nD'apres plusieurs sources, ce sujet concerne la categorie ${category}.\n\n${items.length} articles ont ete regroupes sur ce theme.\n\nPrincipaux titres : ${leadTitles}\n\nInformation partielle, sources en cours d'analyse.\n\nCe qui reste a preciser : Des informations complementaires pourraient etre disponibles selon l'evolution de la situation.`,
-    tags: deriveTagsFromItems(items),
-    imageQuery: `${category} illustration editoriale ${cleanedTitle}`.trim(),
-    imagePrompt: `Scene editoriale coherente avec la categorie ${category} sur le sujet ${cleanedTitle}, cadrage horizontal, style presse moderne, sans texte, sans logo, sans watermark.`,
-    imageAlt: `Illustration editoriale de la rubrique ${category}`,
-    imageKind: "fallback",
-    contentLength: 0,
-    publicationBlockedReason: "Ce draft n'est pas publiable : il s'agit d'un fallback ou d'un contenu editorial insuffisant.",
-  };
 }
 
 function finalizeDraftForStorage(draft: GeneratedDraftPayload, sourceCount: number): GeneratedDraftPayload {
@@ -2235,6 +2274,11 @@ async function upsertDraft(
     draft: GeneratedDraftPayload;
   },
 ) {
+  // Garde-fou absolu : aucun draft sans titre ou sans contenu ne doit etre sauvegarde.
+  if (!input.draft.title?.trim() || !input.draft.content?.trim()) {
+    throw new Error(`Refus de sauvegarde du draft (cluster ${input.clusterId}) : titre ou contenu vide.`);
+  }
+
   const slug = createDraftSlug(input.draft.title, input.clusterId);
   const tags = input.draft.tags.join(",");
   const normalizedDraftImageKind = normalizeImageKindValue(input.draft.imageKind, Boolean(input.draft.imageUrl));
@@ -2468,6 +2512,227 @@ function getOpenRouterModel(env: Env) {
   }
 
   return model;
+}
+
+function getOpenRouterFallbackModel(env: Env) {
+  const model = env.OPENROUTER_FALLBACK_MODEL?.trim();
+
+  if (!model || model === "REPLACE_IN_CLOUDFLARE") {
+    // Modele gratuit : reste utilisable meme si le compte OpenRouter n'a plus de credits (402).
+    return "openai/gpt-oss-120b:free";
+  }
+
+  return model;
+}
+
+// Ne jamais logguer la cle complete : uniquement prefixe + 4 derniers caracteres.
+function maskOpenRouterKey(key?: string) {
+  if (!key) {
+    return null;
+  }
+
+  const trimmed = key.trim();
+  if (trimmed.length <= 12) {
+    return "****";
+  }
+
+  return `${trimmed.slice(0, 9)}****${trimmed.slice(-4)}`;
+}
+
+class OpenRouterError extends Error {
+  status?: number;
+  model: string;
+  // 401/403 = cle invalide : inutile de tenter le fallback ou de continuer la boucle.
+  fatalAuth: boolean;
+
+  constructor(message: string, model: string, status?: number) {
+    super(message);
+    this.name = "OpenRouterError";
+    this.model = model;
+    this.status = status;
+    this.fatalAuth = status === 401 || status === 403;
+  }
+}
+
+function isOpenRouterOutage(error: unknown): error is OpenRouterError {
+  return error instanceof OpenRouterError && (error.fatalAuth || error.status === 402);
+}
+
+type OpenRouterCallOptions = {
+  systemPrompt: string;
+  userPrompt: string;
+  maxTokens?: number;
+  temperature?: number;
+  timeoutMs?: number;
+  stage: string;
+  ref?: string | number;
+};
+
+type OpenRouterCallSuccess = {
+  ok: true;
+  text: string;
+  model: string;
+  status: number;
+  durationMs: number;
+};
+
+async function openRouterChatOnce(env: Env, model: string, options: OpenRouterCallOptions): Promise<OpenRouterCallSuccess> {
+  if (!env.OPENROUTER_API_KEY) {
+    console.error(JSON.stringify({
+      stage: options.stage,
+      event: "openrouter_missing_key",
+      ref: options.ref ?? null,
+      model,
+      hasApiKey: false,
+    }));
+    throw new OpenRouterError("OPENROUTER_API_KEY absente des secrets du Worker", model);
+  }
+
+  const startedAt = Date.now();
+  let response: Response;
+
+  try {
+    response = await fetch("https://openrouter.ai/api/v1/chat/completions", {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${env.OPENROUTER_API_KEY}`,
+        "Content-Type": "application/json",
+        "HTTP-Referer": "https://bobo-news.com",
+        "X-Title": "Bobo News Worker",
+      },
+      body: JSON.stringify({
+        model,
+        temperature: options.temperature ?? 0.5,
+        max_tokens: options.maxTokens ?? 16000,
+        messages: [
+          { role: "system", content: options.systemPrompt },
+          { role: "user", content: options.userPrompt },
+        ],
+      }),
+      signal: AbortSignal.timeout(options.timeoutMs ?? 60_000),
+    });
+  } catch (error) {
+    const durationMs = Date.now() - startedAt;
+    const message = error instanceof Error ? error.message : "Erreur reseau inconnue";
+    console.error(JSON.stringify({
+      stage: options.stage,
+      event: "openrouter_network_error",
+      ref: options.ref ?? null,
+      model,
+      durationMs,
+      error: message,
+      apiKey: maskOpenRouterKey(env.OPENROUTER_API_KEY),
+    }));
+    throw new OpenRouterError(`Erreur reseau/timeout OpenRouter (${message})`, model);
+  }
+
+  const durationMs = Date.now() - startedAt;
+
+  if (!response.ok) {
+    let providerMessage = "";
+    try {
+      const errorBody = (await response.text()).slice(0, 600);
+      providerMessage = errorBody;
+      const parsed = JSON.parse(errorBody) as { error?: { message?: string } };
+      if (parsed?.error?.message) {
+        providerMessage = parsed.error.message;
+      }
+    } catch {
+      // corps illisible : on garde ce qu'on a.
+    }
+
+    console.error(JSON.stringify({
+      stage: options.stage,
+      event: "openrouter_http_error",
+      ref: options.ref ?? null,
+      model,
+      status: response.status,
+      durationMs,
+      error: providerMessage || "sans detail",
+      apiKey: maskOpenRouterKey(env.OPENROUTER_API_KEY),
+    }));
+    throw new OpenRouterError(`OpenRouter HTTP ${response.status} (${model}) : ${providerMessage || "sans detail"}`, model, response.status);
+  }
+
+  let text = "";
+  try {
+    const payload = (await response.json()) as {
+      choices?: Array<{ message?: { content?: string | Array<{ type?: string; text?: string }> } }>;
+    };
+    text = getOpenRouterText(payload.choices?.[0]?.message?.content);
+  } catch (error) {
+    // L'abort du timeout peut aussi frapper pendant la lecture du corps :
+    // on le convertit en OpenRouterError pour garder modele + duree dans les logs.
+    const message = error instanceof Error ? error.message : "Lecture du corps impossible";
+    console.error(JSON.stringify({
+      stage: options.stage,
+      event: "openrouter_body_error",
+      ref: options.ref ?? null,
+      model,
+      status: response.status,
+      durationMs: Date.now() - startedAt,
+      error: message,
+    }));
+    throw new OpenRouterError(`Lecture de la reponse OpenRouter interrompue (${model}) : ${message}`, model, response.status);
+  }
+
+  console.log(JSON.stringify({
+    stage: options.stage,
+    event: "openrouter_response",
+    ref: options.ref ?? null,
+    model,
+    status: response.status,
+    durationMs,
+    contentLength: text.length,
+    success: text.length > 0,
+  }));
+
+  if (!text) {
+    throw new OpenRouterError(`OpenRouter a retourne un contenu vide (${model})`, model, response.status);
+  }
+
+  return { ok: true, text, model, status: response.status, durationMs };
+}
+
+async function openRouterChat(env: Env, options: OpenRouterCallOptions): Promise<OpenRouterCallSuccess> {
+  const primaryModel = getOpenRouterModel(env);
+  const fallbackModel = getOpenRouterFallbackModel(env);
+
+  try {
+    return await openRouterChatOnce(env, primaryModel, options);
+  } catch (error) {
+    if (!(error instanceof OpenRouterError)) {
+      throw error;
+    }
+
+    // Cle invalide : le fallback echouerait avec la meme cle, on remonte l'erreur.
+    if (error.fatalAuth || !fallbackModel || fallbackModel === primaryModel) {
+      throw error;
+    }
+
+    console.log(JSON.stringify({
+      stage: options.stage,
+      event: "openrouter_fallback_attempt",
+      ref: options.ref ?? null,
+      model: fallbackModel,
+      primaryModel,
+      primaryStatus: error.status ?? null,
+      primaryError: error.message,
+    }));
+
+    try {
+      return await openRouterChatOnce(env, fallbackModel, options);
+    } catch (fallbackError) {
+      if (fallbackError instanceof OpenRouterError) {
+        throw new OpenRouterError(
+          `Modele principal KO (${error.message}) ; fallback KO (${fallbackError.message})`,
+          fallbackModel,
+          fallbackError.status ?? error.status,
+        );
+      }
+      throw fallbackError;
+    }
+  }
 }
 
 function createDraftSlug(title: string, clusterId: number) {
@@ -3914,41 +4179,17 @@ async function imagesBackfill(context: RouteContext): Promise<Response> {
   });
 }
 
-async function callOpenRouter(env: Env, systemPrompt: string, userPrompt: string, maxTokens = 16000): Promise<string> {
-  if (!env.OPENROUTER_API_KEY) {
-    throw new Error("OPENROUTER_API_KEY is missing");
-  }
-  const response = await fetch("https://openrouter.ai/api/v1/chat/completions", {
-    method: "POST",
-    headers: {
-      Authorization: `Bearer ${env.OPENROUTER_API_KEY}`,
-      "Content-Type": "application/json",
-      "HTTP-Referer": "https://bobo-news.com",
-      "X-Title": "Bobo News Worker",
-    },
-    body: JSON.stringify({
-      model: getOpenRouterModel(env),
-      temperature: 0.7,
-      max_tokens: maxTokens,
-      messages: [
-        { role: "system", content: systemPrompt },
-        { role: "user", content: userPrompt }
-      ],
-    }),
-    signal: AbortSignal.timeout(60_000),
+async function callOpenRouter(env: Env, systemPrompt: string, userPrompt: string, maxTokens = 16000, stage = "openrouter_call", ref?: string | number): Promise<string> {
+  const result = await openRouterChat(env, {
+    systemPrompt,
+    userPrompt,
+    maxTokens,
+    temperature: 0.7,
+    timeoutMs: 60_000,
+    stage,
+    ref,
   });
-
-  if (!response.ok) {
-    throw new Error(`OpenRouter returned status ${response.status}`);
-  }
-
-  const payload = await response.json() as any;
-  const choice = payload.choices?.[0]?.message?.content;
-  const text = getOpenRouterText(choice);
-  if (!text) {
-    throw new Error("OpenRouter returned empty text");
-  }
-  return text.trim();
+  return result.text.trim();
 }
 
 async function repairContentLlm(env: Env, article: {
@@ -3957,7 +4198,9 @@ async function repairContentLlm(env: Env, article: {
   excerpt: string;
   content: string;
   sources: any[];
-}): Promise<string> {
+}, options?: { deadlineAt?: number; ref?: string | number }): Promise<string> {
+  const deadlineAt = options?.deadlineAt ?? Number.POSITIVE_INFINITY;
+  const ref = options?.ref;
   const parts = [
     { name: "Introduction et Contexte", instruction: "Rédige l'introduction et le contexte historique ou situationnel global de ce sujet. Explique pourquoi cette actualité est importante." },
     { name: "Faits principaux et Détails", instruction: "Décris en grand détail les faits récents, les événements marquants, les chiffres précis et les données clés." },
@@ -3976,6 +4219,12 @@ async function repairContentLlm(env: Env, article: {
   const systemPrompt = `Tu es rédacteur en chef pour Bobo News, un média d'actualité français exigeant. Tu rédiges un article de presse extrêmement complet, neutre, fluide et documenté. Tu dois écrire en français.`;
 
   for (const part of parts) {
+    // Budget temps : on s'arrete proprement au lieu de laisser la requete pendre.
+    if (Date.now() > deadlineAt) {
+      console.log(JSON.stringify({ stage: "repair_articles", event: "repair_content_deadline", ref: ref ?? null, completedParts: combinedContent.length > 0 }));
+      break;
+    }
+
     const userPrompt = `Titre : ${article.title}
 Catégorie : ${article.category}
 Résumé/Chapeau : ${article.excerpt}
@@ -3989,11 +4238,16 @@ Rédige un développement substantiel, fluide, de plus de 1500 caractères, sans
 Retourne UNIQUEMENT le texte rédigé de cette partie en français, sans introduction de ta part, sans formatage markdown complexe ni JSON.`;
 
     try {
-      const partText = await callOpenRouter(env, systemPrompt, userPrompt, 8000);
+      const partText = await callOpenRouter(env, systemPrompt, userPrompt, 6000, "repair_articles", ref);
       if (partText && partText.trim().length > 100) {
         combinedContent += `## ${part.name}\n\n${partText.trim()}\n\n`;
       }
     } catch (err) {
+      // Cle invalide ou credits epuises : toutes les autres sections echoueraient
+      // pareil, on remonte l'erreur pour couper court.
+      if (isOpenRouterOutage(err)) {
+        throw err;
+      }
       console.error(`Error generating part ${part.name}:`, err);
     }
   }
@@ -4002,7 +4256,7 @@ Retourne UNIQUEMENT le texte rédigé de cette partie en français, sans introdu
     return combinedContent.trim();
   }
 
-  if (combinedContent.trim().length < 10000) {
+  if (combinedContent.trim().length < 10000 && Date.now() <= deadlineAt) {
     const retryUserPrompt = `Rédige un article complet et extrêmement long (au moins 10 000 caractères) sur le sujet suivant :
 Titre : ${article.title}
 Catégorie : ${article.category}
@@ -4015,11 +4269,14 @@ ${article.content}
 
 L'article doit être long et structuré en plusieurs parties. Retourne uniquement l'article complet en français.`;
     try {
-      const retryText = await callOpenRouter(env, systemPrompt, retryUserPrompt, 32000);
+      const retryText = await callOpenRouter(env, systemPrompt, retryUserPrompt, 12000, "repair_articles", ref);
       if (retryText && retryText.trim().length >= 10000) {
         return retryText.trim();
       }
     } catch (retryErr) {
+      if (isOpenRouterOutage(retryErr)) {
+        throw retryErr;
+      }
       console.error("Retry generation failed:", retryErr);
     }
   }
@@ -4175,8 +4432,10 @@ async function repairImageForArticle(env: Env, candidate: {
 
 async function adminEditorialRepairExisting(context: RouteContext): Promise<Response> {
   if (!requireAdmin(context.request, context.env)) {
-    return json({ ok: false, error: "Unauthorized" }, 401);
+    return json({ ok: false, success: false, stage: "repair_articles", error: "Unauthorized", details: {}, durationMs: 0 }, 401);
   }
+
+  const startedAt = Date.now();
 
   const body = await readJson<{
     dryRun?: boolean;
@@ -4185,6 +4444,7 @@ async function adminEditorialRepairExisting(context: RouteContext): Promise<Resp
     repairContent?: boolean;
     repairImages?: boolean;
     publishIfValid?: boolean;
+    timeBudgetMs?: number;
   }>(context.request);
 
   const dryRun = body.dryRun !== false;
@@ -4193,19 +4453,41 @@ async function adminEditorialRepairExisting(context: RouteContext): Promise<Resp
   const repairContent = body.repairContent !== false;
   const repairImages = body.repairImages !== false;
   const publishIfValid = body.publishIfValid !== false;
+  // Budget temps global : la route repond TOUJOURS avant ce delai (rapport partiel si besoin).
+  const timeBudgetMs = typeof body.timeBudgetMs === "number"
+    ? Math.max(5_000, Math.min(body.timeBudgetMs, 240_000))
+    : 60_000;
+  const deadlineAt = startedAt + timeBudgetMs;
+
+  console.log(JSON.stringify({
+    stage: "repair_articles",
+    event: "repair_start",
+    dryRun,
+    limit,
+    category: categoryFilter ?? null,
+    repairContent,
+    repairImages,
+    publishIfValid,
+    timeBudgetMs,
+  }));
 
   const env = context.env;
+
+  try {
   await ensureEditorialMediaSchema(env);
   await ensureArticlesSchema(env);
+  await ensureGenerationTrackingColumns(env);
 
   // Ensure publication_blocked_reason column exists in articles
   const articleCols = await getTableColumns(env, "articles");
   await ensureColumn(env, "articles", articleCols, "publication_blocked_reason", "TEXT");
 
   // Helper to check conformity
-  function isConforming(content: string, imageUrl: string | null, imageKind: string | null, status: string) {
+  function isConforming(content: string, imageUrl: string | null, imageKind: string | null, status: string, qualityScore?: number | null) {
     if (status !== 'published') return false;
     if ((content ?? '').trim().length < 10000) return false;
+    // Meme regle que validateDraftForPublication : score < 70 = non publiable.
+    if ((qualityScore ?? 0) < 70) return false;
     if (!imageUrl || imageUrl.trim() === '') return false;
     return allowedPublicImageKinds.includes(imageKind as any);
   }
@@ -4239,7 +4521,7 @@ async function adminEditorialRepairExisting(context: RouteContext): Promise<Resp
     const imageUrl = row.image_url ?? null;
     const imageKind = row.image_kind ?? null;
     const status = row.status ?? "draft";
-    if (!isConforming(content, imageUrl, imageKind, status)) {
+    if (!isConforming(content, imageUrl, imageKind, status, (row as any).quality_score)) {
       candidates.push({
         sourceTable: "articles",
         rawRow: row,
@@ -4260,7 +4542,7 @@ async function adminEditorialRepairExisting(context: RouteContext): Promise<Resp
     const imageUrl = row.image_url ?? null;
     const imageKind = row.image_kind ?? null;
     const status = row.status ?? "draft";
-    if (!isConforming(content, imageUrl, imageKind, status)) {
+    if (!isConforming(content, imageUrl, imageKind, status, row.quality_score)) {
       candidates.push({
         sourceTable: "article_drafts",
         rawRow: row,
@@ -4285,8 +4567,22 @@ async function adminEditorialRepairExisting(context: RouteContext): Promise<Resp
 
   const targets = candidates.slice(0, limit);
   const reports: any[] = [];
+  const failures: Array<{ slug: string; step: string; reason: string }> = [];
+  let stoppedEarly = false;
+  let tooShortCount = 0;
+  let contentRepairedCount = 0;
+  let imageRepairedCount = 0;
+  let skippedCount = 0;
+  // Circuit breaker : des qu'OpenRouter repond 401/402/403, plus aucun appel LLM
+  // n'est tente pour les candidats suivants (ils echoueraient tous pareil).
+  let openRouterOutage: string | null = null;
 
   for (const candidate of targets) {
+    if (Date.now() > deadlineAt) {
+      stoppedEarly = true;
+      break;
+    }
+
     const title = candidate.title;
     const slug = candidate.slug;
     const statusBefore = candidate.status;
@@ -4319,26 +4615,40 @@ async function adminEditorialRepairExisting(context: RouteContext): Promise<Resp
     // 1. Repair content if < 10000
     let contentRepaired = false;
     if (repairContent && currentContent.trim().length < 10000) {
-      try {
-        const newContent = await repairContentLlm(env, {
-          title,
-          category: candidate.rawRow.category ?? "france",
-          excerpt: candidate.rawRow.excerpt ?? candidate.rawRow.chapo ?? "",
-          content: currentContent,
-          sources
-        });
-        if (newContent && newContent.trim().length >= 10000) {
-          currentContent = newContent;
-          contentRepaired = true;
+      tooShortCount++;
+      if (openRouterOutage) {
+        skippedCount++;
+        failures.push({ slug, step: "repair_content", reason: `Ignore : OpenRouter indisponible (${openRouterOutage})` });
+      } else {
+        try {
+          const newContent = await repairContentLlm(env, {
+            title,
+            category: candidate.rawRow.category ?? "france",
+            excerpt: candidate.rawRow.excerpt ?? candidate.rawRow.chapo ?? "",
+            content: currentContent,
+            sources
+          }, { deadlineAt: deadlineAt - 5_000, ref: slug });
+          if (newContent && newContent.trim().length >= 10000) {
+            currentContent = newContent;
+            contentRepaired = true;
+            contentRepairedCount++;
+          } else {
+            failures.push({ slug, step: "repair_content", reason: `Contenu toujours trop court apres reparation (${(newContent ?? "").trim().length} caracteres)` });
+          }
+        } catch (err) {
+          const reason = err instanceof Error ? err.message : "Erreur inconnue";
+          if (isOpenRouterOutage(err)) {
+            openRouterOutage = reason;
+          }
+          failures.push({ slug, step: "repair_content", reason });
+          console.error("Content repair failed for candidate:", slug, err);
         }
-      } catch (err) {
-        console.error("Content repair failed for candidate:", slug, err);
       }
     }
 
     // 2. Repair image if stock/fallback/missing
     let imageRepaired = false;
-    if (repairImages && (!currentImageUrl || currentImageKind === "stock" || currentImageKind === "fallback")) {
+    if (repairImages && Date.now() <= deadlineAt && (!currentImageUrl || currentImageKind === "stock" || currentImageKind === "fallback")) {
       try {
         const resolvedImage = await repairImageForArticle(env, {
           id: candidate.id,
@@ -4358,8 +4668,12 @@ async function adminEditorialRepairExisting(context: RouteContext): Promise<Resp
           currentImageUrl = resolvedImage.imageUrl;
           currentImageKind = resolvedImage.imageKind;
           imageRepaired = true;
+          imageRepairedCount++;
+        } else {
+          failures.push({ slug, step: "repair_image", reason: "Aucune image conforme trouvee" });
         }
       } catch (err) {
+        failures.push({ slug, step: "repair_image", reason: err instanceof Error ? err.message : "Erreur inconnue" });
         console.error("Image repair failed for candidate:", slug, err);
       }
     }
@@ -4393,18 +4707,26 @@ async function adminEditorialRepairExisting(context: RouteContext): Promise<Resp
 
     // Persist changes if not dryRun
     if (!dryRun) {
+      // Un article redevenu conforme repasse au score minimum publiable (70) :
+      // sinon le garde-fou quality_score < 70 bloquerait sa publication.
+      const conformingFlag = isNowConforming ? 1 : 0;
+
       if (candidate.sourceTable === "articles") {
         await env.DB.prepare(`
           UPDATE articles
-          SET content = ?, image_url = ?, image_kind = ?, status = ?, publication_blocked_reason = ?, updated_at = CURRENT_TIMESTAMP
+          SET content = ?, image_url = ?, image_kind = ?, status = ?, publication_blocked_reason = ?, updated_at = CURRENT_TIMESTAMP,
+              quality_score = CASE WHEN ? = 1 THEN MAX(COALESCE(quality_score, 0), 70) ELSE quality_score END,
+              published_at = CASE WHEN ? = 'published' THEN COALESCE(published_at, CURRENT_TIMESTAMP) ELSE published_at END
           WHERE id = ?
-        `).bind(currentContent, currentImageUrl, currentImageKind, currentStatus, currentBlockedReason, String(candidate.id)).run();
+        `).bind(currentContent, currentImageUrl, currentImageKind, currentStatus, currentBlockedReason, conformingFlag, currentStatus, String(candidate.id)).run();
       } else {
         await env.DB.prepare(`
           UPDATE article_drafts
-          SET content = ?, image_url = ?, image_kind = ?, status = ?, publication_blocked_reason = ?, content_length = ?, updated_at = CURRENT_TIMESTAMP
+          SET content = ?, image_url = ?, image_kind = ?, status = ?, publication_blocked_reason = ?, content_length = ?, updated_at = CURRENT_TIMESTAMP,
+              quality_score = CASE WHEN ? = 1 THEN MAX(COALESCE(quality_score, 0), 70) ELSE quality_score END,
+              published_at = CASE WHEN ? = 'published' THEN COALESCE(published_at, CURRENT_TIMESTAMP) ELSE published_at END
           WHERE id = ?
-        `).bind(currentContent, currentImageUrl, currentImageKind, currentStatus, currentBlockedReason, currentLength, Number(candidate.id)).run();
+        `).bind(currentContent, currentImageUrl, currentImageKind, currentStatus, currentBlockedReason, currentLength, conformingFlag, currentStatus, Number(candidate.id)).run();
       }
     }
 
@@ -4414,6 +4736,8 @@ async function adminEditorialRepairExisting(context: RouteContext): Promise<Resp
       status: currentStatus,
       contentLengthBefore,
       contentLengthAfter: currentLength,
+      contentRepaired,
+      imageRepaired,
       imageKindBefore,
       imageKindAfter: currentImageKind,
       imageUrlBefore,
@@ -4435,15 +4759,183 @@ async function adminEditorialRepairExisting(context: RouteContext): Promise<Resp
     }
   }
 
-  return json({
-    ok: true,
+  const durationMs = Date.now() - startedAt;
+
+  console.log(JSON.stringify({
+    stage: "repair_articles",
+    event: "repair_finish",
     dryRun,
-    processedCount: reports.length,
+    durationMs,
+    candidatesTotal: candidates.length,
+    analyzedCount: reports.length,
+    tooShortCount,
+    contentRepairedCount,
+    imageRepairedCount,
     repairedCount,
     blockedCount,
+    skippedCount,
+    failedCount: failures.length,
+    stoppedEarly,
+    openRouterOutage,
+    success: true,
+  }));
+
+  return json({
+    ok: true,
+    success: true,
+    stage: "repair_articles",
+    dryRun,
+    durationMs,
+    timeBudgetMs,
+    stoppedEarly,
+    openRouterOutage,
+    candidatesTotal: candidates.length,
+    processedCount: reports.length,
+    analyzedCount: reports.length,
+    tooShortCount,
+    contentRepairedCount,
+    imageRepairedCount,
+    repairedCount,
+    blockedCount,
+    skippedCount,
+    failedCount: failures.length,
+    failures,
     reasons,
     details: reports
   });
+  } catch (error) {
+    const durationMs = Date.now() - startedAt;
+    const message = error instanceof Error ? error.message : "Erreur inconnue";
+    console.error(JSON.stringify({
+      stage: "repair_articles",
+      event: "repair_crash",
+      durationMs,
+      success: false,
+      error: message,
+    }));
+    return json({
+      ok: false,
+      success: false,
+      stage: "repair_articles",
+      error: message,
+      details: {},
+      durationMs,
+    }, 500);
+  }
+}
+
+async function runOpenRouterModelTest(env: Env, model: string) {
+  const startedAt = Date.now();
+  try {
+    const call = await openRouterChatOnce(env, model, {
+      systemPrompt: "Tu reponds en un seul mot.",
+      userPrompt: "Reponds uniquement : OK",
+      maxTokens: 400,
+      temperature: 0,
+      timeoutMs: 20_000,
+      stage: "openrouter_diagnostic",
+      ref: model,
+    });
+    return {
+      ok: true,
+      model,
+      status: call.status,
+      durationMs: call.durationMs,
+      contentLength: call.text.length,
+      sample: call.text.slice(0, 80),
+    };
+  } catch (error) {
+    return {
+      ok: false,
+      model,
+      status: error instanceof OpenRouterError ? error.status ?? null : null,
+      durationMs: Date.now() - startedAt,
+      error: error instanceof Error ? error.message : "Erreur inconnue",
+    };
+  }
+}
+
+// Route de test dediee : presence des variables, etat de la cle (credits) et
+// vrai appel court sur le modele principal + le modele fallback.
+async function adminOpenRouterDiagnostic(context: RouteContext): Promise<Response> {
+  if (!requireAdmin(context.request, context.env)) {
+    return json({ ok: false, error: "Unauthorized" }, 401);
+  }
+
+  const env = context.env;
+  const startedAt = Date.now();
+  const primaryModel = getOpenRouterModel(env);
+  const fallbackModel = getOpenRouterFallbackModel(env);
+
+  const result: Record<string, unknown> = {
+    ok: false,
+    stage: "openrouter_diagnostic",
+    endpoint: "https://openrouter.ai/api/v1/chat/completions",
+    hasApiKey: Boolean(env.OPENROUTER_API_KEY),
+    apiKeyMasked: maskOpenRouterKey(env.OPENROUTER_API_KEY),
+    model: primaryModel,
+    fallbackModel,
+    keyInfo: null,
+    primaryTest: null,
+    fallbackTest: null,
+  };
+
+  if (!env.OPENROUTER_API_KEY) {
+    result.error = "OPENROUTER_API_KEY absente des secrets Cloudflare du Worker.";
+    result.durationMs = Date.now() - startedAt;
+    console.error(JSON.stringify({ stage: "openrouter_diagnostic", event: "missing_key", success: false }));
+    return json(result, 200);
+  }
+
+  // 1. Etat de la cle : credits utilises / limite restante.
+  try {
+    const keyResponse = await fetch("https://openrouter.ai/api/v1/key", {
+      headers: { Authorization: `Bearer ${env.OPENROUTER_API_KEY}` },
+      signal: AbortSignal.timeout(10_000),
+    });
+    const keyBody = await keyResponse.json().catch(() => null) as {
+      data?: { usage?: number; limit?: number | null; limit_remaining?: number | null; is_free_tier?: boolean };
+    } | null;
+    result.keyInfo = {
+      status: keyResponse.status,
+      valid: keyResponse.ok,
+      usage: keyBody?.data?.usage ?? null,
+      limit: keyBody?.data?.limit ?? null,
+      limitRemaining: keyBody?.data?.limit_remaining ?? null,
+      isFreeTier: keyBody?.data?.is_free_tier ?? null,
+    };
+  } catch (error) {
+    result.keyInfo = {
+      status: null,
+      valid: false,
+      error: error instanceof Error ? error.message : "Erreur inconnue",
+    };
+  }
+
+  // 2. Vrai appel court sur le modele principal puis le fallback.
+  result.primaryTest = await runOpenRouterModelTest(env, primaryModel);
+  result.fallbackTest = fallbackModel !== primaryModel ? await runOpenRouterModelTest(env, fallbackModel) : null;
+
+  const primaryOk = (result.primaryTest as { ok?: boolean })?.ok === true;
+  const fallbackOk = (result.fallbackTest as { ok?: boolean } | null)?.ok === true;
+  result.ok = primaryOk || fallbackOk;
+
+  if (!result.ok) {
+    result.error = (result.primaryTest as { error?: string })?.error ?? "Aucun modele OpenRouter fonctionnel.";
+  }
+
+  result.durationMs = Date.now() - startedAt;
+
+  console.log(JSON.stringify({
+    stage: "openrouter_diagnostic",
+    event: "diagnostic_finish",
+    durationMs: result.durationMs,
+    primaryOk,
+    fallbackOk,
+    success: result.ok,
+  }));
+
+  return json(result, 200);
 }
 
 function getTodayParisDateStr() {
@@ -4624,6 +5116,11 @@ async function adminEditorialGenerateMissing(context: RouteContext): Promise<Res
   const env = context.env;
   await ensureEditorialMediaSchema(env);
   await ensureArticlesSchema(env);
+  await ensureGenerationTrackingColumns(env);
+
+  // Circuit breaker : au premier 401/402/403 OpenRouter, on arrete d'appeler le LLM
+  // pour les clusters suivants et on remonte la cause exacte dans le rapport.
+  let openRouterOutage: string | null = null;
 
   const initialTargets = await getMissingEditorialTargets(env, dateStr, targetPerCategory);
 
@@ -4699,9 +5196,21 @@ async function adminEditorialGenerateMissing(context: RouteContext): Promise<Res
           image_kind: simulatedImageKind,
           image_url: simulatedImageUrl,
         });
+      } else if (openRouterOutage) {
+        catTarget.blocked++;
+        blockedArticlesReport.push({
+          title: cluster.title,
+          category: categoryName,
+          reason: `OpenRouter indisponible : ${openRouterOutage}`,
+          contentLength: 0,
+          image_kind: "none",
+        });
       } else {
         try {
           const genResult = await generateDraftForCluster(env, cluster.id, { force: true });
+          if (!genResult.ok && [401, 402, 403].includes(genResult.errorStatus ?? 0)) {
+            openRouterOutage = genResult.message;
+          }
           if (genResult.ok && genResult.draftId) {
             const draft = await env.DB.prepare("SELECT * FROM article_drafts WHERE id = ?").bind(genResult.draftId).first<any>();
             if (draft) {
@@ -4715,17 +5224,25 @@ async function adminEditorialGenerateMissing(context: RouteContext): Promise<Res
               const sources = await getArticleSources(env, Number(draft.id));
 
               if (forceGenerate && draftContent.trim().length < 10000) {
-                const newContent = await repairContentLlm(env, {
-                  title: draft.title,
-                  category: draft.category || catSlug,
-                  excerpt: draft.excerpt || "",
-                  content: draftContent,
-                  sources,
-                });
-                if (newContent && newContent.trim().length >= 10000) {
-                  draftContent = newContent;
-                  await env.DB.prepare("UPDATE article_drafts SET content = ?, content_length = ? WHERE id = ?")
-                    .bind(draftContent, draftContent.trim().length, Number(draft.id)).run();
+                try {
+                  const newContent = await repairContentLlm(env, {
+                    title: draft.title,
+                    category: draft.category || catSlug,
+                    excerpt: draft.excerpt || "",
+                    content: draftContent,
+                    sources,
+                  }, { ref: draft.slug });
+                  if (newContent && newContent.trim().length >= 10000) {
+                    draftContent = newContent;
+                    await env.DB.prepare("UPDATE article_drafts SET content = ?, content_length = ? WHERE id = ?")
+                      .bind(draftContent, draftContent.trim().length, Number(draft.id)).run();
+                  }
+                } catch (repairErr) {
+                  if (isOpenRouterOutage(repairErr)) {
+                    openRouterOutage = repairErr.message;
+                  } else {
+                    throw repairErr;
+                  }
                 }
               }
 
@@ -4839,6 +5356,17 @@ async function adminEditorialGenerateMissing(context: RouteContext): Promise<Res
   const publishedAfter = publishedBefore + publishedNow;
   const missingAfter = Object.values(categoriesBreakdown).reduce((acc, c) => acc + c.missing, 0);
 
+  console.log(JSON.stringify({
+    stage: "generate_missing",
+    event: "generate_finish",
+    dryRun,
+    date: dateStr,
+    publishedNow,
+    blockedCount: blockedArticlesReport.length,
+    openRouterOutage,
+    success: true,
+  }));
+
   return json({
     ok: true,
     dryRun,
@@ -4849,6 +5377,7 @@ async function adminEditorialGenerateMissing(context: RouteContext): Promise<Res
     publishedNow,
     publishedAfter,
     missingAfter,
+    openRouterOutage,
     categories: categoriesBreakdown,
     publishedArticles: publishedArticlesReport,
     blockedArticles: blockedArticlesReport,
