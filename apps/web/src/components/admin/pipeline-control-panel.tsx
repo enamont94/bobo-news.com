@@ -427,7 +427,7 @@ export function PipelineControlPanel() {
                   {generateResult.dryRun ? "Articles qui seraient générés" : "Publiés Avant"}
                 </p>
                 <p className="text-lg font-bold text-neutral-950">
-                  {generateResult.dryRun ? `+${generateResult.publishedNow}` : generateResult.publishedBefore}
+                  {generateResult.dryRun ? `+${generateResult.publishedNow ?? 0}` : generateResult.publishedBefore ?? 0}
                 </p>
               </div>
               <div className="bg-white border border-neutral-100 p-2.5 rounded">
@@ -435,7 +435,7 @@ export function PipelineControlPanel() {
                   {generateResult.dryRun ? "Articles qui seraient publiés" : "Générés et Publiés"}
                 </p>
                 <p className="text-lg font-bold text-emerald-600">
-                  +{generateResult.publishedNow}
+                  +{generateResult.publishedNow ?? 0}
                 </p>
               </div>
               <div className="bg-white border border-neutral-100 p-2.5 rounded">
@@ -443,7 +443,7 @@ export function PipelineControlPanel() {
                   {generateResult.dryRun ? "Articles réellement publiés" : "Bloqués (Qualité)"}
                 </p>
                 <p className="text-lg font-bold text-neutral-950">
-                  {generateResult.dryRun ? "0" : generateResult.blockedArticles.length}
+                  {generateResult.dryRun ? "0" : generateResult.blockedArticles?.length ?? 0}
                 </p>
               </div>
               <div className="bg-white border border-neutral-100 p-2.5 rounded">
@@ -451,7 +451,7 @@ export function PipelineControlPanel() {
                   {generateResult.dryRun ? "Mode" : "Cible Restante"}
                 </p>
                 <p className="text-lg font-bold text-neutral-950">
-                  {generateResult.dryRun ? "Simulation" : `${generateResult.missingAfter} / ${generateResult.targetTotal}`}
+                  {generateResult.dryRun ? "Simulation" : `${generateResult.missingAfter ?? 0} / ${generateResult.targetTotal ?? 0}`}
                 </p>
               </div>
             </div>
@@ -472,7 +472,7 @@ export function PipelineControlPanel() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-neutral-200">
-                  {Object.entries(generateResult.categories).map(([cat, stat]: [string, any]) => (
+                  {Object.entries(generateResult.categories ?? {}).map(([cat, stat]: [string, any]) => (
                     <tr key={cat} className="hover:bg-neutral-50">
                       <td className="p-2 font-bold text-neutral-900">{cat}</td>
                       <td className="p-2 text-center">{stat.target}</td>
@@ -489,18 +489,18 @@ export function PipelineControlPanel() {
             </div>
 
             {/* Details of published articles */}
-            {generateResult.publishedArticles.length > 0 && (
+            {(generateResult.publishedArticles?.length ?? 0) > 0 && (
               <div className="space-y-1.5">
                 <p className="text-xs font-bold text-neutral-800">Articles générés et publiés :</p>
                 <div className="max-h-40 overflow-y-auto space-y-1">
-                  {generateResult.publishedArticles.map((art: any, idx: number) => (
+                  {(generateResult.publishedArticles ?? []).map((art: any, idx: number) => (
                     <div key={idx} className="flex items-center justify-between text-xs bg-white border border-neutral-100 p-2 rounded">
                       <div className="flex items-center gap-2 truncate">
                         <span className="bg-emerald-100 text-emerald-800 text-[10px] font-bold px-1.5 py-0.5 rounded uppercase">{art.category}</span>
                         <span className="font-semibold text-neutral-900 truncate" title={art.title}>{art.title}</span>
                       </div>
                       <div className="flex items-center gap-3 font-mono text-[10px] text-neutral-500">
-                        <span>{art.contentLength.toLocaleString()} chars</span>
+                        <span>{(art.contentLength ?? 0).toLocaleString()} chars</span>
                         <span className="bg-neutral-100 text-neutral-800 px-1 rounded">{art.image_kind}</span>
                       </div>
                     </div>
@@ -510,11 +510,11 @@ export function PipelineControlPanel() {
             )}
 
             {/* Details of blocked articles */}
-            {generateResult.blockedArticles.length > 0 && (
+            {(generateResult.blockedArticles?.length ?? 0) > 0 && (
               <div className="space-y-1.5">
                 <p className="text-xs font-bold text-neutral-800">Articles bloqués (non conformes) :</p>
                 <div className="max-h-40 overflow-y-auto space-y-1">
-                  {generateResult.blockedArticles.map((art: any, idx: number) => (
+                  {(generateResult.blockedArticles ?? []).map((art: any, idx: number) => (
                     <div key={idx} className="flex items-center justify-between text-xs bg-white border border-neutral-100 p-2 rounded">
                       <div className="flex items-center gap-2 truncate">
                         <span className="bg-red-100 text-red-800 text-[10px] font-bold px-1.5 py-0.5 rounded uppercase">{art.category}</span>
@@ -522,7 +522,7 @@ export function PipelineControlPanel() {
                       </div>
                       <div className="flex items-center gap-3 font-mono text-[10px]">
                         <span className="bg-red-50 text-red-700 border border-red-100 px-1.5 py-0.5 rounded">{art.reason}</span>
-                        <span className="text-neutral-500">{art.contentLength.toLocaleString()} chars</span>
+                        <span className="text-neutral-500">{(art.contentLength ?? 0).toLocaleString()} chars</span>
                         <span className="bg-neutral-100 text-neutral-600 px-1 rounded">{art.image_kind || "n/a"}</span>
                       </div>
                     </div>
