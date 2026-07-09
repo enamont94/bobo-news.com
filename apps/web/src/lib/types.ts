@@ -9,7 +9,19 @@ export type CategorySlug =
 
 export type ArticleStatus = "draft" | "published" | "scheduled" | "archived";
 
-export type ArticleImageKind = "specific" | "source" | "stock" | "generated" | "fallback";
+export type ArticleImageKind =
+  | "specific"
+  | "source"
+  | "stock"
+  | "generated"
+  | "fallback"
+  | "opengraph"
+  | "wikimedia"
+  | "pexels"
+  | "unsplash"
+  | "google_custom"
+  | "bing"
+  | "search";
 
 export type EditorialBadge =
   | "Nouveau"
@@ -61,6 +73,14 @@ export type Article = {
   readingTime: number;
   score?: number;
   status: ArticleStatus;
+  sourceTable?: "articles" | "article_drafts";
+  publicationBlockedReason?: string;
+  forcedPublication?: boolean;
+  forcedPublicationReason?: string;
+  generationModel?: string;
+  generationAttempts?: number;
+  failureReason?: string;
+  lastGenerationError?: string;
   badge?: EditorialBadge;
   tags?: string[];
   seoTitle?: string;

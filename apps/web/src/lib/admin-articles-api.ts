@@ -51,6 +51,13 @@ export async function publishAdminArticle(id: string) {
   return callWorker(`/articles/${encodeURIComponent(id)}/publish`, { method: "POST" });
 }
 
+export async function forcePublishAdminArticle(id: string, reason: string) {
+  return callWorker(`/articles/${encodeURIComponent(id)}/force-publish`, {
+    method: "POST",
+    body: JSON.stringify({ reason }),
+  });
+}
+
 export async function unpublishAdminArticle(id: string) {
   return callWorker(`/articles/${encodeURIComponent(id)}/unpublish`, { method: "POST" });
 }
@@ -65,6 +72,20 @@ export async function getAdminArticlesFromWorker() {
 
 export async function getAdminArticleFromWorker(id: string) {
   return callWorker<Record<string, unknown>>(`/articles/admin/${encodeURIComponent(id)}`, { method: "GET" });
+}
+
+export async function repairAdminArticle(id: string) {
+  return callWorker<Record<string, unknown>>(`/admin/editorial/articles/${encodeURIComponent(id)}/repair`, {
+    method: "POST",
+    body: JSON.stringify({ dryRun: false, repairContent: true, repairImages: true, publishIfValid: false }),
+  });
+}
+
+export async function recalculateAdminArticle(id: string) {
+  return callWorker<Record<string, unknown>>(`/admin/editorial/articles/${encodeURIComponent(id)}/recalculate`, {
+    method: "POST",
+    body: JSON.stringify({}),
+  });
 }
 
 export function buildArticlePayload(input: FormData) {

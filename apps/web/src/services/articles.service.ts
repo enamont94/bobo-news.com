@@ -61,6 +61,14 @@ type ApiArticle = {
   published_at?: string;
   updated_at?: string;
   status?: string;
+  source_table?: "articles" | "article_drafts";
+  publication_blocked_reason?: string;
+  forced_publication?: boolean | number;
+  forced_publication_reason?: string;
+  generation_model?: string;
+  generation_attempts?: number;
+  failure_reason?: string;
+  last_generation_error?: string;
   sources?: ApiArticleSource[];
 };
 
@@ -474,6 +482,14 @@ function mapApiArticle(item: ApiArticle): Article {
     readingTime: calculateReadingTime(content),
     score: item.quality_score ?? item.score,
     status,
+    sourceTable: item.source_table,
+    publicationBlockedReason: item.publication_blocked_reason,
+    forcedPublication: Boolean(item.forced_publication),
+    forcedPublicationReason: item.forced_publication_reason,
+    generationModel: item.generation_model,
+    generationAttempts: item.generation_attempts,
+    failureReason: item.failure_reason,
+    lastGenerationError: item.last_generation_error,
     tags: normalizeTags(item.tags),
     seoTitle: `${title} - Bobo News`,
     seoDescription: item.excerpt,

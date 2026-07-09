@@ -277,6 +277,7 @@ const routes: Route[] = [
   route("GET", "/articles/id/:id", articlesById),
   route("PATCH", "/articles/:id", updateArticleHandler),
   route("POST", "/articles/:id/publish", publishArticleHandler),
+  route("POST", "/articles/:id/force-publish", forcePublishArticleHandler),
   route("POST", "/articles/:id/unpublish", unpublishArticleHandler),
   route("POST", "/articles/:id/archive", archiveArticleHandler),
   route("GET", "/articles/slug/:slug", articlesBySlug),
@@ -286,6 +287,8 @@ const routes: Route[] = [
   route("GET", "/admin/editorial/status", adminEditorialStatus),
   route("POST", "/admin/editorial/post-today", adminPostToday),
   route("POST", "/admin/editorial/repair-existing", adminEditorialRepairExisting),
+  route("POST", "/admin/editorial/articles/:id/repair", adminEditorialRepairArticle),
+  route("POST", "/admin/editorial/articles/:id/recalculate", adminEditorialRecalculateArticle),
   route("POST", "/admin/editorial/generate-missing", adminEditorialGenerateMissing),
   route("GET", "/admin/editorial/openrouter-diagnostic", adminOpenRouterDiagnostic),
   route("POST", "/admin/editorial/openrouter-diagnostic", adminOpenRouterDiagnostic),
@@ -1658,9 +1661,14 @@ async function ensureGenerationTrackingColumns(env: Env) {
   // Plusieurs UPDATE (reparation, echec generation) ecrivent updated_at :
   // la colonne manquait en production et faisait crasher la reparation reelle.
   await ensureColumn(env, "article_drafts", draftCols, "updated_at", "TEXT");
+  // Tracabilite des publications forcees par l'admin malgre la non-conformite.
+  await ensureColumn(env, "article_drafts", draftCols, "forced_publication", "INTEGER DEFAULT 0");
+  await ensureColumn(env, "article_drafts", draftCols, "forced_publication_reason", "TEXT");
 
   const articleCols = await getTableColumns(env, "articles");
   await ensureColumn(env, "articles", articleCols, "updated_at", "TEXT");
+  await ensureColumn(env, "articles", articleCols, "forced_publication", "INTEGER DEFAULT 0");
+  await ensureColumn(env, "articles", articleCols, "forced_publication_reason", "TEXT");
 }
 
 async function recordDraftGenerationFailure(env: Env, input: {
@@ -3070,6 +3078,9 @@ type ArticleRow = {
   seo_description?: string | null;
   related_articles_json?: string | null;
   is_video?: number | null;
+  publication_blocked_reason?: string | null;
+  forced_publication?: number | null;
+  forced_publication_reason?: string | null;
 };
 
 type ArticleWriteBody = Record<string, unknown>;
@@ -3222,6 +3233,10 @@ function mapArticleRowToPublicArticle(row: ArticleRow) {
     seo_description: row.seo_description ?? undefined,
     related_articles: parseJsonField<string[]>(row.related_articles_json, []),
     is_video: Boolean(row.is_video),
+    source_table: "articles",
+    publication_blocked_reason: (row as any).publication_blocked_reason ?? undefined,
+    forced_publication: Boolean((row as any).forced_publication),
+    forced_publication_reason: (row as any).forced_publication_reason ?? undefined,
   };
 }
 
@@ -3246,10 +3261,21 @@ function mapDraftRowToPublicArticle(row: ClusterDraftRow) {
     image_kind: normalizeImageKindValue(row.image_kind, Boolean(row.image_url)),
     image_query: row.image_query ?? undefined,
     image_prompt: row.image_prompt ?? undefined,
-    content_length: row.content_length ?? row.content?.trim().length ?? 0,
+    // Priorite au contenu reel : content_length peut etre obsolete apres une
+    // reparation ou une regeneration (source de faux "contenu court").
+    content_length: row.content?.trim().length ?? row.content_length ?? 0,
     publication_blocked_reason: row.publication_blocked_reason ?? undefined,
-    status: "published",
+    // Les requetes publiques filtrent deja status='published' (colonne non
+    // selectionnee) ; en admin on transmet le vrai statut du draft.
+    status: row.status ?? "published",
     source_display: "discreet",
+    source_table: "article_drafts",
+    generation_model: (row as any).generation_model ?? undefined,
+    generation_attempts: (row as any).generation_attempts ?? undefined,
+    failure_reason: (row as any).failure_reason ?? undefined,
+    last_generation_error: (row as any).last_generation_error ?? undefined,
+    forced_publication: Boolean((row as any).forced_publication),
+    forced_publication_reason: (row as any).forced_publication_reason ?? undefined,
   };
 }
 
@@ -3357,6 +3383,15 @@ async function getArticleRowById(env: Env, id: string) {
   return env.DB.prepare("SELECT * FROM articles WHERE id = ?").bind(id).first<ArticleRow>();
 }
 
+async function getDraftRowById(env: Env, id: string) {
+  const numericId = Number(id);
+  if (!Number.isFinite(numericId)) {
+    return undefined;
+  }
+
+  return env.DB.prepare("SELECT * FROM article_drafts WHERE id = ?").bind(numericId).first<ClusterDraftRow>();
+}
+
 async function articlesList(context: RouteContext): Promise<Response> {
   return listPublishedArticles(context);
 }
@@ -3369,6 +3404,7 @@ async function adminArticlesList(context: RouteContext): Promise<Response> {
   const { env, url } = context;
   await ensureEditorialMediaSchema(env);
   await ensureArticlesSchema(env);
+  await ensureGenerationTrackingColumns(env);
 
   const category = url.searchParams.get("category");
   const status = url.searchParams.get("status"); // ex: 'published', 'draft', ou null pour tout
@@ -3394,7 +3430,8 @@ async function adminArticlesList(context: RouteContext): Promise<Response> {
   let draftQuery = `
     SELECT id, title, slug, excerpt, tags, category, quality_score, status, created_at, published_at,
            image_url, image_alt, image_credit, image_source, image_query, image_prompt, image_kind,
-           content_length, publication_blocked_reason
+           content_length, publication_blocked_reason, generation_model, generation_attempts,
+           failure_reason, last_generation_error, forced_publication, forced_publication_reason
     FROM article_drafts WHERE 1 = 1
   `;
   if (category) {
@@ -3435,13 +3472,19 @@ async function adminArticleById(context: RouteContext): Promise<Response> {
   }
 
   await ensureArticlesSchema(context.env);
+  await ensureGenerationTrackingColumns(context.env);
   const row = await getArticleRowById(context.env, context.params.id);
 
-  if (!row) {
+  if (row) {
+    return json(mapArticleRowToPublicArticle(row));
+  }
+
+  const draft = await getDraftRowById(context.env, context.params.id);
+  if (!draft) {
     return json({ ok: false, error: "Article introuvable" }, 404);
   }
 
-  return json(mapArticleRowToPublicArticle(row));
+  return json(mapDraftRowToPublicArticle(draft));
 }
 
 async function articlesBySlug(context: RouteContext): Promise<Response> {
@@ -3508,10 +3551,57 @@ async function updateArticleHandler(context: RouteContext): Promise<Response> {
   }
 
   await ensureArticlesSchema(context.env);
+  await ensureGenerationTrackingColumns(context.env);
   const existing = await getArticleRowById(context.env, context.params.id);
 
   if (!existing) {
-    return json({ ok: false, error: "Article introuvable" }, 404);
+    const draft = await getDraftRowById(context.env, context.params.id);
+    if (!draft) {
+      return json({ ok: false, error: "Article introuvable" }, 404);
+    }
+
+    const body = await readJson<ArticleWriteBody>(context.request);
+    const title = strValue(body.title) ?? draft.title ?? "";
+    const content = strValue(body.content) ?? draft.content ?? "";
+    const excerpt = strValue(body.excerpt) ?? draft.excerpt ?? "";
+    const status = normalizeArticleStatusValue(strValue(body.status) ?? draft.status);
+    const imageUrl = strValue(body.imageUrl) ?? draft.image_url ?? null;
+    const imageKind = normalizeImageKindValue(strValue(body.imageKind) ?? draft.image_kind, Boolean(imageUrl));
+    const score = numberFromUnknown(body.score) ?? draft.quality_score ?? null;
+    const slug = strValue(body.slug) ?? draft.slug ?? articleSlugify(title);
+    const category = normalizeCategorySlug(strValue(body.category) ?? draft.category);
+    const report = buildArticlePublicationReport({ title, slug, excerpt, category, content, imageUrl, imageKind, score });
+    const finalStatus = status === "published" && !report.valid ? "draft" : status;
+
+    await context.env.DB.prepare(`
+      UPDATE article_drafts
+      SET title = ?, slug = ?, excerpt = ?, content = ?, category = ?, quality_score = ?,
+          status = ?, image_url = ?, image_alt = ?, image_credit = ?, image_source = ?,
+          image_kind = ?, content_length = ?, publication_blocked_reason = ?,
+          published_at = CASE WHEN ? = 'published' THEN COALESCE(published_at, CURRENT_TIMESTAMP) ELSE published_at END,
+          updated_at = CURRENT_TIMESTAMP
+      WHERE id = ?
+    `).bind(
+      title,
+      slug,
+      excerpt,
+      content,
+      category,
+      score,
+      finalStatus,
+      imageUrl,
+      strValue(body.imageAlt) ?? draft.image_alt ?? null,
+      strValue(body.imageCredit) ?? draft.image_credit ?? null,
+      strValue(body.imageSource) ?? draft.image_source ?? null,
+      imageKind,
+      content.trim().length,
+      report.valid ? null : report.reasons.join(", "),
+      finalStatus,
+      Number(draft.id),
+    ).run();
+
+    const updated = await getDraftRowById(context.env, context.params.id);
+    return json({ ok: true, article: updated ? mapDraftRowToPublicArticle(updated) : { id: draft.id } });
   }
 
   const body = await readJson<ArticleWriteBody>(context.request);
@@ -3532,23 +3622,58 @@ async function setArticleStatusHandler(context: RouteContext, status: (typeof al
   }
 
   await ensureArticlesSchema(context.env);
+  await ensureGenerationTrackingColumns(context.env);
+  await ensurePublicationStatusColumns(context.env);
   const existing = await getArticleRowById(context.env, context.params.id);
+  const draft = existing ? undefined : await getDraftRowById(context.env, context.params.id);
 
-  if (!existing) {
+  if (!existing && !draft) {
     return json({ ok: false, error: "Article introuvable" }, 404);
   }
 
   if (status === "published") {
-    const contentLength = (existing.content ?? "").trim().length;
+    const report = existing
+      ? buildArticlePublicationReport({
+        title: existing.title,
+        slug: existing.slug,
+        excerpt: existing.excerpt,
+        category: existing.category,
+        content: existing.content,
+        imageUrl: existing.image_url,
+        imageKind: normalizeImageKindValue(existing.image_kind, Boolean(existing.image_url)),
+        score: existing.score,
+      })
+      : buildArticlePublicationReport({
+        title: draft?.title,
+        slug: draft?.slug,
+        excerpt: draft?.excerpt,
+        category: draft?.category,
+        content: draft?.content,
+        imageUrl: draft?.image_url,
+        imageKind: normalizeImageKindValue(draft?.image_kind, Boolean(draft?.image_url)),
+        score: draft?.quality_score,
+      });
 
-    if (contentLength < MIN_PUBLISHED_ARTICLE_CHARACTERS) {
+    if (!report.valid) {
+      if (existing) {
+        await context.env.DB.prepare("UPDATE articles SET publication_blocked_reason = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?")
+          .bind(report.reasons.join(", "), existing.id)
+          .run();
+      } else if (draft) {
+        await context.env.DB.prepare("UPDATE article_drafts SET publication_blocked_reason = ?, content_length = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?")
+          .bind(report.reasons.join(", "), report.contentLength, Number(draft.id))
+          .run();
+      }
+
       return json(
         {
           ok: false,
-          error: "ARTICLE_TOO_SHORT",
-          message: "L'article doit contenir au moins 10 000 caracteres avant publication.",
-          currentLength: contentLength,
+          error: "ARTICLE_NOT_CONFORM",
+          message: `Publication impossible : ${report.reasons.join(", ")}.`,
+          reasons: report.reasons,
+          currentLength: report.contentLength,
           requiredLength: MIN_PUBLISHED_ARTICLE_CHARACTERS,
+          report,
         },
         400,
       );
@@ -3556,14 +3681,24 @@ async function setArticleStatusHandler(context: RouteContext, status: (typeof al
   }
 
   const now = new Date().toISOString();
-  const publishedAt = status === "published" ? existing.published_at ?? now : existing.published_at ?? null;
+  if (existing) {
+    const publishedAt = status === "published" ? existing.published_at ?? now : existing.published_at ?? null;
 
+    await context.env.DB
+      .prepare("UPDATE articles SET status = ?, published_at = ?, publication_blocked_reason = CASE WHEN ? = 'published' THEN NULL ELSE publication_blocked_reason END, updated_at = ? WHERE id = ?")
+      .bind(status, publishedAt, status, now, existing.id)
+      .run();
+
+    return json({ ok: true, id: existing.id, status });
+  }
+
+  const publishedAt = status === "published" ? draft!.published_at ?? now : draft!.published_at ?? null;
   await context.env.DB
-    .prepare("UPDATE articles SET status = ?, published_at = ?, updated_at = ? WHERE id = ?")
-    .bind(status, publishedAt, now, existing.id)
+    .prepare("UPDATE article_drafts SET status = ?, published_at = ?, publication_blocked_reason = CASE WHEN ? = 'published' THEN NULL ELSE publication_blocked_reason END, updated_at = CURRENT_TIMESTAMP WHERE id = ?")
+    .bind(status, publishedAt, status, Number(draft!.id))
     .run();
 
-  return json({ ok: true, id: existing.id, status });
+  return json({ ok: true, id: draft!.id, status });
 }
 
 async function importArticlesHandler(context: RouteContext): Promise<Response> {
@@ -3602,12 +3737,109 @@ function publishArticleHandler(context: RouteContext) {
   return setArticleStatusHandler(context, "published");
 }
 
+async function forcePublishArticleHandler(context: RouteContext): Promise<Response> {
+  if (!requireAdmin(context.request, context.env)) {
+    return json({ ok: false, error: "Unauthorized" }, 401);
+  }
+
+  await ensureArticlesSchema(context.env);
+  await ensureGenerationTrackingColumns(context.env);
+  await ensurePublicationStatusColumns(context.env);
+
+  const body = await readJson<{ reason?: string }>(context.request);
+  const reason = strValue(body.reason) ?? "Publication forcee depuis le back-office.";
+  const now = new Date().toISOString();
+  const existing = await getArticleRowById(context.env, context.params.id);
+
+  if (existing) {
+    await context.env.DB.prepare(`
+      UPDATE articles
+      SET status = 'published', published_at = COALESCE(published_at, ?), updated_at = ?,
+          forced_publication = 1, forced_publication_reason = ?,
+          publication_blocked_reason = NULL
+      WHERE id = ?
+    `).bind(now, now, reason, existing.id).run();
+
+    console.warn(JSON.stringify({ event: "forced_publication", sourceTable: "articles", id: existing.id, slug: existing.slug, reason }));
+    return json({ ok: true, id: existing.id, status: "published", forcedPublication: true, reason });
+  }
+
+  const draft = await getDraftRowById(context.env, context.params.id);
+  if (!draft) {
+    return json({ ok: false, error: "Article introuvable" }, 404);
+  }
+
+  await context.env.DB.prepare(`
+    UPDATE article_drafts
+    SET status = 'published', published_at = COALESCE(published_at, CURRENT_TIMESTAMP), updated_at = CURRENT_TIMESTAMP,
+        forced_publication = 1, forced_publication_reason = ?,
+        publication_blocked_reason = NULL
+    WHERE id = ?
+  `).bind(reason, Number(draft.id)).run();
+
+  console.warn(JSON.stringify({ event: "forced_publication", sourceTable: "article_drafts", id: draft.id, slug: draft.slug, reason }));
+  return json({ ok: true, id: draft.id, status: "published", forcedPublication: true, reason });
+}
+
 function unpublishArticleHandler(context: RouteContext) {
   return setArticleStatusHandler(context, "draft");
 }
 
 function archiveArticleHandler(context: RouteContext) {
   return setArticleStatusHandler(context, "archived");
+}
+
+async function ensurePublicationStatusColumns(env: Env) {
+  const articleCols = await getTableColumns(env, "articles");
+  await ensureColumn(env, "articles", articleCols, "publication_blocked_reason", "TEXT");
+  await ensureColumn(env, "articles", articleCols, "forced_publication", "INTEGER DEFAULT 0");
+  await ensureColumn(env, "articles", articleCols, "forced_publication_reason", "TEXT");
+
+  const draftCols = await getTableColumns(env, "article_drafts");
+  await ensureColumn(env, "article_drafts", draftCols, "publication_blocked_reason", "TEXT");
+  await ensureColumn(env, "article_drafts", draftCols, "forced_publication", "INTEGER DEFAULT 0");
+  await ensureColumn(env, "article_drafts", draftCols, "forced_publication_reason", "TEXT");
+}
+
+function buildArticlePublicationReport(article: {
+  title?: string | null;
+  slug?: string | null;
+  excerpt?: string | null;
+  category?: string | null;
+  content?: string | null;
+  imageUrl?: string | null;
+  imageKind?: string | null;
+  score?: number | null;
+}) {
+  const reasons: string[] = [];
+  const contentLength = (article.content ?? "").trim().length;
+  const imageStatus = getPublicationImageStatus(article.imageUrl, article.imageKind);
+  const score = article.score ?? 0;
+
+  if (!article.title?.trim()) reasons.push("titre manquant");
+  if (!article.slug?.trim()) reasons.push("slug manquant");
+  if (article.slug?.trim() && !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(article.slug.trim())) reasons.push("slug invalide");
+  if (!article.category?.trim()) reasons.push("categorie invalide");
+  if (!article.excerpt?.trim()) reasons.push("resume manquant");
+  if (contentLength < MIN_PUBLISHED_ARTICLE_CHARACTERS) reasons.push("contenu trop court");
+  if (score < 70) reasons.push("score insuffisant");
+  if (imageStatus !== "conforme") reasons.push(`image ${imageStatus}`);
+
+  return {
+    valid: reasons.length === 0,
+    reasons,
+    contentLength,
+    score,
+    imageStatus,
+  };
+}
+
+function getPublicationImageStatus(imageUrl?: string | null, imageKind?: string | null) {
+  if (!imageUrl || imageUrl.trim() === "") return "manquante";
+  if (imageKind === "fallback") return "fallback";
+  if (imageKind === "stock") return "stock";
+  if (!allowedPublicImageKinds.includes((imageKind ?? "") as (typeof allowedPublicImageKinds)[number])) return "non conforme";
+  return "conforme";
 }
 
 async function adminEditorialStatus(context: RouteContext): Promise<Response> {
@@ -4430,6 +4662,89 @@ async function repairImageForArticle(env: Env, candidate: {
   return null;
 }
 
+async function adminEditorialRepairArticle(context: RouteContext): Promise<Response> {
+  if (!requireAdmin(context.request, context.env)) {
+    return json({ ok: false, error: "Unauthorized" }, 401);
+  }
+
+  const body = await readJson<{
+    dryRun?: boolean;
+    repairContent?: boolean;
+    repairImages?: boolean;
+    publishIfValid?: boolean;
+  }>(context.request);
+
+  const request = new Request(context.request.url, {
+    method: "POST",
+    headers: context.request.headers,
+    body: JSON.stringify({
+      dryRun: body.dryRun === true,
+      limit: 1,
+      articleId: context.params.id,
+      repairContent: body.repairContent !== false,
+      repairImages: body.repairImages !== false,
+      publishIfValid: body.publishIfValid === true,
+      timeBudgetMs: 100_000,
+    }),
+  });
+
+  return adminEditorialRepairExisting({ ...context, request });
+}
+
+async function adminEditorialRecalculateArticle(context: RouteContext): Promise<Response> {
+  if (!requireAdmin(context.request, context.env)) {
+    return json({ ok: false, error: "Unauthorized" }, 401);
+  }
+
+  await ensureArticlesSchema(context.env);
+  await ensureGenerationTrackingColumns(context.env);
+  await ensurePublicationStatusColumns(context.env);
+
+  const existing = await getArticleRowById(context.env, context.params.id);
+  const draft = existing ? undefined : await getDraftRowById(context.env, context.params.id);
+
+  if (!existing && !draft) {
+    return json({ ok: false, error: "Article introuvable" }, 404);
+  }
+
+  const report = existing
+    ? buildArticlePublicationReport({
+      title: existing.title,
+      slug: existing.slug,
+      excerpt: existing.excerpt,
+      category: existing.category,
+      content: existing.content,
+      imageUrl: existing.image_url,
+      imageKind: normalizeImageKindValue(existing.image_kind, Boolean(existing.image_url)),
+      score: existing.score,
+    })
+    : buildArticlePublicationReport({
+      title: draft?.title,
+      slug: draft?.slug,
+      excerpt: draft?.excerpt,
+      category: draft?.category,
+      content: draft?.content,
+      imageUrl: draft?.image_url,
+      imageKind: normalizeImageKindValue(draft?.image_kind, Boolean(draft?.image_url)),
+      score: draft?.quality_score,
+    });
+
+  const blockedReason = report.valid ? null : report.reasons.join(", ");
+
+  if (existing) {
+    await context.env.DB.prepare("UPDATE articles SET publication_blocked_reason = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?")
+      .bind(blockedReason, existing.id)
+      .run();
+  } else if (draft) {
+    await context.env.DB.prepare("UPDATE article_drafts SET publication_blocked_reason = ?, content_length = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?")
+      .bind(blockedReason, report.contentLength, Number(draft.id))
+      .run();
+  }
+
+  console.log(JSON.stringify({ event: "recalculate_article_compliance", id: context.params.id, report }));
+  return json({ ok: true, id: context.params.id, report });
+}
+
 async function adminEditorialRepairExisting(context: RouteContext): Promise<Response> {
   if (!requireAdmin(context.request, context.env)) {
     return json({ ok: false, success: false, stage: "repair_articles", error: "Unauthorized", details: {}, durationMs: 0 }, 401);
@@ -4445,11 +4760,13 @@ async function adminEditorialRepairExisting(context: RouteContext): Promise<Resp
     repairImages?: boolean;
     publishIfValid?: boolean;
     timeBudgetMs?: number;
+    articleId?: string | number;
   }>(context.request);
 
   const dryRun = body.dryRun !== false;
   const limit = typeof body.limit === "number" ? Math.max(1, Math.min(body.limit, 100)) : 10;
   const categoryFilter = body.category?.trim();
+  const articleIdFilter = body.articleId !== undefined ? String(body.articleId) : undefined;
   const repairContent = body.repairContent !== false;
   const repairImages = body.repairImages !== false;
   const publishIfValid = body.publishIfValid !== false;
@@ -4465,6 +4782,7 @@ async function adminEditorialRepairExisting(context: RouteContext): Promise<Resp
     dryRun,
     limit,
     category: categoryFilter ?? null,
+    articleId: articleIdFilter ?? null,
     repairContent,
     repairImages,
     publishIfValid,
@@ -4517,6 +4835,9 @@ async function adminEditorialRepairExisting(context: RouteContext): Promise<Resp
   // Merge and filter for non-conforming
   const candidates: any[] = [];
   for (const row of articlesList) {
+    if (articleIdFilter && String(row.id) !== articleIdFilter) {
+      continue;
+    }
     const content = row.content ?? "";
     const imageUrl = row.image_url ?? null;
     const imageKind = row.image_kind ?? null;
@@ -4538,6 +4859,9 @@ async function adminEditorialRepairExisting(context: RouteContext): Promise<Resp
   }
 
   for (const row of draftsList) {
+    if (articleIdFilter && String(row.id) !== articleIdFilter) {
+      continue;
+    }
     const content = row.content ?? "";
     const imageUrl = row.image_url ?? null;
     const imageKind = row.image_kind ?? null;

@@ -1,22 +1,15 @@
-import type { Article, CategorySlug } from "@/lib/types";
+import type { Article } from "@/lib/types";
 import { isValidArticleImageUrl } from "@/lib/article-image";
 import { CATEGORY_SLUGS } from "@/lib/article-utils";
 
-/**
- * Regle editoriale bloquante Bobo News : un article publie doit faire au minimum
- * 10 000 caracteres. En dessous, il ne peut pas etre publie automatiquement et
- * reste en brouillon / incomplet. Source unique de verite cote web.
- */
 export const MIN_PUBLISHED_ARTICLE_CHARACTERS = 10000;
 export const TARGET_ARTICLE_MIN_CHARACTERS = 10000;
 export const TARGET_ARTICLE_MAX_CHARACTERS = 15000;
 
-/** Longueur de contenu normalisee (caracteres utiles, espaces de bord retires). */
 export function getArticleContentLength(content?: string) {
   return (content ?? "").trim().length;
 }
 
-/** Vrai si le contenu atteint le minimum editorial publiable. */
 export function isArticleLongEnough(content?: string) {
   return getArticleContentLength(content) >= MIN_PUBLISHED_ARTICLE_CHARACTERS;
 }
@@ -32,24 +25,15 @@ export function getArticleLengthStatus(length: number): ArticleLengthStatus {
 
 export type ArticlePublicationIssue = "too-short" | "missing-image";
 
-/**
- * Liste les problemes qui empechent une publication propre :
- * - "too-short" : contenu sous le minimum de 10 000 caracteres (bloquant).
- * - "missing-image" : aucune image reelle exploitable (le fallback editorial
- *   reste affiche, mais la redaction doit le savoir).
- */
 export function getArticlePublicationIssues(
   article: Pick<Article, "content" | "imageUrl" | "imageKind">,
 ): ArticlePublicationIssue[] {
   const issues: ArticlePublicationIssue[] = [];
-
   const tooShort = !isArticleLongEnough(article.content);
   const noImage = !isValidArticleImageUrl(article.imageUrl) || article.imageKind === "fallback";
 
-  if (tooShort && noImage) {
-    issues.push("too-short");
-    issues.push("missing-image");
-  }
+  if (tooShort) issues.push("too-short");
+  if (noImage) issues.push("missing-image");
 
   return issues;
 }
@@ -58,13 +42,6 @@ export function formatMinCharacters() {
   return MIN_PUBLISHED_ARTICLE_CHARACTERS.toLocaleString("fr-FR");
 }
 
-/**
- * Une zone image est toujours affichable côté public : `ArticleImage` rend un
- * fallback éditorial de catégorie quand aucune image réelle valide n'existe,
- * et bascule dessus via onError si l'image casse. On considère donc l'image
- * comme affichable dès lors que la catégorie est connue (fallback garanti) ou
- * qu'une vraie image valide est présente.
- */
 export function hasDisplayableImage(
   article: Pick<Article, "imageUrl" | "category">,
 ): boolean {
@@ -75,60 +52,100 @@ export function hasDisplayableImage(
   return (CATEGORY_SLUGS as readonly string[]).includes(article.category);
 }
 
-/**
- * Règle de visibilité publique : un article n'apparaît sur le site public que
- * s'il est publié, complet (>= 10 000 caractères), doté d'une image affichable,
- * d'une catégorie valide, d'un titre et d'un chapô/excerpt. Les articles courts
- * (données legacy, drafts incomplets) sont filtrés même s'ils sont `published`.
- */
 const REAL_IMAGE_KINDS: string[] = ["source", "opengraph", "wikimedia", "pexels", "unsplash", "google_custom", "bing"];
 
+export type ArticleComplianceIssue =
+  | "content_too_short"
+  | "score_too_low"
+  | "missing_image"
+  | "fallback_image"
+  | "stock_image"
+  | "invalid_image_kind"
+  | "missing_title"
+  | "missing_slug"
+  | "invalid_slug"
+  | "invalid_category"
+  | "missing_excerpt";
+
+export type ArticleCompliance = {
+  publicStatus: "visible" | "blocked";
+  contentLength: number;
+  imageStatus: "conforme" | "manquante" | "fallback" | "stock" | "non conforme";
+  issues: ArticleComplianceIssue[];
+  reasons: string[];
+  isConform: boolean;
+};
+
+export const complianceIssueLabels: Record<ArticleComplianceIssue, string> = {
+  content_too_short: "Contenu trop court",
+  score_too_low: "Score qualite insuffisant",
+  missing_image: "Image manquante",
+  fallback_image: "Image fallback detectee",
+  stock_image: "Image stock generique",
+  invalid_image_kind: "Image non conforme",
+  missing_title: "Titre manquant",
+  missing_slug: "Slug manquant",
+  invalid_slug: "Slug invalide",
+  invalid_category: "Categorie invalide",
+  missing_excerpt: "Resume manquant",
+};
+
+export function getArticleCompliance(
+  article: Pick<Article, "title" | "slug" | "category" | "excerpt" | "content" | "imageUrl" | "imageKind" | "score" | "status">,
+): ArticleCompliance {
+  const issues: ArticleComplianceIssue[] = [];
+  const contentLength = getArticleContentLength(article.content);
+  const score = article.score ?? 0;
+  const hasImage = isValidArticleImageUrl(article.imageUrl);
+  const imageKind = article.imageKind;
+
+  if (!article.title?.trim()) issues.push("missing_title");
+  if (!article.slug?.trim()) issues.push("missing_slug");
+  if (article.slug?.trim() && !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(article.slug.trim())) issues.push("invalid_slug");
+  if (!(CATEGORY_SLUGS as readonly string[]).includes(article.category)) issues.push("invalid_category");
+  if (!article.excerpt?.trim()) issues.push("missing_excerpt");
+  if (contentLength < MIN_PUBLISHED_ARTICLE_CHARACTERS) issues.push("content_too_short");
+  if (score < 70) issues.push("score_too_low");
+
+  let imageStatus: ArticleCompliance["imageStatus"] = "conforme";
+  if (!hasImage) {
+    imageStatus = "manquante";
+    issues.push("missing_image");
+  } else if (imageKind === "fallback") {
+    imageStatus = "fallback";
+    issues.push("fallback_image");
+  } else if (imageKind === "stock") {
+    imageStatus = "stock";
+    issues.push("stock_image");
+  } else if (!imageKind || !REAL_IMAGE_KINDS.includes(imageKind)) {
+    imageStatus = "non conforme";
+    issues.push("invalid_image_kind");
+  }
+
+  const isConform = article.status === "published" && issues.length === 0;
+
+  return {
+    publicStatus: isConform ? "visible" : "blocked",
+    contentLength,
+    imageStatus,
+    issues,
+    reasons: issues.map((issue) => complianceIssueLabels[issue]),
+    isConform,
+  };
+}
+
 export function isArticlePublishable(
-  article: Pick<Article, "status" | "content" | "imageUrl" | "imageKind" | "category" | "title" | "excerpt">,
+  article: Pick<Article, "status" | "content" | "imageUrl" | "imageKind" | "category" | "title" | "excerpt" | "slug" | "score">,
 ): boolean {
-  if (article.status !== "published") {
-    return false;
-  }
-
-  if (!(CATEGORY_SLUGS as readonly string[]).includes(article.category)) {
-    return false;
-  }
-
-  if (!article.title?.trim() || !article.excerpt?.trim()) {
-    return false;
-  }
-
-  const hasLongContent = isArticleLongEnough(article.content);
-  const hasRealImage = isValidArticleImageUrl(article.imageUrl) && (!article.imageKind || REAL_IMAGE_KINDS.includes(article.imageKind));
-
-  if (!hasLongContent || !hasRealImage) {
-    return false;
-  }
-
-  return true;
+  return getArticleCompliance(article).isConform;
 }
 
 export function getUnpublishableReason(
-  article: Pick<Article, "status" | "content" | "imageUrl" | "imageKind" | "category" | "title" | "excerpt">,
+  article: Pick<Article, "status" | "content" | "imageUrl" | "imageKind" | "category" | "title" | "excerpt" | "slug" | "score">,
 ): string | undefined {
   if (article.status !== "published") {
-    return "Article non publié.";
-  }
-  if (!article.title?.trim() || !article.excerpt?.trim()) {
-    return "Titre ou chapô manquant.";
-  }
-  if (!(CATEGORY_SLUGS as readonly string[]).includes(article.category as CategorySlug)) {
-    return "Catégorie invalide.";
+    return "Article non publie.";
   }
 
-  const tooShort = !isArticleLongEnough(article.content);
-  const noRealImage = !isValidArticleImageUrl(article.imageUrl) || (!!article.imageKind && !REAL_IMAGE_KINDS.includes(article.imageKind));
-
-  if (tooShort) {
-    return `Article trop court : ${getArticleContentLength(article.content)} / ${MIN_PUBLISHED_ARTICLE_CHARACTERS} caractères.`;
-  }
-  if (noRealImage) {
-    return "Image absente ou non conforme (stock/fallback).";
-  }
-  return undefined;
+  return getArticleCompliance(article).reasons[0];
 }

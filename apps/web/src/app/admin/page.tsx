@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { AdminHeader } from "@/components/admin/admin-header";
+import { AdminArticleActions } from "@/components/admin/admin-article-actions";
 import { AdminShortcuts } from "@/components/admin/admin-shortcuts";
 import { PipelineControlPanel } from "@/components/admin/pipeline-control-panel";
 import { RepairArticlesPanel } from "@/components/admin/repair-articles-panel";
@@ -153,10 +154,15 @@ export default async function AdminDashboardPage() {
               <article key={article.id} className="py-4">
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="text-xs font-semibold text-neutral-500">{categoryLabels[article.category]}</span>
-                  <StatusBadge article={article} />
                 </div>
                 <h3 className="mt-2 font-semibold text-neutral-950">{article.title}</h3>
-                <p className="mt-1 text-sm text-neutral-600">{formatAdminDate(article.publishedAt)}</p>
+                <div className="mt-2">
+                  <StatusBadge article={article} detailed />
+                </div>
+                <p className="mt-2 text-sm text-neutral-600">{formatAdminDate(article.publishedAt ?? article.updatedAt)}</p>
+                <div className="mt-3">
+                  <AdminArticleActions article={article} compact />
+                </div>
               </article>
             ))}
           </div>

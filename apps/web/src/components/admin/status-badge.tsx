@@ -1,48 +1,58 @@
 import type { Article, ArticleStatus } from "@/lib/types";
-import { adminStatusLabels } from "@/lib/admin";
+import { adminStatusLabels, formatAdminDate } from "@/lib/admin";
+import { getArticleCompliance } from "@/lib/editorial-rules";
 
-const REAL_IMAGE_KINDS = ["source", "opengraph", "wikimedia", "pexels", "unsplash", "google_custom", "bing"];
-
-export function StatusBadge({ status, article }: { status?: ArticleStatus; article?: Article }) {
+export function StatusBadge({ status, article, detailed = false }: { status?: ArticleStatus; article?: Article; detailed?: boolean }) {
   const currentStatus = article ? article.status : status || "draft";
 
-  if (article && currentStatus === "published") {
-    const contentLength = (article.content ?? "").trim().length;
-    const hasImage = Boolean(article.imageUrl && article.imageUrl.trim() !== "");
-    const imageKind = article.imageKind;
-    const isImageConform = hasImage && imageKind && REAL_IMAGE_KINDS.includes(imageKind);
-
-    const isConforming = contentLength >= 10000 && hasImage && isImageConform;
-
-    if (!isConforming) {
-      const reasons: string[] = [];
-      if (contentLength < 10000) reasons.push("Bloqué contenu court");
-      if (!hasImage) reasons.push("Bloqué image manquante");
-      else if (imageKind === "stock") reasons.push("Bloqué image stock");
-      else if (imageKind === "fallback") reasons.push("Bloqué image fallback");
-      else if (!isImageConform) reasons.push("Image non conforme");
-
-      return (
-        <span className="inline-flex flex-col gap-1 items-start">
-          <span className="inline-flex rounded-full border border-red-200 bg-red-50 px-2 py-1 text-xs font-semibold text-red-800">
-            Publié en base, mais bloqué public ⚠️
-          </span>
-          {reasons.map((r, i) => (
-            <span key={i} className="inline-flex rounded border border-amber-200 bg-amber-50 px-1.5 py-0.5 text-[10px] font-medium text-amber-800">
-              ⚠️ {r}
-            </span>
-          ))}
-        </span>
-      );
-    } else {
-      return (
-        <span className="inline-flex rounded-full border border-emerald-200 bg-emerald-50 px-2 py-1 text-xs font-semibold text-emerald-800">
-          Publié public ✅
-        </span>
-      );
-    }
+  if (!article) {
+    return <BaseStatusBadge status={currentStatus} />;
   }
 
+  const compliance = getArticleCompliance(article);
+
+  if (!detailed) {
+    return (
+      <span className="inline-flex flex-wrap items-center gap-1.5">
+        <BaseStatusBadge status={currentStatus} />
+        <span className={`inline-flex rounded-full border px-2 py-1 text-xs font-semibold ${compliance.isConform ? "border-emerald-200 bg-emerald-50 text-emerald-800" : "border-red-200 bg-red-50 text-red-800"}`}>
+          Public: {compliance.isConform ? "visible" : "bloque"}
+        </span>
+        {article.forcedPublication ? (
+          <span className="inline-flex rounded-full border border-red-300 bg-red-50 px-2 py-1 text-xs font-semibold text-red-800">
+            Publication forcee
+          </span>
+        ) : null}
+      </span>
+    );
+  }
+
+  return (
+    <div className="space-y-2">
+      <div className="flex flex-wrap items-center gap-1.5">
+        <BaseStatusBadge status={currentStatus} />
+        <span className={`inline-flex rounded-full border px-2 py-1 text-xs font-semibold ${compliance.isConform ? "border-emerald-200 bg-emerald-50 text-emerald-800" : "border-red-200 bg-red-50 text-red-800"}`}>
+          Public: {compliance.publicStatus === "visible" ? "visible" : "bloque"}
+        </span>
+        {article.forcedPublication ? (
+          <span className="inline-flex rounded-full border border-red-300 bg-red-50 px-2 py-1 text-xs font-semibold text-red-800" title={article.forcedPublicationReason}>
+            Publication forcee
+          </span>
+        ) : null}
+      </div>
+      <dl className="grid gap-1 text-xs text-neutral-600 sm:grid-cols-2">
+        <Meta label="Raison" value={compliance.reasons.join(", ") || article.publicationBlockedReason || "Article conforme, pret a publier."} strong={!compliance.isConform} />
+        <Meta label="Caracteres" value={compliance.contentLength.toLocaleString("fr-FR")} />
+        <Meta label="Score" value={`${article.score ?? 0}/100`} strong={(article.score ?? 0) < 70} />
+        <Meta label="Image" value={`${compliance.imageStatus}${article.imageKind ? ` (${article.imageKind})` : ""}`} strong={compliance.imageStatus !== "conforme"} />
+        <Meta label="Generation" value={formatAdminDate(article.publishedAt ?? article.updatedAt)} />
+        <Meta label="Modele" value={article.generationModel ?? article.sourceName ?? "n/a"} />
+      </dl>
+    </div>
+  );
+}
+
+function BaseStatusBadge({ status }: { status: ArticleStatus }) {
   const statusClassName: Record<ArticleStatus, string> = {
     draft: "border-neutral-300 bg-neutral-100 text-neutral-700",
     scheduled: "border-blue-200 bg-blue-50 text-blue-800",
@@ -51,8 +61,17 @@ export function StatusBadge({ status, article }: { status?: ArticleStatus; artic
   };
 
   return (
-    <span className={`inline-flex rounded-full border px-2 py-1 text-xs font-semibold ${statusClassName[currentStatus]}`}>
-      {adminStatusLabels[currentStatus]}
+    <span className={`inline-flex rounded-full border px-2 py-1 text-xs font-semibold ${statusClassName[status]}`}>
+      Base: {adminStatusLabels[status]}
     </span>
+  );
+}
+
+function Meta({ label, value, strong = false }: { label: string; value: string; strong?: boolean }) {
+  return (
+    <div className={strong ? "text-red-700" : undefined}>
+      <dt className="inline font-semibold text-neutral-500">{label}: </dt>
+      <dd className="inline">{value}</dd>
+    </div>
   );
 }
