@@ -8,6 +8,7 @@ import { ArticleSource } from "@/components/article/article-source";
 import { CategoryBadge } from "@/components/article/category-badge";
 import { EditorialBadge } from "@/components/article/editorial-badge";
 import { RelatedArticles } from "@/components/article/related-articles";
+import { ShareArticleButton } from "@/components/article/share-article-button";
 import { ArticleAssistantPlaceholder } from "@/components/assistant/article-assistant-placeholder";
 import { ArticleImage } from "@/components/media/article-image";
 import { ReadingProgress } from "@/components/article/reading-progress";
@@ -127,6 +128,7 @@ export default async function ArticlePage({ params }: { params: Promise<{ slug: 
               <ArticleMeta article={article} mode="article" />
               <ArticleSource article={article} />
             </div>
+            <ShareArticleButton title={article.title} slug={article.slug} excerpt={article.excerpt} />
           </div>
           <AdSlot slot="article_top" pagePath={`/articles/${article.slug}`} articleSlug={article.slug} className="my-6 sm:my-8" />
           <div className="relative overflow-hidden">

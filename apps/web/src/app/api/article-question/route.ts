@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { isArticleAssistantEnabled } from "@/lib/feature-flags";
 
 const DEFAULT_API_URL = "https://bobonews-automation.nessimrami123.workers.dev";
-const DEFAULT_OPENROUTER_MODEL = "openai/gpt-oss-20b:free";
+const DEFAULT_OPENROUTER_MODEL = "openrouter/free";
 const OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions";
 const MAX_QUESTION_LENGTH = 500;
 const FALLBACK_ANSWER =
@@ -165,7 +165,7 @@ async function askOpenRouter(input: {
         "X-Title": "Bobo News",
       },
       body: JSON.stringify({
-        model: process.env.OPENROUTER_MODEL || DEFAULT_OPENROUTER_MODEL,
+        model: getFreeOpenRouterModel(),
         messages: [
           {
             role: "system",
@@ -208,6 +208,23 @@ async function askOpenRouter(input: {
   } catch {
     return null;
   }
+}
+
+function getFreeOpenRouterModel() {
+  const configured =
+    process.env.ARTICLE_ASSISTANT_OPENROUTER_MODEL?.trim() ||
+    process.env.OPENROUTER_FREE_MODEL?.trim() ||
+    process.env.OPENROUTER_MODEL?.trim();
+
+  if (!configured) {
+    return DEFAULT_OPENROUTER_MODEL;
+  }
+
+  if (configured === "openrouter/free" || configured.endsWith(":free")) {
+    return configured;
+  }
+
+  return DEFAULT_OPENROUTER_MODEL;
 }
 
 function buildUserPrompt(input: {
