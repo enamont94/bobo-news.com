@@ -22,7 +22,7 @@ type AllStates = Record<ActionId, ActionState>;
 const INITIAL_ACTION: ActionState = { loading: false, feedback: null };
 
 const ACTIONS: { id: ActionId; label: string; loadingLabel: string; endpoint: string }[] = [
-  { id: "ingest", label: "Collecter les sources RSS", loadingLabel: "Collecte RSS en cours...", endpoint: "/api/admin/pipeline/ingest" },
+  { id: "ingest", label: "Collecter les flux RSS", loadingLabel: "Collecte RSS en cours...", endpoint: "/api/admin/pipeline/ingest" },
   { id: "cluster", label: "Regrouper les sujets", loadingLabel: "Regroupement en cours...", endpoint: "/api/admin/pipeline/cluster" },
   { id: "draft", label: "Générer les brouillons", loadingLabel: "Génération en cours...", endpoint: "/api/admin/pipeline/draft" },
   { id: "publish", label: "Publier les articles conformes", loadingLabel: "Publication en cours...", endpoint: "/api/admin/pipeline/publish" },

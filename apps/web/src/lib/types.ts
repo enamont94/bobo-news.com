@@ -38,13 +38,6 @@ export type ArticleSections = {
   takeaway?: string[];
 };
 
-export type ArticleSource = {
-  title?: string;
-  url?: string;
-  sourceName?: string;
-  publishedAt?: string;
-};
-
 export type Article = {
   id: string;
   title: string;
@@ -67,7 +60,6 @@ export type Article = {
   sourceName?: string;
   sourceUrl?: string;
   sourceDisplay?: "hidden" | "discreet";
-  sources?: ArticleSource[];
   publishedAt?: string;
   updatedAt?: string;
   readingTime: number;

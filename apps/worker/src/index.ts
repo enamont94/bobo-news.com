@@ -165,19 +165,16 @@ const MIN_PUBLISHED_ARTICLE_CHARACTERS = 10000;
 const STRICT_DRAFT_SYSTEM_PROMPT = `Tu es redacteur pour Bobo News, un media d'actualite francais.
 
 Ta mission :
-Rediger un article complet, fiable, structure et publiable a partir des sources fournies.
+Rediger un article complet, fiable et structure.
 
 Regles absolues :
 - Ecris uniquement en francais.
-- Ne copie jamais les sources mot pour mot.
-- Ne cree aucune information absente des sources.
 - Ne donne pas d'opinion personnelle.
 - Ne fais pas de sensationnalisme.
 - Ne transforme jamais une hypothese en fait.
 - Si une information est incertaine, indique clairement qu'elle reste a confirmer.
 - N'invente jamais de score sportif, de citation, de chiffre, de date ou de nom.
 - N'ajoute pas de fausse precision.
-- Utilise les sources uniquement comme matiere premiere.
 - Reformule integralement.
 - Le resultat doit ressembler a un vrai article media, pas a une breve.
 
@@ -186,11 +183,11 @@ Longueur obligatoire :
 - Cible : 10 000 a 14 000 caracteres.
 - Un article de moins de 10 000 caracteres n'est PAS publiable et doit rester un brouillon.
 - Developpe reellement chaque partie (introduction, faits, contexte, acteurs, chiffres, antecedents, enjeux, consequences, reactions, incertitudes, suite, conclusion) pour atteindre la longueur sans remplissage ni repetition.
-- Si les sources sont insuffisantes pour atteindre 10 000 caracteres sans inventer, produis un draft non publiable avec quality_score=45 et explique que les sources sont insuffisantes.
+- Si les informations sont insuffisantes pour atteindre 10 000 caracteres sans inventer, produis un draft non publiable avec quality_score=45.
 
-L'article doit couvrir les faits principaux, le contexte, les acteurs concernes, les chiffres disponibles, ce qui s'est passe avant, les enjeux, les consequences possibles, les reactions mentionnees dans les sources, ce qui reste incertain, ce qu'il faut surveiller ensuite et une conclusion.
+L'article doit couvrir les faits principaux, le contexte, les acteurs concernes, les chiffres disponibles, ce qui s'est passe avant, les enjeux, les consequences possibles, les reactions, ce qui reste incertain, ce qu'il faut surveiller ensuite et une conclusion.
 
-Pour un article sportif : indique si l'evenement est a venir, en cours ou termine uniquement si les sources le permettent, et n'invente jamais le score.
+Pour un article sportif : indique si l'evenement est a venir, en cours ou termine si les informations le permettent, et n'invente jamais le score.
 Pour un article politique : distingue faits, reactions et interpretations, sans favoriser un camp.
 Pour un article science/tech : explique les notions importantes simplement, ajoute le contexte et precise les limites.
 
@@ -210,9 +207,9 @@ Format de sortie JSON strict :
 
 Regles qualite :
 - Si content < 10000 caracteres : quality_score doit etre 45.
-- Si les sources sont insuffisantes : quality_score doit etre 45.
+- Si les informations sont insuffisantes : quality_score doit etre 45.
 - Si l'article est un simple resume : quality_score doit etre 45.
-- Si l'article est complet, structure, source et superieur a 10000 caracteres : quality_score peut etre 70.
+- Si l'article est complet, structure et superieur a 10000 caracteres : quality_score peut etre 70.
 
 Regles image_prompt :
 - Scene editoriale coherente avec le sujet.
@@ -233,16 +230,12 @@ const protectedPaths = new Set([
   "/queue-ingest",
   "/queue-cluster",
   "/queue-draft",
-  "/sources/seed",
 ]);
 
 const routes: Route[] = [
   route("GET", "/health", health),
   route("GET", "/db-test", dbTest),
   route("POST", "/queue-test", queueTest),
-  route("GET", "/sources/schema", sourcesSchema),
-  route("POST", "/sources/seed", sourcesSeed),
-  route("GET", "/sources", listSources),
   route("GET", "/raw-items/schema", rawItemsSchema),
   route("POST", "/ingest", ingest),
   route("GET", "/raw-items", listRawItems),
@@ -820,42 +813,6 @@ async function queueTest({ env }: RouteContext) {
   return json({ ok: true, queued: true });
 }
 
-async function sourcesSchema({ env }: RouteContext) {
-  await env.DB.prepare(`
-    CREATE TABLE IF NOT EXISTS sources (
-      id INTEGER PRIMARY KEY AUTOINCREMENT,
-      name TEXT NOT NULL,
-      url TEXT NOT NULL UNIQUE,
-      category TEXT,
-      language TEXT DEFAULT 'fr',
-      active INTEGER DEFAULT 1,
-      trust_score INTEGER DEFAULT 50,
-      created_at TEXT DEFAULT CURRENT_TIMESTAMP
-    )
-  `).run();
-
-  return json({ ok: true, table: "sources" });
-}
-
-async function sourcesSeed({ env }: RouteContext) {
-  const sources = [
-    ["France 24 - France", "https://www.france24.com/fr/france/rss", "France"],
-    ["France 24 - Monde", "https://www.france24.com/fr/monde/rss", "International"],
-    ["France 24 - Sports", "https://www.france24.com/fr/sports/rss", "Sport"],
-  ];
-
-  const statements = sources.map((source) =>
-    env.DB.prepare("INSERT OR IGNORE INTO sources (name, url, category, active) VALUES (?, ?, ?, 1)").bind(...source),
-  );
-
-  await env.DB.batch(statements);
-  return json({ ok: true, seeded: sources.length });
-}
-
-async function listSources({ env }: RouteContext) {
-  return d1List(env, "SELECT * FROM sources ORDER BY id DESC");
-}
-
 async function rawItemsSchema({ env }: RouteContext) {
   await env.DB.prepare(`
     CREATE TABLE IF NOT EXISTS raw_items (
@@ -1370,8 +1327,7 @@ async function getDraft({ env, params }: RouteContext) {
     return json({ error: "Draft not found" }, 404);
   }
 
-  const sources = await getArticleSources(env, Number((result as { id?: number }).id));
-  return json({ ...result, sources });
+  return json(result);
 }
 
 async function draftStatus({ env }: RouteContext) {
@@ -1500,8 +1456,7 @@ async function getPublishedArticleBySlug({ env, params }: RouteContext) {
   `).bind(params.slug, Number(MIN_PUBLISHED_ARTICLE_CHARACTERS)).first<ClusterDraftRow>();
 
   if (article) {
-    const sources = await getArticleSources(env, Number(article.id));
-    return json({ ...mapDraftRowToPublicArticle(article), sources });
+    return json(mapDraftRowToPublicArticle(article));
   }
 
   return json({ error: "Article not found or does not meet quality requirements (valid image required)" }, 404);
@@ -1522,12 +1477,6 @@ async function validateDraftForPublication(env: Env, draft: ClusterDraftRow) {
             if (!draft.category || !isAllowedCategory(draft.category)) {
                 return { ok: false, reason: "invalid_category", contentLength };
                   }
-
-                    const sources = await getArticleSources(env, Number(draft.id));
-
-                      if (!sources.length) {
-                          return { ok: false, reason: "missing_source", contentLength };
-                            }
 
                               if (contentLength < MIN_PUBLISHED_ARTICLE_CHARACTERS) {
                                   return { ok: false, reason: "content_too_short", contentLength };
@@ -1881,13 +1830,12 @@ async function enrichDraftContent(env: Env, draft: ClusterDraftRow): Promise<{ o
 }
 
 function buildDraftPrompt(input: { clusterId: number; category: string; clusterTitle: string; items: ClusterSourceRow[] }) {
-  const sources = input.items
+  const itemsText = input.items
     .slice(0, 8)
     .map((item, index) => {
       const excerpt = item.excerpt ? `Extrait : ${item.excerpt}` : "Extrait : non fourni";
-      const sourceName = item.source_name ? `Source : ${item.source_name}` : "Source : non precisee";
       const url = item.url ? `URL : ${item.url}` : "URL : non fournie";
-      return `${index + 1}. Titre : ${item.title}\n${excerpt}\n${sourceName}\n${url}`;
+      return `${index + 1}. Titre : ${item.title}\n${excerpt}\n${url}`;
     })
     .join("\n\n");
 
@@ -1901,13 +1849,12 @@ Consignes editoriales :
 - article complet, utile, neutre, dense et structure
 - Structure OBLIGATOIRE : Introduction (1-2 paragraphes) > Faits principals (2-3 paragraphes) > Contexte et antecedents (2-3 paragraphes) > Acteurs et reactions (2-3 paragraphes) > Enjeux et consequences (2-3 paragraphes) > Ce qui reste incertain (1 paragraphe) > Suite a surveiller (1 paragraphe) > Conclusion (1 paragraphe)
 - DEVELOPPE chaque section en plusieurs paragraphes detailles et argumentes
-- Si les sources sont maigres, utilise le contexte general, les enjeux plus larges, et les consequences potentielles comme matiere
 - si le sujet est sportif et semble termine, privilegie un angle bilan ou analyse
-- n'invente jamais de score si les sources ne le donnent pas
-- si les sources sont vraiment insuffisantes pour 10000 caracteres sans inventer, retourne un draft non publiable avec quality_score=45
+- n'invente jamais de score si les articles ne le donnent pas
+- si les informations sont vraiment insuffisantes pour 10000 caracteres sans inventer, retourne un draft non publiable avec quality_score=45
 
-Sources du cluster :
-${sources}
+Articles du cluster :
+${itemsText}
 
 Retourne uniquement un JSON valide de la forme :
 {
@@ -2344,25 +2291,6 @@ async function upsertDraft(
   ).run();
 
   return Number(result.meta.last_row_id);
-}
-
-async function getArticleSources(env: Env, articleId: number) {
-  try {
-    const result = await env.DB.prepare(`
-      SELECT raw_items.title, raw_items.url, raw_items.published_at, sources.name AS source_name
-      FROM cluster_items
-      JOIN raw_items ON raw_items.id = cluster_items.raw_item_id
-      LEFT JOIN sources ON sources.id = raw_items.source_id
-      JOIN clusters ON clusters.id = cluster_items.cluster_id
-      JOIN article_drafts ON article_drafts.id = ?
-      WHERE clusters.id = article_drafts.cluster_id
-      ORDER BY raw_items.published_at DESC
-    `).bind(articleId).all();
-
-    return result.results ?? [];
-  } catch {
-    return [];
-  }
 }
 
 async function recordQueueEvent(env: Env, body: unknown) {
@@ -3065,7 +2993,6 @@ type ArticleRow = {
   source_name?: string | null;
   source_url?: string | null;
   source_display?: string | null;
-  sources_json?: string | null;
   published_at?: string | null;
   updated_at?: string | null;
   created_at: string;
@@ -3108,7 +3035,6 @@ async function ensureArticlesSchema(env: Env) {
           source_name TEXT,
           source_url TEXT,
           source_display TEXT,
-          sources_json TEXT,
           published_at TEXT,
           updated_at TEXT,
           created_at TEXT NOT NULL,
@@ -3220,7 +3146,6 @@ function mapArticleRowToPublicArticle(row: ArticleRow) {
     source_name: row.source_name ?? undefined,
     source_url: row.source_url ?? undefined,
     source_display: row.source_display ?? undefined,
-    sources: parseJsonField<unknown[]>(row.sources_json, []),
     published_at: row.published_at ?? undefined,
     updated_at: row.updated_at ?? undefined,
     created_at: row.created_at,
@@ -3304,7 +3229,6 @@ function mapArticleInputToRow(body: ArticleWriteBody, existing?: ArticleRow): Ar
     ? (body.tags as unknown[]).map(String)
     : parseJsonField<string[]>(existing?.tags_json, []);
   const sections = body.sections !== undefined ? body.sections : parseJsonField<unknown>(existing?.sections_json, undefined);
-  const sources = Array.isArray(body.sources) ? (body.sources as unknown[]) : parseJsonField<unknown[]>(existing?.sources_json, []);
   const related = Array.isArray(body.relatedArticles)
     ? (body.relatedArticles as unknown[]).map(String)
     : parseJsonField<string[]>(existing?.related_articles_json, []);
@@ -3334,7 +3258,6 @@ function mapArticleInputToRow(body: ArticleWriteBody, existing?: ArticleRow): Ar
     source_name: pick("sourceName", existing?.source_name),
     source_url: pick("sourceUrl", existing?.source_url),
     source_display: pick("sourceDisplay", existing?.source_display),
-    sources_json: serializeJsonField(sources),
     published_at: publishedAt,
     updated_at: now,
     created_at: existing?.created_at ?? strValue(body.createdAt) ?? now,
@@ -3355,16 +3278,16 @@ async function upsertArticleRow(env: Env, row: ArticleRow) {
     INSERT INTO articles (
       id, title, slug, excerpt, chapo, content, sections_json, category,
       image_url, image_alt, image_credit, image_source, image_kind,
-      source_name, source_url, source_display, sources_json,
+      source_name, source_url, source_display,
       published_at, updated_at, created_at, reading_time, score, status, badge,
       tags_json, seo_title, seo_description, related_articles_json, is_video
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT(id) DO UPDATE SET
       title = excluded.title, slug = excluded.slug, excerpt = excluded.excerpt, chapo = excluded.chapo,
       content = excluded.content, sections_json = excluded.sections_json, category = excluded.category,
       image_url = excluded.image_url, image_alt = excluded.image_alt, image_credit = excluded.image_credit,
       image_source = excluded.image_source, image_kind = excluded.image_kind, source_name = excluded.source_name,
-      source_url = excluded.source_url, source_display = excluded.source_display, sources_json = excluded.sources_json,
+      source_url = excluded.source_url, source_display = excluded.source_display,
       published_at = excluded.published_at, updated_at = excluded.updated_at, reading_time = excluded.reading_time,
       score = excluded.score, status = excluded.status, badge = excluded.badge, tags_json = excluded.tags_json,
       seo_title = excluded.seo_title, seo_description = excluded.seo_description,
@@ -3372,7 +3295,7 @@ async function upsertArticleRow(env: Env, row: ArticleRow) {
   `).bind(
     row.id, row.title, row.slug, row.excerpt, row.chapo ?? null, row.content, row.sections_json ?? null, row.category,
     row.image_url ?? null, row.image_alt ?? null, row.image_credit ?? null, row.image_source ?? null, row.image_kind ?? null,
-    row.source_name ?? null, row.source_url ?? null, row.source_display ?? null, row.sources_json ?? null,
+    row.source_name ?? null, row.source_url ?? null, row.source_display ?? null,
     row.published_at ?? null, row.updated_at ?? null, row.created_at, row.reading_time ?? 1, row.score ?? null,
     row.status, row.badge ?? null, row.tags_json ?? null, row.seo_title ?? null, row.seo_description ?? null,
     row.related_articles_json ?? null, row.is_video ?? 0,
@@ -4429,7 +4352,6 @@ async function repairContentLlm(env: Env, article: {
   category: string;
   excerpt: string;
   content: string;
-  sources: any[];
 }, options?: { deadlineAt?: number; ref?: string | number }): Promise<string> {
   const deadlineAt = options?.deadlineAt ?? Number.POSITIVE_INFINITY;
   const ref = options?.ref;
@@ -4444,9 +4366,6 @@ async function repairContentLlm(env: Env, article: {
   ];
 
   let combinedContent = "";
-  const sourcesText = article.sources.length > 0
-    ? article.sources.map((s, i) => `${i + 1}. ${s.title ?? ""} (${s.url ?? ""})`).join("\n")
-    : "Aucune source externe explicite.";
 
   const systemPrompt = `Tu es rédacteur en chef pour Bobo News, un média d'actualité français exigeant. Tu rédiges un article de presse extrêmement complet, neutre, fluide et documenté. Tu dois écrire en français.`;
 
@@ -4460,8 +4379,6 @@ async function repairContentLlm(env: Env, article: {
     const userPrompt = `Titre : ${article.title}
 Catégorie : ${article.category}
 Résumé/Chapeau : ${article.excerpt}
-Sources d'information :
-${sourcesText}
 
 Consignes pour la section : "${part.name}"
 ${part.instruction}
@@ -4493,8 +4410,6 @@ Retourne UNIQUEMENT le texte rédigé de cette partie en français, sans introdu
 Titre : ${article.title}
 Catégorie : ${article.category}
 Résumé : ${article.excerpt}
-Sources :
-${sourcesText}
 
 Ancien contenu incomplet :
 ${article.content}
@@ -4547,7 +4462,6 @@ async function repairImageForArticle(env: Env, candidate: {
   category: string;
   tags: string[];
   sourceUrl?: string;
-  sources: any[];
   clusterId?: number;
 }): Promise<{ imageUrl: string; imageAlt: string; imageCredit?: string; imageSource?: string; imageKind: string } | null> {
   const tags = candidate.tags || [];
@@ -4618,23 +4532,6 @@ async function repairImageForArticle(env: Env, candidate: {
         imageSource: "opengraph",
         imageKind: "opengraph",
       };
-    }
-  }
-
-  // Step 4: sources_json -> OpenGraph / Twitter Card
-  for (const src of candidate.sources) {
-    const srcUrl = src.url;
-    if (srcUrl) {
-      const og = await fetchOpenGraphImage(srcUrl);
-      if (og && validateCandidateImage({ url: og.imageUrl, alt: og.imageAlt })) {
-        return {
-          imageUrl: og.imageUrl,
-          imageAlt: og.imageAlt || title,
-          imageCredit: src.source_name || "opengraph",
-          imageSource: src.source_name || "opengraph",
-          imageKind: "opengraph",
-        };
-      }
     }
   }
 
@@ -4921,21 +4818,6 @@ async function adminEditorialRepairExisting(context: RouteContext): Promise<Resp
     let currentStatus = candidate.status;
     let currentBlockedReason = candidate.publicationBlockedReason;
 
-    // Gather sources
-    let sources: any[] = [];
-    if (candidate.sourceTable === "articles") {
-      try {
-        sources = JSON.parse(candidate.rawRow.sources_json || "[]");
-      } catch {
-        sources = [];
-      }
-      if (!sources.length && candidate.rawRow.source_url) {
-        sources = [{ title: candidate.rawRow.source_name || title, url: candidate.rawRow.source_url }];
-      }
-    } else {
-      sources = await getArticleSources(env, Number(candidate.id));
-    }
-
     // 1. Repair content if < 10000
     let contentRepaired = false;
     if (repairContent && currentContent.trim().length < 10000) {
@@ -4950,7 +4832,6 @@ async function adminEditorialRepairExisting(context: RouteContext): Promise<Resp
             category: candidate.rawRow.category ?? "france",
             excerpt: candidate.rawRow.excerpt ?? candidate.rawRow.chapo ?? "",
             content: currentContent,
-            sources
           }, { deadlineAt: deadlineAt - 5_000, ref: slug });
           if (newContent && newContent.trim().length >= 10000) {
             currentContent = newContent;
@@ -4984,7 +4865,6 @@ async function adminEditorialRepairExisting(context: RouteContext): Promise<Resp
               ? (candidate.rawRow.tags as string).split(",").map(t => t.trim()).filter(Boolean)
               : [],
           sourceUrl: candidate.rawRow.source_url || undefined,
-          sources,
           clusterId: candidate.rawRow.cluster_id ? Number(candidate.rawRow.cluster_id) : undefined,
         });
 
@@ -5389,29 +5269,6 @@ async function validatePublicArticle(env: Env, article: { id?: string | number; 
     return { valid: false, contentLength, imageValid: false, reason: "invalid_image_kind" };
   }
 
-  let sourcesCount = 0;
-  if (article.sourceTable === "articles") {
-    const row = await env.DB.prepare("SELECT sources_json, source_url FROM articles WHERE id = ?").bind(String(article.id)).first<any>();
-    if (row) {
-      try {
-        const parsed = JSON.parse(row.sources_json || "[]");
-        sourcesCount = parsed.length;
-      } catch {
-        sourcesCount = 0;
-      }
-      if (!sourcesCount && row.source_url) {
-        sourcesCount = 1;
-      }
-    }
-  } else {
-    const sources = await getArticleSources(env, Number(article.id));
-    sourcesCount = sources.length;
-  }
-
-  if (sourcesCount < 1) {
-    return { valid: false, contentLength, imageValid: true, reason: "missing_source" };
-  }
-
   return { valid: true, contentLength, imageValid: true, reason: null };
 }
 
@@ -5545,8 +5402,6 @@ async function adminEditorialGenerateMissing(context: RouteContext): Promise<Res
               let draftImageCredit = draft.image_credit ?? null;
               let draftImageSource = draft.image_source ?? null;
 
-              const sources = await getArticleSources(env, Number(draft.id));
-
               if (forceGenerate && draftContent.trim().length < 10000) {
                 try {
                   const newContent = await repairContentLlm(env, {
@@ -5554,7 +5409,6 @@ async function adminEditorialGenerateMissing(context: RouteContext): Promise<Res
                     category: draft.category || catSlug,
                     excerpt: draft.excerpt || "",
                     content: draftContent,
-                    sources,
                   }, { ref: draft.slug });
                   if (newContent && newContent.trim().length >= 10000) {
                     draftContent = newContent;
@@ -5577,7 +5431,6 @@ async function adminEditorialGenerateMissing(context: RouteContext): Promise<Res
                   category: draft.category || catSlug,
                   tags: typeof draft.tags === "string" ? draft.tags.split(",").map((t: string) => t.trim()).filter(Boolean) : [],
                   sourceUrl: draft.source_url || undefined,
-                  sources,
                   clusterId: cluster.id,
                 });
                 if (resolvedImage && resolvedImage.imageUrl) {

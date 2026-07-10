@@ -37,10 +37,9 @@ export default async function EditorialDraftPreviewPage({ params }: { params: Pr
 
   const contentLength = getDraftContentLength(draft);
   const lengthIsOk = contentLength >= MIN_PUBLISHABLE_ARTICLE_CHARACTERS;
-  const sourcesPresent = Boolean(draft.sources?.length);
   const usableImage = hasUsableDraftImage(draft);
-  const canPublish = (draft.quality_score ?? 0) >= 70 && lengthIsOk && sourcesPresent && usableImage && draft.status === "draft";
-  const blockedReason = draft.publication_blocked_reason ?? getBlockedReason({ draft, contentLength, sourcesPresent, usableImage });
+  const canPublish = (draft.quality_score ?? 0) >= 70 && lengthIsOk && usableImage && draft.status === "draft";
+  const blockedReason = draft.publication_blocked_reason ?? getBlockedReason({ draft, contentLength, usableImage });
   const imageUrl = draft.image_url ?? "";
   const imageAlt = draft.image_alt ?? draft.title ?? "Illustration editoriale";
 
@@ -92,7 +91,6 @@ export default async function EditorialDraftPreviewPage({ params }: { params: Pr
               <MetaCell label="Minimum requis" value="10 000 caracteres" />
               <MetaCell label="Statut longueur" value={lengthIsOk ? "OK" : "Trop court"} />
               <MetaCell label="Quality score" value={String(draft.quality_score ?? "-")} />
-              <MetaCell label="Sources presentes" value={sourcesPresent ? "oui" : "non"} />
               <MetaCell label="Image presente" value={draft.image_url ? "oui" : "non"} />
               <MetaCell label="Image coherente" value={usableImage ? "a valider manuellement" : "non"} />
               <MetaCell label="Publication possible" value={canPublish ? "oui" : "non"} />
@@ -124,7 +122,6 @@ export default async function EditorialDraftPreviewPage({ params }: { params: Pr
             <h2 className="text-lg font-semibold text-neutral-950">Checklist avant publication</h2>
             <ul className="mt-4 space-y-3 text-sm text-neutral-700">
               <ChecklistItem checked={lengthIsOk} label="Article superieur a 10 000 caracteres" />
-              <ChecklistItem checked={sourcesPresent} label="Sources presentes" />
               <ChecklistItem checked={usableImage} label="Image coherente" />
               <ChecklistItem checked={Boolean(draft.category)} label="Categorie correcte" />
               <ChecklistItem checked={(draft.quality_score ?? 0) !== 45} label="Pas de fallback extractif" />
@@ -217,12 +214,10 @@ function getParagraphs(content?: string) {
 function getBlockedReason({
   draft,
   contentLength,
-  sourcesPresent,
   usableImage,
 }: {
   draft: NonNullable<Awaited<ReturnType<typeof getEditorialDraftById>>["draft"]>;
   contentLength: number;
-  sourcesPresent: boolean;
   usableImage: boolean;
 }) {
   if ((draft.quality_score ?? 0) < 70) {
@@ -231,10 +226,6 @@ function getBlockedReason({
 
   if (contentLength < MIN_PUBLISHABLE_ARTICLE_CHARACTERS) {
     return `Article trop court : ${contentLength} caracteres. Minimum requis : 10 000 caracteres.`;
-  }
-
-  if (!sourcesPresent) {
-    return "Sources absentes : publication bloquee.";
   }
 
   if (!usableImage) {

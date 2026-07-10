@@ -1,7 +1,7 @@
 import { ArticleAssistant } from "./article-assistant";
 import { FloatingArticleAssistantButton } from "./floating-article-assistant-button";
 import { isArticleAssistantEnabled } from "@/lib/feature-flags";
-import type { ArticleSource, CategorySlug } from "@/lib/types";
+import type { CategorySlug } from "@/lib/types";
 
 type ArticleAssistantPlaceholderProps = {
   article: {
@@ -10,7 +10,6 @@ type ArticleAssistantPlaceholderProps = {
     excerpt: string;
     content: string;
     category: CategorySlug;
-    sources?: ArticleSource[];
   };
 };
 

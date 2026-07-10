@@ -1,10 +1,10 @@
 "use client";
 
 import type { FormEvent } from "react";
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { MessageCircle, X } from "lucide-react";
 import { cn } from "@/lib/utils";
-import type { ArticleSource, CategorySlug } from "@/lib/types";
+import type { CategorySlug } from "@/lib/types";
 
 type ArticleAssistantProps = {
   article: {
@@ -13,23 +13,16 @@ type ArticleAssistantProps = {
     excerpt: string;
     content: string;
     category: CategorySlug;
-    sources?: ArticleSource[];
   };
 };
 
 type AssistantStatus = "idle" | "loading" | "success" | "error";
-
-type AssistantSource = {
-  name: string;
-  url?: string;
-};
 
 type ArticleQuestionResponse = {
   ok: boolean;
   answer?: string;
   error?: string;
   fallback?: boolean;
-  sources?: AssistantSource[];
 };
 
 const GENERIC_ERROR_MESSAGE = "Impossible de repondre pour le moment. Reessayez plus tard.";
@@ -41,7 +34,6 @@ export function ArticleAssistant({ article }: ArticleAssistantProps) {
   const [submittedQuestion, setSubmittedQuestion] = useState("");
   const [answer, setAnswer] = useState("");
   const [errorMessage, setErrorMessage] = useState("");
-  const [responseSources, setResponseSources] = useState<AssistantSource[]>([]);
   const buttonRef = useRef<HTMLButtonElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const titleId = useId();
@@ -82,19 +74,6 @@ export function ArticleAssistant({ article }: ArticleAssistantProps) {
     }
   }, [isOpen]);
 
-  const fallbackSources = useMemo(
-    () =>
-      (article.sources ?? [])
-        .map((source) => ({
-          name: source.sourceName ?? source.title ?? source.url ?? "Source",
-          url: source.url,
-        }))
-        .filter((source, index, list) => source.name && list.findIndex((item) => item.name === source.name && item.url === source.url) === index),
-    [article.sources],
-  );
-
-  const visibleSources = responseSources.length > 0 ? responseSources : fallbackSources;
-
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
 
@@ -132,7 +111,6 @@ export function ArticleAssistant({ article }: ArticleAssistantProps) {
 
       setStatus("success");
       setAnswer(payload.answer);
-      setResponseSources(payload.sources ?? []);
     } catch {
       setStatus("error");
       setErrorMessage(GENERIC_ERROR_MESSAGE);
@@ -255,29 +233,6 @@ export function ArticleAssistant({ article }: ArticleAssistantProps) {
                 {status === "error" ? <p className="text-sm leading-6 text-neutral-700">{errorMessage}</p> : null}
               </section>
 
-              {visibleSources.length > 0 ? (
-                <section className="space-y-3 border border-neutral-200 p-4">
-                  <h3 className="text-sm font-semibold text-neutral-950">Sources liees</h3>
-                  <ul className="space-y-2 text-sm leading-6 text-neutral-700">
-                    {visibleSources.map((source, index) => (
-                      <li key={`${source.url ?? source.name}-${index}`}>
-                        {source.url ? (
-                          <a
-                            href={source.url}
-                            target="_blank"
-                            rel="noreferrer"
-                            className="underline decoration-neutral-300 underline-offset-4"
-                          >
-                            {source.name}
-                          </a>
-                        ) : (
-                          <span>{source.name}</span>
-                        )}
-                      </li>
-                    ))}
-                  </ul>
-                </section>
-              ) : null}
             </div>
           </div>
         </div>

@@ -25,7 +25,7 @@ export default async function AdminTrafficPage() {
     <>
       <AdminHeader
         title="Traffic"
-        description="Vue first-party des pages vues, sessions, articles, sources et emplacements partenaires. Les données restent agrégées et ne profilent pas les visiteurs."
+        description="Vue first-party des pages vues, sessions, articles et emplacements partenaires. Les données restent agrégées et ne profilent pas les visiteurs."
       />
 
       {/* Partie interactive gérant les filtres et les animations */}

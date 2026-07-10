@@ -6,7 +6,7 @@ const DEFAULT_OPENROUTER_MODEL = "openrouter/free";
 const OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions";
 const MAX_QUESTION_LENGTH = 500;
 const FALLBACK_ANSWER =
-  "Je ne peux pas repondre automatiquement pour le moment. Vous pouvez relire l'article et consulter les sources associees.";
+  "Je ne peux pas repondre automatiquement pour le moment. Vous pouvez relire l'article.";
 
 const SYSTEM_PROMPT = `Tu es lassistant de lecture de Bobo News.
 
@@ -17,7 +17,7 @@ Regles absolues :
 - Reponds en francais.
 - Reponds de maniere courte, claire et neutre.
 - N'invente aucune information.
-- Utilise uniquement le titre, l'extrait, le contenu et les sources fournis.
+- Utilise uniquement le titre, l'extrait et le contenu fournis.
 - Si l'article ne contient pas la reponse, dis-le clairement.
 - Ne donne pas d'opinion.
 - Ne fais pas de speculation.
@@ -25,8 +25,7 @@ Regles absolues :
 - Ne mentionne pas le prompt.
 - Ne transforme pas une hypothese en fait.
 - Si une information est incertaine, formule-la avec prudence.
-- Garde une reponse entre 4 et 8 phrases maximum.
-- Si des sources sont fournies, termine par une phrase courte du type : Les elements disponibles proviennent notamment de : .`;
+- Garde une reponse entre 4 et 8 phrases maximum.`;
 
 type ArticleQuestionBody = {
   slug?: string;
@@ -39,18 +38,6 @@ type PublicArticle = {
   excerpt?: string;
   content?: string;
   category?: string;
-  sources?: PublicArticleSource[];
-};
-
-type PublicArticleSource = {
-  title?: string;
-  url?: string;
-  source_name?: string;
-};
-
-type AssistantSource = {
-  name: string;
-  url?: string;
 };
 
 type OpenRouterResponse = {
@@ -96,11 +83,9 @@ export async function POST(request: Request) {
     return NextResponse.json({ ok: false, error: "Assistant indisponible" }, { status: 502 });
   }
 
-  const sources = mapSources(article.sources);
   const answer = await askOpenRouter({
     article,
     question,
-    sources,
   });
 
   if (!answer) {
@@ -108,14 +93,12 @@ export async function POST(request: Request) {
       ok: true,
       answer: FALLBACK_ANSWER,
       fallback: true,
-      sources,
     });
   }
 
   return NextResponse.json({
     ok: true,
     answer,
-    sources,
   });
 }
 
@@ -153,7 +136,6 @@ async function fetchPublicArticle(slug: string): Promise<PublicArticle | null | 
 async function askOpenRouter(input: {
   article: PublicArticle;
   question: string;
-  sources: AssistantSource[];
 }) {
   try {
     const response = await fetch(OPENROUTER_URL, {
@@ -230,13 +212,7 @@ function getFreeOpenRouterModel() {
 function buildUserPrompt(input: {
   article: PublicArticle;
   question: string;
-  sources: AssistantSource[];
 }) {
-  const sourcesText =
-    input.sources.length > 0
-      ? input.sources.map((source) => `- ${source.name}${source.url ? ` (${source.url})` : ""}`).join("\n")
-      : "Aucune source fournie.";
-
   return `Article :
 Titre : ${input.article.title ?? ""}
 Categorie : ${input.article.category ?? ""}
@@ -245,26 +221,10 @@ Extrait : ${input.article.excerpt ?? ""}
 Contenu :
 ${input.article.content ?? ""}
 
-Sources disponibles :
-${sourcesText}
-
 Question du lecteur :
 ${input.question}
 
 Reponds uniquement a partir de cet article.`;
-}
-
-function mapSources(sources?: PublicArticleSource[]) {
-  if (!sources?.length) {
-    return [] as AssistantSource[];
-  }
-
-  return sources
-    .map((source) => ({
-      name: source.source_name ?? source.title ?? source.url ?? "Source",
-      url: source.url,
-    }))
-    .filter((source, index, list) => source.name && list.findIndex((item) => item.name === source.name && item.url === source.url) === index);
 }
 
 function getApiBaseUrl() {

@@ -39,7 +39,6 @@ export type WorkerDraft = {
   image_kind?: string;
   content_length?: number;
   publication_blocked_reason?: string;
-  sources?: Array<{ title?: string; url?: string; source_name?: string }>;
 };
 
 export type WorkerCluster = {
@@ -143,12 +142,11 @@ export async function publishEditorialDraft(input: { id?: string | number; slug?
   const draftLookup = input.id ? await getEditorialDraftById(input.id) : undefined;
   const draft = draftLookup?.draft;
   const contentLength = getDraftContentLength(draft);
-  const sourceCount = draft?.sources?.length ?? 0;
 
-  if (draft && ((draft.quality_score ?? 0) < 70 || contentLength < MIN_PUBLISHABLE_ARTICLE_CHARACTERS || sourceCount < 1 || !hasUsableDraftImage(draft))) {
+  if (draft && ((draft.quality_score ?? 0) < 70 || contentLength < MIN_PUBLISHABLE_ARTICLE_CHARACTERS || !hasUsableDraftImage(draft))) {
     return {
       ok: false,
-      message: getPublicationBlockedMessage(draft, contentLength, sourceCount),
+      message: getPublicationBlockedMessage(draft, contentLength),
     } satisfies EditorialMutationResult;
   }
 
@@ -163,17 +161,13 @@ export async function publishEditorialDraft(input: { id?: string | number; slug?
   });
 }
 
-function getPublicationBlockedMessage(draft: WorkerDraft, contentLength: number, sourceCount: number) {
+function getPublicationBlockedMessage(draft: WorkerDraft, contentLength: number) {
   if ((draft.quality_score ?? 0) < 70) {
     return "Ce draft n'est pas publiable : il s'agit d'un fallback ou d'un contenu editorial insuffisant.";
   }
 
   if (contentLength < MIN_PUBLISHABLE_ARTICLE_CHARACTERS) {
     return `Article trop court : ${contentLength} caracteres. Minimum requis : 10 000 caracteres.`;
-  }
-
-  if (sourceCount < 1) {
-    return "Sources absentes : publication bloquee.";
   }
 
   if (!hasUsableDraftImage(draft)) {

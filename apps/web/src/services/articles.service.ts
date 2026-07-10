@@ -12,7 +12,7 @@ import {
   normalizeBadge,
   normalizeCategory,
 } from "@/lib/article-utils";
-import type { Article, ArticleSource, CategorySlug } from "@/lib/types";
+import type { Article, CategorySlug } from "@/lib/types";
 
 const DEFAULT_API_URL = "https://bobonews-automation.nessimrami123.workers.dev";
 const NOW = new Date("2026-07-03T12:00:00+02:00").getTime();
@@ -69,7 +69,6 @@ type ApiArticle = {
   generation_attempts?: number;
   failure_reason?: string;
   last_generation_error?: string;
-  sources?: ApiArticleSource[];
 };
 
 type ApiArticleResponse = ApiArticle | {
@@ -77,13 +76,6 @@ type ApiArticleResponse = ApiArticle | {
   article?: ApiArticle;
   data?: ApiArticle;
   value?: ApiArticle;
-};
-
-type ApiArticleSource = {
-  title?: string;
-  url?: string;
-  published_at?: string;
-  source_name?: string;
 };
 
 export async function getAllArticles() {
@@ -439,8 +431,6 @@ function mapApiArticle(item: ApiArticle): Article {
     }
   }
 
-  const sources = mapApiSources(item.sources) ?? [];
-  const firstSource = sources[0];
   const category = mapApiCategory(item.category);
   const rawImageUrl = item.image_url ?? item.imageUrl;
   const imageUrl = normalizeArticleImageUrl(rawImageUrl);
@@ -473,10 +463,6 @@ function mapApiArticle(item: ApiArticle): Article {
     imageCredit: item.image_credit ?? item.imageCredit,
     imageSource: item.image_source ?? item.imageSource ?? (hasValidImage ? "source" : undefined),
     imageKind,
-    sourceName: firstSource?.sourceName,
-    sourceUrl: firstSource?.url,
-    sourceDisplay: firstSource ? "discreet" : undefined,
-    sources: sources.length ? sources : undefined,
     publishedAt: normalizeApiDate(item.published_at ?? item.created_at),
     updatedAt: normalizeApiDate(item.updated_at),
     readingTime: calculateReadingTime(content),
@@ -494,22 +480,9 @@ function mapApiArticle(item: ApiArticle): Article {
     seoTitle: `${title} - Bobo News`,
     seoDescription: item.excerpt,
     contentLength,
-    editorialDepthScore: calculateEditorialDepthScore(contentLength, sources.length, content),
+    editorialDepthScore: calculateEditorialDepthScore(contentLength, 0, content),
     ...editorialSignals,
   });
-}
-
-function mapApiSources(sources?: ApiArticleSource[]): ArticleSource[] | undefined {
-  if (!sources?.length) {
-    return undefined;
-  }
-
-  return sources.map((source) => ({
-    title: source.title,
-    url: source.url,
-    sourceName: source.source_name,
-    publishedAt: normalizeApiDate(source.published_at),
-  }));
 }
 
 function normalizeTags(tags?: string | string[]) {
@@ -606,7 +579,7 @@ function normalizeArticle(article: Article): Article {
     seoDescription: article.seoDescription ?? article.excerpt,
     contentLength: article.contentLength ?? article.content.trim().length,
     editorialDepthScore:
-      article.editorialDepthScore ?? calculateEditorialDepthScore(article.contentLength ?? article.content.trim().length, article.sources?.length ?? 0, article.content),
+      article.editorialDepthScore ?? calculateEditorialDepthScore(article.contentLength ?? article.content.trim().length, 0, article.content),
     ...editorialSignals,
   };
 }
