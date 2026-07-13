@@ -139,9 +139,7 @@ type ClusterRow = {
 
 const allowedCategories = ["France", "International", "Tech", "Sport", "Politique", "Science", "Culture"] as const;
 
-// Les images issues des sites sources ("source", "opengraph") sont interdites :
-// uniquement des banques d'images libres, les APIs de recherche ou le stock local.
-const allowedPublicImageKinds = ["wikimedia", "pexels", "unsplash", "google_custom", "bing", "stock", "specific"] as const;
+const allowedPublicImageKinds = ["source", "opengraph", "wikimedia", "pexels", "unsplash", "google_custom", "bing"] as const;
 const PUBLIC_IMAGE_KIND_SQL = allowedPublicImageKinds.map((kind) => `'${kind}'`).join(", ");
 function hasConformPublicImage(imageUrl?: string | null, imageKind?: string | null) {
     return Boolean(imageUrl && imageUrl.trim() !== "") && allowedPublicImageKinds.includes((imageKind ?? "") as (typeof allowedPublicImageKinds)[number]);
@@ -287,8 +285,6 @@ const routes: Route[] = [
   route("POST", "/admin/editorial/generate-missing", adminEditorialGenerateMissing),
   route("GET", "/admin/editorial/openrouter-diagnostic", adminOpenRouterDiagnostic),
   route("POST", "/admin/editorial/openrouter-diagnostic", adminOpenRouterDiagnostic),
-  route("GET", "/admin/sources", adminListSources),
-  route("PUT", "/admin/sources", adminReplaceSources),
 ];
 
 export default {
@@ -655,12 +651,10 @@ async function ingestActiveSources(env: Env) {
         item.description,
         normalizeCategoryValue(source.category),
         item.publishedAt ?? null,
-        // On ne stocke jamais l'image du flux source : les visuels sont
-        // résolus ensuite via les banques d'images libres ou le stock local.
-        null,
+        item.imageUrl ?? null,
         item.imageAlt ?? item.title,
         source.name ?? null,
-        "fallback",
+        item.imageUrl ? "source" : "fallback",
       ).run();
 
         inserted += Number(result.meta.changes ?? 0);
@@ -680,78 +674,6 @@ async function ingestActiveSources(env: Env) {
     inserted,
     failed_source_ids: failedSourceIds,
   };
-}
-
-async function ensureSourcesSchema(env: Env) {
-  await env.DB.prepare(`
-    CREATE TABLE IF NOT EXISTS sources (
-      id INTEGER PRIMARY KEY AUTOINCREMENT,
-      name TEXT NOT NULL,
-      url TEXT NOT NULL,
-      category TEXT,
-      active INTEGER DEFAULT 1,
-      created_at TEXT DEFAULT CURRENT_TIMESTAMP
-    )
-  `).run();
-}
-
-async function adminListSources(context: RouteContext) {
-  if (!requireAdmin(context.request, context.env)) {
-    return json({ ok: false, error: "Unauthorized" }, 401);
-  }
-
-  await ensureSourcesSchema(context.env);
-  const result = await context.env.DB.prepare(`
-    SELECT id, name, url, category, active FROM sources ORDER BY id ASC
-  `).all();
-
-  return json({ ok: true, sources: result.results ?? [] });
-}
-
-// Remplace le jeu de sources actives : les anciennes sources sont désactivées
-// (pas supprimées, pour garder l'historique des raw_items), les nouvelles sont
-// insérées ou réactivées par URL.
-async function adminReplaceSources(context: RouteContext) {
-  if (!requireAdmin(context.request, context.env)) {
-    return json({ ok: false, error: "Unauthorized" }, 401);
-  }
-
-  let body: { sources?: Array<{ name?: string; url?: string; category?: string; active?: boolean }> };
-  try {
-    body = await context.request.json();
-  } catch {
-    return json({ ok: false, error: "Corps JSON invalide" }, 400);
-  }
-
-  const incoming = (body.sources ?? []).filter((s) => s?.name?.trim() && s?.url?.trim());
-  if (!incoming.length) {
-    return json({ ok: false, error: "Aucune source valide fournie (name + url requis)" }, 400);
-  }
-
-  await ensureSourcesSchema(context.env);
-  await context.env.DB.prepare(`UPDATE sources SET active = 0`).run();
-
-  let upserted = 0;
-  for (const source of incoming) {
-    const url = source.url!.trim();
-    const existing = await context.env.DB.prepare(`SELECT id FROM sources WHERE url = ?`).bind(url).first<{ id: number }>();
-    if (existing?.id) {
-      await context.env.DB.prepare(`
-        UPDATE sources SET name = ?, category = ?, active = ? WHERE id = ?
-      `).bind(source.name!.trim(), source.category ?? null, source.active === false ? 0 : 1, existing.id).run();
-    } else {
-      await context.env.DB.prepare(`
-        INSERT INTO sources (name, url, category, active) VALUES (?, ?, ?, ?)
-      `).bind(source.name!.trim(), url, source.category ?? null, source.active === false ? 0 : 1).run();
-    }
-    upserted += 1;
-  }
-
-  const result = await context.env.DB.prepare(`
-    SELECT id, name, url, category, active FROM sources ORDER BY id ASC
-  `).all();
-
-  return json({ ok: true, upserted, sources: result.results ?? [] });
 }
 
 async function clusterPendingRawItems(env: Env) {
@@ -2065,10 +1987,19 @@ function getDraftBlockedReason(input: {
   return undefined;
 }
 
-function selectBestClusterImage(_items: ClusterSourceRow[]) {
-  // Les images des flux sources ne sont plus reprises : la résolution passe
-  // systématiquement par enrichDraftWithResolvedImage (banques libres / stock).
-  return {};
+function selectBestClusterImage(items: ClusterSourceRow[]) {
+  const imageItem = items.find((item) => isValidImageUrl(item.image_url));
+
+  if (!imageItem?.image_url) {
+    return {};
+  }
+
+  return {
+    imageUrl: imageItem.image_url,
+    imageAlt: imageItem.image_alt?.trim() || imageItem.title?.trim() || "Illustration éditoriale",
+    imageSource: imageItem.image_source?.trim() || imageItem.source_name?.trim() || "RSS",
+    imageKind: normalizeImageKindValue(imageItem.image_kind, Boolean(imageItem.image_url)),
+  };
 }
 
 async function enrichDraftWithResolvedImage(
@@ -3969,11 +3900,21 @@ async function adminPostToday(context: RouteContext): Promise<Response> {
       try {
         const clusterId = draft.cluster_id ?? draft.cluster_id_ref;
         let sourceUrl: string | undefined;
+        let rssImage: { url: string; alt?: string; source?: string; kind?: string } | undefined;
 
         if (clusterId) {
           const items = await getClusterSourceItems(env, clusterId);
           const firstWithUrl = items.find(i => i.url);
           if (firstWithUrl) sourceUrl = firstWithUrl.url;
+          const firstWithValidImage = items.find(i => i.image_url && /\.(jpe?g|png|webp|gif|avif)/i.test(i.image_url));
+          if (firstWithValidImage) {
+            rssImage = {
+              url: firstWithValidImage.image_url!,
+              alt: firstWithValidImage.image_alt,
+              source: firstWithValidImage.source_name,
+              kind: "source",
+            };
+          }
         }
 
         let bestUrl: string | undefined;
@@ -3981,9 +3922,34 @@ async function adminPostToday(context: RouteContext): Promise<Response> {
         let bestSource: string | undefined;
         let bestKind: string | undefined;
 
-        // Résolution exclusivement via banques d'images libres / stock local
-        // (les images des sites sources sont interdites).
-        {
+        // Priority 1: RSS image from raw_items
+        if (rssImage) {
+          bestUrl = rssImage.url;
+          bestAlt = rssImage.alt;
+          bestSource = rssImage.source || "RSS";
+          bestKind = rssImage.kind || "source";
+        }
+
+        // Priority 2: OpenGraph from source URL
+        if (!bestUrl && sourceUrl) {
+          try {
+            const ogResp = await fetch(sourceUrl, { signal: AbortSignal.timeout(5000) });
+            const ogHtml = await ogResp.text();
+            const ogMatch = ogHtml.match(/<meta\s+property="og:image"\s+content="([^"]+)"/i);
+            if (ogMatch?.[1]) {
+              const ogUrl = ogMatch[1].replace(/^http:/i, "https:");
+              if (/\.(jpe?g|png|webp|gif|avif)(\?.*)?$/i.test(ogUrl)) {
+                bestUrl = ogUrl;
+                bestAlt = ogHtml.match(/<meta\s+property="og:description"\s+content="([^"]+)"/i)?.[1];
+                bestSource = "opengraph";
+                bestKind = "opengraph";
+              }
+            }
+          } catch { /* continue */ }
+        }
+
+        // Priority 3: resolver from scratch (without existing image_url)
+        if (!bestUrl) {
           const { resolveBestArticleImage } = await import("./media/image-resolver");
           const resolution = await resolveBestArticleImage({
             title: draft.title || "",
@@ -4005,7 +3971,7 @@ async function adminPostToday(context: RouteContext): Promise<Response> {
         if (bestUrl) {
           await env.DB.prepare(`
             UPDATE article_drafts SET image_url = ?, image_alt = ?, image_credit = NULL, image_source = ?, image_kind = ? WHERE id = ?
-          `).bind(bestUrl, bestAlt ?? null, bestSource ?? null, bestKind ?? "stock", draft.id).run();
+          `).bind(bestUrl, bestAlt ?? null, bestSource ?? null, bestKind ?? "source", draft.id).run();
           imageResolved.push(Number(draft.id));
         }
       } catch (error) {
@@ -4146,6 +4112,63 @@ async function imagesBackfill(context: RouteContext): Promise<Response> {
   let backfilledCount = 0;
   const details: Array<Record<string, unknown>> = [];
 
+  // Helper: try raw_items chain for a draft
+  async function findRawItemImage(env: Env, draft: Record<string, unknown>): Promise<{ imageUrl?: string; imageAlt?: string; imageSource?: string; provider?: string } | null> {
+    const clusterId = (draft as any).cluster_id ?? (draft as any).cluster_id_ref;
+    if (!clusterId) return null;
+
+    const rawItems = await env.DB.prepare(`
+      SELECT ri.image_url, ri.image_alt, ri.url, ri.title, s.name as source_name
+      FROM cluster_items ci
+      JOIN raw_items ri ON ri.id = ci.raw_item_id
+      LEFT JOIN sources s ON s.id = ri.source_id
+      WHERE ci.cluster_id = ?
+      ORDER BY ri.published_at DESC
+    `).bind(Number(clusterId)).all();
+
+    const items = rawItems.results ?? [] as Array<Record<string, unknown>>;
+
+    // Priority 1: raw_items.image_url
+    for (const item of items) {
+      const url = (item as any).image_url as string | undefined;
+      if (url && isValidImageUrl(url)) {
+        return {
+          imageUrl: url,
+          imageAlt: (item as any).image_alt as string || (item as any).title as string || undefined,
+          imageSource: (item as any).source_name as string || "RSS",
+          provider: "raw_items",
+        };
+      }
+    }
+
+    // Priority 2: OpenGraph from raw_items.url
+    for (const item of items) {
+      const sourceUrl = (item as any).url as string | undefined;
+      if (sourceUrl) {
+        try {
+          const response = await fetch(sourceUrl, { signal: AbortSignal.timeout(5000) });
+          const html = await response.text();
+          const ogMatch = html.match(/<meta\s+property="og:image"\s+content="([^"]+)"/i);
+          if (ogMatch?.[1]) {
+            const ogUrl = ogMatch[1].replace(/^http:/i, "https:");
+            if (isValidImageUrl(ogUrl)) {
+              return {
+                imageUrl: ogUrl,
+                imageAlt: html.match(/<meta\s+property="og:description"\s+content="([^"]+)"/i)?.[1] || (item as any).title as string || undefined,
+                imageSource: "opengraph",
+                provider: "opengraph",
+              };
+            }
+          }
+        } catch {
+          continue;
+        }
+      }
+    }
+
+    return null;
+  }
+
   // --- Process articles ---
   for (const row of articleRows) {
     if (limit > 0 && processedCount >= limit) break;
@@ -4227,7 +4250,30 @@ async function imagesBackfill(context: RouteContext): Promise<Response> {
     };
 
     try {
-      // Résolution via banques d'images libres (Wikimedia, ...) → stock local.
+      // Priority 1: raw_items.image_url
+      const rawImage = await findRawItemImage(context.env, draftRecord);
+      if (rawImage) {
+        item.imageUrl = rawImage.imageUrl;
+        item.imageAlt = rawImage.imageAlt;
+        item.imageSource = rawImage.imageSource;
+        item.imageKind = "source";
+        item.provider = rawImage.provider;
+        item.confidence = 85;
+
+        if (!dryRun) {
+          const now = new Date().toISOString();
+          await context.env.DB.prepare(`
+            UPDATE article_drafts SET
+              image_url = ?, image_alt = ?, image_source = ?, image_kind = 'source'
+            WHERE id = ?
+          `).bind(rawImage.imageUrl, rawImage.imageAlt ?? null, rawImage.imageSource ?? null, draftId).run();
+        }
+        backfilledCount++;
+        details.push(item);
+        continue;
+      }
+
+      // Priority 2: resolver fallback (Wikimedia → local stock)
       const { resolveBestArticleImage } = await import("./media/image-resolver");
       const resolution = await resolveBestArticleImage({
         title: (draftRecord.title as string) ?? "",
@@ -4385,6 +4431,31 @@ L'article doit être long et structuré en plusieurs parties. Retourne uniquemen
   return combinedContent.trim();
 }
 
+async function fetchOpenGraphImage(url: string): Promise<{ imageUrl: string; imageAlt?: string } | null> {
+  try {
+    const response = await fetch(url, { signal: AbortSignal.timeout(5000) });
+    if (!response.ok) return null;
+    const html = await response.text();
+    const ogMatch = html.match(/<meta\s+(?:property|name)="og:image"\s+content="([^"]+)"/i)
+      || html.match(/<meta\s+content="([^"]+)"\s+(?:property|name)="og:image"/i)
+      || html.match(/<meta\s+(?:property|name)="twitter:image"\s+content="([^"]+)"/i)
+      || html.match(/<meta\s+content="([^"]+)"\s+(?:property|name)="twitter:image"/i);
+    
+    if (ogMatch?.[1]) {
+      const imageUrl = ogMatch[1].replace(/^http:/i, "https:");
+      const altMatch = html.match(/<meta\s+(?:property|name)="og:image:alt"\s+content="([^"]+)"/i)
+        || html.match(/<meta\s+content="([^"]+)"\s+(?:property|name)="og:image:alt"/i);
+      return {
+        imageUrl,
+        imageAlt: altMatch?.[1] || undefined,
+      };
+    }
+  } catch {
+    // ignore
+  }
+  return null;
+}
+
 async function repairImageForArticle(env: Env, candidate: {
   id: string | number;
   title: string;
@@ -4399,8 +4470,72 @@ async function repairImageForArticle(env: Env, candidate: {
 
   const { searchArticleImage, validateCandidateImage } = await import("./media/image-search");
 
-  // Les images des sites sources (raw_items / OpenGraph) sont interdites :
-  // seule la recherche en banques d'images libres est utilisée.
+  // Helper to validate and verify it is not stock/fallback
+  function isImageOk(url: string | null | undefined, kind: string | null | undefined) {
+    if (!url || url.trim() === "") return false;
+    return kind !== "stock" && kind !== "fallback";
+  }
+
+  // 1 & 2: Search raw_items image_url & raw_items OpenGraph from cluster
+  const clusterId = candidate.clusterId;
+  if (clusterId) {
+    const rawItems = await env.DB.prepare(`
+      SELECT ri.image_url, ri.image_alt, ri.url, ri.title, s.name as source_name
+      FROM cluster_items ci
+      JOIN raw_items ri ON ri.id = ci.raw_item_id
+      LEFT JOIN sources s ON s.id = ri.source_id
+      WHERE ci.cluster_id = ?
+      ORDER BY ri.published_at DESC
+    `).bind(Number(clusterId)).all();
+    const items = rawItems.results ?? [];
+
+    // Step 1: raw_items.image_url
+    for (const item of items) {
+      const url = (item as any).image_url;
+      if (url && isValidImageUrl(url)) {
+        return {
+          imageUrl: url,
+          imageAlt: (item as any).image_alt || (item as any).title || title,
+          imageCredit: (item as any).source_name || "RSS",
+          imageSource: (item as any).source_name || "RSS",
+          imageKind: "source",
+        };
+      }
+    }
+
+    // Step 2: raw_items.url -> OpenGraph
+    for (const item of items) {
+      const sourceUrl = (item as any).url;
+      if (sourceUrl) {
+        const og = await fetchOpenGraphImage(sourceUrl);
+        if (og && validateCandidateImage({ url: og.imageUrl, alt: og.imageAlt })) {
+          return {
+            imageUrl: og.imageUrl,
+            imageAlt: og.imageAlt || (item as any).title || title,
+            imageCredit: (item as any).source_name || "opengraph",
+            imageSource: (item as any).source_name || "opengraph",
+            imageKind: "opengraph",
+          };
+        }
+      }
+    }
+  }
+
+  // Step 3: source_url -> OpenGraph / Twitter Card
+  if (candidate.sourceUrl) {
+    const og = await fetchOpenGraphImage(candidate.sourceUrl);
+    if (og && validateCandidateImage({ url: og.imageUrl, alt: og.imageAlt })) {
+      return {
+        imageUrl: og.imageUrl,
+        imageAlt: og.imageAlt || title,
+        imageCredit: "opengraph",
+        imageSource: "opengraph",
+        imageKind: "opengraph",
+      };
+    }
+  }
+
+  // Step 5 to 9: searchArticleImage
   const searchRes = await searchArticleImage(title, tags, category, env);
   if (searchRes && searchRes.url && validateCandidateImage(searchRes)) {
     let kind = "stock";
