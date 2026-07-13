@@ -63,18 +63,15 @@ export function ArticleImage({
         )}
       >
         {needsImg ? (
-          <>
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img
-              src={src!}
-              alt={alt}
-              className="absolute inset-0 h-full w-full object-cover"
-              loading={priority ? "eager" : "lazy"}
-              fetchPriority={priority ? "high" : "auto"}
-              onError={handleImageError}
-            />
-            <div className="absolute inset-0 bg-gradient-to-t from-black/10 to-transparent pointer-events-none" aria-hidden="true" />
-          </>
+          /* eslint-disable-next-line @next/next/no-img-element */
+          <img
+            src={src!}
+            alt={alt}
+            className="absolute inset-0 h-full w-full object-cover"
+            loading={priority ? "eager" : "lazy"}
+            fetchPriority={priority ? "high" : "auto"}
+            onError={handleImageError}
+          />
         ) : (
           <div className="flex h-full w-full items-center justify-center bg-neutral-100 text-neutral-400" aria-hidden="true" />
         )}

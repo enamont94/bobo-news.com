@@ -1,4 +1,4 @@
-import { searchArticleImage, validateCandidateImage } from "./image-search";
+import { searchArticleImage, validateCandidateImage, isLogoUrl } from "./image-search";
 
 export type EditorialImageTheme =
   | "nato"
@@ -296,19 +296,21 @@ export async function resolveBestArticleImage(
   const theme = getEditorialImageTheme(article) || "generic";
   const altBase = article.imageAlt?.trim() || article.title || `Illustration éditoriale pour ${article.category}`;
 
-  // 1. Stored image
+  // 1. Stored image — on ignore les URLs qui ressemblent à des logos / favicons
   if (article.imageUrl) {
     const isLocal = article.imageUrl.startsWith("/") || article.imageUrl.includes("localhost") || article.imageUrl.includes("bobo-news.com");
-    return {
-      imageUrl: article.imageUrl,
-      imageAlt: altBase,
-      imageCredit: article.imageCredit,
-      imageSource: article.imageSource || (isLocal ? "local" : "source"),
-      imageKind: (article.imageKind as any) || (isLocal ? "specific" : "source"),
-      imageTheme: theme,
-      confidence: 100,
-      provider: isLocal ? "local" : "rss",
-    };
+    if (isLocal || !isLogoUrl(article.imageUrl)) {
+      return {
+        imageUrl: article.imageUrl,
+        imageAlt: altBase,
+        imageCredit: article.imageCredit,
+        imageSource: article.imageSource || (isLocal ? "local" : "source"),
+        imageKind: (article.imageKind as any) || (isLocal ? "specific" : "source"),
+        imageTheme: theme,
+        confidence: 100,
+        provider: isLocal ? "local" : "rss",
+      };
+    }
   }
 
   // 1.5 OpenGraph / Twitter image depuis sourceUrl

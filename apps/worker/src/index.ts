@@ -3906,7 +3906,12 @@ async function adminPostToday(context: RouteContext): Promise<Response> {
           const items = await getClusterSourceItems(env, clusterId);
           const firstWithUrl = items.find(i => i.url);
           if (firstWithUrl) sourceUrl = firstWithUrl.url;
-          const firstWithValidImage = items.find(i => i.image_url && /\.(jpe?g|png|webp|gif|avif)/i.test(i.image_url));
+          const firstWithValidImage = items.find(i => {
+            if (!i.image_url) return false;
+            if (!/\.(jpe?g|png|webp|gif|avif)/i.test(i.image_url)) return false;
+            if (/logo|favicon|apple-touch-icon|icon-?\d+|sprite|badge|avatar|profile|author/i.test(i.image_url)) return false;
+            return true;
+          });
           if (firstWithValidImage) {
             rssImage = {
               url: firstWithValidImage.image_url!,
@@ -4128,10 +4133,10 @@ async function imagesBackfill(context: RouteContext): Promise<Response> {
 
     const items = rawItems.results ?? [] as Array<Record<string, unknown>>;
 
-    // Priority 1: raw_items.image_url
+    // Priority 1: raw_items.image_url (on ignore les logos/favicons)
     for (const item of items) {
       const url = (item as any).image_url as string | undefined;
-      if (url && isValidImageUrl(url)) {
+      if (url && isValidImageUrl(url) && !/logo|favicon|apple-touch-icon|icon-?\d+|sprite|badge|avatar|profile|author|button/i.test(url)) {
         return {
           imageUrl: url,
           imageAlt: (item as any).image_alt as string || (item as any).title as string || undefined,
@@ -4468,7 +4473,7 @@ async function repairImageForArticle(env: Env, candidate: {
   const category = candidate.category;
   const title = candidate.title;
 
-  const { searchArticleImage, validateCandidateImage } = await import("./media/image-search");
+  const { searchArticleImage, validateCandidateImage, isLogoUrl } = await import("./media/image-search");
 
   // Helper to validate and verify it is not stock/fallback
   function isImageOk(url: string | null | undefined, kind: string | null | undefined) {
@@ -4489,10 +4494,10 @@ async function repairImageForArticle(env: Env, candidate: {
     `).bind(Number(clusterId)).all();
     const items = rawItems.results ?? [];
 
-    // Step 1: raw_items.image_url
+    // Step 1: raw_items.image_url (on ignore les logos/favicons)
     for (const item of items) {
       const url = (item as any).image_url;
-      if (url && isValidImageUrl(url)) {
+      if (url && isValidImageUrl(url) && !isLogoUrl(url)) {
         return {
           imageUrl: url,
           imageAlt: (item as any).image_alt || (item as any).title || title,

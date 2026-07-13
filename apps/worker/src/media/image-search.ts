@@ -1,3 +1,46 @@
+const LOGO_PATTERNS = [
+  /logo/i,
+  /favicon/i,
+  /apple-touch-icon/i,
+  /icon-?\d+/i,
+  /icon\.(png|ico|svg)/i,
+  /cropped-[a-z-]+-\d+x\d+/i,
+  /site_logo/i,
+  /header-logo/i,
+  /nav-logo/i,
+  /brand-logo/i,
+  /logo-\d+/i,
+  /logo-small/i,
+  /logo-header/i,
+  /logo-footer/i,
+  /logo-white/i,
+  /sprite/i,
+  /badge/i,
+  /avatar/i,
+  /profile/i,
+  /author/i,
+  /button/i,
+  /banner/i,
+  /placeholder/i,
+  /pixel/i,
+  /tracking/i,
+  /spacer/i,
+  /blank/i,
+  /loading/i,
+  /watermark/i,
+  /shutterstock/i,
+  /getty/i,
+  /istock/i,
+  /vector/i,
+  /illustration/i,
+  /graphic/i,
+];
+
+export function isLogoUrl(url?: string): boolean {
+  if (!url) return false;
+  return LOGO_PATTERNS.some((p) => p.test(url));
+}
+
 export type ImageSearchResult = {
   url: string;
   alt: string;
