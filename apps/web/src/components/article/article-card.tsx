@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { ArticleMeta } from "./article-meta";
+import { ArticleSource } from "./article-source";
 import { CategoryBadge } from "./category-badge";
 import { EditorialBadge } from "./editorial-badge";
 import { ArticleImage } from "@/components/media/article-image";
@@ -44,6 +45,7 @@ export function ArticleCard({ article, compact = false, horizontal = false, clas
             {!compact ? <p className="mt-2 line-clamp-2 text-sm leading-6 text-neutral-600">{article.excerpt}</p> : null}
             <div className="mt-3 space-y-1">
               <ArticleMeta article={article} />
+              {!compact ? <ArticleSource article={article} /> : null}
             </div>
           </div>
         </div>
@@ -80,6 +82,7 @@ export function ArticleCard({ article, compact = false, horizontal = false, clas
         {!compact ? <p className="mt-3 line-clamp-3 text-sm leading-6 text-neutral-600">{article.excerpt}</p> : null}
         <div className="mt-4 space-y-1">
           <ArticleMeta article={article} />
+          {!compact ? <ArticleSource article={article} /> : null}
         </div>
       </div>
     </article>

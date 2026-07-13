@@ -4,6 +4,7 @@ import { AdSlot } from "@/components/ads/ad-slot";
 import { AnalyticsBeacon } from "@/components/analytics/analytics-beacon";
 import { ArticleBody } from "@/components/article/article-body";
 import { ArticleMeta } from "@/components/article/article-meta";
+import { ArticleSource } from "@/components/article/article-source";
 import { CategoryBadge } from "@/components/article/category-badge";
 import { EditorialBadge } from "@/components/article/editorial-badge";
 import { RelatedArticles } from "@/components/article/related-articles";
@@ -125,6 +126,7 @@ export default async function ArticlePage({ params }: { params: Promise<{ slug: 
             <p className="text-base leading-7 text-neutral-700 sm:text-lg md:text-xl md:leading-8">{getArticleDisplayIntro(article)}</p>
             <div className="space-y-1">
               <ArticleMeta article={article} mode="article" />
+              <ArticleSource article={article} />
             </div>
             <ShareArticleButton title={article.title} slug={article.slug} excerpt={article.excerpt} />
           </div>

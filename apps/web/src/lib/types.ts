@@ -31,6 +31,13 @@ export type EditorialBadge =
   | "Flash"
   | "Vidéo";
 
+export type ArticleSource = {
+  title?: string;
+  url?: string;
+  sourceName?: string;
+  publishedAt?: string;
+};
+
 export type ArticleSections = {
   context?: string;
   facts?: string[];
@@ -60,6 +67,7 @@ export type Article = {
   sourceName?: string;
   sourceUrl?: string;
   sourceDisplay?: "hidden" | "discreet";
+  sources?: ArticleSource[];
   publishedAt?: string;
   updatedAt?: string;
   readingTime: number;
