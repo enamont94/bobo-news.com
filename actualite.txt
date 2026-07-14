@@ -1,0 +1,287 @@
+Tu es un développeur senior full-stack spécialisé dans les moteurs de recherche, l’agrégation d’actualités, Google Programmable Search et les interfaces éditoriales.
+
+## Objectif
+
+Corriger la section **« Actualités »** de Bobo News afin qu’elle affiche de véritables articles d’actualité récents et pertinents, et non des résultats contenant les mots « Bobo » ou « Bobo News ».
+
+Actuellement, la recherche semble envoyer la requête `bobo-news` à Google. Cela génère des résultats hors sujet comme :
+
+* Bobobo-bo Bo-bobo ;
+* Bobo-Dioulasso ;
+* Jake Bobo ;
+* des articles anciens ou sans rapport avec l’actualité générale.
+
+Le nom du site **Bobo News ne doit jamais devenir la requête de recherche par défaut**.
+
+## Comportement attendu
+
+Lorsque l’utilisateur ouvre l’onglet **Actualités**, afficher automatiquement un flux de vrais articles récents, classés par catégories :
+
+* À la une ;
+* France ;
+* International ;
+* Politique ;
+* Économie ;
+* Technologie ;
+* Sport ;
+* Culture ;
+* Santé.
+
+Chaque article doit afficher :
+
+* une image illustrative propre ;
+* le titre ;
+* un résumé court ;
+* la source ;
+* la date et l’heure de publication ;
+* la catégorie ;
+* un bouton ou lien « Lire l’article ».
+
+## Requête par défaut
+
+Quand aucune recherche n’est saisie, ne jamais rechercher :
+
+```txt
+bobo-news
+```
+
+Utiliser à la place une requête éditoriale comme :
+
+```txt
+actualités France monde aujourd’hui
+```
+
+ou :
+
+```txt
+dernières actualités France international
+```
+
+Pour chaque catégorie, utiliser une requête adaptée :
+
+```txt
+France : actualités France aujourd’hui
+International : actualités internationales aujourd’hui
+Politique : actualités politiques France aujourd’hui
+Économie : actualités économie entreprises marchés aujourd’hui
+Technologie : actualités technologie intelligence artificielle cybersécurité
+Sport : actualités sport aujourd’hui
+Culture : actualités culture cinéma musique aujourd’hui
+Santé : actualités santé médecine aujourd’hui
+```
+
+## Filtrage obligatoire
+
+Exclure les résultats contenant principalement les termes suivants lorsqu’ils ne correspondent pas au sujet demandé :
+
+```txt
+Bobobo-bo Bo-bobo
+Bobo-Dioulasso
+Jake Bobo
+Kylan Bobo
+Mike Bobo
+```
+
+Ajouter des termes négatifs dans la requête lorsque nécessaire :
+
+```txt
+-Bobobo -Bobo-Dioulasso -"Jake Bobo" -"Mike Bobo" -"Kylan Bobo"
+```
+
+Exemple :
+
+```txt
+actualités France monde aujourd’hui -Bobobo -Bobo-Dioulasso -"Jake Bobo"
+```
+
+## Recherche personnalisée
+
+Si l’utilisateur saisit une recherche, utiliser uniquement les termes réellement saisis.
+
+Exemple :
+
+```txt
+Recherche utilisateur : intelligence artificielle
+Requête envoyée : actualités intelligence artificielle
+```
+
+Ne jamais ajouter automatiquement `bobo`, `bobo-news` ou le nom du domaine à la requête.
+
+## Date et fraîcheur
+
+Les résultats de l’onglet Actualités doivent privilégier :
+
+1. les articles publiés dans les dernières 24 heures ;
+2. ensuite les articles des 7 derniers jours ;
+3. exceptionnellement les articles plus anciens uniquement s’ils sont très pertinents.
+
+Mettre en place un tri combinant :
+
+* date de publication ;
+* pertinence ;
+* qualité de la source ;
+* correspondance avec la catégorie.
+
+Éviter d’afficher des articles datant de plusieurs années dans le flux principal.
+
+## Déduplication
+
+Ne pas afficher plusieurs articles quasiment identiques sur le même événement.
+
+Créer une logique de déduplication basée sur :
+
+* la similarité des titres ;
+* l’URL canonique ;
+* le domaine source ;
+* le sujet principal ;
+* la proximité temporelle.
+
+Conserver en priorité l’article :
+
+* le plus récent ;
+* provenant de la source la plus crédible ;
+* disposant de la meilleure image ;
+* ayant le résumé le plus complet.
+
+## Images
+
+Les images ne doivent pas afficher :
+
+* le logo du média en grand ;
+* une capture d’écran du site source ;
+* un bloc gris sous l’image ;
+* une image étirée ou déformée ;
+* une miniature de faible qualité.
+
+Ordre de récupération recommandé :
+
+1. image Open Graph `og:image` de l’article ;
+2. image principale trouvée dans les métadonnées structurées ;
+3. image éditoriale de l’article ;
+4. image illustrative trouvée par une API de recherche d’images ;
+5. image générique correspondant précisément à la catégorie.
+
+Utiliser :
+
+```css
+object-fit: cover;
+width: 100%;
+height: 100%;
+```
+
+La zone image doit avoir une hauteur fixe ou un ratio constant afin qu’aucun espace gris n’apparaisse.
+
+Exemple :
+
+```css
+.article-image-wrapper {
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
+  background: #f3f4f6;
+}
+
+.article-image-wrapper img {
+  width: 100%;
+  height: 100%;
+  display: block;
+  object-fit: cover;
+}
+```
+
+## Sources
+
+Privilégier des médias reconnus et variés. Ne pas dépendre d’une seule source.
+
+Vérifier que l’URL affichée correspond réellement à l’article et non à une page de recherche, une page d’accueil ou une redirection publicitaire.
+
+Le nom de la source peut apparaître discrètement dans les métadonnées de l’article, mais ne doit pas être imprimé sur l’image.
+
+## Interface attendue
+
+Créer un véritable écran éditorial :
+
+### En-tête
+
+* titre « Actualités » ;
+* sous-titre indiquant que le contenu est mis à jour régulièrement ;
+* barre de recherche ;
+* filtres par catégorie.
+
+### Article principal
+
+Le premier article peut apparaître dans une grande carte avec :
+
+* grande image ;
+* catégorie ;
+* titre ;
+* résumé ;
+* source et heure ;
+* bouton de lecture.
+
+### Articles secondaires
+
+Afficher ensuite une grille responsive :
+
+* trois colonnes sur desktop ;
+* deux colonnes sur tablette ;
+* une colonne sur mobile.
+
+Les cartes doivent conserver la même hauteur visuelle.
+
+## États particuliers
+
+Prévoir :
+
+* skeleton loaders pendant le chargement ;
+* message clair en cas d’absence de résultat ;
+* bouton « Réessayer » en cas d’erreur ;
+* image de remplacement propre ;
+* pagination ou chargement progressif ;
+* état vide différent d’une erreur technique.
+
+## Architecture
+
+Séparer clairement :
+
+* la récupération des articles ;
+* la normalisation des données ;
+* le classement ;
+* la déduplication ;
+* le filtrage ;
+* la récupération des images ;
+* l’affichage frontend.
+
+Créer un format normalisé :
+
+```ts
+type NewsArticle = {
+  id: string;
+  title: string;
+  description: string;
+  url: string;
+  imageUrl: string | null;
+  sourceName: string;
+  publishedAt: string;
+  category: string;
+  language: string;
+};
+```
+
+## Critères d’acceptation
+
+La tâche est terminée uniquement lorsque :
+
+* aucun résultat « Bobobo-bo Bo-bobo » n’apparaît par défaut ;
+* aucun résultat sur Bobo-Dioulasso n’apparaît sans recherche correspondante ;
+* le nom Bobo News n’est plus utilisé comme requête ;
+* le flux affiche de véritables articles récents ;
+* les catégories fonctionnent ;
+* les images ont un rendu homogène ;
+* aucun bloc gris n’apparaît sous les images ;
+* les articles anciens sont écartés du flux principal ;
+* les doublons sont supprimés ;
+* le rendu est responsive ;
+* les erreurs API sont gérées ;
+* la recherche utilisateur reste fonctionnelle.
+
+Analyse d’abord le code existant pour identifier précisément l’endroit où `bobo-news` est injecté dans la requête. Corrige ensuite la logique à la source, sans masquer le problème uniquement côté interface. Teste chaque catégorie et fournis un récapitulatif des fichiers modifiés, des problèmes trouvés et des corrections réalisées.

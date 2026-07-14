@@ -1,0 +1,670 @@
+La méthode la plus simple et la plus propre pour **Bobo News** est la suivante :
+
+1. **Pexels en priorité** pour récupérer automatiquement une photo propre, sans logo de média, sans texte incrusté et sans capture d’écran.
+2. **Google Custom Search Images en secours** lorsqu’aucune image Pexels pertinente n’est trouvée.
+3. Ne jamais reprendre directement l’image principale d’un article provenant du Monde, France 24, BFMTV, etc., car elle peut contenir leur logo, un bandeau, des sous-titres ou des éléments protégés.
+4. Supprimer totalement le bloc gris placé sous les images : la hauteur de la carte doit être déterminée par son contenu réel, pas par un placeholder fixe.
+
+Pexels fournit une API gratuite de recherche de photos. Google Custom Search permet également de récupérer des résultats d’images avec `searchType=image`, mais Google annonce une transition du service pour les clients existants avant le 1er janvier 2027. Bing Image Search API n’est plus une bonne option : Microsoft l’a retirée le 11 août 2025. ([Pexels][1])
+
+Voici le prompt complet à transmettre à ton développeur ou à ton agent de code.
+
+---
+
+# Prompt complet — correction du rendu et du système d’images de Bobo News
+
+Tu es un **développeur senior full-stack spécialisé en Next.js, TypeScript, React, Tailwind CSS, Cloudflare Workers, APIs de recherche d’images, performances web et interfaces de médias modernes**.
+
+Tu dois auditer et corriger intégralement le site **Bobo News**.
+
+Le site présente actuellement de nombreux problèmes de rendu, notamment :
+
+* images incohérentes ;
+* captures d’écran d’autres médias ;
+* logos « Le Monde », « France 24 », BFMTV ou autres visibles dans les images ;
+* bandeaux de télévision ;
+* sous-titres ou textes incrustés ;
+* emojis ou illustrations peu professionnelles ;
+* blocs gris sous les images ;
+* images et blocs ayant des hauteurs différentes ;
+* espaces vides excessifs ;
+* cartes déformées ;
+* images étirées ;
+* placeholders gris restant visibles ;
+* mauvaise gestion du chargement et des erreurs d’image ;
+* images parfois sans rapport précis avec le sujet ;
+* répétition de la même image sur plusieurs articles.
+
+L’objectif est d’obtenir un rendu professionnel comparable à un média premium moderne.
+
+## 1. Règle fondamentale pour les images
+
+Ne jamais utiliser directement l’image provenant du flux RSS ou du site source lorsqu’elle contient potentiellement :
+
+* le logo du média ;
+* le nom du média ;
+* un bandeau d’information ;
+* un habillage TV ;
+* des sous-titres ;
+* une capture d’écran d’article ;
+* une miniature YouTube ;
+* un filigrane ;
+* du texte incrusté ;
+* un montage graphique ;
+* un emoji ;
+* une illustration générique de mauvaise qualité.
+
+Le nom du média source doit apparaître uniquement dans les métadonnées textuelles de l’article si nécessaire, jamais dans l’image principale de la carte.
+
+Ne pas essayer de rogner ou d’effacer artificiellement un logo existant. Il faut sélectionner une autre photographie propre.
+
+## 2. Nouvelle stratégie de récupération des images
+
+Mettre en place une stratégie en plusieurs niveaux.
+
+### Niveau 1 — Pexels API
+
+Utiliser Pexels comme fournisseur principal.
+
+Endpoint :
+
+```http
+GET https://api.pexels.com/v1/search
+```
+
+Header :
+
+```http
+Authorization: PEXELS_API_KEY
+```
+
+Paramètres recommandés :
+
+```text
+query=<requête visuelle en anglais>
+orientation=landscape
+size=large
+per_page=10
+locale=fr-FR
+```
+
+Créer le secret suivant :
+
+```env
+PEXELS_API_KEY=
+```
+
+Ne jamais exposer la clé côté navigateur.
+
+L’appel doit être réalisé uniquement :
+
+* dans une route API ;
+* dans un serveur Next.js ;
+* dans un Worker Cloudflare ;
+* ou dans une fonction serveur sécurisée.
+
+Pexels permet de rechercher gratuitement des photos dans sa bibliothèque via son API. ([Pexels][1])
+
+### Niveau 2 — Google Custom Search Images
+
+Lorsque Pexels ne trouve aucune photo suffisamment pertinente, utiliser Google Custom Search Images.
+
+Variables :
+
+```env
+GOOGLE_IMAGE_SEARCH_API_KEY=
+GOOGLE_IMAGE_SEARCH_CX=
+```
+
+Requête :
+
+```http
+GET https://www.googleapis.com/customsearch/v1
+  ?key=GOOGLE_IMAGE_SEARCH_API_KEY
+  &cx=GOOGLE_IMAGE_SEARCH_CX
+  &q=<requête précise>
+  &searchType=image
+  &imgType=photo
+  &imgSize=large
+  &safe=active
+  &num=10
+```
+
+Google Custom Search JSON API peut retourner des résultats d’images en JSON avec `searchType=image`. Prévoir néanmoins une abstraction de fournisseur, car Google a annoncé une transition future du service. ([Google for Developers][2])
+
+### Niveau 3 — Image générique interne
+
+Si aucune image correcte n’est trouvée :
+
+* utiliser une image de secours correspondant à la rubrique ;
+* ne jamais afficher de rectangle gris ;
+* ne jamais laisser une URL d’image cassée ;
+* ne jamais afficher une zone vide.
+
+Créer des images fallback propres pour :
+
+* International ;
+* France ;
+* Politique ;
+* Sport ;
+* Tech ;
+* Économie ;
+* Culture ;
+* Sciences ;
+* Santé.
+
+## 3. Ne pas utiliser Bing Image Search API
+
+Ne pas construire la solution sur l’ancienne Bing Image Search API.
+
+Microsoft a retiré les Bing Search APIs le 11 août 2025. La solution ne doit donc pas dépendre de ce service. ([Microsoft Learn][3])
+
+## 4. Génération intelligente de la requête d’image
+
+Ne pas envoyer le titre complet de l’article tel quel à l’API.
+
+Créer une fonction :
+
+```ts
+buildImageSearchQuery(article)
+```
+
+Elle doit extraire :
+
+* le sujet principal ;
+* la personne principale ;
+* le pays ou la ville ;
+* l’événement ;
+* la catégorie ;
+* le contexte visuel utile.
+
+Exemples :
+
+```text
+Titre :
+Syma Mobile lance son offre internationale avec 200 Go
+
+Mauvaise requête :
+Syma Mobile lance son offre internationale : 200 Go en France et 35 Go à l’étranger
+
+Bonne requête :
+smartphone mobile network France travel
+```
+
+```text
+Titre :
+Mbappé souffre à l’entraînement avant le prochain match
+
+Bonne requête :
+Kylian Mbappe football training France
+```
+
+```text
+Titre :
+Manifestations contre le gouvernement au Kenya
+
+Bonne requête :
+Kenya protest Nairobi crowd
+```
+
+```text
+Titre :
+Les prix de l’électricité augmentent en France
+
+Bonne requête :
+electricity power lines France energy
+```
+
+Pour Pexels, générer de préférence une requête anglaise courte de 3 à 7 mots.
+
+Pour Google Images, autoriser une requête plus précise incluant les noms propres.
+
+## 5. Filtrage obligatoire des résultats
+
+Avant de conserver une image, analyser les métadonnées disponibles.
+
+Rejeter les images dont :
+
+* la largeur est inférieure à 800 px ;
+* la hauteur est inférieure à 450 px ;
+* le ratio est trop vertical ;
+* le format est GIF ou SVG non maîtrisé ;
+* l’URL semble être une miniature ;
+* le domaine correspond à un média avec habillage éditorial ;
+* l’URL contient `logo`, `icon`, `avatar`, `sprite`, `emoji`, `thumbnail`, `youtube`, `dailymotion` ou `placeholder` ;
+* l’image est trop petite ;
+* l’image est cassée ;
+* elle a déjà été utilisée récemment.
+
+Ajouter une liste de domaines à éviter :
+
+```ts
+const blockedImageDomains = [
+  "lemonde.fr",
+  "france24.com",
+  "bfmtv.com",
+  "cnews.fr",
+  "youtube.com",
+  "ytimg.com",
+  "dailymotion.com",
+  "instagram.com",
+  "facebook.com",
+  "x.com",
+  "twitter.com",
+];
+```
+
+Cette liste ne doit pas empêcher de citer ces médias comme sources éditoriales. Elle sert uniquement à éviter leurs miniatures graphiques comme visuels principaux.
+
+## 6. Détection des images contenant du texte ou des logos
+
+Lorsque cela est techniquement possible, ajouter un contrôle automatique par vision ou OCR léger.
+
+Rejeter une image si :
+
+* une quantité importante de texte est détectée ;
+* un grand logo se trouve dans un coin ;
+* un bandeau inférieur de télévision est détecté ;
+* l’image ressemble à une capture d’écran ;
+* plus de 15 à 20 % de la surface contient du texte.
+
+Ne pas utiliser une boucle OCR coûteuse sur toutes les images. Faire ce contrôle uniquement sur les trois premiers candidats ou lorsqu’un domaine est considéré comme risqué.
+
+## 7. Système de score de pertinence
+
+Attribuer un score à chaque image :
+
+```ts
+score =
+  semanticRelevance * 0.45 +
+  resolutionScore * 0.20 +
+  aspectRatioScore * 0.15 +
+  sourceQualityScore * 0.10 +
+  freshnessOrUniquenessScore * 0.10;
+```
+
+Privilégier :
+
+* les vraies photographies ;
+* les images horizontales ;
+* les visuels sans texte ;
+* les images avec un sujet clairement identifiable ;
+* les résolutions élevées ;
+* les compositions permettant un recadrage en carte.
+
+## 8. Empêcher les doublons
+
+Créer un historique des images utilisées.
+
+Stocker au minimum :
+
+```ts
+{
+  articleId,
+  imageUrl,
+  imageProvider,
+  imageExternalId,
+  imageHash,
+  selectedAt
+}
+```
+
+Ne pas réutiliser :
+
+* la même URL ;
+* le même identifiant Pexels ;
+* la même image dans les 20 ou 30 derniers articles ;
+* une image visuellement quasi identique.
+
+Ajouter un hash perceptuel si possible.
+
+## 9. Corriger définitivement les blocs gris sous les images
+
+Le problème actuel vient probablement d’une carte avec :
+
+* une hauteur fixe ;
+* un conteneur image plus grand que l’image ;
+* un background gris appliqué au parent ;
+* un `aspect-ratio` mal placé ;
+* un placeholder qui n’est jamais retiré ;
+* une légende vide avec une hauteur minimale ;
+* un composant skeleton encore visible après le chargement.
+
+La structure doit être exactement la suivante :
+
+```tsx
+<article className="overflow-hidden bg-white">
+  <div className="relative aspect-[16/9] w-full overflow-hidden bg-neutral-100">
+    <Image
+      src={imageUrl}
+      alt={imageAlt}
+      fill
+      sizes="(max-width: 768px) 100vw, 33vw"
+      className="object-cover"
+      onError={handleImageError}
+    />
+  </div>
+
+  <div className="pt-4">
+    <span>{category}</span>
+    <h3>{title}</h3>
+    <p>{excerpt}</p>
+  </div>
+</article>
+```
+
+Règles obligatoires :
+
+* aucun `height` fixe sur l’article complet ;
+* aucun bloc vide sous l’image ;
+* aucun fond gris sur le corps de la carte ;
+* `aspect-ratio` uniquement sur le conteneur de l’image ;
+* `object-fit: cover` sur l’image ;
+* `overflow: hidden` sur le conteneur ;
+* le contenu texte commence immédiatement après l’image ;
+* aucune pseudo-classe `::after` ne doit ajouter de hauteur ;
+* aucun placeholder ne reste monté après `onLoad`.
+
+## 10. Uniformiser les ratios
+
+Utiliser ces ratios :
+
+```text
+Hero principal : 16/9 ou 3/2
+Cartes classiques : 16/9
+Petites cartes latérales : 4/3
+Portraits exceptionnels : 3/4
+Vidéo : 16/9
+```
+
+Dans une même rangée, toutes les images doivent avoir le même ratio.
+
+Ne jamais utiliser la hauteur native de chaque image dans une grille d’articles.
+
+## 11. Gestion du chargement
+
+Pendant le chargement, afficher un skeleton uniquement dans la zone de l’image.
+
+Une fois l’image chargée :
+
+* retirer totalement le skeleton ;
+* ne pas conserver son fond gris ;
+* faire un fondu court de 150 à 250 ms.
+
+Exemple :
+
+```tsx
+const [loaded, setLoaded] = useState(false);
+const [failed, setFailed] = useState(false);
+```
+
+Le skeleton doit être positionné en absolu :
+
+```tsx
+{!loaded && !failed && (
+  <div className="absolute inset-0 animate-pulse bg-neutral-100" />
+)}
+```
+
+Il ne doit jamais prendre de place dans le flux normal.
+
+## 12. Gestion des erreurs
+
+Si une image échoue :
+
+1. essayer l’image candidate suivante ;
+2. essayer Pexels ;
+3. essayer Google ;
+4. utiliser le fallback de catégorie.
+
+Ne jamais conserver une balise cassée.
+
+Créer :
+
+```ts
+resolveArticleImage(article)
+```
+
+Retour attendu :
+
+```ts
+type ResolvedImage = {
+  url: string;
+  alt: string;
+  width: number;
+  height: number;
+  provider: "pexels" | "google" | "source" | "fallback";
+  photographer?: string;
+  sourceUrl?: string;
+};
+```
+
+## 13. Cache et performances
+
+Ne pas rechercher une nouvelle image à chaque affichage de page.
+
+Au moment de l’importation ou de la création d’un article :
+
+1. générer la requête ;
+2. rechercher les candidats ;
+3. choisir l’image ;
+4. enregistrer le résultat en base ;
+5. servir ensuite cette image depuis le cache.
+
+Durée de cache recommandée :
+
+```text
+7 à 30 jours
+```
+
+Ajouter :
+
+* timeout de 5 à 8 secondes ;
+* retry maximal de 2 tentatives ;
+* cache par requête ;
+* cache par article ;
+* limitation de concurrence ;
+* logs d’erreurs.
+
+## 14. Base de données
+
+Ajouter les champs suivants aux articles :
+
+```ts
+image_url
+image_alt
+image_provider
+image_external_id
+image_source_url
+image_width
+image_height
+image_query
+image_status
+image_selected_at
+```
+
+Statuts possibles :
+
+```ts
+"pending"
+"selected"
+"fallback"
+"failed"
+"manual"
+```
+
+## 15. Interface d’administration
+
+Ajouter dans l’administration :
+
+* aperçu de l’image ;
+* bouton « Rechercher une autre image » ;
+* bouton « Utiliser cette image » ;
+* champ de recherche manuelle ;
+* choix parmi 6 à 10 résultats ;
+* bouton d’upload manuel ;
+* indication du fournisseur ;
+* possibilité d’interdire une image ;
+* possibilité de verrouiller une image.
+
+Ne pas modifier automatiquement une image ayant le statut `manual` ou `locked`.
+
+## 16. Qualité éditoriale
+
+Une image doit représenter le sujet réel, sans créer une fausse information.
+
+Pour un article sur une personne précise :
+
+* privilégier une photo réelle de cette personne lorsque son utilisation est autorisée et que la source est propre ;
+* sinon choisir une photographie contextuelle ;
+* ne jamais utiliser la photo d’une autre personne ressemblante.
+
+Pour une actualité très précise sans photo libre disponible :
+
+* utiliser une image contextuelle générique ;
+* ne pas faire croire que la photo a été prise lors de l’événement ;
+* générer un texte alternatif honnête.
+
+Exemple :
+
+```text
+Vue d’illustration d’un réseau de télécommunication mobile
+```
+
+et non :
+
+```text
+Lancement officiel de Syma Mobile
+```
+
+si la photo est seulement illustrative.
+
+## 17. Correction globale du rendu
+
+En parallèle du système d’images :
+
+* augmenter la largeur maximale du site ;
+* utiliser une grille desktop cohérente ;
+* supprimer les espaces vides injustifiés ;
+* aligner toutes les sections ;
+* empêcher les colonnes isolées ;
+* utiliser toute la largeur utile ;
+* harmoniser les espacements ;
+* uniformiser les cartes ;
+* améliorer la taille des textes ;
+* renforcer la hiérarchie des titres ;
+* réduire les hauteurs publicitaires ;
+* masquer totalement une publicité absente ;
+* ne jamais laisser un bloc publicitaire vide.
+
+Largeur recommandée :
+
+```css
+max-width: 1280px;
+margin-inline: auto;
+padding-inline: clamp(16px, 3vw, 32px);
+```
+
+## 18. Critères de validation obligatoires
+
+Le travail n’est terminé que lorsque :
+
+* aucun rectangle gris inutile n’apparaît sous une image ;
+* toutes les cartes d’une rangée ont des images de même hauteur ;
+* aucune image n’est étirée ;
+* aucun logo « Le Monde », « France 24 », BFMTV ou autre média n’est visible ;
+* aucun bandeau TV n’apparaît ;
+* aucun emoji n’est utilisé comme image d’article ;
+* aucune image cassée n’est visible ;
+* aucun doublon évident n’est présent ;
+* les images correspondent au sujet ;
+* le mobile, la tablette et le desktop sont correctement gérés ;
+* les images sont optimisées et chargées paresseusement ;
+* l’alt text est pertinent ;
+* les clés API restent côté serveur ;
+* le site conserve une image de secours même en cas de panne des APIs.
+
+## 19. Tests à réaliser
+
+Tester au minimum :
+
+```text
+Article avec image source propre
+Article avec logo de média dans l’image
+Article sans image
+Article avec URL d’image cassée
+Article avec image verticale
+Article avec petite miniature
+Article avec plusieurs candidats identiques
+Article sportif
+Article politique
+Article tech
+Article international
+API Pexels indisponible
+API Google indisponible
+Toutes les APIs indisponibles
+```
+
+Tester les résolutions :
+
+```text
+375 px
+430 px
+768 px
+1024 px
+1280 px
+1440 px
+1920 px
+```
+
+## 20. Résultat attendu
+
+Je veux un système fiable, propre et automatisé dans lequel chaque article possède :
+
+* une vraie photographie ;
+* une photographie sans texte incrusté ;
+* une photographie sans logo de média ;
+* une image adaptée à la thématique ;
+* un ratio uniforme ;
+* un chargement propre ;
+* aucun rectangle gris inférieur ;
+* un fallback automatique ;
+* une possibilité de remplacement manuel depuis l’administration.
+
+Ne te contente pas de modifier le CSS superficiellement.
+
+Identifie précisément :
+
+* le composant responsable du bloc gris ;
+* la logique actuelle de récupération d’image ;
+* les sources des miniatures ;
+* les contraintes de hauteur ;
+* les placeholders ;
+* les erreurs de chargement ;
+* les appels API ;
+* la structure de la base.
+
+Corrige le système à la racine, puis fournis :
+
+1. la liste des fichiers modifiés ;
+2. les nouvelles variables d’environnement ;
+3. le schéma de base de données ;
+4. la logique de sélection d’image ;
+5. les composants corrigés ;
+6. les tests réalisés ;
+7. les éventuels points restant à configurer.
+
+---
+
+### Recommandation finale
+
+Pour une première version rapide, utilise **Pexels → Google Images → fallback interne**.
+
+Évite Unsplash comme fournisseur principal si tu ne souhaites afficher aucune attribution : ses règles API demandent notamment l’attribution du photographe et d’Unsplash, ainsi que l’utilisation des URL d’images retournées par l’API. ([Unsplash][4])
+
+Attention également : utiliser une image trouvée sur Google ne signifie pas qu’elle est automatiquement libre de droits. Google doit surtout servir à localiser une image pertinente ; pour une automatisation durable et commercialement plus sûre, privilégie Pexels ou une bibliothèque d’images dont les conditions d’utilisation sont clairement compatibles avec ton projet.
+
+[1]: https://www.pexels.com/api/documentation/?utm_source=chatgpt.com "Pexels API"
+[2]: https://developers.google.com/custom-search/v1/overview?utm_source=chatgpt.com "Custom Search JSON API"
+[3]: https://learn.microsoft.com/en-us/lifecycle/announcements/bing-search-api-retirement?utm_source=chatgpt.com "Bing Search APIs Retiring on August 11, 2025"
+[4]: https://unsplash.com/documentation?utm_source=chatgpt.com "Unsplash API Documentation | Free HD Photo API"

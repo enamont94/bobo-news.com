@@ -26,10 +26,10 @@ export function SiteFooter() {
           ))}
         </FooterColumn>
         <FooterColumn title="Informations">
-          <span className="touch-target inline-flex items-center">À propos</span>
-          <span className="touch-target inline-flex items-center">Contact</span>
-          <span className="touch-target inline-flex items-center">Mentions légales</span>
-          <span className="touch-target inline-flex items-center">Politique de confidentialité</span>
+          <Link href="/a-propos" className="touch-target inline-flex items-center hover:underline">À propos</Link>
+          <Link href="/contact" className="touch-target inline-flex items-center hover:underline">Contact</Link>
+          <Link href="/mentions-legales" className="touch-target inline-flex items-center hover:underline">Mentions légales</Link>
+          <Link href="/politique-confidentialite" className="touch-target inline-flex items-center hover:underline">Politique de confidentialité</Link>
         </FooterColumn>
       </div>
       <p className="border-t border-neutral-200 py-[var(--space-md)] text-center text-[var(--text-xs)] text-neutral-600">© 2026 Bobo News - Tous droits réservés</p>

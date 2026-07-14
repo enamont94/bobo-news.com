@@ -1,0 +1,365 @@
+Tu es un développeur senior full-stack spécialisé en Next.js, React, TypeScript, Tailwind CSS, CSS Grid, responsive design, performance web et UX/UI éditoriale.
+
+Ta mission est de corriger intégralement la page d’accueil actuelle de BOBO NEWS.
+
+IMPORTANT :
+- Ne change pas le logo existant.
+- Ne change pas le nom BOBO NEWS.
+- Ne supprime aucune rubrique.
+- Ne modifie pas inutilement les textes et les données déjà disponibles.
+- Conserve l’identité visuelle actuelle : fond blanc, noir, gris clair et bleu.
+- L’objectif est uniquement de corriger la structure, les emplacements, la hiérarchie et le responsive.
+- Ne crée pas une simple maquette statique : tous les blocs doivent être fonctionnels et alimentés par les données existantes.
+
+PROBLÈMES À CORRIGER
+
+Le rendu actuel possède plusieurs défauts majeurs :
+
+1. Une grande partie de la page reste vide sur la droite.
+2. La section “Focus Rubriques” est affichée dans une colonne trop étroite.
+3. Les cartes ne remplissent pas correctement la largeur du conteneur.
+4. Le hero principal est déséquilibré.
+5. Certaines images sont remplacées par des blocs gris.
+6. Les publicités occupent trop d’espace lorsqu’elles sont absentes.
+7. La section vidéo manque de miniature et de hiérarchie.
+8. Les espacements verticaux sont beaucoup trop importants.
+9. Les titres et métadonnées sont parfois trop petits.
+10. Le footer est trop dispersé.
+11. Certaines sections semblent hériter d’une mauvaise largeur ou d’un ancien système de colonnes.
+12. Le site ne donne pas l’impression d’un média professionnel terminé.
+
+OBJECTIF VISUEL
+
+Créer une homepage éditoriale moderne, premium, dense mais lisible, inspirée des grands sites d’actualité.
+
+Le rendu doit être :
+- clair ;
+- équilibré ;
+- professionnel ;
+- parfaitement responsive ;
+- moderne sans être excessivement arrondi ;
+- facilement scannable ;
+- optimisé pour le référencement et la lecture.
+
+CONTENEUR GLOBAL
+
+Utiliser un conteneur central :
+
+max-width: 1280px à 1360px;
+width: 100%;
+margin-inline: auto;
+padding-inline: 20px sur desktop;
+padding-inline: 16px sur mobile.
+
+Aucune section éditoriale ne doit être limitée à une petite colonne sans raison.
+
+HEADER
+
+Conserver exactement le logo actuel.
+
+Organisation :
+
+Ligne supérieure :
+- date à gauche ;
+- météo, connexion et éléments utilitaires à droite.
+
+Ligne principale :
+- logo centré ;
+- dimensions et proportions actuelles conservées.
+
+Navigation :
+- France ;
+- International ;
+- Tech ;
+- Sport ;
+- Politique ;
+- Sciences ;
+- Culture ;
+- recherche à droite.
+
+Le header doit être :
+- propre ;
+- compact ;
+- sticky uniquement si cela améliore réellement l’expérience ;
+- doté d’une bordure inférieure très légère.
+
+HERO PRINCIPAL
+
+Créer une grille desktop :
+
+grid-template-columns: minmax(0, 2fr) minmax(280px, 0.8fr);
+gap: 28px;
+
+Partie gauche :
+- grande image éditoriale ;
+- ratio proche de 16/9 ;
+- catégorie ;
+- titre principal ;
+- résumé ;
+- date ou ancienneté ;
+- durée de lecture.
+
+Le titre peut être placé sur l’image avec un gradient sombre ou dans un bloc adjacent, mais il doit rester lisible.
+
+Partie droite :
+- trois articles secondaires empilés ;
+- miniature à gauche ;
+- catégorie, titre et date à droite ;
+- séparateurs fins entre les articles.
+
+Ne jamais afficher un grand rectangle gris lorsqu’une image est absente.
+
+Prévoir une image de fallback éditoriale propre ou un skeleton pendant le chargement.
+
+PUBLICITÉS
+
+Pour chaque emplacement publicitaire :
+
+- afficher une petite mention “PUBLICITÉ” ;
+- utiliser une hauteur raisonnable ;
+- ne pas afficher un immense bloc vide ;
+- si aucune publicité n’est disponible, masquer complètement le conteneur ;
+- éviter toute marge verticale supérieure à 40 ou 48px.
+
+SECTION “À SUIVRE”
+
+Créer une grille de quatre cartes sur desktop :
+
+grid-template-columns: repeat(4, minmax(0, 1fr));
+gap: 20px;
+
+Comportement :
+- desktop : 4 colonnes ;
+- tablette : 2 colonnes ;
+- mobile : 1 colonne ou carrousel horizontal accessible.
+
+Chaque carte doit comprendre :
+- image en ratio 16/9 ;
+- badge de catégorie ;
+- titre limité à trois lignes ;
+- métadonnées ;
+- effet hover discret ;
+- toute la carte cliquable.
+
+Ajouter “Voir tout” à droite du titre de section.
+
+SECTION “LA SÉLECTION ESSENTIELLE”
+
+Créer deux grandes cartes côte à côte.
+
+Desktop :
+grid-template-columns: repeat(2, minmax(0, 1fr));
+
+Chaque carte :
+- grande image ;
+- gradient sombre ;
+- catégorie ;
+- gros titre blanc ;
+- ancienneté ;
+- durée de lecture.
+
+Les deux cartes doivent avoir la même hauteur.
+
+SECTION “FOCUS RUBRIQUES”
+
+C’est le problème principal à corriger.
+
+Cette section doit utiliser toute la largeur disponible.
+
+Créer une vraie grille :
+
+desktop large :
+grid-template-columns: repeat(4, minmax(0, 1fr));
+
+desktop moyen :
+grid-template-columns: repeat(3, minmax(0, 1fr));
+
+tablette :
+grid-template-columns: repeat(2, minmax(0, 1fr));
+
+mobile :
+grid-template-columns: 1fr;
+
+Afficher entre six et huit cartes.
+
+Chaque carte contient :
+- image ;
+- catégorie ;
+- titre ;
+- extrait court facultatif ;
+- métadonnées.
+
+Uniformiser les hauteurs grâce à :
+display: flex;
+flex-direction: column;
+height: 100%;
+
+Le titre ne doit pas devenir minuscule.
+
+Aucun grand espace vide ne doit apparaître à droite.
+
+SECTION “VIDÉOS À LA UNE”
+
+Créer une grille :
+
+grid-template-columns: minmax(0, 1.6fr) minmax(300px, 0.7fr);
+gap: 28px;
+
+À gauche :
+- grande vidéo principale ;
+- miniature réelle ;
+- bouton lecture centré ;
+- durée en bas ;
+- catégorie ;
+- titre principal.
+
+À droite :
+- trois vidéos secondaires empilées ;
+- petite miniature ;
+- bouton lecture ;
+- durée ;
+- titre ;
+- catégorie.
+
+Sur mobile, passer en une seule colonne.
+
+SECTION “RUBRIQUES”
+
+Créer cinq colonnes équilibrées sur desktop.
+
+Chaque rubrique doit afficher :
+- une icône simple ;
+- son nom ;
+- une courte description ;
+- un lien “Voir les articles”.
+
+Responsive :
+- 5 colonnes desktop ;
+- 2 colonnes tablette ;
+- 1 colonne mobile.
+
+FOOTER
+
+Créer un footer compact et structuré.
+
+Desktop :
+grid-template-columns: 1.2fr 0.8fr 0.8fr 1.2fr;
+
+Colonnes :
+1. Logo BOBO NEWS, phrase de présentation et réseaux sociaux.
+2. Rubriques.
+3. Informations et liens légaux.
+4. Newsletter avec champ email et bouton.
+
+Ajouter une ligne de copyright en dessous.
+
+Ne pas laisser de grands espaces inutiles.
+
+SYSTÈME DE DESIGN
+
+Typographie :
+- conserver une police sans-serif moderne ;
+- utiliser une échelle typographique cohérente.
+
+Exemple :
+- titre hero : clamp(32px, 4vw, 56px);
+- titre section : 24px à 30px;
+- titre carte : 17px à 21px;
+- corps : 14px à 16px;
+- métadonnées : 12px à 13px.
+
+Espacements :
+- 72px maximum entre les grandes sections sur desktop ;
+- 48px sur tablette ;
+- 36px sur mobile.
+
+Couleurs :
+- texte principal : presque noir ;
+- texte secondaire : gris foncé ;
+- bordures : gris très clair ;
+- accent : bleu actuel de BOBO NEWS.
+
+Bordures et ombres :
+- bordures très légères ;
+- rayons modérés, environ 4 à 8px ;
+- ombres discrètes uniquement au hover ;
+- éviter l’apparence générique d’un dashboard SaaS.
+
+IMAGES
+
+Toutes les images doivent utiliser :
+- object-fit: cover;
+- width: 100%;
+- height: 100%;
+
+Définir un ratio stable avec aspect-ratio.
+
+Ajouter :
+- attribut alt pertinent ;
+- lazy loading hors hero ;
+- priorité de chargement pour l’image hero ;
+- fallback propre en cas d’erreur.
+
+RESPONSIVE
+
+Tester obligatoirement les largeurs suivantes :
+- 1440px ;
+- 1280px ;
+- 1024px ;
+- 768px ;
+- 430px ;
+- 390px.
+
+Aucun débordement horizontal ne doit exister.
+
+Les cartes ne doivent jamais devenir excessivement étroites.
+
+Les titres ne doivent pas sortir des blocs.
+
+PERFORMANCE ET QUALITÉ
+
+- Utiliser les composants existants lorsque possible.
+- Créer des composants réutilisables :
+  ArticleCard;
+  FeaturedArticle;
+  VideoCard;
+  SectionHeader;
+  CategoryBadge;
+  AdvertisementSlot.
+- Éviter la duplication de JSX.
+- Utiliser des clés stables.
+- Optimiser les images.
+- Préserver le SEO.
+- Utiliser des balises sémantiques :
+  header;
+  nav;
+  main;
+  section;
+  article;
+  aside;
+  footer.
+- Vérifier l’accessibilité clavier.
+- Ajouter des états hover et focus visibles.
+- Ne pas casser les liens, données, routes ou fonctionnalités existantes.
+
+RÉSULTAT ATTENDU
+
+Je veux une page d’accueil BOBO NEWS terminée, cohérente et professionnelle.
+
+Elle doit :
+- utiliser toute la largeur disponible ;
+- ne plus avoir d’immenses espaces vides ;
+- conserver exactement le logo existant ;
+- réorganiser correctement les emplacements ;
+- rendre “Focus Rubriques” sous forme de vraie grille ;
+- rendre la section vidéo attractive ;
+- harmoniser toutes les cartes ;
+- fonctionner parfaitement sur desktop, tablette et mobile.
+
+Commence par analyser les composants et styles existants pour identifier la cause exacte des largeurs cassées.
+
+Corrige ensuite le code réel.
+
+Ne te contente pas de décrire les modifications.
+
+Fournis une implémentation complète, propre et directement exploitable.

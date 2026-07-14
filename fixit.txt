@@ -1,0 +1,385 @@
+Tu es chargé de corriger le tableau de bord d’administration Bobo News, en priorité la chaîne de génération, réparation et publication des articles.
+
+Contexte des tests effectués :
+
+Dans la section **Pilotage de la production**, plusieurs boutons fonctionnent techniquement avec des réponses HTTP 200 :
+
+* **Tester la connexion Worker** : OK, Worker joignable, HTTP 200, ADMIN_SECRET configuré.
+* **Générer les articles manquants** en dry run : OK, rapport de simulation généré, 35 articles simulés.
+* **Collecter les sources RSS** : OK, 16 sources traitées, 6 insérées, 0 échec.
+* **Regrouper les sujets** : OK, 6 clusters créés.
+* **Générer les brouillons** : OK, mise en file d’attente confirmée.
+* **Publier les articles conformes** : OK techniquement, mais 0 article publié.
+* **Lancer le cycle complet** : OK techniquement, HTTP 200 à chaque étape.
+
+Mais le problème principal est critique : la génération réelle de contenu est cassée.
+
+Lors du test **Génération réelle limitée 1/catégorie**, le bouton a lancé une génération réelle même si la case **Simulation seulement / Dry Run** était cochée. Ce comportement semble être voulu pour ce bouton spécifique, mais il doit être rendu explicite dans l’interface pour éviter toute ambiguïté.
+
+Résultat du test :
+
+* 7 articles générés.
+* 0 article publié.
+* Tous bloqués avec le message : **OpenRouter indisponible, fallback conservé**.
+* Contenu de secours à 0 caractère.
+* Le cycle complet a échoué à générer du contenu pour 50/50 brouillons.
+* La publication ignore environ 100 articles existants car ils sont trop courts, avec seulement quelques centaines de caractères au lieu des 10 000 caractères requis.
+* Score qualité observé : environ 45/100.
+* Conclusion : l’infrastructure RSS / clustering / queue fonctionne, mais la chaîne LLM réelle est inutilisable actuellement.
+
+Objectif prioritaire :
+
+Corriger entièrement la chaîne de génération réelle pour que Bobo News puisse produire, réparer, valider et publier des articles conformes.
+
+---
+
+## 1. Diagnostiquer et corriger OpenRouter
+
+Commence par auditer toute la configuration OpenRouter côté Worker / backend.
+
+À vérifier impérativement :
+
+* Variable d’environnement `OPENROUTER_API_KEY`.
+* Nom exact de la variable utilisée dans le code.
+* Présence réelle de la clé dans Cloudflare Worker.
+* Accès réseau depuis le Worker vers OpenRouter.
+* Endpoint utilisé.
+* Modèle utilisé.
+* Format du payload envoyé à OpenRouter.
+* Headers obligatoires :
+
+  * `Authorization: Bearer <OPENROUTER_API_KEY>`
+  * `Content-Type: application/json`
+  * `HTTP-Referer` si requis
+  * `X-Title` si requis
+* Gestion des erreurs HTTP :
+
+  * 401 / 403 : clé invalide ou absente.
+  * 404 : modèle incorrect.
+  * 429 : rate limit.
+  * 500 / 502 / 503 : fournisseur indisponible.
+  * Timeout.
+* Logs exacts côté Worker.
+
+Il ne faut plus jamais avoir un simple message vague du type “OpenRouter indisponible”. Le système doit retourner un diagnostic précis :
+
+* clé absente ;
+* clé invalide ;
+* modèle indisponible ;
+* quota dépassé ;
+* timeout ;
+* réponse vide ;
+* contenu trop court ;
+* erreur JSON ;
+* erreur réseau.
+
+À livrer :
+
+* Un endpoint de diagnostic OpenRouter dédié.
+* Un bouton admin “Tester OpenRouter”.
+* Un affichage clair dans l’admin avec statut, modèle, code HTTP, message d’erreur et date du dernier test.
+
+---
+
+## 2. Empêcher les articles à 0 caractère
+
+Aucun article à 0 caractère ne doit être créé, sauvegardé, réparé ou publié.
+
+Ajouter des garde-fous stricts :
+
+* Si le LLM échoue, ne pas créer d’article vide.
+* Si le contenu généré fait moins de 5 000 caractères, marquer l’article comme `failed_generation` ou `needs_repair`.
+* Si le contenu fait moins de 10 000 caractères, ne jamais le publier automatiquement.
+* Si la génération échoue, conserver le brouillon source et ajouter une erreur exploitable.
+* Ajouter un champ `generation_error`.
+* Ajouter un champ `generation_status` avec au minimum :
+
+  * `queued`
+  * `generating`
+  * `generated`
+  * `needs_repair`
+  * `failed_generation`
+  * `ready_to_publish`
+  * `published`
+
+Un article vide ou trop court ne doit jamais passer dans un état publiable.
+
+---
+
+## 3. Corriger l’outil de réparation automatique
+
+L’outil **Réparation automatique des articles** reste bloqué indéfiniment sur “Réparation en cours…”.
+
+Corriger ce problème en priorité.
+
+À faire :
+
+* Identifier l’endpoint appelé par la modal.
+* Vérifier si la requête part bien côté frontend.
+* Vérifier si le Worker répond.
+* Ajouter un timeout frontend clair.
+* Ajouter un timeout backend.
+* Afficher les erreurs au lieu de bloquer indéfiniment.
+* Ajouter un état de progression réel :
+
+  * nombre d’articles détectés ;
+  * nombre d’articles réparés ;
+  * nombre d’articles échoués ;
+  * raison des échecs.
+* Empêcher le bouton d’être relancé plusieurs fois en parallèle.
+* Ajouter des logs serveur consultables.
+
+Le bouton doit retourner un résultat exploitable en moins de 2 minutes, même en cas d’échec.
+
+---
+
+## 4. Créer une vraie logique de réparation
+
+La réparation ne doit pas simplement relancer une génération à l’aveugle.
+
+Pour chaque article trop court ou vide :
+
+* Lire le titre.
+* Lire la catégorie.
+* Lire les sources RSS associées.
+* Lire le cluster associé.
+* Vérifier le contenu existant.
+* Régénérer un article complet structuré.
+* Remplacer le contenu uniquement si le nouveau contenu est meilleur.
+* Ne jamais écraser un contenu valide par un contenu vide ou plus faible.
+* Ajouter un historique de réparation.
+
+Critères minimaux d’un article réparé :
+
+* Minimum 10 000 caractères.
+* Titre cohérent.
+* Chapô/introduction.
+* Plusieurs sections H2.
+* Contenu informatif.
+* Style journalistique.
+* Pas de texte générique.
+* Pas de lorem ipsum.
+* Pas de répétitions artificielles.
+* Sources ou références intégrées si disponibles.
+* Score qualité supérieur ou égal au seuil défini.
+
+---
+
+## 5. Corriger le score qualité
+
+Le score qualité actuel bloque correctement les articles courts, mais il faut rendre son fonctionnement transparent.
+
+Ajouter dans l’admin :
+
+* Score global.
+* Raisons du score.
+* Longueur de l’article.
+* Seuil minimum attendu.
+* Éléments manquants :
+
+  * longueur insuffisante ;
+  * pas assez de sections ;
+  * pas de sources ;
+  * contenu trop générique ;
+  * structure absente ;
+  * titre faible ;
+  * catégorie manquante.
+
+Le score ne doit pas être une valeur opaque.
+
+---
+
+## 6. Clarifier les boutons dangereux dans l’interface
+
+Certains boutons peuvent publier ou générer réellement du contenu.
+
+Modifier l’interface pour distinguer clairement :
+
+### Actions sans risque
+
+* Tester la connexion Worker.
+* Tester OpenRouter.
+* Collecter les sources RSS.
+* Regrouper les sujets.
+* Générer les articles manquants en dry run.
+* Diagnostic réparation.
+
+### Actions réelles
+
+* Générer réellement.
+* Réparer automatiquement.
+* Publier les articles conformes.
+* Lancer le cycle complet.
+
+Pour toute action réelle :
+
+* Ajouter une confirmation explicite.
+* Afficher ce qui va être modifié.
+* Afficher combien d’articles peuvent être créés, réparés ou publiés.
+* Empêcher qu’un bouton ignore silencieusement la case Dry Run.
+* Si un bouton ignore volontairement le Dry Run, l’écrire clairement dans l’interface.
+
+Exemple :
+“Attention : ce bouton lance une génération réelle et ignore le mode Dry Run.”
+
+---
+
+## 7. Corriger la publication
+
+La publication doit être impossible si les articles ne sont pas conformes.
+
+Règles :
+
+* Ne publier que les articles avec `generation_status = ready_to_publish`.
+* Minimum 10 000 caractères.
+* Score qualité suffisant.
+* Aucun message d’erreur de génération.
+* Aucun contenu fallback.
+* Aucun article vide.
+* Catégorie valide.
+* Slug valide.
+* Image présente ou image fallback valide.
+* Date de publication définie.
+
+Ajouter un rapport de publication clair :
+
+* articles analysés ;
+* articles conformes ;
+* articles publiés ;
+* articles ignorés ;
+* raisons d’ignorance.
+
+---
+
+## 8. Ajouter un fallback LLM propre
+
+Si OpenRouter échoue, le système ne doit pas produire un article vide.
+
+Mettre en place une stratégie fallback :
+
+1. Tentative OpenRouter principale.
+2. Retry avec backoff.
+3. Si échec, tentative avec un modèle alternatif configuré.
+4. Si encore échec, marquer le brouillon en `failed_generation`.
+5. Ne jamais créer un contenu de secours à 0 caractère.
+
+Le fallback doit être traçable dans les logs.
+
+---
+
+## 9. Corriger les sections MVP / mockées
+
+Les raccourcis de navigation fonctionnent, mais plusieurs sections sont encore en mode maquette :
+
+* Articles : liste mockée.
+* Médias : médiathèque mockée, R2 non branché.
+* Publicités : sauvegarde locale navigateur uniquement.
+* Paramètres : lecture seule.
+
+À faire après la correction OpenRouter :
+
+* Connecter la liste Articles à la vraie base.
+* Connecter Médias à Cloudflare R2.
+* Connecter Publicités à la base serveur.
+* Rendre Paramètres réellement modifiables si prévu dans le produit.
+* Afficher clairement “MVP / mock” tant que ce n’est pas connecté.
+
+Ne pas laisser une page mockée donner l’impression qu’elle est fonctionnelle.
+
+---
+
+## 10. Tests obligatoires après correction
+
+Après correction, effectuer les tests suivants :
+
+### Test 1 — Connexion Worker
+
+Résultat attendu :
+
+* HTTP 200.
+* ADMIN_SECRET OK.
+
+### Test 2 — OpenRouter
+
+Résultat attendu :
+
+* HTTP 200.
+* Modèle disponible.
+* Réponse LLM non vide.
+* Diagnostic clair.
+
+### Test 3 — Génération dry run
+
+Résultat attendu :
+
+* Aucun article créé.
+* Rapport de simulation cohérent.
+
+### Test 4 — Génération réelle limitée
+
+Résultat attendu :
+
+* Articles générés avec contenu réel.
+* Aucun article à 0 caractère.
+* Minimum 10 000 caractères si objectif publication.
+* Statut correct.
+
+### Test 5 — Réparation automatique
+
+Résultat attendu :
+
+* La modal ne bloque pas.
+* Résultat affiché.
+* Articles trop courts réparés ou signalés comme échecs.
+* Raisons d’échec visibles.
+
+### Test 6 — Publication
+
+Résultat attendu :
+
+* Seuls les articles conformes sont publiés.
+* Rapport détaillé.
+* Aucun contenu fallback publié.
+* Aucun article trop court publié.
+
+### Test 7 — Cycle complet
+
+Résultat attendu :
+
+* RSS collectés.
+* Clusters créés.
+* Brouillons générés.
+* Articles complets générés.
+* Articles conformes publiés.
+* Rapport final clair.
+
+---
+
+## 11. Résultat attendu final
+
+À la fin, Bobo News doit avoir une chaîne complète fonctionnelle :
+
+RSS → Clustering → Brouillons → Génération LLM → Contrôle qualité → Réparation → Publication.
+
+Le problème actuel à résoudre en priorité est :
+
+**OpenRouter est indisponible ou mal configuré, ce qui empêche toute génération réelle de contenu et produit des articles vides ou trop courts.**
+
+Le second problème critique est :
+
+**L’outil de réparation automatique est bloqué et ne retourne aucun résultat exploitable.**
+
+Ne pas travailler sur l’esthétique ou les petites optimisations avant d’avoir corrigé ces deux points.
+
+Livrable attendu :
+
+* Correction du backend Worker.
+* Correction du frontend admin.
+* Diagnostic OpenRouter.
+* Logs exploitables.
+* Réparation automatique fonctionnelle.
+* Garde-fous anti-articles vides.
+* Publication sécurisée.
+* Rapport de test final avec résultats avant / après.
+
+ultrathink 

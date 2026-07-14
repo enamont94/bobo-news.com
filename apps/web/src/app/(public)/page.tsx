@@ -3,15 +3,15 @@ import { AdSlot } from "@/components/ads/ad-slot";
 import { AnalyticsBeacon } from "@/components/analytics/analytics-beacon";
 import { ArticleCard } from "@/components/article/article-card";
 import { Container } from "@/components/ui/container";
-import { DossierSection } from "@/components/home/dossier-section";
+
 import { FeaturedArticles } from "@/components/home/featured-articles";
-import { FeaturedVideos } from "@/components/home/featured-videos";
+
 import { HomeHero } from "@/components/home/home-hero";
 import { LatestNews } from "@/components/home/latest-news";
 import { LiveFeed } from "@/components/home/live-feed";
 import { TrendingTopics } from "@/components/home/trending-topics";
-import { getCategoryDossiers } from "@/data/mock-dossiers";
-import { videos } from "@/data/mock-videos";
+
+
 import { getArticleImage } from "@/lib/article-image";
 import {
   getArticlesByCategory,
@@ -91,7 +91,7 @@ export default async function HomePage() {
   const rubricArticles = (await getArticlesByCategory(hero.category)).filter((article) => !renderedIds.has(article.id)).slice(0, 3);
   rubricArticles.forEach((a) => renderedIds.add(a.id));
 
-  const rubriques = getCategoryDossiers(hero.category);
+
   const rubricHighlights = rubricArticles.length > 0 ? rubricArticles : featured.filter((article) => !renderedIds.has(article.id)).slice(0, 3);
   rubricHighlights.forEach((a) => renderedIds.add(a.id));
 
@@ -146,16 +146,11 @@ export default async function HomePage() {
         </div>
       )}
 
-      <div className="grid gap-8 md:gap-10 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,0.85fr)]">
-        <FeaturedVideos videos={videos} />
+      <div className="grid gap-8 md:gap-10 lg:grid-cols-1">
         {liveArticles.length > 0 && (
           <LiveFeed articles={liveArticles} />
         )}
       </div>
-
-      {rubriques.length > 0 && (
-        <DossierSection dossiers={rubriques} />
-      )}
     </Container>
   );
 }
