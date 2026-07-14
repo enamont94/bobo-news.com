@@ -270,3 +270,35 @@ iframe {
     @apply hidden!;
   }
 }
+
+/* Onglet Actualités —— écran éditorial */
+.news-image-wrapper {
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
+  background: #f3f4f6;
+}
+
+.news-image-wrapper img {
+  width: 100%;
+  height: 100%;
+  display: block;
+  object-fit: cover;
+}
+
+.news-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 1.5rem;
+}
+
+@media (max-width: 1023px) {
+  .news-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 639px) {
+  .news-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

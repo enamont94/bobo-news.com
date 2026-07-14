@@ -12,6 +12,15 @@ export function CategoryNav() {
   return (
     <nav id="category-navigation" aria-label="Navigation des rubriques" className="hidden border-y border-neutral-200 bg-white lg:block">
       <div className="mx-auto flex max-w-7xl items-center justify-center gap-1 px-[var(--container-pad)]">
+        <Link
+          href={routes.actualites}
+          className={cn(
+            "flex h-14 min-w-fit items-center border-b-2 px-4 text-sm font-semibold text-neutral-900 transition-colors hover:border-neutral-950",
+            pathname === routes.actualites ? "border-neutral-950" : "border-transparent",
+          )}
+        >
+          Actualités
+        </Link>
         {categories.map((category) => {
           const href = routes.category(category.slug);
           const active = pathname === href;

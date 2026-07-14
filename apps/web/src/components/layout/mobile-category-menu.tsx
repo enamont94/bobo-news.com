@@ -34,6 +34,16 @@ export function MobileCategoryMenu() {
             className="absolute right-0 top-[calc(100%+0.5rem)] z-50 min-w-[220px] border border-neutral-200 bg-white shadow-lg"
           >
             <div className="py-2">
+              <Link
+                href={routes.actualites}
+                className={cn(
+                  "flex min-h-11 items-center border-l-2 px-4 text-sm font-semibold text-neutral-900 hover:bg-neutral-50",
+                  pathname === routes.actualites ? "border-neutral-950 bg-neutral-50" : "border-transparent",
+                )}
+                onClick={() => setOpen(false)}
+              >
+                Actualités
+              </Link>
               {categories.map((category) => {
                 const href = routes.category(category.slug);
                 const active = pathname === href;
