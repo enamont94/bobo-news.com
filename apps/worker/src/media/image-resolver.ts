@@ -243,10 +243,10 @@ export type ImageResolution = {
   imageAlt: string;
   imageCredit?: string;
   imageSource?: string;
-  imageKind: "specific" | "source" | "opengraph" | "wikimedia" | "pexels" | "unsplash" | "google_custom" | "bing" | "stock" | "generated" | "fallback";
+  imageKind: "specific" | "source" | "opengraph" | "wikimedia" | "pexels" | "unsplash" | "google_custom" | "bing" | "openverse" | "stock" | "generated" | "fallback";
   imageTheme: string;
   confidence: number;
-  provider?: "rss" | "opengraph" | "google" | "bing" | "unsplash" | "pexels" | "wikimedia" | "local" | "fallback";
+  provider?: "rss" | "opengraph" | "google" | "bing" | "unsplash" | "pexels" | "wikimedia" | "openverse" | "local" | "fallback";
 };
 
 async function extractOpenGraphImage(sourceUrl: string): Promise<{ url: string; alt?: string } | null> {
@@ -296,12 +296,13 @@ export async function resolveBestArticleImage(
   const theme = getEditorialImageTheme(article) || "generic";
   const altBase = article.imageAlt?.trim() || article.title || `Illustration éditoriale pour ${article.category}`;
 
-  // 1. Google / Search APIs (priorité absolue : photos réelles depuis Google)
+  // 1. Search APIs (Openverse en priorité, puis Google, etc.)
   try {
     const result = await searchArticleImage(article.title, article.tags, article.category, env);
     if (result && result.url && validateCandidateImage(result)) {
       let confidence = 70;
-      if (result.source === "google") confidence = 90;
+      if (result.source === "openverse") confidence = 85;
+      else if (result.source === "google") confidence = 90;
       else if (result.source === "unsplash" || result.source === "pexels") confidence = 80;
       else if (result.source === "wikimedia" || result.source === "bing") confidence = 75;
 
@@ -310,7 +311,7 @@ export async function resolveBestArticleImage(
         imageAlt: result.alt || altBase,
         imageCredit: result.credit,
         imageSource: result.source,
-        imageKind: result.source === "google" ? "google_custom" : result.source === "unsplash" ? "unsplash" : result.source === "pexels" ? "pexels" : result.source === "wikimedia" ? "wikimedia" : result.source === "bing" ? "bing" : "stock",
+        imageKind: result.source === "google" ? "google_custom" : result.source === "openverse" ? "openverse" : result.source === "unsplash" ? "unsplash" : result.source === "pexels" ? "pexels" : result.source === "wikimedia" ? "wikimedia" : result.source === "bing" ? "bing" : "stock",
         imageTheme: theme,
         confidence,
         provider: result.source,

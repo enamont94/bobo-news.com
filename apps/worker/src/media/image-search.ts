@@ -45,12 +45,12 @@ export type ImageSearchResult = {
   url: string;
   alt: string;
   credit?: string;
-  source: "google" | "unsplash" | "pexels" | "wikimedia" | "bing";
+  source: "openverse" | "google" | "unsplash" | "pexels" | "wikimedia" | "bing";
   width?: number;
   height?: number;
 };
 
-type SearchProvider = "google" | "unsplash" | "pexels" | "wikimedia" | "bing";
+type SearchProvider = "openverse" | "google" | "unsplash" | "pexels" | "wikimedia" | "bing";
 
 const BLOCKED_PATTERNS = [
   /logo/i,
@@ -158,6 +158,56 @@ function newsCategoryToSearchTerm(category: string): string {
 }
 
 const WIKIMEDIA_COMMONS_URL = "https://commons.wikimedia.org/w/api.php";
+
+const OPENVERSE_API_URL = "https://api.openverse.org/v1/images/";
+
+async function searchOpenverse(query: string): Promise<ImageSearchResult | null> {
+  try {
+    const params = new URLSearchParams({
+      q: query,
+      page_size: "10",
+      mature: "false",
+    });
+
+    const response = await fetch(`${OPENVERSE_API_URL}?${params}`, {
+      headers: { "User-Agent": "BoboNews/1.0 (image-search)" },
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT),
+    });
+
+    if (!response.ok) return null;
+
+    const data: any = await response.json();
+    const results = data?.results;
+
+    if (!results?.length) return null;
+
+    for (const item of results) {
+      const url = item.url;
+      if (!url || !isImageValid(url)) continue;
+
+      const width = item.width ?? 0;
+      const height = item.height ?? 0;
+      if (width && height && (width < IMAGE_MIN_WIDTH || height < IMAGE_MIN_HEIGHT)) continue;
+
+      const creator = item.creator?.replace(/<[^>]*>/g, "").slice(0, 100) || "";
+      const sourceName = item.source ?? "Openverse";
+      const credit = creator ? `Photo par ${creator} / ${sourceName}` : `Openverse / ${sourceName}`;
+
+      return {
+        url,
+        alt: item.title?.replace(/<[^>]*>/g, "").slice(0, 300) ?? query,
+        credit,
+        source: "openverse",
+        width: width || undefined,
+        height: height || undefined,
+      };
+    }
+
+    return null;
+  } catch {
+    return null;
+  }
+}
 
 async function searchWikimedia(query: string): Promise<ImageSearchResult | null> {
   try {
@@ -452,6 +502,11 @@ export async function searchArticleImage(
     search: (query: string, env: any) => Promise<ImageSearchResult | null>;
     enabled: (env: any) => boolean;
   }> = [
+    {
+      name: "openverse",
+      search: (q) => searchOpenverse(q),
+      enabled: () => true,
+    },
     {
       name: "google",
       search: searchGoogle,

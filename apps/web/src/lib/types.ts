@@ -21,6 +21,7 @@ export type ArticleImageKind =
   | "unsplash"
   | "google_custom"
   | "bing"
+  | "openverse"
   | "search";
 
 export type EditorialBadge =
