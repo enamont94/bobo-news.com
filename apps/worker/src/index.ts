@@ -139,7 +139,7 @@ type ClusterRow = {
 
 const allowedCategories = ["France", "International", "Tech", "Sport", "Politique", "Science", "Culture"] as const;
 
-const allowedPublicImageKinds = ["source", "opengraph", "wikimedia", "pexels", "unsplash", "google_custom", "bing"] as const;
+const allowedPublicImageKinds = ["source", "opengraph", "wikimedia", "pexels", "unsplash", "google_custom", "bing", "stock"] as const;
 const PUBLIC_IMAGE_KIND_SQL = allowedPublicImageKinds.map((kind) => `'${kind}'`).join(", ");
 function hasConformPublicImage(imageUrl?: string | null, imageKind?: string | null) {
     return Boolean(imageUrl && imageUrl.trim() !== "") && allowedPublicImageKinds.includes((imageKind ?? "") as (typeof allowedPublicImageKinds)[number]);

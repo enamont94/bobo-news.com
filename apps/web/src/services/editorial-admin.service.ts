@@ -128,7 +128,7 @@ export function getDraftContentLength(draft?: WorkerDraft) {
 }
 
 export function hasUsableDraftImage(draft?: WorkerDraft) {
-  return Boolean(draft?.image_url?.trim() && draft.image_alt?.trim() && draft.image_kind !== "fallback" && draft.image_kind !== "stock");
+  return Boolean(draft?.image_url?.trim() && draft.image_alt?.trim() && draft.image_kind !== "fallback");
 }
 
 export async function publishEditorialDraft(input: { id?: string | number; slug?: string }) {
