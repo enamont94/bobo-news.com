@@ -57,7 +57,7 @@ export function ArticleImage({
     <figure className="m-0 select-none">
       <div
         className={cn(
-          "relative flex overflow-hidden bg-neutral-200 text-neutral-950",
+          "relative flex overflow-hidden bg-white text-neutral-950",
           ratioClasses[ratio],
           className,
         )}
