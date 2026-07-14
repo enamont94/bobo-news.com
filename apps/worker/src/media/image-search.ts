@@ -251,9 +251,8 @@ const GOOGLE_API_URL = "https://www.googleapis.com/customsearch/v1";
 async function searchGoogle(query: string, env: any): Promise<ImageSearchResult | null> {
   const apiKey = env.GOOGLE_IMAGE_SEARCH_API_KEY;
   const cx = env.GOOGLE_IMAGE_SEARCH_CX;
-  const enabled = env.ENABLE_GOOGLE_IMAGE_SEARCH === "true" || env.ENABLE_GOOGLE_IMAGE_SEARCH === true;
 
-  if (!apiKey || !cx || !enabled) return null;
+  if (!apiKey || !cx) return null;
 
   try {
     const params = new URLSearchParams({

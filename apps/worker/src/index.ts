@@ -5,6 +5,8 @@ type Env = {
   OPENROUTER_API_KEY?: string;
   OPENROUTER_MODEL?: string;
   OPENROUTER_FALLBACK_MODEL?: string;
+  GOOGLE_IMAGE_SEARCH_API_KEY?: string;
+  GOOGLE_IMAGE_SEARCH_CX?: string;
 };
 
 type RouteContext = {

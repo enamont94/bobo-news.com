@@ -296,50 +296,12 @@ export async function resolveBestArticleImage(
   const theme = getEditorialImageTheme(article) || "generic";
   const altBase = article.imageAlt?.trim() || article.title || `Illustration éditoriale pour ${article.category}`;
 
-  // 1. Stored image — on ignore les URLs qui ressemblent à des logos / favicons
-  if (article.imageUrl) {
-    const isLocal = article.imageUrl.startsWith("/") || article.imageUrl.includes("localhost") || article.imageUrl.includes("bobo-news.com");
-    if (isLocal || !isLogoUrl(article.imageUrl)) {
-      return {
-        imageUrl: article.imageUrl,
-        imageAlt: altBase,
-        imageCredit: article.imageCredit,
-        imageSource: article.imageSource || (isLocal ? "local" : "source"),
-        imageKind: (article.imageKind as any) || (isLocal ? "specific" : "source"),
-        imageTheme: theme,
-        confidence: 100,
-        provider: isLocal ? "local" : "rss",
-      };
-    }
-  }
-
-  // 1.5 OpenGraph / Twitter image depuis sourceUrl
-  if (article.sourceUrl) {
-    try {
-      const og = await extractOpenGraphImage(article.sourceUrl);
-      if (og && validateCandidateImage({ url: og.url, alt: og.alt })) {
-        return {
-          imageUrl: og.url,
-          imageAlt: og.alt || altBase,
-          imageCredit: article.sourceName,
-          imageSource: article.sourceName ?? "opengraph",
-          imageKind: "opengraph",
-          imageTheme: theme,
-          confidence: 65,
-          provider: "opengraph",
-        };
-      }
-    } catch {
-      // Echec silencieux : on continue vers les autres tiers (search APIs, local, fallback).
-    }
-  }
-
-  // 2. Search APIs
+  // 1. Google / Search APIs (priorité absolue : photos réelles depuis Google)
   try {
     const result = await searchArticleImage(article.title, article.tags, article.category, env);
     if (result && result.url && validateCandidateImage(result)) {
       let confidence = 70;
-      if (result.source === "google") confidence = 85;
+      if (result.source === "google") confidence = 90;
       else if (result.source === "unsplash" || result.source === "pexels") confidence = 80;
       else if (result.source === "wikimedia" || result.source === "bing") confidence = 75;
 
@@ -358,7 +320,45 @@ export async function resolveBestArticleImage(
     console.error("[Worker Search API Error]", e);
   }
 
-  // 3. Local stock photo by theme
+  // 2. Stored image — repli si Google n'a rien trouvé
+  if (article.imageUrl) {
+    const isLocal = article.imageUrl.startsWith("/") || article.imageUrl.includes("localhost") || article.imageUrl.includes("bobo-news.com");
+    if (isLocal || !isLogoUrl(article.imageUrl)) {
+      return {
+        imageUrl: article.imageUrl,
+        imageAlt: altBase,
+        imageCredit: article.imageCredit,
+        imageSource: article.imageSource || (isLocal ? "local" : "source"),
+        imageKind: (article.imageKind as any) || (isLocal ? "specific" : "source"),
+        imageTheme: theme,
+        confidence: 100,
+        provider: isLocal ? "local" : "rss",
+      };
+    }
+  }
+
+  // 3. OpenGraph / Twitter image depuis sourceUrl
+  if (article.sourceUrl) {
+    try {
+      const og = await extractOpenGraphImage(article.sourceUrl);
+      if (og && validateCandidateImage({ url: og.url, alt: og.alt })) {
+        return {
+          imageUrl: og.url,
+          imageAlt: og.alt || altBase,
+          imageCredit: article.sourceName,
+          imageSource: article.sourceName ?? "opengraph",
+          imageKind: "opengraph",
+          imageTheme: theme,
+          confidence: 65,
+          provider: "opengraph",
+        };
+      }
+    } catch {
+      // Echec silencieux : on continue vers local, fallback.
+    }
+  }
+
+  // 4. Local stock photo by theme
   const seed = [article.slug, article.category, ...(article.tags ?? []), article.title].filter(Boolean).join("|");
   const themeEntries = theme ? (LOCAL_STOCK_BY_THEME[theme] ?? []) : [];
   if (themeEntries.length > 0) {
