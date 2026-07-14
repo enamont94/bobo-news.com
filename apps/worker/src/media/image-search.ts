@@ -45,12 +45,53 @@ export type ImageSearchResult = {
   url: string;
   alt: string;
   credit?: string;
-  source: "openverse" | "google" | "unsplash" | "pexels" | "wikimedia" | "bing";
+  source: "openverse" | "google" | "unsplash" | "pexels" | "wikimedia";
   width?: number;
   height?: number;
 };
 
-type SearchProvider = "openverse" | "google" | "unsplash" | "pexels" | "wikimedia" | "bing";
+type SearchProvider = "openverse" | "google" | "unsplash" | "pexels" | "wikimedia";
+
+const BLOCKED_IMAGE_DOMAINS = [
+  "lemonde.fr",
+  "france24.com",
+  "bfmtv.com",
+  "cnews.fr",
+  "rfi.fr",
+  "rmcsport.bfmtv.com",
+  "rmcsport.com",
+  "youtube.com",
+  "ytimg.com",
+  "dailymotion.com",
+  "instagram.com",
+  "facebook.com",
+  "x.com",
+  "twitter.com",
+  "francetv.info",
+  "francetv.fr",
+  "tf1.fr",
+  "lci.fr",
+  "lefigaro.fr",
+  "liberation.fr",
+  "ouest-france.fr",
+  "sudouest.fr",
+  "lacroix.com",
+  "mediapart.fr",
+  "lexpress.fr",
+  "lepoint.fr",
+  "lesechos.fr",
+  "latribune.fr",
+  "futura-sciences.com",
+];
+
+function isFromBlockedDomain(url: string): boolean {
+  try {
+    const hostname = new URL(url).hostname.toLowerCase();
+    return BLOCKED_IMAGE_DOMAINS.some((domain) => hostname === domain || hostname.endsWith("." + domain));
+  } catch {
+    return false;
+  }
+}
 
 const BLOCKED_PATTERNS = [
   /logo/i,
@@ -79,11 +120,16 @@ const REQUEST_TIMEOUT = 6000;
 function isImageValid(url: string): boolean {
   if (!/^https:\/\//i.test(url)) return false;
   if (BLOCKED_PATTERNS.some((p) => p.test(url))) return false;
+  if (isFromBlockedDomain(url)) return false;
   return true;
 }
 
 export function validateCandidateImage(image: { url: string; width?: number; height?: number; alt?: string }): boolean {
   if (!image.url || !/^https:\/\//i.test(image.url)) {
+    return false;
+  }
+
+  if (isFromBlockedDomain(image.url)) {
     return false;
   }
 
@@ -439,54 +485,6 @@ async function searchPexels(query: string, env: any): Promise<ImageSearchResult 
   }
 }
 
-async function searchBing(query: string, env: any): Promise<ImageSearchResult | null> {
-  const apiKey = env.BING_SEARCH_API_KEY;
-  if (!apiKey) return null;
-
-  try {
-    const params = new URLSearchParams({
-      q: query,
-      imageType: "Photo",
-      aspect: "Wide",
-      count: "5",
-      safeSearch: "Strict",
-    });
-
-    const response = await fetch(`https://api.bing.microsoft.com/v7.0/images/search?${params}`, {
-      headers: {
-        "Ocp-Apim-Subscription-Key": apiKey,
-        "User-Agent": "BoboNews/1.0 (image-search)",
-      },
-      signal: AbortSignal.timeout(REQUEST_TIMEOUT),
-    });
-
-    if (!response.ok) return null;
-
-    const data: any = await response.json();
-    const value = data?.value;
-
-    if (!value?.length) return null;
-
-    for (const item of value) {
-      const contentUrl = item.contentUrl;
-      if (!contentUrl || !isImageValid(contentUrl)) continue;
-
-      return {
-        url: contentUrl,
-        alt: item.name ?? query,
-        credit: item.hostPageDomainFriendlyName ? `Photo via ${item.hostPageDomainFriendlyName}` : "Bing Images",
-        source: "bing",
-        width: item.width || undefined,
-        height: item.height || undefined,
-      };
-    }
-
-    return null;
-  } catch {
-    return null;
-  }
-}
-
 export async function searchArticleImage(
   title: string,
   tags: string[] | undefined,
@@ -521,11 +519,6 @@ export async function searchArticleImage(
       name: "pexels",
       search: searchPexels,
       enabled: (env) => Boolean(env.PEXELS_API_KEY),
-    },
-    {
-      name: "bing",
-      search: searchBing,
-      enabled: (env) => Boolean(env.BING_SEARCH_API_KEY),
     },
     {
       name: "wikimedia",

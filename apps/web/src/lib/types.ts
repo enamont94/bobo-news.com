@@ -20,7 +20,6 @@ export type ArticleImageKind =
   | "pexels"
   | "unsplash"
   | "google_custom"
-  | "bing"
   | "openverse"
   | "search";
 

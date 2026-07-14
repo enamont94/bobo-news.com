@@ -1,9 +1,35 @@
 import { searchArticleImage, validateCandidateImage, isLogoUrl } from "./image-search";
 
-function isFrance24(sourceName?: string): boolean {
+const MEDIA_WITH_LOGO_PATTERNS = [
+  "france 24", "france24", "france-24",
+  "franceinfo", "france info", "france-info",
+  "le monde", "lemonde",
+  "bfmtv", "bfm tv",
+  "cnews",
+  "rfi",
+  "rmc sport", "rmcsport", "rmc",
+  "europe 1", "europe1",
+  "rtl",
+  "france inter", "franceinter",
+  "france tv", "francetv", "f2",
+  "tf1", "lci",
+  "futura sciences", "futura-sciences",
+  "le figaro", "lefigaro",
+  "liberation", "liberation",
+  "ouest-france", "ouest france",
+  "sud ouest", "sud-ouest",
+  "la croix",
+  "mediapart",
+  "l'express", "lexpress",
+  "le point", "lepoint",
+  "les echos", "lesechos",
+  "la tribune", "latribune",
+];
+
+function isMediaWithLogo(sourceName?: string): boolean {
   if (!sourceName) return false;
   const normalized = sourceName.toLowerCase();
-  return normalized.includes("france 24") || normalized.includes("france24") || normalized.includes("france-24");
+  return MEDIA_WITH_LOGO_PATTERNS.some((pattern) => normalized.includes(pattern));
 }
 
 export type EditorialImageTheme =
@@ -249,10 +275,10 @@ export type ImageResolution = {
   imageAlt: string;
   imageCredit?: string;
   imageSource?: string;
-  imageKind: "specific" | "source" | "opengraph" | "wikimedia" | "pexels" | "unsplash" | "google_custom" | "bing" | "openverse" | "stock" | "generated" | "fallback";
+  imageKind: "specific" | "source" | "opengraph" | "wikimedia" | "pexels" | "unsplash" | "google_custom" | "openverse" | "stock" | "generated" | "fallback";
   imageTheme: string;
   confidence: number;
-  provider?: "rss" | "opengraph" | "google" | "bing" | "unsplash" | "pexels" | "wikimedia" | "openverse" | "local" | "fallback";
+  provider?: "rss" | "opengraph" | "google" | "unsplash" | "pexels" | "wikimedia" | "openverse" | "local" | "fallback";
 };
 
 async function extractOpenGraphImage(sourceUrl: string): Promise<{ url: string; alt?: string } | null> {
@@ -302,11 +328,11 @@ export async function resolveBestArticleImage(
   const theme = getEditorialImageTheme(article) || "generic";
   const altBase = article.imageAlt?.trim() || article.title || `Illustration éditoriale pour ${article.category}`;
 
-  // Pour France 24 : on ignore l'image RSS source et on cherche via Openverse en priorité
-  const isFrance24Source = isFrance24(article.sourceName);
+  // Pour les médias avec logo : on ignore l'image RSS source et on cherche via Openverse en priorité
+  const skipSourceImage = isMediaWithLogo(article.sourceName);
 
-  // 1. Image stockée (RSS/source) — prioritaire sauf pour France 24
-  if (!isFrance24Source && article.imageUrl) {
+  // 1. Image stockée (RSS/source) — prioritaire sauf pour les médias avec logo
+  if (!skipSourceImage && article.imageUrl) {
     const isLocal = article.imageUrl.startsWith("/") || article.imageUrl.includes("localhost") || article.imageUrl.includes("bobo-news.com");
     if (isLocal || !isLogoUrl(article.imageUrl)) {
       return {
@@ -322,7 +348,7 @@ export async function resolveBestArticleImage(
     }
   }
 
-  // 2. Search APIs (Openverse en priorité pour France 24, sinon repli)
+  // 2. Search APIs (Openverse en priorité pour les médias avec logo, sinon repli)
   try {
     const result = await searchArticleImage(article.title, article.tags, article.category, env);
     if (result && result.url && validateCandidateImage(result)) {
@@ -330,14 +356,14 @@ export async function resolveBestArticleImage(
       if (result.source === "openverse") confidence = 85;
       else if (result.source === "google") confidence = 90;
       else if (result.source === "unsplash" || result.source === "pexels") confidence = 80;
-      else if (result.source === "wikimedia" || result.source === "bing") confidence = 75;
+      else if (result.source === "wikimedia") confidence = 75;
 
       return {
         imageUrl: result.url,
         imageAlt: result.alt || altBase,
         imageCredit: result.credit,
         imageSource: result.source,
-        imageKind: result.source === "google" ? "google_custom" : result.source === "openverse" ? "openverse" : result.source === "unsplash" ? "unsplash" : result.source === "pexels" ? "pexels" : result.source === "wikimedia" ? "wikimedia" : result.source === "bing" ? "bing" : "stock",
+        imageKind: result.source === "google" ? "google_custom" : result.source === "openverse" ? "openverse" : result.source === "unsplash" ? "unsplash" : result.source === "pexels" ? "pexels" : result.source === "wikimedia" ? "wikimedia" : "stock",
         imageTheme: theme,
         confidence,
         provider: result.source,
@@ -347,8 +373,8 @@ export async function resolveBestArticleImage(
     console.error("[Worker Search API Error]", e);
   }
 
-  // 3. Image stockée en repli pour France 24 (si Openverse n'a rien trouvé)
-  if (isFrance24Source && article.imageUrl) {
+  // 3. Image stockée en repli pour les médias avec logo (si Openverse n'a rien trouvé)
+  if (skipSourceImage && article.imageUrl) {
     const isLocal = article.imageUrl.startsWith("/") || article.imageUrl.includes("localhost") || article.imageUrl.includes("bobo-news.com");
     if (isLocal || !isLogoUrl(article.imageUrl)) {
       return {

@@ -141,7 +141,7 @@ type ClusterRow = {
 
 const allowedCategories = ["France", "International", "Tech", "Sport", "Politique", "Science", "Culture"] as const;
 
-const allowedPublicImageKinds = ["source", "opengraph", "wikimedia", "pexels", "unsplash", "google_custom", "bing", "openverse", "stock"] as const;
+const allowedPublicImageKinds = ["source", "opengraph", "wikimedia", "pexels", "unsplash", "google_custom", "openverse", "stock"] as const;
 const PUBLIC_IMAGE_KIND_SQL = allowedPublicImageKinds.map((kind) => `'${kind}'`).join(", ");
 function hasConformPublicImage(imageUrl?: string | null, imageKind?: string | null) {
     return Boolean(imageUrl && imageUrl.trim() !== "") && allowedPublicImageKinds.includes((imageKind ?? "") as (typeof allowedPublicImageKinds)[number]);
@@ -4559,7 +4559,7 @@ async function repairImageForArticle(env: Env, candidate: {
     else if (searchRes.source === "unsplash") kind = "unsplash";
     else if (searchRes.source === "pexels") kind = "pexels";
     else if (searchRes.source === "wikimedia") kind = "wikimedia";
-    else if (searchRes.source === "bing") kind = "bing";
+    else if (searchRes.source === "openverse") kind = "openverse";
 
     if (kind !== "stock" && kind !== "fallback") {
       return {
