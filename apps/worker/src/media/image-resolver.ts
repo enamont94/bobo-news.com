@@ -1,5 +1,11 @@
 import { searchArticleImage, validateCandidateImage, isLogoUrl } from "./image-search";
 
+function isFrance24(sourceName?: string): boolean {
+  if (!sourceName) return false;
+  const normalized = sourceName.toLowerCase();
+  return normalized.includes("france 24") || normalized.includes("france24") || normalized.includes("france-24");
+}
+
 export type EditorialImageTheme =
   | "nato"
   | "defense"
@@ -296,7 +302,27 @@ export async function resolveBestArticleImage(
   const theme = getEditorialImageTheme(article) || "generic";
   const altBase = article.imageAlt?.trim() || article.title || `Illustration éditoriale pour ${article.category}`;
 
-  // 1. Search APIs (Openverse en priorité, puis Google, etc.)
+  // Pour France 24 : on ignore l'image RSS source et on cherche via Openverse en priorité
+  const isFrance24Source = isFrance24(article.sourceName);
+
+  // 1. Image stockée (RSS/source) — prioritaire sauf pour France 24
+  if (!isFrance24Source && article.imageUrl) {
+    const isLocal = article.imageUrl.startsWith("/") || article.imageUrl.includes("localhost") || article.imageUrl.includes("bobo-news.com");
+    if (isLocal || !isLogoUrl(article.imageUrl)) {
+      return {
+        imageUrl: article.imageUrl,
+        imageAlt: altBase,
+        imageCredit: article.imageCredit,
+        imageSource: article.imageSource || (isLocal ? "local" : "source"),
+        imageKind: (article.imageKind as any) || (isLocal ? "specific" : "source"),
+        imageTheme: theme,
+        confidence: 100,
+        provider: isLocal ? "local" : "rss",
+      };
+    }
+  }
+
+  // 2. Search APIs (Openverse en priorité pour France 24, sinon repli)
   try {
     const result = await searchArticleImage(article.title, article.tags, article.category, env);
     if (result && result.url && validateCandidateImage(result)) {
@@ -321,8 +347,8 @@ export async function resolveBestArticleImage(
     console.error("[Worker Search API Error]", e);
   }
 
-  // 2. Stored image — repli si Google n'a rien trouvé
-  if (article.imageUrl) {
+  // 3. Image stockée en repli pour France 24 (si Openverse n'a rien trouvé)
+  if (isFrance24Source && article.imageUrl) {
     const isLocal = article.imageUrl.startsWith("/") || article.imageUrl.includes("localhost") || article.imageUrl.includes("bobo-news.com");
     if (isLocal || !isLogoUrl(article.imageUrl)) {
       return {
@@ -338,7 +364,7 @@ export async function resolveBestArticleImage(
     }
   }
 
-  // 3. OpenGraph / Twitter image depuis sourceUrl
+  // 4. OpenGraph / Twitter image depuis sourceUrl
   if (article.sourceUrl) {
     try {
       const og = await extractOpenGraphImage(article.sourceUrl);

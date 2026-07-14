@@ -1574,13 +1574,16 @@ async function generateDraftForCluster(
     };
   }
 
-  const firstSourceUrl = items.find(item => item.url)?.url;
+  const firstSource = items.find(item => item.url);
+  const firstSourceUrl = firstSource?.url;
+  const firstSourceName = items.find(item => item.source_name?.trim())?.source_name?.trim();
   const enrichedMergedDraft = await enrichDraftWithResolvedImage(
     generation.draft,
     bestImage,
     env,
     category,
-    firstSourceUrl
+    firstSourceUrl,
+    firstSourceName
   );
   const mergedDraft = finalizeDraftForStorage(enrichedMergedDraft, items.length);
   const qualityScore = normalizeQualityScore(mergedDraft.qualityScore ?? 70);
@@ -2009,7 +2012,8 @@ async function enrichDraftWithResolvedImage(
   bestImage: Record<string, any>,
   env: Env,
   category: string,
-  sourceUrl?: string
+  sourceUrl?: string,
+  sourceName?: string
 ): Promise<GeneratedDraftPayload> {
   if (bestImage && bestImage.imageUrl) {
     return { ...draft, ...bestImage };
@@ -2022,6 +2026,7 @@ async function enrichDraftWithResolvedImage(
       category,
       tags: draft.tags,
       sourceUrl,
+      sourceName,
       excerpt: draft.excerpt,
     }, env);
 
@@ -3902,12 +3907,15 @@ async function adminPostToday(context: RouteContext): Promise<Response> {
       try {
         const clusterId = draft.cluster_id ?? draft.cluster_id_ref;
         let sourceUrl: string | undefined;
+        let sourceName: string | undefined;
         let rssImage: { url: string; alt?: string; source?: string; kind?: string } | undefined;
 
         if (clusterId) {
           const items = await getClusterSourceItems(env, clusterId);
           const firstWithUrl = items.find(i => i.url);
           if (firstWithUrl) sourceUrl = firstWithUrl.url;
+          const firstWithSourceName = items.find(i => i.source_name?.trim());
+          if (firstWithSourceName) sourceName = firstWithSourceName.source_name?.trim();
           const firstWithValidImage = items.find(i => {
             if (!i.image_url) return false;
             if (!/\.(jpe?g|png|webp|gif|avif)/i.test(i.image_url)) return false;
@@ -3964,6 +3972,7 @@ async function adminPostToday(context: RouteContext): Promise<Response> {
             tags: parseJsonField<string[]>(draft.tags, []),
             slug: draft.slug || "",
             sourceUrl,
+            sourceName,
             excerpt: draft.excerpt || undefined,
           }, env);
 
