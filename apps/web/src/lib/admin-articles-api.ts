@@ -1,5 +1,5 @@
 import { generateSlug } from "@/lib/article-utils";
-import { MIN_PUBLISHED_ARTICLE_CHARACTERS } from "@/lib/editorial-rules";
+import { MIN_PUBLIC_ARTICLE_LENGTH } from "@/lib/editorial-rules";
 import type { ArticleImageKind, ArticleStatus } from "@/lib/types";
 
 export type AdminArticlePayload = {
@@ -100,9 +100,9 @@ export function buildArticlePayload(input: FormData) {
     throw new Error("Champs requis manquants : title, excerpt, content, category.");
   }
 
-  if (status === "published" && content.trim().length < MIN_PUBLISHED_ARTICLE_CHARACTERS) {
+  if (status === "published" && content.trim().length < MIN_PUBLIC_ARTICLE_LENGTH) {
     throw new Error(
-      `Publication refusee : l'article doit contenir au moins ${MIN_PUBLISHED_ARTICLE_CHARACTERS.toLocaleString("fr-FR")} caracteres (${content.trim().length} actuellement).`,
+      `Publication refusee : l'article doit contenir au moins ${MIN_PUBLIC_ARTICLE_LENGTH.toLocaleString("fr-FR")} caracteres (${content.trim().length} actuellement).`,
     );
   }
 

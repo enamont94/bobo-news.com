@@ -15,7 +15,7 @@ import {
 import type { Article, CategorySlug } from "@/lib/types";
 
 const DEFAULT_API_URL = "https://bobonews-automation.nessimrami123.workers.dev";
-const NOW = new Date("2026-07-03T12:00:00+02:00").getTime();
+const NOW = Date.now();
 
 const categoryApiLabels: Record<CategorySlug, string> = {
   france: "France",
@@ -139,15 +139,50 @@ export async function searchArticles(query: string) {
     return getLatestArticles(6);
   }
 
+  const queryTokens = tokenize(normalizedQuery);
+
   return (await getPublishedArticles())
-    .filter((article) => {
+    .map((article) => {
       const haystack = [article.title, article.excerpt, article.content, article.category, ...(article.tags ?? [])]
         .join(" ")
         .toLocaleLowerCase("fr-FR");
 
-      return haystack.includes(normalizedQuery);
+      const titleHaystack = article.title.toLocaleLowerCase("fr-FR");
+      const haystackTokens = tokenize(haystack);
+
+      // Exact match in title (highest relevance)
+      if (titleHaystack.includes(normalizedQuery)) {
+        return { article, score: 100 };
+      }
+
+      // Token overlap scoring
+      let matchCount = 0;
+      for (const token of queryTokens) {
+        if (haystackTokens.some((ht) => ht.includes(token) || token.includes(ht))) {
+          matchCount++;
+        }
+      }
+
+      if (matchCount === 0) return null;
+
+      const matchRatio = matchCount / queryTokens.length;
+      const freshness = article.publishedAt ? Math.min(50, (Date.now() - new Date(article.publishedAt).getTime()) / (3600 * 1000)) : 50;
+      const score = Math.round(matchRatio * 80 + (50 - freshness) + (article.score ?? 0) / 5);
+
+      return { article, score };
     })
-    .sort(byFreshness);
+    .filter((item): item is { article: Article; score: number } => item !== null)
+    .sort((a, b) => b.score - a.score)
+    .slice(0, 50)
+    .map((item) => item.article);
+}
+
+function tokenize(text: string): string[] {
+  return text
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .split(/[^a-z0-9]+/)
+    .filter((token) => token.length >= 2);
 }
 
 export async function getHomeHeroArticle() {

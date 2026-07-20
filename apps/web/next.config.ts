@@ -9,27 +9,23 @@ const nextConfig: NextConfig = {
       },
       {
         protocol: "https",
-        hostname: "*.cloudfront.net",
+        hostname: "images.unsplash.com",
       },
       {
         protocol: "https",
-        hostname: "*.wp.com",
+        hostname: "images.pexels.com",
+      },
+      {
+        protocol: "https",
+        hostname: "upload.wikimedia.org",
+      },
+      {
+        protocol: "https",
+        hostname: "cdn.pixabay.com",
       },
       {
         protocol: "https",
         hostname: "*.googleusercontent.com",
-      },
-      {
-        protocol: "https",
-        hostname: "*.gstatic.com",
-      },
-      {
-        protocol: "https",
-        hostname: "*.cdninstagram.com",
-      },
-      {
-        protocol: "https",
-        hostname: "*.licdn.com",
       },
     ],
   },

@@ -11,21 +11,24 @@ type EnvConfig = {
 };
 
 function getConfig(): EnvConfig | null {
-  const apiKey = process.env.GOOGLE_NEWS_SEARCH_API_KEY ?? process.env.GOOGLE_IMAGE_SEARCH_API_KEY;
-  const cx = process.env.GOOGLE_NEWS_SEARCH_CX ?? process.env.GOOGLE_IMAGE_SEARCH_CX;
-  const enabled = process.env.ENABLE_GOOGLE_NEWS_SEARCH === "true";
-
-  if (!apiKey || !cx) {
-    return null;
+  // Priorité 1 : clés dédiées à la recherche d'actualités
+  const newsApiKey = process.env.GOOGLE_NEWS_SEARCH_API_KEY;
+  const newsCx = process.env.GOOGLE_NEWS_SEARCH_CX;
+  if (newsApiKey && newsCx) {
+    return { apiKey: newsApiKey, cx: newsCx };
   }
 
-  if (process.env.GOOGLE_NEWS_SEARCH_API_KEY && process.env.GOOGLE_NEWS_SEARCH_CX) {
-    return { apiKey, cx };
+  // Priorité 2 : clés partagées avec la recherche d'images
+  // Acceptées si la fonctionnalité n'est pas explicitement désactivée.
+  const imageApiKey = process.env.GOOGLE_IMAGE_SEARCH_API_KEY;
+  const imageCx = process.env.GOOGLE_IMAGE_SEARCH_CX;
+  const enabled = process.env.ENABLE_GOOGLE_NEWS_SEARCH !== "false";
+
+  if (imageApiKey && imageCx && enabled) {
+    return { apiKey: imageApiKey, cx: imageCx };
   }
 
-  // On accepte les clés partagées avec la recherche d'images uniquement si
-  // rien n'est explicitement désactivé et que la fonctionnalité est active.
-  return enabled ? { apiKey, cx } : null;
+  return null;
 }
 
 export function isNewsSearchConfigured(): boolean {

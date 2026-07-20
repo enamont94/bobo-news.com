@@ -64,6 +64,9 @@ export async function sendAnalyticsEvent(input: AnalyticsClientInput) {
   };
 
   try {
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 3000);
+
     await fetch("/api/analytics/event", {
       method: "POST",
       headers: {
@@ -71,7 +74,10 @@ export async function sendAnalyticsEvent(input: AnalyticsClientInput) {
       },
       body: JSON.stringify(payload),
       keepalive: true,
+      signal: controller.signal,
     });
+
+    clearTimeout(timeoutId);
   } catch {
     // Analytics failures must not break the user journey.
   }

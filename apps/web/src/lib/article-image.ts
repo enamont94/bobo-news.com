@@ -20,6 +20,49 @@ type ArticleImageInput = Pick<Article, "id" | "slug" | "title" | "category" | "t
 
 const allowedImageKinds: ArticleImageKind[] = ["specific", "source", "stock", "generated", "fallback"];
 
+/**
+ * Domaines médias tiers INTERDITS pour le hotlinking côté frontend.
+ */
+const BLOCKED_IMAGE_DOMAINS = new Set([
+  "lemonde.fr",
+  "bfmtv.com",
+  "francetvinfo.fr",
+  "france24.com",
+  "liberation.fr",
+  "lefigaro.fr",
+  "lexpress.fr",
+  "lepoint.fr",
+  "lobs.fr",
+  "rfi.fr",
+  "radiofrance.fr",
+  "tf1info.fr",
+  "cnews.fr",
+  "20minutes.fr",
+  "actu.fr",
+  "ouest-france.fr",
+  "parismatch.com",
+  "gala.fr",
+  "nytimes.com",
+  "bbc.com",
+  "cnn.com",
+  "reuters.com",
+]);
+
+function isImageDomainBlocked(imageUrl: string): boolean {
+  try {
+    const url = new URL(imageUrl);
+    const hostname = url.hostname.toLowerCase().replace(/^www\./, "");
+    for (const blocked of BLOCKED_IMAGE_DOMAINS) {
+      if (hostname === blocked || hostname.endsWith(`.${blocked}`)) {
+        return true;
+      }
+    }
+  } catch {
+    // If URL parsing fails, don't block
+  }
+  return false;
+}
+
 export function getArticleImage(article: ArticleImageInput): ResolvedArticleImage {
   const category = article.category;
   const normalizedKind = normalizeArticleImageKind(article.imageKind, Boolean(article.imageUrl));
@@ -132,14 +175,27 @@ export function normalizeArticleImageUrl(src?: string) {
   }
 
   if (/^http:\/\//i.test(trimmed)) {
-    return trimmed.replace(/^http:/i, "https:");
+    const httpsVersion = trimmed.replace(/^http:/i, "https:");
+    // Bloquer les domaines médias tiers
+    if (isImageDomainBlocked(httpsVersion)) {
+      return undefined;
+    }
+    return httpsVersion;
   }
 
   if (trimmed.startsWith("data:image/svg+xml")) {
     return undefined;
   }
 
-  if (trimmed.startsWith("https://") || trimmed.startsWith("/") || trimmed.startsWith("data:image/")) {
+  if (trimmed.startsWith("https://")) {
+    // Bloquer les domaines médias tiers
+    if (isImageDomainBlocked(trimmed)) {
+      return undefined;
+    }
+    return trimmed;
+  }
+
+  if (trimmed.startsWith("/") || trimmed.startsWith("data:image/")) {
     return trimmed;
   }
 

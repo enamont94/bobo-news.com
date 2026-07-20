@@ -13,6 +13,7 @@ import { ArticleAssistantPlaceholder } from "@/components/assistant/article-assi
 import { ArticleImage } from "@/components/media/article-image";
 import { ReadingProgress } from "@/components/article/reading-progress";
 import { Container } from "@/components/ui/container";
+import { getCategoryLabel } from "@/config/categories";
 import { getArticleImage } from "@/lib/article-image";
 import { getArticleDisplayIntro } from "@/lib/article-utils";
 import type { Article } from "@/lib/types";
@@ -70,11 +71,6 @@ export async function generateMetadata({ params }: { params: Promise<{ slug: str
       images: [image.src],
     },
   };
-}
-
-function getCategoryLabel(category: string): string {
-  const labels: Record<string, string> = { france: "France", international: "International", tech: "Tech", sport: "Sport", politique: "Politique", science: "Science", culture: "Culture" };
-  return labels[category] ?? category;
 }
 
 function imageFallbackArticle(article: Article) {

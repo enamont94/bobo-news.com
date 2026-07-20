@@ -5,11 +5,9 @@ const FALLBACK_BY_CATEGORY: Record<NewsCategorySlug, string> = {
   france: "/media/photos/france/paris-skyline.webp",
   international: "/media/photos/international/world-flags.webp",
   politique: "/media/photos/politics/parliament-hemicycle.webp",
-  economie: "/media/photos/generic/research-lab.webp",
-  technologie: "/media/photos/tech/data-center.webp",
+  tech: "/media/photos/tech/data-center.webp",
   sport: "/media/photos/sport/stadium.webp",
   culture: "/media/photos/culture/cinema-hall.webp",
-  sante: "/media/photos/science/laboratory.webp",
 };
 
 const DEFAULT_FALLBACK = "/media/photos/generic/newsroom.webp";

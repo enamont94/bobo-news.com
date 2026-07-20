@@ -1,6 +1,11 @@
 next-dev.log
 next-dev.err.log
+*.log
+*.err.log
 .DS_Store
 node_modules/
+.next/
+.vercel/
+tmp/
 
 .playwright-mcp

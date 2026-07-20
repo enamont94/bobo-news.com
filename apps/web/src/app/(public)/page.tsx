@@ -22,33 +22,32 @@ import {
   getTrendingArticles,
 } from "@/services/articles.service";
 
+const SITE_NAME = "Bobo News";
+const SITE_TAGLINE = "Le média pour tous";
+
 export async function generateMetadata(): Promise<Metadata> {
   const hero = await getHomeHeroArticle();
 
-  if (!hero) {
-    return {};
-  }
-
-  const image = getArticleImage(hero);
-
   return {
-    title: "Bobo News - Le média pour tous",
-    description: hero.seoDescription ?? hero.excerpt,
+    title: `${SITE_NAME} — ${SITE_TAGLINE}`,
+    description: "L'actualité essentielle, fiable et indépendante. France, international, politique, tech, sport, science et culture.",
     openGraph: {
-      title: `${hero.title} - Bobo News`,
-      description: hero.seoDescription ?? hero.excerpt,
-      images: [
-        {
-          url: image.src,
-          alt: image.alt,
-          width: 1200,
-          height: 720,
-        },
-      ],
+      title: SITE_NAME,
+      description: "L'actualité essentielle, fiable et indépendante.",
+      images: hero
+        ? [
+            {
+              url: getArticleImage(hero).src,
+              alt: hero.title,
+              width: 1200,
+              height: 720,
+            },
+          ]
+        : undefined,
     },
     twitter: {
       card: "summary_large_image",
-      images: [image.src],
+      images: hero ? [getArticleImage(hero).src] : undefined,
     },
   };
 }

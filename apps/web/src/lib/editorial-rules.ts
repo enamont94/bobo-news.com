@@ -2,9 +2,15 @@ import type { Article } from "@/lib/types";
 import { isValidArticleImageUrl } from "@/lib/article-image";
 import { CATEGORY_SLUGS } from "@/lib/article-utils";
 
-export const MIN_PUBLISHED_ARTICLE_CHARACTERS = 10000;
+/** Absolute minimum: articles below this are never public. */
+export const MIN_PUBLIC_ARTICLE_LENGTH = 5000;
+/** Target minimum: articles below this get a warning but can be published if quality is sufficient. */
 export const TARGET_ARTICLE_MIN_CHARACTERS = 10000;
+/** Target maximum: articles above this are flagged as potentially too long. */
 export const TARGET_ARTICLE_MAX_CHARACTERS = 15000;
+
+/** @deprecated Use MIN_PUBLIC_ARTICLE_LENGTH instead */
+export const MIN_PUBLISHED_ARTICLE_CHARACTERS = MIN_PUBLIC_ARTICLE_LENGTH;
 
 export function getArticleContentLength(content?: string) {
   return (content ?? "").trim().length;

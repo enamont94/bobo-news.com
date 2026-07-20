@@ -1,0 +1,64 @@
+import type { MetadataRoute } from "next";
+import { OFFICIAL_CATEGORIES } from "@/config/categories";
+import { getAllArticles } from "@/services/articles.service";
+
+const SITE_URL = "https://bobo-news.com";
+
+export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
+  const staticPages: MetadataRoute.Sitemap = [
+    {
+      url: SITE_URL,
+      lastModified: new Date(),
+      changeFrequency: "daily",
+      priority: 1,
+    },
+    {
+      url: `${SITE_URL}/actualites`,
+      lastModified: new Date(),
+      changeFrequency: "hourly",
+      priority: 0.9,
+    },
+    {
+      url: `${SITE_URL}/search`,
+      lastModified: new Date(),
+      changeFrequency: "monthly",
+      priority: 0.3,
+    },
+    {
+      url: `${SITE_URL}/a-propos`,
+      lastModified: new Date(),
+      changeFrequency: "monthly",
+      priority: 0.3,
+    },
+    {
+      url: `${SITE_URL}/contact`,
+      lastModified: new Date(),
+      changeFrequency: "monthly",
+      priority: 0.3,
+    },
+  ];
+
+  const categoryPages: MetadataRoute.Sitemap = OFFICIAL_CATEGORIES.map((category) => ({
+    url: `${SITE_URL}/${category.slug}`,
+    lastModified: new Date(),
+    changeFrequency: "daily" as const,
+    priority: 0.8,
+  }));
+
+  let articlePages: MetadataRoute.Sitemap = [];
+  try {
+    const articles = await getAllArticles();
+    articlePages = articles
+      .filter((article) => article.status === "published" && article.slug)
+      .map((article) => ({
+        url: `${SITE_URL}/articles/${article.slug}`,
+        lastModified: article.updatedAt ? new Date(article.updatedAt) : article.publishedAt ? new Date(article.publishedAt) : new Date(),
+        changeFrequency: "weekly" as const,
+        priority: 0.7,
+      }));
+  } catch {
+    // If articles fetch fails, return static pages only
+  }
+
+  return [...staticPages, ...categoryPages, ...articlePages];
+}

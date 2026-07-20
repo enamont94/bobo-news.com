@@ -143,8 +143,106 @@ const allowedCategories = ["France", "International", "Tech", "Sport", "Politiqu
 
 const allowedPublicImageKinds = ["source", "opengraph", "wikimedia", "pexels", "unsplash", "google_custom", "openverse", "stock"] as const;
 const PUBLIC_IMAGE_KIND_SQL = allowedPublicImageKinds.map((kind) => `'${kind}'`).join(", ");
+
+/**
+ * Domaines autorises pour les images publiques.
+ * Seules les images provenant de ces domaines (ou de chemins locaux) sont acceptées.
+ * Les images hotlinkées depuis des CDN de médias tiers sont rejetées.
+ */
+const ALLOWED_IMAGE_DOMAINS = new Set([
+  // Services d'images libres de droits
+  "images.unsplash.com",
+  "unsplash.com",
+  "images.pexels.com",
+  "pexels.com",
+  "upload.wikimedia.org",
+  "commons.wikimedia.org",
+  // Fallbacks locaux
+  // CDNs publics autorisés
+  "cdn.pixabay.com",
+  "pixabay.com",
+  // Worker lui-même
+  // Note: les images Google Custom Search sont filtrées par kind
+]);
+
+/**
+ * Domaines médias tiers INTERDITS pour le hotlinking.
+ * Ces images ne doivent jamais être servies directement.
+ */
+const BLOCKED_IMAGE_DOMAINS = new Set([
+  "lemonde.fr",
+  "bfmtv.com",
+  "francetvinfo.fr",
+  "france24.com",
+  "liberation.fr",
+  "lefigaro.fr",
+  "lexpress.fr",
+  "lepoint.fr",
+  "lobs.fr",
+  "novethic.fr",
+  "rfi.fr",
+  "radiofrance.fr",
+  "tf1info.fr",
+  "cnews.fr",
+  "urope1.fr",
+  " rtl.fr",
+  "sudouest.fr",
+  "20minutes.fr",
+  "actu.fr",
+  "ouest-france.fr",
+  "la-croix.com",
+  "ladepeche.fr",
+  "midilibre.fr",
+  "nice-matin.fr",
+  "parismatch.com",
+  "gala.fr",
+  "elle.fr",
+  "vogue.fr",
+  "gq.com",
+  "forbes.com",
+  "nytimes.com",
+  "washingtonpost.com",
+  "bbc.com",
+  "cnn.com",
+  "reuters.com",
+  "apnews.com",
+  "bloomberg.com",
+]);
+
 function hasConformPublicImage(imageUrl?: string | null, imageKind?: string | null) {
     return Boolean(imageUrl && imageUrl.trim() !== "") && allowedPublicImageKinds.includes((imageKind ?? "") as (typeof allowedPublicImageKinds)[number]);
+}
+
+/**
+ * Vérifie si une URL d'image provient d'un domaine autorisé.
+ */
+function isImageDomainAllowed(imageUrl: string): boolean {
+  try {
+    const url = new URL(imageUrl);
+    const hostname = url.hostname.toLowerCase().replace(/^www\./, "");
+
+    // Les chemins locaux sont toujours autorisés
+    if (imageUrl.startsWith("/")) return true;
+
+    // Vérifier les domaines bloqués
+    for (const blocked of BLOCKED_IMAGE_DOMAINS) {
+      if (hostname === blocked || hostname.endsWith(`.${blocked}`)) {
+        return false;
+      }
+    }
+
+    // Vérifier les domaines autorisés
+    for (const allowed of ALLOWED_IMAGE_DOMAINS) {
+      if (hostname === allowed || hostname.endsWith(`.${allowed}`)) {
+        return true;
+      }
+    }
+
+    // Par défaut, rejeter les domaines non listés
+    return false;
+  } catch {
+    return false;
+  }
 }
 
 // Mots-clés de catégorie pour le classifieur de repli.
@@ -160,10 +258,12 @@ const categoryKeywords: Record<string, string[]> = {
 
 /**
  * Regle editoriale bloquante Bobo News : un article publie doit faire au minimum
- * 10 000 caracteres. En dessous, il reste en brouillon / incomplet et n'est jamais
+ * 5 000 caracteres (seuil absolu). La cible est 10 000 caracteres.
+ * En dessous de 5 000, il reste en brouillon / incomplet et n'est jamais
  * publie automatiquement.
  */
-const MIN_PUBLISHED_ARTICLE_CHARACTERS = 10000;
+const MIN_PUBLISHED_ARTICLE_CHARACTERS = 5000;
+const TARGET_MIN_ARTICLE_LENGTH = 10000;
 const STRICT_DRAFT_SYSTEM_PROMPT = `Tu es redacteur pour Bobo News, un media d'actualite francais.
 
 Ta mission :
@@ -181,9 +281,9 @@ Regles absolues :
 - Le resultat doit ressembler a un vrai article media, pas a une breve.
 
 Longueur obligatoire :
-- Minimum absolu bloquant : 10 000 caracteres.
+- Minimum absolu bloquant : 5 000 caracteres.
 - Cible : 10 000 a 14 000 caracteres.
-- Un article de moins de 10 000 caracteres n'est PAS publiable et doit rester un brouillon.
+- Un article de moins de 5 000 caracteres n'est PAS publiable et doit rester un brouillon.
 - Developpe reellement chaque partie (introduction, faits, contexte, acteurs, chiffres, antecedents, enjeux, consequences, reactions, incertitudes, suite, conclusion) pour atteindre la longueur sans remplissage ni repetition.
 - Si les informations sont insuffisantes pour atteindre 10 000 caracteres sans inventer, produis un draft non publiable avec quality_score=45.
 
@@ -208,7 +308,7 @@ Format de sortie JSON strict :
 }
 
 Regles qualite :
-- Si content < 10000 caracteres : quality_score doit etre 45.
+- Si content < 5000 caracteres : quality_score doit etre 45.
 - Si les informations sont insuffisantes : quality_score doit etre 45.
 - Si l'article est un simple resume : quality_score doit etre 45.
 - Si l'article est complet, structure et superieur a 10000 caracteres : quality_score peut etre 70.
@@ -236,6 +336,7 @@ const protectedPaths = new Set([
 
 const routes: Route[] = [
   route("GET", "/health", health),
+  route("GET", "/pipeline/health", pipelineHealth),
   route("GET", "/db-test", dbTest),
   route("POST", "/queue-test", queueTest),
   route("GET", "/raw-items/schema", rawItemsSchema),
@@ -354,28 +455,191 @@ function health() {
   return json({ ok: true, service: "bobonews-automation" });
 }
 
+async function pipelineHealth({ env }: RouteContext) {
+  await ensureEditorialMediaSchema(env);
+
+  const [lastRun, lastPublished, draftCount, rawItemCount, clusterCount] = await Promise.all([
+    env.DB.prepare("SELECT * FROM automation_runs ORDER BY started_at DESC LIMIT 1").first<{
+      id: string;
+      status: string;
+      started_at: string;
+      completed_at: string;
+      articles_published: number;
+      error_message: string;
+    }>(),
+    env.DB.prepare("SELECT published_at FROM article_drafts WHERE status = 'published' ORDER BY published_at DESC LIMIT 1").first<{ published_at: string }>(),
+    env.DB.prepare("SELECT COUNT(*) as count FROM article_drafts WHERE status = 'draft'").first<{ count: number }>(),
+    env.DB.prepare("SELECT COUNT(*) as count FROM raw_items").first<{ count: number }>(),
+    env.DB.prepare("SELECT COUNT(*) as count FROM clusters").first<{ count: number }>(),
+  ]);
+
+  const lastPublishedAt = lastPublished?.published_at;
+  const hoursSinceLastPublication = lastPublishedAt
+    ? (Date.now() - new Date(lastPublishedAt).getTime()) / (1000 * 60 * 60)
+    : null;
+
+  const alerts: string[] = [];
+  if (hoursSinceLastPublication !== null && hoursSinceLastPublication > 12) {
+    alerts.push(`Aucune publication depuis ${Math.round(hoursSinceLastPublication)} heures.`);
+  }
+  if (lastRun?.status === "failed") {
+    alerts.push(`Dernière exécution échouée: ${lastRun.error_message ?? "erreur inconnue"}`);
+  }
+  if (draftCount && draftCount.count === 0 && rawItemCount && rawItemCount.count > 0) {
+    alerts.push("Aucun draft généré malgré des données brutes disponibles.");
+  }
+
+  return json({
+    ok: true,
+    pipeline: {
+      lastRun: lastRun ? {
+        id: lastRun.id,
+        status: lastRun.status,
+        startedAt: lastRun.started_at,
+        completedAt: lastRun.completed_at,
+        articlesPublished: lastRun.articles_published,
+      } : null,
+      lastPublishedAt,
+      hoursSinceLastPublication: hoursSinceLastPublication ? Math.round(hoursSinceLastPublication * 10) / 10 : null,
+      draftCount: draftCount?.count ?? 0,
+      rawItemCount: rawItemCount?.count ?? 0,
+      clusterCount: clusterCount?.count ?? 0,
+      alerts,
+      healthy: alerts.length === 0,
+    },
+  });
+}
+
 async function runScheduledAutomation(env: Env, cron: string) {
-  console.log("[scheduled] start", { cron });
+  const runId = `run-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+  const startedAt = new Date().toISOString();
+
+  console.log(JSON.stringify({
+    stage: "scheduled",
+    event: "run_start",
+    runId,
+    cron,
+    startedAt,
+  }));
 
   try {
-    console.log("[scheduled] start ingestion");
+    // Record the automation run
+    await ensureEditorialMediaSchema(env);
+    await env.DB.prepare(`
+      CREATE TABLE IF NOT EXISTS automation_runs (
+        id TEXT PRIMARY KEY,
+        cron TEXT,
+        status TEXT DEFAULT 'running',
+        started_at TEXT,
+        completed_at TEXT,
+        articles_discovered INTEGER DEFAULT 0,
+        articles_generated INTEGER DEFAULT 0,
+        articles_published INTEGER DEFAULT 0,
+        articles_failed INTEGER DEFAULT 0,
+        error_message TEXT
+      )
+    `).run();
+
+    await env.DB.prepare(`
+      INSERT INTO automation_runs (id, cron, status, started_at)
+      VALUES (?, ?, 'running', ?)
+    `).bind(runId, cron, startedAt).run();
+
+    console.log(JSON.stringify({
+      stage: "scheduled",
+      event: "ingestion_start",
+      runId,
+    }));
+
     await runIngest(env, "cron");
-    console.log("[scheduled] finish ingestion");
+    console.log(JSON.stringify({
+      stage: "scheduled",
+      event: "ingestion_complete",
+      runId,
+    }));
 
-    console.log("[scheduled] start clustering");
+    console.log(JSON.stringify({
+      stage: "scheduled",
+      event: "clustering_start",
+      runId,
+    }));
+
     await runCluster(env, "cron");
-    console.log("[scheduled] finish clustering");
+    console.log(JSON.stringify({
+      stage: "scheduled",
+      event: "clustering_complete",
+      runId,
+    }));
 
-    console.log("[scheduled] start draft generation");
+    console.log(JSON.stringify({
+      stage: "scheduled",
+      event: "draft_generation_start",
+      runId,
+    }));
+
     await runAutoDraft(env);
-    console.log("[scheduled] finish draft generation");
+    console.log(JSON.stringify({
+      stage: "scheduled",
+      event: "draft_generation_complete",
+      runId,
+    }));
 
-    console.log("[scheduled] start auto-publish");
+    console.log(JSON.stringify({
+      stage: "scheduled",
+      event: "auto_publish_start",
+      runId,
+    }));
+
     const pubResult = await autoPublishConformantDrafts(env);
-    console.log("[scheduled] finish auto-publish", pubResult);
+    console.log(JSON.stringify({
+      stage: "scheduled",
+      event: "auto_publish_complete",
+      runId,
+      published: pubResult.published,
+      ignored: pubResult.ignored,
+    }));
+
+    const completedAt = new Date().toISOString();
+    await env.DB.prepare(`
+      UPDATE automation_runs
+      SET status = 'completed',
+          completed_at = ?,
+          articles_published = ?
+      WHERE id = ?
+    `).bind(completedAt, pubResult.published, runId).run();
+
+    console.log(JSON.stringify({
+      stage: "scheduled",
+      event: "run_complete",
+      runId,
+      completedAt,
+      published: pubResult.published,
+      ignored: pubResult.ignored,
+    }));
   } catch (error) {
     const message = error instanceof Error ? error.message : "Unexpected scheduled automation error";
-    console.error("[scheduled] error", { message });
+    const completedAt = new Date().toISOString();
+
+    console.error(JSON.stringify({
+      stage: "scheduled",
+      event: "run_error",
+      runId,
+      error: message,
+      completedAt,
+    }));
+
+    try {
+      await env.DB.prepare(`
+        UPDATE automation_runs
+        SET status = 'failed',
+            completed_at = ?,
+            error_message = ?
+        WHERE id = ?
+      `).bind(completedAt, message.slice(0, 500), runId).run();
+    } catch {
+      // Don't let logging failure crash the run
+    }
+
     throw error;
   }
 }
@@ -1472,28 +1736,35 @@ async function publishStatus({ env }: RouteContext) {
 async function validateDraftForPublication(env: Env, draft: ClusterDraftRow) {
   const contentLength = (draft.content ?? "").trim().length;
 
-    if ((draft.quality_score ?? 0) < 70 || draft.quality_score === 45) {
-        return { ok: false, reason: "generation_failed", contentLength };
-          }
+  // quality_score=45 means the generation failed or content is insufficient
+  if (draft.quality_score === 45) {
+    return { ok: false, reason: "generation_failed", contentLength };
+  }
 
-            if (!draft.category || !isAllowedCategory(draft.category)) {
-                return { ok: false, reason: "invalid_category", contentLength };
-                  }
+  // quality_score must be at least 70 for publication
+  if ((draft.quality_score ?? 0) < 70) {
+    return { ok: false, reason: "quality_too_low", contentLength };
+  }
 
-                              if (contentLength < MIN_PUBLISHED_ARTICLE_CHARACTERS) {
-                                  return { ok: false, reason: "content_too_short", contentLength };
-                                    }
+  if (!draft.category || !isAllowedCategory(draft.category)) {
+    return { ok: false, reason: "invalid_category", contentLength };
+  }
 
-                                      if (!draft.image_url?.trim() || !isValidImageUrl(draft.image_url)) {
-                                          return { ok: false, reason: "missing_image", contentLength };
-                                            }
+  // Absolute minimum: 5000 characters
+  if (contentLength < MIN_PUBLISHED_ARTICLE_CHARACTERS) {
+    return { ok: false, reason: "content_too_short", contentLength };
+  }
 
-                                              if (!allowedPublicImageKinds.includes(normalizeImageKindValue(draft.image_kind, true) as (typeof allowedPublicImageKinds)[number])) {
-                                                  return { ok: false, reason: "invalid_image_kind", contentLength };
-                                                    }
+  if (!draft.image_url?.trim() || !isValidImageUrl(draft.image_url)) {
+    return { ok: false, reason: "missing_image", contentLength };
+  }
 
-                                                      return { ok: true, reason: undefined, contentLength };
-                                                      }
+  if (!allowedPublicImageKinds.includes(normalizeImageKindValue(draft.image_kind, true) as (typeof allowedPublicImageKinds)[number])) {
+    return { ok: false, reason: "invalid_image_kind", contentLength };
+  }
+
+  return { ok: true, reason: undefined, contentLength };
+}
 
 async function generateDraftForCluster(
   env: Env,
@@ -1849,10 +2120,10 @@ Categorie : ${input.category}
 Titre de travail : ${input.clusterTitle}
 
 Consignes editoriales :
-- minimum absolu bloquant 10000 caracteres (environ 1500 mots francais)
+- minimum absolu bloquant 5000 caracteres (environ 750 mots francais)
 - cible 10000 a 14000 caracteres
 - article complet, utile, neutre, dense et structure
-- Structure OBLIGATOIRE : Introduction (1-2 paragraphes) > Faits principals (2-3 paragraphes) > Contexte et antecedents (2-3 paragraphes) > Acteurs et reactions (2-3 paragraphes) > Enjeux et consequences (2-3 paragraphes) > Ce qui reste incertain (1 paragraphe) > Suite a surveiller (1 paragraphe) > Conclusion (1 paragraphe)
+- Structure OBLIGATOIRE : Introduction (1-2 paragraphes) > Faits principaux (2-3 paragraphes) > Contexte et antecedents (2-3 paragraphes) > Acteurs et reactions (2-3 paragraphes) > Enjeux et consequences (2-3 paragraphes) > Ce qui reste incertain (1 paragraphe) > Suite a surveiller (1 paragraphe) > Conclusion (1 paragraphe)
 - DEVELOPPE chaque section en plusieurs paragraphes detailles et argumentes
 - si le sujet est sportif et semble termine, privilegie un angle bilan ou analyse
 - n'invente jamais de score si les articles ne le donnent pas
@@ -2060,6 +2331,11 @@ function isValidImageUrl(value?: string) {
   if (!isRootRelative) {
     // https uniquement (pas de mixed-content ni de domaine non securise).
     if (!/^https:\/\//i.test(trimmed)) {
+      return false;
+    }
+
+    // Vérifier que le domaine est autorisé
+    if (!isImageDomainAllowed(trimmed)) {
       return false;
     }
   }
