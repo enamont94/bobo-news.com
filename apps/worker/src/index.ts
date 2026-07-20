@@ -139,6 +139,128 @@ type ClusterRow = {
   item_count?: number;
 };
 
+type CategoryRow = {
+  id: string;
+  slug: string;
+  label: string;
+  description?: string | null;
+  is_active: number;
+  display_order: number;
+  created_at: string;
+  updated_at?: string | null;
+};
+
+type ArticleSourceRow = {
+  id: string;
+  article_id: string;
+  source_url: string;
+  normalized_url: string;
+  publisher?: string | null;
+  source_title?: string | null;
+  source_excerpt?: string | null;
+  source_published_at?: string | null;
+  retrieved_at: string;
+  reliability_score?: number | null;
+  is_primary: number;
+};
+
+type ArticleImageRow = {
+  id: string;
+  article_id: string;
+  original_url?: string | null;
+  hosted_url: string;
+  provider?: string | null;
+  license?: string | null;
+  attribution?: string | null;
+  alt_text?: string | null;
+  width?: number | null;
+  height?: number | null;
+  mime_type?: string | null;
+  perceptual_hash?: string | null;
+  relevance_score?: number | null;
+  validation_status: string;
+  rejection_reason?: string | null;
+  is_primary: number;
+  created_at: string;
+  validated_at?: string | null;
+};
+
+type ArticleValidationRow = {
+  id: string;
+  article_id: string;
+  validation_type: string;
+  severity: string;
+  code: string;
+  message: string;
+  field?: string | null;
+  passed: number;
+  created_at: string;
+};
+
+type PipelineEventRow = {
+  id: string;
+  article_id?: string | null;
+  automation_run_id?: string | null;
+  event_type: string;
+  previous_status?: string | null;
+  new_status?: string | null;
+  success: number;
+  error_code?: string | null;
+  error_message?: string | null;
+  duration_ms?: number | null;
+  metadata_json?: string | null;
+  created_at: string;
+};
+
+type PublishingSlotRow = {
+  id: string;
+  article_id: string;
+  scheduled_at: string;
+  priority: number;
+  status: string;
+  attempt_count: number;
+  last_attempt_at?: string | null;
+  created_at: string;
+};
+
+type QueueFailureRow = {
+  id: string;
+  message_id?: string | null;
+  article_id?: string | null;
+  automation_run_id?: string | null;
+  queue_name: string;
+  attempt_count: number;
+  payload_json?: string | null;
+  error_code?: string | null;
+  error_message?: string | null;
+  stack_trace?: string | null;
+  first_failed_at: string;
+  last_failed_at: string;
+  resolved_at?: string | null;
+};
+
+type SearchLogRow = {
+  id: string;
+  query: string;
+  normalized_query: string;
+  result_count: number;
+  response_time_ms?: number | null;
+  source: string;
+  success: number;
+  error_code?: string | null;
+  created_at: string;
+};
+
+type AdminUserRow = {
+  id: string;
+  email: string;
+  display_name?: string | null;
+  role: string;
+  is_active: number;
+  created_at: string;
+  last_login_at?: string | null;
+};
+
 const allowedCategories = ["France", "International", "Tech", "Sport", "Politique", "Science", "Culture"] as const;
 
 const allowedPublicImageKinds = ["source", "opengraph", "wikimedia", "pexels", "unsplash", "google_custom", "openverse", "stock"] as const;
@@ -824,6 +946,192 @@ async function ensureEditorialMediaSchema(env: Env) {
       await ensureColumn(env, "article_drafts", draftColumns, "image_prompt", "TEXT");
       await ensureColumn(env, "article_drafts", draftColumns, "content_length", "INTEGER DEFAULT 0");
       await ensureColumn(env, "article_drafts", draftColumns, "publication_blocked_reason", "TEXT");
+
+      // ============================================
+      // Tables du schema etendu (migration 0006)
+      // ============================================
+
+      // categories
+      await env.DB.prepare(`
+        CREATE TABLE IF NOT EXISTS categories (
+          id TEXT PRIMARY KEY,
+          slug TEXT NOT NULL UNIQUE,
+          label TEXT NOT NULL,
+          description TEXT,
+          is_active INTEGER NOT NULL DEFAULT 1,
+          display_order INTEGER NOT NULL DEFAULT 0,
+          created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          updated_at TEXT
+        )
+      `).run();
+
+      await env.DB.prepare(`
+        INSERT OR IGNORE INTO categories (id, slug, label, display_order) VALUES
+          ('france', 'france', 'France', 1),
+          ('international', 'international', 'International', 2),
+          ('tech', 'tech', 'Tech', 3),
+          ('sport', 'sport', 'Sport', 4),
+          ('politique', 'politique', 'Politique', 5),
+          ('science', 'science', 'Science', 6),
+          ('culture', 'culture', 'Culture', 7)
+      `).run();
+
+      // article_sources
+      await env.DB.prepare(`
+        CREATE TABLE IF NOT EXISTS article_sources (
+          id TEXT PRIMARY KEY,
+          article_id TEXT NOT NULL,
+          source_url TEXT NOT NULL,
+          normalized_url TEXT NOT NULL,
+          publisher TEXT,
+          source_title TEXT,
+          source_excerpt TEXT,
+          source_published_at TEXT,
+          retrieved_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          reliability_score REAL,
+          is_primary INTEGER NOT NULL DEFAULT 0,
+          FOREIGN KEY (article_id) REFERENCES articles(id) ON DELETE CASCADE,
+          UNIQUE(article_id, normalized_url)
+        )
+      `).run();
+
+      // article_images
+      await env.DB.prepare(`
+        CREATE TABLE IF NOT EXISTS article_images (
+          id TEXT PRIMARY KEY,
+          article_id TEXT NOT NULL,
+          original_url TEXT,
+          hosted_url TEXT NOT NULL,
+          provider TEXT,
+          license TEXT,
+          attribution TEXT,
+          alt_text TEXT,
+          width INTEGER,
+          height INTEGER,
+          mime_type TEXT,
+          perceptual_hash TEXT,
+          relevance_score REAL,
+          validation_status TEXT NOT NULL DEFAULT 'pending'
+            CHECK (validation_status IN ('pending', 'approved', 'rejected')),
+          rejection_reason TEXT,
+          is_primary INTEGER NOT NULL DEFAULT 0,
+          created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          validated_at TEXT,
+          FOREIGN KEY (article_id) REFERENCES articles(id) ON DELETE CASCADE
+        )
+      `).run();
+
+      // article_validation_results
+      await env.DB.prepare(`
+        CREATE TABLE IF NOT EXISTS article_validation_results (
+          id TEXT PRIMARY KEY,
+          article_id TEXT NOT NULL,
+          validation_type TEXT NOT NULL,
+          severity TEXT NOT NULL CHECK (severity IN ('warning', 'error')),
+          code TEXT NOT NULL,
+          message TEXT NOT NULL,
+          field TEXT,
+          passed INTEGER NOT NULL DEFAULT 0,
+          created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          FOREIGN KEY (article_id) REFERENCES articles(id) ON DELETE CASCADE
+        )
+      `).run();
+
+      // article_pipeline_events
+      await env.DB.prepare(`
+        CREATE TABLE IF NOT EXISTS article_pipeline_events (
+          id TEXT PRIMARY KEY,
+          article_id TEXT,
+          automation_run_id TEXT,
+          event_type TEXT NOT NULL,
+          previous_status TEXT,
+          new_status TEXT,
+          success INTEGER NOT NULL DEFAULT 1,
+          error_code TEXT,
+          error_message TEXT,
+          duration_ms INTEGER,
+          metadata_json TEXT,
+          created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          FOREIGN KEY (article_id) REFERENCES articles(id) ON DELETE SET NULL,
+          FOREIGN KEY (automation_run_id) REFERENCES automation_runs(id) ON DELETE SET NULL
+        )
+      `).run();
+
+      // publishing_slots
+      await env.DB.prepare(`
+        CREATE TABLE IF NOT EXISTS publishing_slots (
+          id TEXT PRIMARY KEY,
+          article_id TEXT NOT NULL UNIQUE,
+          scheduled_at TEXT NOT NULL,
+          priority INTEGER NOT NULL DEFAULT 0,
+          status TEXT NOT NULL DEFAULT 'pending'
+            CHECK (status IN ('pending', 'processing', 'published', 'cancelled', 'failed')),
+          attempt_count INTEGER NOT NULL DEFAULT 0,
+          last_attempt_at TEXT,
+          created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          FOREIGN KEY (article_id) REFERENCES articles(id) ON DELETE CASCADE
+        )
+      `).run();
+
+      // queue_failures
+      await env.DB.prepare(`
+        CREATE TABLE IF NOT EXISTS queue_failures (
+          id TEXT PRIMARY KEY,
+          message_id TEXT,
+          article_id TEXT,
+          automation_run_id TEXT,
+          queue_name TEXT NOT NULL,
+          attempt_count INTEGER NOT NULL DEFAULT 0,
+          payload_json TEXT,
+          error_code TEXT,
+          error_message TEXT,
+          stack_trace TEXT,
+          first_failed_at TEXT NOT NULL,
+          last_failed_at TEXT NOT NULL,
+          resolved_at TEXT,
+          FOREIGN KEY (article_id) REFERENCES articles(id) ON DELETE SET NULL
+        )
+      `).run();
+
+      // search_logs
+      await env.DB.prepare(`
+        CREATE TABLE IF NOT EXISTS search_logs (
+          id TEXT PRIMARY KEY,
+          query TEXT NOT NULL,
+          normalized_query TEXT NOT NULL,
+          result_count INTEGER NOT NULL DEFAULT 0,
+          response_time_ms INTEGER,
+          source TEXT NOT NULL DEFAULT 'internal',
+          success INTEGER NOT NULL DEFAULT 1,
+          error_code TEXT,
+          created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+        )
+      `).run();
+
+      // admin_users
+      await env.DB.prepare(`
+        CREATE TABLE IF NOT EXISTS admin_users (
+          id TEXT PRIMARY KEY,
+          email TEXT NOT NULL UNIQUE,
+          display_name TEXT,
+          role TEXT NOT NULL DEFAULT 'editor'
+            CHECK (role IN ('admin', 'editor', 'viewer')),
+          is_active INTEGER NOT NULL DEFAULT 1,
+          created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          last_login_at TEXT
+        )
+      `).run();
+
+      // articles_fts (recherche full-text)
+      await env.DB.prepare(`
+        CREATE VIRTUAL TABLE IF NOT EXISTS articles_fts USING fts5(
+          article_id UNINDEXED,
+          title,
+          excerpt,
+          content,
+          tokenize = 'unicode61 remove_diacritics 2'
+        )
+      `).run();
     })().catch((error) => {
       editorialMediaSchemaPromise = null;
       throw error;
@@ -853,6 +1161,300 @@ async function ensureColumn(env: Env, table: string, columns: Set<string>, name:
     console.warn("[schema] unable to add column", {
       table,
       column: name,
+      error: error instanceof Error ? error.message : "Unknown error",
+    });
+  }
+}
+
+// ============================================
+// Helpers pour le schema etendu (migration 0006)
+// ============================================
+
+function generateId(): string {
+  return crypto.randomUUID();
+}
+
+function computeContentHash(content: string): string {
+  let hash = 0;
+  for (let i = 0; i < content.length; i++) {
+    const char = content.charCodeAt(i);
+    hash = ((hash << 5) - hash) + char;
+    hash |= 0;
+  }
+  return Math.abs(hash).toString(36);
+}
+
+async function syncArticleFts(env: Env, articleId: string, title: string, excerpt: string, content: string) {
+  try {
+    await env.DB.prepare("DELETE FROM articles_fts WHERE article_id = ?").bind(articleId).run();
+    await env.DB.prepare(`
+      INSERT INTO articles_fts (article_id, title, excerpt, content)
+      VALUES (?, ?, ?, ?)
+    `).bind(articleId, title, excerpt, content).run();
+  } catch (error) {
+    console.warn("[fts] sync failed", {
+      article_id: articleId,
+      error: error instanceof Error ? error.message : "Unknown error",
+    });
+  }
+}
+
+async function removeArticleFts(env: Env, articleId: string) {
+  try {
+    await env.DB.prepare("DELETE FROM articles_fts WHERE article_id = ?").bind(articleId).run();
+  } catch (error) {
+    console.warn("[fts] remove failed", {
+      article_id: articleId,
+      error: error instanceof Error ? error.message : "Unknown error",
+    });
+  }
+}
+
+async function logPipelineEvent(
+  env: Env,
+  params: {
+    article_id?: string;
+    automation_run_id?: string;
+    event_type: string;
+    previous_status?: string;
+    new_status?: string;
+    success?: boolean;
+    error_code?: string;
+    error_message?: string;
+    duration_ms?: number;
+    metadata?: Record<string, unknown>;
+  },
+) {
+  try {
+    await env.DB.prepare(`
+      INSERT INTO article_pipeline_events (
+        id, article_id, automation_run_id, event_type,
+        previous_status, new_status, success,
+        error_code, error_message, duration_ms, metadata_json
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `).bind(
+      generateId(),
+      params.article_id ?? null,
+      params.automation_run_id ?? null,
+      params.event_type,
+      params.previous_status ?? null,
+      params.new_status ?? null,
+      params.success !== false ? 1 : 0,
+      params.error_code ?? null,
+      params.error_message ?? null,
+      params.duration_ms ?? null,
+      params.metadata ? JSON.stringify(params.metadata) : null,
+    ).run();
+  } catch (error) {
+    console.warn("[pipeline] event log failed", {
+      event_type: params.event_type,
+      article_id: params.article_id,
+      error: error instanceof Error ? error.message : "Unknown error",
+    });
+  }
+}
+
+async function addArticleSource(
+  env: Env,
+  params: {
+    article_id: string;
+    source_url: string;
+    normalized_url: string;
+    publisher?: string;
+    source_title?: string;
+    source_excerpt?: string;
+    source_published_at?: string;
+    reliability_score?: number;
+    is_primary?: boolean;
+  },
+) {
+  try {
+    await env.DB.prepare(`
+      INSERT OR IGNORE INTO article_sources (
+        id, article_id, source_url, normalized_url,
+        publisher, source_title, source_excerpt,
+        source_published_at, reliability_score, is_primary
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `).bind(
+      generateId(),
+      params.article_id,
+      params.source_url,
+      params.normalized_url,
+      params.publisher ?? null,
+      params.source_title ?? null,
+      params.source_excerpt ?? null,
+      params.source_published_at ?? null,
+      params.reliability_score ?? null,
+      params.is_primary ? 1 : 0,
+    ).run();
+  } catch (error) {
+    console.warn("[sources] add failed", {
+      article_id: params.article_id,
+      error: error instanceof Error ? error.message : "Unknown error",
+    });
+  }
+}
+
+async function addArticleImage(
+  env: Env,
+  params: {
+    article_id: string;
+    original_url?: string;
+    hosted_url: string;
+    provider?: string;
+    license?: string;
+    attribution?: string;
+    alt_text?: string;
+    width?: number;
+    height?: number;
+    mime_type?: string;
+    relevance_score?: number;
+    is_primary?: boolean;
+  },
+) {
+  try {
+    await env.DB.prepare(`
+      INSERT INTO article_images (
+        id, article_id, original_url, hosted_url,
+        provider, license, attribution, alt_text,
+        width, height, mime_type, relevance_score, is_primary
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `).bind(
+      generateId(),
+      params.article_id,
+      params.original_url ?? null,
+      params.hosted_url,
+      params.provider ?? null,
+      params.license ?? null,
+      params.attribution ?? null,
+      params.alt_text ?? null,
+      params.width ?? null,
+      params.height ?? null,
+      params.mime_type ?? null,
+      params.relevance_score ?? null,
+      params.is_primary ? 1 : 0,
+    ).run();
+  } catch (error) {
+    console.warn("[images] add failed", {
+      article_id: params.article_id,
+      error: error instanceof Error ? error.message : "Unknown error",
+    });
+  }
+}
+
+async function logValidationResult(
+  env: Env,
+  params: {
+    article_id: string;
+    validation_type: string;
+    severity: "warning" | "error";
+    code: string;
+    message: string;
+    field?: string;
+    passed?: boolean;
+  },
+) {
+  try {
+    await env.DB.prepare(`
+      INSERT INTO article_validation_results (
+        id, article_id, validation_type, severity,
+        code, message, field, passed
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+    `).bind(
+      generateId(),
+      params.article_id,
+      params.validation_type,
+      params.severity,
+      params.code,
+      params.message,
+      params.field ?? null,
+      params.passed ? 1 : 0,
+    ).run();
+  } catch (error) {
+    console.warn("[validation] log failed", {
+      article_id: params.article_id,
+      code: params.code,
+      error: error instanceof Error ? error.message : "Unknown error",
+    });
+  }
+}
+
+async function logSearchQuery(
+  env: Env,
+  params: {
+    query: string;
+    normalized_query: string;
+    result_count: number;
+    response_time_ms?: number;
+    source?: string;
+    success?: boolean;
+    error_code?: string;
+  },
+) {
+  try {
+    await env.DB.prepare(`
+      INSERT INTO search_logs (
+        id, query, normalized_query, result_count,
+        response_time_ms, source, success, error_code
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+    `).bind(
+      generateId(),
+      params.query,
+      params.normalized_query,
+      params.result_count,
+      params.response_time_ms ?? null,
+      params.source ?? "internal",
+      params.success !== false ? 1 : 0,
+      params.error_code ?? null,
+    ).run();
+  } catch (error) {
+    console.warn("[search] log failed", {
+      query: params.query,
+      error: error instanceof Error ? error.message : "Unknown error",
+    });
+  }
+}
+
+async function logQueueFailure(
+  env: Env,
+  params: {
+    message_id?: string;
+    article_id?: string;
+    automation_run_id?: string;
+    queue_name: string;
+    attempt_count?: number;
+    payload?: Record<string, unknown>;
+    error_code?: string;
+    error_message?: string;
+    stack_trace?: string;
+  },
+) {
+  const now = new Date().toISOString();
+  try {
+    await env.DB.prepare(`
+      INSERT INTO queue_failures (
+        id, message_id, article_id, automation_run_id,
+        queue_name, attempt_count, payload_json,
+        error_code, error_message, stack_trace,
+        first_failed_at, last_failed_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `).bind(
+      generateId(),
+      params.message_id ?? null,
+      params.article_id ?? null,
+      params.automation_run_id ?? null,
+      params.queue_name,
+      params.attempt_count ?? 1,
+      params.payload ? JSON.stringify(params.payload) : null,
+      params.error_code ?? null,
+      params.error_message ?? null,
+      params.stack_trace ?? null,
+      now,
+      now,
+    ).run();
+  } catch (error) {
+    console.warn("[queue] failure log failed", {
+      queue_name: params.queue_name,
       error: error instanceof Error ? error.message : "Unknown error",
     });
   }
@@ -3259,6 +3861,7 @@ type ArticleRow = {
   content: string;
   sections_json?: string | null;
   category: string;
+  category_id?: string | null;
   image_url?: string | null;
   image_alt?: string | null;
   image_credit?: string | null;
@@ -3271,6 +3874,7 @@ type ArticleRow = {
   updated_at?: string | null;
   created_at: string;
   reading_time?: number | null;
+  reading_time_minutes?: number | null;
   score?: number | null;
   status: string;
   badge?: string | null;
@@ -3282,6 +3886,22 @@ type ArticleRow = {
   publication_blocked_reason?: string | null;
   forced_publication?: number | null;
   forced_publication_reason?: string | null;
+  character_count?: number | null;
+  word_count?: number | null;
+  quality_score?: number | null;
+  factual_score?: number | null;
+  relevance_score?: number | null;
+  is_featured?: number | null;
+  is_breaking?: number | null;
+  event_date?: string | null;
+  scheduled_at?: string | null;
+  rejection_code?: string | null;
+  rejection_reason?: string | null;
+  failure_code?: string | null;
+  failure_message?: string | null;
+  content_hash?: string | null;
+  semantic_group_id?: string | null;
+  canonical_url?: string | null;
 };
 
 type ArticleWriteBody = Record<string, unknown>;
@@ -3328,6 +3948,64 @@ async function ensureArticlesSchema(env: Env) {
       await env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_articles_category ON articles(category)").run();
       await env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_articles_published_at ON articles(published_at)").run();
       await env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_articles_score ON articles(score)").run();
+
+      // Colonnes additionnelles (migration 0006)
+      const articleColumns = await getTableColumns(env, "articles");
+      await ensureColumn(env, "articles", articleColumns, "category_id", "TEXT");
+      await ensureColumn(env, "articles", articleColumns, "character_count", "INTEGER NOT NULL DEFAULT 0");
+      await ensureColumn(env, "articles", articleColumns, "word_count", "INTEGER NOT NULL DEFAULT 0");
+      await ensureColumn(env, "articles", articleColumns, "reading_time_minutes", "INTEGER");
+      await ensureColumn(env, "articles", articleColumns, "quality_score", "REAL");
+      await ensureColumn(env, "articles", articleColumns, "factual_score", "REAL");
+      await ensureColumn(env, "articles", articleColumns, "relevance_score", "REAL");
+      await ensureColumn(env, "articles", articleColumns, "is_featured", "INTEGER NOT NULL DEFAULT 0");
+      await ensureColumn(env, "articles", articleColumns, "is_breaking", "INTEGER NOT NULL DEFAULT 0");
+      await ensureColumn(env, "articles", articleColumns, "event_date", "TEXT");
+      await ensureColumn(env, "articles", articleColumns, "scheduled_at", "TEXT");
+      await ensureColumn(env, "articles", articleColumns, "rejection_code", "TEXT");
+      await ensureColumn(env, "articles", articleColumns, "rejection_reason", "TEXT");
+      await ensureColumn(env, "articles", articleColumns, "failure_code", "TEXT");
+      await ensureColumn(env, "articles", articleColumns, "failure_message", "TEXT");
+      await ensureColumn(env, "articles", articleColumns, "content_hash", "TEXT");
+      await ensureColumn(env, "articles", articleColumns, "semantic_group_id", "TEXT");
+      await ensureColumn(env, "articles", articleColumns, "canonical_url", "TEXT");
+
+      // Index additionnels
+      await env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_articles_category_id ON articles(category_id)").run();
+      await env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_articles_scheduled_at ON articles(scheduled_at)").run();
+      await env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_articles_category_status ON articles(category_id, status)").run();
+      await env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_articles_content_hash ON articles(content_hash)").run();
+
+      // Index pour article_sources
+      await env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_sources_article ON article_sources(article_id)").run();
+      await env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_sources_normalized_url ON article_sources(normalized_url)").run();
+
+      // Index pour article_images
+      await env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_images_article ON article_images(article_id)").run();
+      await env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_images_validation ON article_images(validation_status)").run();
+
+      // Index pour article_validation_results
+      await env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_validation_article ON article_validation_results(article_id)").run();
+      await env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_validation_code ON article_validation_results(code)").run();
+
+      // Index pour article_pipeline_events
+      await env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_pipeline_article ON article_pipeline_events(article_id, created_at DESC)").run();
+      await env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_pipeline_run ON article_pipeline_events(automation_run_id)").run();
+      await env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_pipeline_event_type ON article_pipeline_events(event_type)").run();
+
+      // Index pour publishing_slots
+      await env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_publishing_status_date ON publishing_slots(status, scheduled_at)").run();
+      await env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_publishing_article ON publishing_slots(article_id)").run();
+
+      // Index pour queue_failures
+      await env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_queue_failures_unresolved ON queue_failures(resolved_at, last_failed_at DESC)").run();
+
+      // Index pour search_logs
+      await env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_search_logs_created ON search_logs(created_at)").run();
+      await env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_search_logs_query ON search_logs(normalized_query)").run();
+
+      // Index pour automation_runs etendu
+      await env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_runs_status_started ON automation_runs(status, started_at DESC)").run();
     })().catch((error) => {
       articlesSchemaPromise = null;
       throw error;
@@ -3412,6 +4090,7 @@ function mapArticleRowToPublicArticle(row: ArticleRow) {
     content: row.content,
     sections: parseJsonField<unknown>(row.sections_json, undefined),
     category: row.category,
+    category_id: row.category_id ?? undefined,
     image_url: row.image_url ?? undefined,
     image_alt: row.image_alt ?? undefined,
     image_credit: row.image_credit ?? undefined,
@@ -3423,7 +4102,7 @@ function mapArticleRowToPublicArticle(row: ArticleRow) {
     published_at: row.published_at ?? undefined,
     updated_at: row.updated_at ?? undefined,
     created_at: row.created_at,
-    reading_time: row.reading_time ?? 1,
+    reading_time: row.reading_time ?? row.reading_time_minutes ?? 1,
     score: row.score ?? undefined,
     status: row.status,
     badge: row.badge ?? undefined,
@@ -3436,6 +4115,22 @@ function mapArticleRowToPublicArticle(row: ArticleRow) {
     publication_blocked_reason: (row as any).publication_blocked_reason ?? undefined,
     forced_publication: Boolean((row as any).forced_publication),
     forced_publication_reason: (row as any).forced_publication_reason ?? undefined,
+    character_count: row.character_count ?? undefined,
+    word_count: row.word_count ?? undefined,
+    quality_score: row.quality_score ?? undefined,
+    factual_score: row.factual_score ?? undefined,
+    relevance_score: row.relevance_score ?? undefined,
+    is_featured: Boolean(row.is_featured),
+    is_breaking: Boolean(row.is_breaking),
+    event_date: row.event_date ?? undefined,
+    scheduled_at: row.scheduled_at ?? undefined,
+    rejection_code: row.rejection_code ?? undefined,
+    rejection_reason: row.rejection_reason ?? undefined,
+    failure_code: row.failure_code ?? undefined,
+    failure_message: row.failure_message ?? undefined,
+    content_hash: row.content_hash ?? undefined,
+    semantic_group_id: row.semantic_group_id ?? undefined,
+    canonical_url: row.canonical_url ?? undefined,
   };
 }
 
@@ -3548,14 +4243,24 @@ function mapArticleInputToRow(body: ArticleWriteBody, existing?: ArticleRow): Ar
 }
 
 async function upsertArticleRow(env: Env, row: ArticleRow) {
+  const contentHash = computeContentHash(row.content);
+  const wordCount = row.content.trim().split(/\s+/).filter(Boolean).length;
+  const characterCount = row.content.length;
+
   await env.DB.prepare(`
     INSERT INTO articles (
       id, title, slug, excerpt, chapo, content, sections_json, category,
       image_url, image_alt, image_credit, image_source, image_kind,
       source_name, source_url, source_display,
       published_at, updated_at, created_at, reading_time, score, status, badge,
-      tags_json, seo_title, seo_description, related_articles_json, is_video
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      tags_json, seo_title, seo_description, related_articles_json, is_video,
+      category_id, character_count, word_count, reading_time_minutes,
+      quality_score, factual_score, relevance_score,
+      is_featured, is_breaking, event_date, scheduled_at,
+      rejection_code, rejection_reason, failure_code, failure_message,
+      content_hash, semantic_group_id, canonical_url
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
+      ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT(id) DO UPDATE SET
       title = excluded.title, slug = excluded.slug, excerpt = excluded.excerpt, chapo = excluded.chapo,
       content = excluded.content, sections_json = excluded.sections_json, category = excluded.category,
@@ -3565,7 +4270,17 @@ async function upsertArticleRow(env: Env, row: ArticleRow) {
       published_at = excluded.published_at, updated_at = excluded.updated_at, reading_time = excluded.reading_time,
       score = excluded.score, status = excluded.status, badge = excluded.badge, tags_json = excluded.tags_json,
       seo_title = excluded.seo_title, seo_description = excluded.seo_description,
-      related_articles_json = excluded.related_articles_json, is_video = excluded.is_video
+      related_articles_json = excluded.related_articles_json, is_video = excluded.is_video,
+      category_id = excluded.category_id, character_count = excluded.character_count,
+      word_count = excluded.word_count, reading_time_minutes = excluded.reading_time_minutes,
+      quality_score = excluded.quality_score, factual_score = excluded.factual_score,
+      relevance_score = excluded.relevance_score,
+      is_featured = excluded.is_featured, is_breaking = excluded.is_breaking,
+      event_date = excluded.event_date, scheduled_at = excluded.scheduled_at,
+      rejection_code = excluded.rejection_code, rejection_reason = excluded.rejection_reason,
+      failure_code = excluded.failure_code, failure_message = excluded.failure_message,
+      content_hash = excluded.content_hash, semantic_group_id = excluded.semantic_group_id,
+      canonical_url = excluded.canonical_url
   `).bind(
     row.id, row.title, row.slug, row.excerpt, row.chapo ?? null, row.content, row.sections_json ?? null, row.category,
     row.image_url ?? null, row.image_alt ?? null, row.image_credit ?? null, row.image_source ?? null, row.image_kind ?? null,
@@ -3573,7 +4288,18 @@ async function upsertArticleRow(env: Env, row: ArticleRow) {
     row.published_at ?? null, row.updated_at ?? null, row.created_at, row.reading_time ?? 1, row.score ?? null,
     row.status, row.badge ?? null, row.tags_json ?? null, row.seo_title ?? null, row.seo_description ?? null,
     row.related_articles_json ?? null, row.is_video ?? 0,
+    row.category_id ?? null, row.character_count ?? characterCount, row.word_count ?? wordCount,
+    row.reading_time_minutes ?? null,
+    row.quality_score ?? null, row.factual_score ?? null, row.relevance_score ?? null,
+    row.is_featured ?? 0, row.is_breaking ?? 0,
+    row.event_date ?? null, row.scheduled_at ?? null,
+    row.rejection_code ?? null, row.rejection_reason ?? null,
+    row.failure_code ?? null, row.failure_message ?? null,
+    row.content_hash ?? contentHash, row.semantic_group_id ?? null, row.canonical_url ?? null,
   ).run();
+
+  // Sync FTS5 index
+  await syncArticleFts(env, row.id, row.title, row.excerpt, row.content);
 }
 
 async function getArticleRowById(env: Env, id: string) {
