@@ -311,7 +311,8 @@ Regles qualite :
 - Si content < 5000 caracteres : quality_score doit etre 45.
 - Si les informations sont insuffisantes : quality_score doit etre 45.
 - Si l'article est un simple resume : quality_score doit etre 45.
-- Si l'article est complet, structure et superieur a 10000 caracteres : quality_score peut etre 70.
+- Si l'article est complet, structure et superieur a 5000 caracteres : quality_score peut etre 70.
+- Si l'article est complet, structure et superieur a 10000 caracteres : quality_score doit etre 70.
 
 Regles image_prompt :
 - Scene editoriale coherente avec le sujet.
@@ -1736,23 +1737,13 @@ async function publishStatus({ env }: RouteContext) {
 async function validateDraftForPublication(env: Env, draft: ClusterDraftRow) {
   const contentLength = (draft.content ?? "").trim().length;
 
-  // quality_score=45 means the generation failed or content is insufficient
-  if (draft.quality_score === 45) {
-    return { ok: false, reason: "generation_failed", contentLength };
-  }
-
-  // quality_score must be at least 70 for publication
-  if ((draft.quality_score ?? 0) < 70) {
-    return { ok: false, reason: "quality_too_low", contentLength };
+  // Absolute minimum: 5000 characters
+  if (contentLength < MIN_PUBLISHED_ARTICLE_CHARACTERS) {
+    return { ok: false, reason: "content_too_short", contentLength };
   }
 
   if (!draft.category || !isAllowedCategory(draft.category)) {
     return { ok: false, reason: "invalid_category", contentLength };
-  }
-
-  // Absolute minimum: 5000 characters
-  if (contentLength < MIN_PUBLISHED_ARTICLE_CHARACTERS) {
-    return { ok: false, reason: "content_too_short", contentLength };
   }
 
   if (!draft.image_url?.trim() || !isValidImageUrl(draft.image_url)) {
@@ -2127,7 +2118,7 @@ Consignes editoriales :
 - DEVELOPPE chaque section en plusieurs paragraphes detailles et argumentes
 - si le sujet est sportif et semble termine, privilegie un angle bilan ou analyse
 - n'invente jamais de score si les articles ne le donnent pas
-- si les informations sont vraiment insuffisantes pour 10000 caracteres sans inventer, retourne un draft non publiable avec quality_score=45
+- si les informations sont vraiment insuffisantes pour 5000 caracteres sans inventer, retourne un draft non publiable avec quality_score=45
 
 Articles du cluster :
 ${itemsText}
@@ -4028,7 +4019,6 @@ function buildArticlePublicationReport(article: {
   if (!article.category?.trim()) reasons.push("categorie invalide");
   if (!article.excerpt?.trim()) reasons.push("resume manquant");
   if (contentLength < MIN_PUBLISHED_ARTICLE_CHARACTERS) reasons.push("contenu trop court");
-  if (score < 70) reasons.push("score insuffisant");
   if (imageStatus !== "conforme") reasons.push(`image ${imageStatus}`);
 
   return {
@@ -4693,12 +4683,12 @@ Retourne UNIQUEMENT le texte rédigé de cette partie en français, sans introdu
     }
   }
 
-  if (combinedContent.trim().length >= 10000) {
+  if (combinedContent.trim().length >= MIN_PUBLISHED_ARTICLE_CHARACTERS) {
     return combinedContent.trim();
   }
 
-  if (combinedContent.trim().length < 10000 && Date.now() <= deadlineAt) {
-    const retryUserPrompt = `Rédige un article complet et extrêmement long (au moins 10 000 caractères) sur le sujet suivant :
+  if (combinedContent.trim().length < MIN_PUBLISHED_ARTICLE_CHARACTERS && Date.now() <= deadlineAt) {
+    const retryUserPrompt = `Rédige un article complet et extrêmement long (au moins ${MIN_PUBLISHED_ARTICLE_CHARACTERS} caractères) sur le sujet suivant :
 Titre : ${article.title}
 Catégorie : ${article.category}
 Résumé : ${article.excerpt}
@@ -4709,7 +4699,7 @@ ${article.content}
 L'article doit être long et structuré en plusieurs parties. Retourne uniquement l'article complet en français.`;
     try {
       const retryText = await callOpenRouter(env, systemPrompt, retryUserPrompt, 12000, "repair_articles", ref);
-      if (retryText && retryText.trim().length >= 10000) {
+      if (retryText && retryText.trim().length >= MIN_PUBLISHED_ARTICLE_CHARACTERS) {
         return retryText.trim();
       }
     } catch (retryErr) {
@@ -4992,9 +4982,7 @@ async function adminEditorialRepairExisting(context: RouteContext): Promise<Resp
   // Helper to check conformity
   function isConforming(content: string, imageUrl: string | null, imageKind: string | null, status: string, qualityScore?: number | null) {
     if (status !== 'published') return false;
-    if ((content ?? '').trim().length < 10000) return false;
-    // Meme regle que validateDraftForPublication : score < 70 = non publiable.
-    if ((qualityScore ?? 0) < 70) return false;
+    if ((content ?? '').trim().length < MIN_PUBLISHED_ARTICLE_CHARACTERS) return false;
     if (!imageUrl || imageUrl.trim() === '') return false;
     return allowedPublicImageKinds.includes(imageKind as any);
   }
@@ -5110,9 +5098,9 @@ async function adminEditorialRepairExisting(context: RouteContext): Promise<Resp
     let currentStatus = candidate.status;
     let currentBlockedReason = candidate.publicationBlockedReason;
 
-    // 1. Repair content if < 10000
+    // 1. Repair content if < MIN_PUBLISHED_ARTICLE_CHARACTERS
     let contentRepaired = false;
-    if (repairContent && currentContent.trim().length < 10000) {
+    if (repairContent && currentContent.trim().length < MIN_PUBLISHED_ARTICLE_CHARACTERS) {
       tooShortCount++;
       if (openRouterOutage) {
         skippedCount++;
@@ -5179,7 +5167,7 @@ async function adminEditorialRepairExisting(context: RouteContext): Promise<Resp
     let isNowConforming = false;
     let willPublish = false;
 
-    if (currentLength < 10000) {
+    if (currentLength < MIN_PUBLISHED_ARTICLE_CHARACTERS) {
       currentBlockedReason = "content_too_short";
     } else if (!currentImageUrl || currentImageUrl.trim() === "") {
       currentBlockedReason = "missing_image";
@@ -5511,7 +5499,7 @@ async function getMissingEditorialTargets(env: Env, targetDateStr: string, targe
     const hasImage = Boolean(art.image_url && art.image_url.trim() !== "");
     const isImageConform = hasImage && art.image_kind && allowedPublicImageKinds.includes(art.image_kind as any);
     const dateMatch = isSameParisDate(art.published_at, targetDateStr);
-    return contentLength >= 10000 && isImageConform && dateMatch;
+    return contentLength >= MIN_PUBLISHED_ARTICLE_CHARACTERS && isImageConform && dateMatch;
   });
 
   const categoriesStats: Record<string, { target: number; publishedValid: number; missing: number }> = {};
@@ -5547,7 +5535,7 @@ async function getMissingEditorialTargets(env: Env, targetDateStr: string, targe
 async function validatePublicArticle(env: Env, article: { id?: string | number; content: string; imageUrl?: string | null; imageKind?: string | null; sourceTable: "articles" | "article_drafts" }) {
   const contentLength = (article.content ?? "").trim().length;
 
-  if (contentLength < 10000) {
+  if (contentLength < MIN_PUBLISHED_ARTICLE_CHARACTERS) {
     return { valid: false, contentLength, imageValid: false, reason: "content_too_short" };
   }
 
@@ -5641,12 +5629,12 @@ async function adminEditorialGenerateMissing(context: RouteContext): Promise<Res
     const clustersQuery = `
       SELECT c.id, c.main_title AS title
       FROM clusters c
-      LEFT JOIN article_drafts d ON d.cluster_id = c.id AND d.status = 'published' AND LENGTH(d.content) >= 10000 AND d.image_url IS NOT NULL AND d.image_url != '' AND d.image_kind IN (${PUBLIC_IMAGE_KIND_SQL})
+      LEFT JOIN article_drafts d ON d.cluster_id = c.id AND d.status = 'published' AND LENGTH(d.content) >= ? AND d.image_url IS NOT NULL AND d.image_url != '' AND d.image_kind IN (${PUBLIC_IMAGE_KIND_SQL})
       WHERE LOWER(c.category) = LOWER(?) AND d.id IS NULL
       ORDER BY c.score DESC, c.created_at DESC
       LIMIT ?
     `;
-    const clustersRes = await env.DB.prepare(clustersQuery).bind(catSlug, missingCount).all<{ id: number; title: string }>();
+    const clustersRes = await env.DB.prepare(clustersQuery).bind(catSlug, Number(MIN_PUBLISHED_ARTICLE_CHARACTERS), missingCount).all<{ id: number; title: string }>();
     const clusters = clustersRes.results ?? [];
 
     for (const cluster of clusters) {
@@ -5694,7 +5682,7 @@ async function adminEditorialGenerateMissing(context: RouteContext): Promise<Res
               let draftImageCredit = draft.image_credit ?? null;
               let draftImageSource = draft.image_source ?? null;
 
-              if (forceGenerate && draftContent.trim().length < 10000) {
+              if (forceGenerate && draftContent.trim().length < MIN_PUBLISHED_ARTICLE_CHARACTERS) {
                 try {
                   const newContent = await repairContentLlm(env, {
                     title: draft.title,
@@ -5702,7 +5690,7 @@ async function adminEditorialGenerateMissing(context: RouteContext): Promise<Res
                     excerpt: draft.excerpt || "",
                     content: draftContent,
                   }, { ref: draft.slug });
-                  if (newContent && newContent.trim().length >= 10000) {
+          if (newContent && newContent.trim().length >= MIN_PUBLISHED_ARTICLE_CHARACTERS) {
                     draftContent = newContent;
                     await env.DB.prepare("UPDATE article_drafts SET content = ?, content_length = ? WHERE id = ?")
                       .bind(draftContent, draftContent.trim().length, Number(draft.id)).run();

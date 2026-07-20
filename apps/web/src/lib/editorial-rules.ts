@@ -111,7 +111,6 @@ export function getArticleCompliance(
   if (!(CATEGORY_SLUGS as readonly string[]).includes(article.category)) issues.push("invalid_category");
   if (!article.excerpt?.trim()) issues.push("missing_excerpt");
   if (contentLength < MIN_PUBLISHED_ARTICLE_CHARACTERS) issues.push("content_too_short");
-  if (score < 70) issues.push("score_too_low");
 
   let imageStatus: ArticleCompliance["imageStatus"] = "conforme";
   if (!hasImage) {
