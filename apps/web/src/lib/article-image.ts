@@ -25,15 +25,11 @@ const allowedImageKinds: ArticleImageKind[] = ["specific", "source", "stock", "g
  */
 const BLOCKED_IMAGE_DOMAINS = new Set([
   "lemonde.fr",
-  "bfmtv.com",
-  "francetvinfo.fr",
-  "france24.com",
   "liberation.fr",
   "lefigaro.fr",
   "lexpress.fr",
   "lepoint.fr",
   "lobs.fr",
-  "rfi.fr",
   "radiofrance.fr",
   "tf1info.fr",
   "cnews.fr",
