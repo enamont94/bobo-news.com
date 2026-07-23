@@ -2,11 +2,7 @@ import { AdSlot } from "@/components/ads/ad-slot";
 import { AnalyticsBeacon } from "@/components/analytics/analytics-beacon";
 import { ArticleCard } from "@/components/article/article-card";
 import { HeroArticle } from "@/components/article/hero-article";
-import { DossierSection } from "@/components/home/dossier-section";
-import { LatestNews } from "@/components/home/latest-news";
-import { LiveFeed } from "@/components/home/live-feed";
 import { SectionHeader } from "@/components/ui/section-header";
-import { dossiers, getCategoryDossiers } from "@/data/mock-dossiers";
 import type { Article, Category } from "@/lib/types";
 
 type CategoryPageViewProps = {
@@ -48,10 +44,8 @@ export async function CategoryPageView({ category, articles }: CategoryPageViewP
   
   const remainingAfterHero = categoryArticles.filter((article) => article.id !== heroId);
   const selectionArticles = remainingAfterHero.slice(0, 4);
-  const followArticles = remainingAfterHero.slice(selectionArticles.length, selectionArticles.length + 4);
-  const timelineArticles = remainingAfterHero.slice(selectionArticles.length + followArticles.length, selectionArticles.length + followArticles.length + 4);
-  
-  const rubriques = getCategoryDossiers(category.slug);
+  // Toutes les publications restantes sont affichees, aucun article n'est tronque.
+  const followArticles = remainingAfterHero.slice(selectionArticles.length);
 
   return (
     <div className="space-y-[var(--space-section)]">
@@ -99,18 +93,6 @@ export async function CategoryPageView({ category, articles }: CategoryPageViewP
         </aside>
       </div>
 
-      {/* Bottom section: À suivre (Timeline Feed) */}
-      {timelineArticles.length > 0 && (
-        <section className="border-t border-neutral-200 pt-8">
-          <SectionHeader title="À suivre" />
-          <LiveFeed articles={timelineArticles} />
-        </section>
-      )}
-
-      {/* Sport Dossiers / Rubriques Section */}
-      {rubriques.length > 0 && (
-        <DossierSection dossiers={rubriques} />
-      )}
     </div>
   );
 }

@@ -28,36 +28,11 @@ export const dossiers: Dossier[] = [
 ];
 
 export const categoryDossiers: Record<CategorySlug, Dossier[]> = {
-  france: [
-    { id: "france-societe", title: "Société", description: "Vie quotidienne, faits de société et évolutions du pays.", category: "france" },
-    { id: "france-pouvoir-achat", title: "Pouvoir d'achat", description: "Prix, salaires, consommation et arbitrages des ménages.", category: "france" },
-    { id: "france-justice", title: "Justice", description: "Affaires, décisions et enjeux judiciaires nationaux.", category: "france" },
-    { id: "france-education", title: "Éducation", description: "École, université, réformes et conditions d'enseignement.", category: "france" },
-  ],
-  international: [
-    { id: "international-europe", title: "Europe", description: "Institutions, diplomatie et actualité des pays européens.", category: "international" },
-    { id: "international-afrique", title: "Afrique", description: "Politique, économie et sociétés du continent africain.", category: "international" },
-    { id: "international-moyen-orient", title: "Moyen-Orient", description: "Conflits, diplomatie et équilibres régionaux.", category: "international" },
-    { id: "international-ameriques", title: "Amériques", description: "États-Unis, Amérique latine et dynamiques continentales.", category: "international" },
-  ],
-  tech: [
-    { id: "tech-ia", title: "Intelligence artificielle", description: "Modèles, usages, régulation et impacts économiques.", category: "tech" },
-    { id: "tech-cybersecurite", title: "Cybersécurité", description: "Menaces, protections et incidents numériques majeurs.", category: "tech" },
-    { id: "tech-startups", title: "Startups", description: "Financements, innovations et nouveaux acteurs du numérique.", category: "tech" },
-    { id: "tech-numerique", title: "Numérique", description: "Plateformes, réseaux sociaux, logiciels et usages connectés.", category: "tech" },
-  ],
-  sport: [
-    { id: "sport-football", title: "Football", description: "Championnats, sélections, mercato et grandes compétitions.", category: "sport" },
-    { id: "sport-cyclisme", title: "Cyclisme", description: "Grands tours, classiques et performances françaises.", category: "sport" },
-    { id: "sport-tennis", title: "Tennis", description: "Tournois, classements et parcours des meilleurs joueurs.", category: "sport" },
-    { id: "sport-competitions", title: "Compétitions internationales", description: "Événements mondiaux, Jeux et rendez-vous majeurs.", category: "sport" },
-  ],
-  politique: [
-    { id: "politique-gouvernement", title: "Gouvernement", description: "Arbitrages, annonces et action de l'exécutif.", category: "politique" },
-    { id: "politique-parlement", title: "Parlement", description: "Débats, textes de loi et rapports de force à l'Assemblée.", category: "politique" },
-    { id: "politique-elections", title: "Élections", description: "Scrutins, campagnes, sondages et dynamiques locales.", category: "politique" },
-    { id: "politique-partis", title: "Partis", description: "Stratégies, alliances et recompositions politiques.", category: "politique" },
-  ],
+  france: [],
+  international: [],
+  tech: [],
+  sport: [],
+  politique: [],
   science: [],
   culture: [],
 };
