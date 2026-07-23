@@ -26,7 +26,7 @@ const MEDIA_WITH_LOGO_PATTERNS = [
   "la tribune", "latribune",
 ];
 
-function isMediaWithLogo(sourceName?: string): boolean {
+export function isMediaWithLogo(sourceName?: string): boolean {
   if (!sourceName) return false;
   const normalized = sourceName.toLowerCase();
   return MEDIA_WITH_LOGO_PATTERNS.some((pattern) => normalized.includes(pattern));

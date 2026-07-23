@@ -23,6 +23,9 @@ const allowedImageKinds: ArticleImageKind[] = ["specific", "source", "stock", "g
 /**
  * Domaines médias tiers INTERDITS pour le hotlinking côté frontend.
  */
+// Cette liste doit rester alignee avec apps/worker/src/media/image-search.ts (BLOCKED_IMAGE_DOMAINS)
+// et image-resolver.ts (MEDIA_WITH_LOGO_PATTERNS) : un domaine que le worker refuse de sourcer
+// ne doit jamais pouvoir s'afficher cote web (et inversement), sous peine d'incoherence entre pages.
 const BLOCKED_IMAGE_DOMAINS = new Set([
   "lemonde.fr",
   "liberation.fr",
@@ -32,16 +35,37 @@ const BLOCKED_IMAGE_DOMAINS = new Set([
   "lobs.fr",
   "radiofrance.fr",
   "tf1info.fr",
+  "tf1.fr",
   "cnews.fr",
   "20minutes.fr",
   "actu.fr",
   "ouest-france.fr",
+  "sudouest.fr",
   "parismatch.com",
   "gala.fr",
   "nytimes.com",
   "bbc.com",
   "cnn.com",
   "reuters.com",
+  "france24.com",
+  "francetv.info",
+  "francetv.fr",
+  "francetvinfo.fr",
+  "lci.fr",
+  "lacroix.com",
+  "mediapart.fr",
+  "lesechos.fr",
+  "latribune.fr",
+  "europe1.fr",
+  "rtl.fr",
+  "franceinter.fr",
+  "youtube.com",
+  "ytimg.com",
+  "dailymotion.com",
+  "instagram.com",
+  "facebook.com",
+  "x.com",
+  "twitter.com",
 ]);
 
 function isImageDomainBlocked(imageUrl: string): boolean {

@@ -84,7 +84,7 @@ const BLOCKED_IMAGE_DOMAINS = [
   "futura-sciences.com",
 ];
 
-function isFromBlockedDomain(url: string): boolean {
+export function isFromBlockedDomain(url: string): boolean {
   try {
     const hostname = new URL(url).hostname.toLowerCase();
     return BLOCKED_IMAGE_DOMAINS.some((domain) => hostname === domain || hostname.endsWith("." + domain));

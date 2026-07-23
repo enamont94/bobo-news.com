@@ -503,6 +503,7 @@ const routes: Route[] = [
   route("GET", "/articles/:slug", articlesBySlug),
   route("GET", "/publish/status", publishStatus),
   route("POST", "/images/backfill", imagesBackfill),
+  route("POST", "/admin/editorial/images/repair-branded", adminRepairBrandedImages),
   route("GET", "/admin/editorial/status", adminEditorialStatus),
   route("POST", "/admin/editorial/post-today", adminPostToday),
   route("POST", "/admin/editorial/repair-existing", adminEditorialRepairExisting),
@@ -2386,7 +2387,7 @@ async function generateDraftForCluster(
     };
   }
 
-  const bestImage = selectBestClusterImage(items);
+  const bestImage = await selectBestClusterImage(items);
 
   if (existingDraft?.status === "published") {
     return {
@@ -2856,8 +2857,12 @@ function getDraftBlockedReason(input: {
   return undefined;
 }
 
-function selectBestClusterImage(items: ClusterSourceRow[]) {
-  const imageItem = items.find((item) => isValidImageUrl(item.image_url));
+async function selectBestClusterImage(items: ClusterSourceRow[]) {
+  // On ecarte les items dont la source porte systematiquement un bandeau/logo
+  // de la chaine (BFMTV, RFI, France 24, etc.) pour laisser enrichDraftWithResolvedImage
+  // retomber sur une recherche d'image propre (Wikimedia/Openverse/stock).
+  const { isMediaWithLogo } = await import("./media/image-resolver");
+  const imageItem = items.find((item) => isValidImageUrl(item.image_url) && !isMediaWithLogo(item.source_name));
 
   if (!imageItem?.image_url) {
     return {};
@@ -5135,23 +5140,30 @@ async function imagesBackfill(context: RouteContext): Promise<Response> {
     `).bind(Number(clusterId)).all();
 
     const items = rawItems.results ?? [] as Array<Record<string, unknown>>;
+    const { isLogoUrl, validateCandidateImage } = await import("./media/image-search");
+    const { isMediaWithLogo } = await import("./media/image-resolver");
 
-    // Priority 1: raw_items.image_url (on ignore les logos/favicons)
+    // Priority 1: raw_items.image_url (on ignore les logos/favicons et les medias
+    // dont les vignettes portent systematiquement un bandeau/logo de la chaine)
     for (const item of items) {
       const url = (item as any).image_url as string | undefined;
-      if (url && isValidImageUrl(url) && !/logo|favicon|apple-touch-icon|icon-?\d+|sprite|badge|avatar|profile|author|button/i.test(url)) {
+      const sourceName = (item as any).source_name as string | undefined;
+      if (isMediaWithLogo(sourceName)) continue;
+      if (url && isValidImageUrl(url) && !isLogoUrl(url) && validateCandidateImage({ url })) {
         return {
           imageUrl: url,
           imageAlt: (item as any).image_alt as string || (item as any).title as string || undefined,
-          imageSource: (item as any).source_name as string || "RSS",
+          imageSource: sourceName || "RSS",
           provider: "raw_items",
         };
       }
     }
 
-    // Priority 2: OpenGraph from raw_items.url
+    // Priority 2: OpenGraph from raw_items.url (meme regle : on ignore les medias a logo)
     for (const item of items) {
       const sourceUrl = (item as any).url as string | undefined;
+      const sourceName = (item as any).source_name as string | undefined;
+      if (isMediaWithLogo(sourceName)) continue;
       if (sourceUrl) {
         try {
           const response = await fetch(sourceUrl, { signal: AbortSignal.timeout(5000) });
@@ -5159,7 +5171,7 @@ async function imagesBackfill(context: RouteContext): Promise<Response> {
           const ogMatch = html.match(/<meta\s+property="og:image"\s+content="([^"]+)"/i);
           if (ogMatch?.[1]) {
             const ogUrl = ogMatch[1].replace(/^http:/i, "https:");
-            if (isValidImageUrl(ogUrl)) {
+            if (isValidImageUrl(ogUrl) && validateCandidateImage({ url: ogUrl })) {
               return {
                 imageUrl: ogUrl,
                 imageAlt: html.match(/<meta\s+property="og:description"\s+content="([^"]+)"/i)?.[1] || (item as any).title as string || undefined,
@@ -5496,32 +5508,38 @@ async function repairImageForArticle(env: Env, candidate: {
       ORDER BY ri.published_at DESC
     `).bind(Number(clusterId)).all();
     const items = rawItems.results ?? [];
+    const { isMediaWithLogo } = await import("./media/image-resolver");
 
-    // Step 1: raw_items.image_url (on ignore les logos/favicons)
+    // Step 1: raw_items.image_url (on ignore les logos/favicons et les medias
+    // dont les vignettes portent systematiquement un bandeau/logo de la chaine)
     for (const item of items) {
       const url = (item as any).image_url;
-      if (url && isValidImageUrl(url) && !isLogoUrl(url)) {
+      const sourceName = (item as any).source_name;
+      if (isMediaWithLogo(sourceName)) continue;
+      if (url && isValidImageUrl(url) && !isLogoUrl(url) && validateCandidateImage({ url })) {
         return {
           imageUrl: url,
           imageAlt: (item as any).image_alt || (item as any).title || title,
-          imageCredit: (item as any).source_name || "RSS",
-          imageSource: (item as any).source_name || "RSS",
+          imageCredit: sourceName || "RSS",
+          imageSource: sourceName || "RSS",
           imageKind: "source",
         };
       }
     }
 
-    // Step 2: raw_items.url -> OpenGraph
+    // Step 2: raw_items.url -> OpenGraph (meme regle : on ignore les medias a logo)
     for (const item of items) {
       const sourceUrl = (item as any).url;
+      const sourceName = (item as any).source_name;
+      if (isMediaWithLogo(sourceName)) continue;
       if (sourceUrl) {
         const og = await fetchOpenGraphImage(sourceUrl);
         if (og && validateCandidateImage({ url: og.imageUrl, alt: og.imageAlt })) {
           return {
             imageUrl: og.imageUrl,
             imageAlt: og.imageAlt || (item as any).title || title,
-            imageCredit: (item as any).source_name || "opengraph",
-            imageSource: (item as any).source_name || "opengraph",
+            imageCredit: sourceName || "opengraph",
+            imageSource: sourceName || "opengraph",
             imageKind: "opengraph",
           };
         }
@@ -5565,6 +5583,174 @@ async function repairImageForArticle(env: Env, candidate: {
   }
 
   return null;
+}
+
+// Une image "source" (RSS) peut etre techniquement valide (URL correcte, kind autorise)
+// tout en portant le bandeau/logo de la chaine d'origine (BFMTV, RFI, France 24, Futura...).
+// Ce repair cible specifiquement ces images deja en base, que adminEditorialRepairExisting
+// ne touche pas puisqu'elles sont considerees "conformes".
+let mediaLogoHelpersPromise: Promise<{
+  isMediaWithLogoName: (sourceName?: string) => boolean;
+  isFromBlockedImageDomain: (url: string) => boolean;
+}> | null = null;
+
+async function getMediaLogoHelpers() {
+  if (!mediaLogoHelpersPromise) {
+    mediaLogoHelpersPromise = (async () => {
+      const { isMediaWithLogo } = await import("./media/image-resolver");
+      const { isFromBlockedDomain } = await import("./media/image-search");
+      return { isMediaWithLogoName: isMediaWithLogo, isFromBlockedImageDomain: isFromBlockedDomain };
+    })();
+  }
+  return mediaLogoHelpersPromise;
+}
+
+async function adminRepairBrandedImages(context: RouteContext): Promise<Response> {
+  if (!requireAdmin(context.request, context.env)) {
+    return json({ ok: false, error: "Unauthorized" }, 401);
+  }
+
+  const body = await readJson<{
+    dryRun?: boolean;
+    limit?: number;
+    category?: string;
+  }>(context.request);
+
+  const dryRun = body.dryRun !== false;
+  const limit = typeof body.limit === "number" ? Math.max(1, Math.min(body.limit, 100)) : 20;
+  const categoryFilter = body.category?.trim();
+
+  const env = context.env;
+  await ensureEditorialMediaSchema(env);
+  await ensureArticlesSchema(env);
+
+  const { isMediaWithLogoName, isFromBlockedImageDomain } = await getMediaLogoHelpers();
+
+  function isBranded(imageUrl?: string | null, imageSource?: string | null) {
+    if (!imageUrl) return false;
+    if (isMediaWithLogoName(imageSource ?? undefined)) return true;
+    return isFromBlockedImageDomain(imageUrl);
+  }
+
+  // Table articles (publiees)
+  let articlesQuery = "SELECT * FROM articles WHERE status = 'published' AND image_url IS NOT NULL AND image_url != ''";
+  const articlesParams: any[] = [];
+  if (categoryFilter) {
+    articlesQuery += " AND LOWER(category) = LOWER(?)";
+    articlesParams.push(normalizeCategorySlug(categoryFilter));
+  }
+  const articleRows = (await env.DB.prepare(articlesQuery).bind(...articlesParams).all<ArticleRow>()).results ?? [];
+
+  // Table article_drafts (publiees)
+  let draftsQuery = "SELECT * FROM article_drafts WHERE status = 'published' AND image_url IS NOT NULL AND image_url != ''";
+  const draftsParams: any[] = [];
+  if (categoryFilter) {
+    draftsQuery += " AND LOWER(category) = LOWER(?)";
+    draftsParams.push(normalizeCategorySlug(categoryFilter));
+  }
+  const draftRows = (await env.DB.prepare(draftsQuery).bind(...draftsParams).all<ClusterDraftRow>()).results ?? [];
+
+  const articleCandidates = articleRows.filter((row) => isBranded(row.image_url, row.image_source));
+  const draftCandidates = draftRows.filter((row) => isBranded(row.image_url, row.image_source));
+
+  const targets = [...articleCandidates.map((row) => ({ table: "articles" as const, row })), ...draftCandidates.map((row) => ({ table: "article_drafts" as const, row }))]
+    .slice(0, limit);
+
+  const report: any[] = [];
+  let repaired = 0;
+  let stillBranded = 0;
+
+  for (const target of targets) {
+    const row = target.row as any;
+    const before = { imageUrl: row.image_url, imageSource: row.image_source, imageKind: row.image_kind };
+
+    const tags = target.table === "articles"
+      ? parseJsonField<string[]>(row.tags_json, [])
+      : (typeof row.tags === "string" ? row.tags.split(",").map((t: string) => t.trim()).filter(Boolean) : []);
+
+    let resolvedImage = await repairImageForArticle(env, {
+      id: row.id,
+      title: row.title,
+      category: row.category ?? "france",
+      tags,
+      sourceUrl: row.source_url || undefined,
+      clusterId: target.table === "article_drafts" ? (row.cluster_id ? Number(row.cluster_id) : undefined) : undefined,
+    });
+
+    // Repli : aucune image pertinente trouvee via recherche (Wikimedia/Openverse) pour
+    // un titre d'actualite tres specifique -> on garantit tout de meme un remplacement
+    // propre via la banque de stock locale par theme (jamais de logo/bandeau de chaine).
+    if (!resolvedImage || !resolvedImage.imageUrl || isBranded(resolvedImage.imageUrl, resolvedImage.imageSource)) {
+      try {
+        const { resolveBestArticleImage } = await import("./media/image-resolver");
+        const fallbackResolution = await resolveBestArticleImage({
+          title: row.title,
+          category: row.category ?? "france",
+          tags,
+          slug: row.slug,
+          excerpt: row.excerpt,
+        }, env);
+
+        if (fallbackResolution.imageUrl && !isBranded(fallbackResolution.imageUrl, fallbackResolution.imageSource)) {
+          resolvedImage = {
+            imageUrl: fallbackResolution.imageUrl,
+            imageAlt: fallbackResolution.imageAlt,
+            imageCredit: fallbackResolution.imageCredit,
+            imageSource: fallbackResolution.imageSource,
+            imageKind: fallbackResolution.imageKind,
+          };
+        }
+      } catch {
+        // Repli echoue silencieusement : traite comme non repare ci-dessous.
+      }
+    }
+
+    if (resolvedImage && resolvedImage.imageUrl && !isBranded(resolvedImage.imageUrl, resolvedImage.imageSource)) {
+      report.push({
+        table: target.table,
+        id: row.id,
+        title: row.title,
+        before,
+        after: resolvedImage,
+      });
+
+      if (!dryRun) {
+        if (target.table === "articles") {
+          await env.DB.prepare(`
+            UPDATE articles SET image_url = ?, image_alt = ?, image_credit = ?, image_source = ?, image_kind = ?, updated_at = CURRENT_TIMESTAMP
+            WHERE id = ?
+          `).bind(resolvedImage.imageUrl, resolvedImage.imageAlt ?? null, resolvedImage.imageCredit ?? null, resolvedImage.imageSource ?? null, resolvedImage.imageKind, row.id).run();
+        } else {
+          await env.DB.prepare(`
+            UPDATE article_drafts SET image_url = ?, image_alt = ?, image_credit = ?, image_source = ?, image_kind = ?, updated_at = CURRENT_TIMESTAMP
+            WHERE id = ?
+          `).bind(resolvedImage.imageUrl, resolvedImage.imageAlt ?? null, resolvedImage.imageCredit ?? null, resolvedImage.imageSource ?? null, resolvedImage.imageKind, row.id).run();
+        }
+      }
+
+      repaired++;
+    } else {
+      stillBranded++;
+      report.push({
+        table: target.table,
+        id: row.id,
+        title: row.title,
+        before,
+        after: null,
+        reason: "Aucune image de remplacement propre trouvee",
+      });
+    }
+  }
+
+  return json({
+    ok: true,
+    dryRun,
+    totalBrandedFound: articleCandidates.length + draftCandidates.length,
+    processed: targets.length,
+    repaired,
+    stillBranded,
+    report,
+  });
 }
 
 async function adminEditorialRepairArticle(context: RouteContext): Promise<Response> {
