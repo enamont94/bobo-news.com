@@ -2622,10 +2622,10 @@ async function generateLlmDraft(
       systemPrompt: STRICT_DRAFT_SYSTEM_PROMPT,
       userPrompt: buildDraftPrompt(input),
       temperature: 0.5,
-      // 14 000 caracteres francais ~ 5 500 tokens : 8 000 suffit et empeche le
+      // 14 000 caracteres francais ~ 5 500 tokens : 6 000 suffit et empeche le
       // modele de depasser la cible (ce qui faisait exploser le temps de reponse).
       // Cela reduit aussi le montant pre-autorise par OpenRouter (limite les 402).
-      maxTokens: 8_000,
+      maxTokens: 6_000,
       // La generation d'un article complet prend regulierement 50-90 s.
       timeoutMs: 150_000,
       stage: "openrouter_generation",
@@ -2678,7 +2678,7 @@ async function enrichDraftContent(env: Env, draft: ClusterDraftRow): Promise<{ o
       systemPrompt: "Tu es un redacteur qui complete des articles de presse. Continue l'article fourni sans repeter le debut. Ajoute des developpements, analyses, contexte, et perspectives. Produis un texte fluide et coherent.",
       userPrompt: `Complete cet article pour qu'il atteigne au moins ${MIN_PUBLISHED_ARTICLE_CHARACTERS} caracteres.\n\nTitre: ${draft.title}\n\nArticle actuel (${currentLength} caracteres):\n${draft.content}\n\nRetourne uniquement la suite de l'article (pas le debut), en texte brut, sans JSON.`,
       temperature: 0.5,
-      maxTokens: 12_000,
+      maxTokens: 8_000,
       timeoutMs: 40_000,
       stage: "openrouter_enrich",
       ref: draft.id,
@@ -3330,8 +3330,8 @@ function getOpenRouterFallbackModel(env: Env) {
   const model = env.OPENROUTER_FALLBACK_MODEL?.trim();
 
   if (!model || model === "REPLACE_IN_CLOUDFLARE") {
-    // Modele gratuit : reste utilisable meme si le compte OpenRouter n'a plus de credits (402).
-    return "openai/gpt-oss-120b:free";
+    // openai/gpt-oss-120b:free a ete retire par OpenRouter (404) ; fallback gratuit de secours.
+    return "google/gemma-4-26b-a4b-it:free";
   }
 
   return model;
@@ -6360,7 +6360,7 @@ async function adminEditorialGenerateMissing(context: RouteContext): Promise<Res
       ORDER BY c.score DESC, c.created_at DESC
       LIMIT ?
     `;
-    const clustersRes = await env.DB.prepare(clustersQuery).bind(catSlug, Number(MIN_PUBLISHED_ARTICLE_CHARACTERS), missingCount).all<{ id: number; title: string }>();
+    const clustersRes = await env.DB.prepare(clustersQuery).bind(Number(MIN_PUBLISHED_ARTICLE_CHARACTERS), catSlug, missingCount).all<{ id: number; title: string }>();
     const clusters = clustersRes.results ?? [];
 
     for (const cluster of clusters) {

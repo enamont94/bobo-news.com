@@ -58,18 +58,8 @@ export const categoryDossiers: Record<CategorySlug, Dossier[]> = {
     { id: "politique-elections", title: "Élections", description: "Scrutins, campagnes, sondages et dynamiques locales.", category: "politique" },
     { id: "politique-partis", title: "Partis", description: "Stratégies, alliances et recompositions politiques.", category: "politique" },
   ],
-  science: [
-    { id: "science-espace", title: "Espace", description: "Astronomie, missions spatiales et découvertes lointaines.", category: "science" },
-    { id: "science-sante", title: "Santé", description: "Recherche médicale, prévention et santé publique.", category: "science" },
-    { id: "science-climat", title: "Climat", description: "Données, impacts et adaptation face aux changements climatiques.", category: "science" },
-    { id: "science-recherche", title: "Recherche", description: "Laboratoires, publications et avancées scientifiques.", category: "science" },
-  ],
-  culture: [
-    { id: "culture-cinema", title: "Cinéma", description: "Sorties, festivals, box-office et grands auteurs.", category: "culture" },
-    { id: "culture-musique", title: "Musique", description: "Albums, scènes, festivals et industrie musicale.", category: "culture" },
-    { id: "culture-livres", title: "Livres", description: "Romans, essais, prix littéraires et débats d'idées.", category: "culture" },
-    { id: "culture-series", title: "Séries", description: "Nouveautés, plateformes et productions marquantes.", category: "culture" },
-  ],
+  science: [],
+  culture: [],
 };
 
 export function getCategoryDossiers(category: CategorySlug) {
