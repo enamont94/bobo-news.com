@@ -723,6 +723,27 @@ async function runScheduledAutomation(env: Env, cron: string) {
       ignored: pubResult.ignored,
     }));
 
+    // Complete jusqu'a la cible editoriale du jour (15 articles/categorie) si le
+    // clustering + auto-draft n'y ont pas suffi : genere et publie les clusters manquants.
+    console.log(JSON.stringify({
+      stage: "scheduled",
+      event: "generate_missing_start",
+      runId,
+    }));
+
+    const generateMissingResult = await runGenerateMissing(env, { dryRun: false });
+
+    console.log(JSON.stringify({
+      stage: "scheduled",
+      event: "generate_missing_complete",
+      runId,
+      publishedNow: generateMissingResult.publishedNow,
+      missingAfter: generateMissingResult.missingAfter,
+      openRouterOutage: generateMissingResult.openRouterOutage,
+    }));
+
+    const totalPublished = pubResult.published + generateMissingResult.publishedNow;
+
     const completedAt = new Date().toISOString();
     await env.DB.prepare(`
       UPDATE automation_runs
@@ -730,14 +751,14 @@ async function runScheduledAutomation(env: Env, cron: string) {
           completed_at = ?,
           articles_published = ?
       WHERE id = ?
-    `).bind(completedAt, pubResult.published, runId).run();
+    `).bind(completedAt, totalPublished, runId).run();
 
     console.log(JSON.stringify({
       stage: "scheduled",
       event: "run_complete",
       runId,
       completedAt,
-      published: pubResult.published,
+      published: totalPublished,
       ignored: pubResult.ignored,
     }));
   } catch (error) {
@@ -6464,29 +6485,25 @@ async function validatePublicArticle(env: Env, article: { id?: string | number; 
   return { valid: true, contentLength, imageValid: true, reason: null };
 }
 
-async function adminEditorialGenerateMissing(context: RouteContext): Promise<Response> {
-  if (!requireAdmin(context.request, context.env)) {
-    return json({ ok: false, error: "Unauthorized" }, 401);
-  }
+// Cible editoriale par defaut : 15 articles publies par categorie et par jour.
+const DEFAULT_TARGET_PER_CATEGORY_PER_DAY = 15;
 
-  const body = await readJson<{
-    date?: string;
-    targetPerCategory?: number;
-    dryRun?: boolean;
-    categories?: string[];
-    forceGenerate?: boolean;
-    forceImageResolve?: boolean;
-    publishIfValid?: boolean;
-  }>(context.request);
+async function runGenerateMissing(env: Env, options: {
+  date?: string;
+  targetPerCategory?: number;
+  dryRun?: boolean;
+  categories?: string[];
+  forceGenerate?: boolean;
+  forceImageResolve?: boolean;
+  publishIfValid?: boolean;
+}) {
+  const dryRun = options.dryRun === true;
+  const targetPerCategory = typeof options.targetPerCategory === "number" ? options.targetPerCategory : DEFAULT_TARGET_PER_CATEGORY_PER_DAY;
+  const dateStr = options.date === "today" || !options.date ? getTodayParisDateStr() : options.date;
+  const forceGenerate = options.forceGenerate !== false;
+  const forceImageResolve = options.forceImageResolve !== false;
+  const publishIfValid = options.publishIfValid !== false;
 
-  const dryRun = body.dryRun !== false;
-  const targetPerCategory = typeof body.targetPerCategory === "number" ? body.targetPerCategory : 5;
-  const dateStr = body.date === "today" || !body.date ? getTodayParisDateStr() : body.date;
-  const forceGenerate = body.forceGenerate !== false;
-  const forceImageResolve = body.forceImageResolve !== false;
-  const publishIfValid = body.publishIfValid !== false;
-
-  const env = context.env;
   await ensureEditorialMediaSchema(env);
   await ensureArticlesSchema(env);
   await ensureGenerationTrackingColumns(env);
@@ -6523,8 +6540,8 @@ async function adminEditorialGenerateMissing(context: RouteContext): Promise<Res
   const publishedArticlesReport: any[] = [];
   const blockedArticlesReport: any[] = [];
 
-  const categoriesToProcess: Array<typeof allowedCategories[number]> = Array.isArray(body.categories)
-    ? body.categories
+  const categoriesToProcess: Array<typeof allowedCategories[number]> = Array.isArray(options.categories)
+    ? options.categories
         .map(c => allowedCategories.find(ac => ac.toLowerCase() === String(c).toLowerCase()))
         .filter((c): c is typeof allowedCategories[number] => Boolean(c))
     : [...allowedCategories];
@@ -6736,7 +6753,7 @@ async function adminEditorialGenerateMissing(context: RouteContext): Promise<Res
     success: true,
   }));
 
-  return json({
+  return {
     ok: true,
     dryRun,
     date: dateStr,
@@ -6750,5 +6767,29 @@ async function adminEditorialGenerateMissing(context: RouteContext): Promise<Res
     categories: categoriesBreakdown,
     publishedArticles: publishedArticlesReport,
     blockedArticles: blockedArticlesReport,
+  };
+}
+
+async function adminEditorialGenerateMissing(context: RouteContext): Promise<Response> {
+  if (!requireAdmin(context.request, context.env)) {
+    return json({ ok: false, error: "Unauthorized" }, 401);
+  }
+
+  const body = await readJson<{
+    date?: string;
+    targetPerCategory?: number;
+    dryRun?: boolean;
+    categories?: string[];
+    forceGenerate?: boolean;
+    forceImageResolve?: boolean;
+    publishIfValid?: boolean;
+  }>(context.request);
+
+  // Endpoint manuel : par securite, dry-run par defaut sauf si dryRun:false est explicite.
+  const result = await runGenerateMissing(context.env, {
+    ...body,
+    dryRun: body.dryRun !== false,
   });
+
+  return json(result);
 }
