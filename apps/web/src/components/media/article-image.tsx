@@ -8,6 +8,7 @@ import {
 } from "@/lib/article-image";
 import type { ArticleImageKind, CategorySlug } from "@/lib/types";
 import { cn } from "@/lib/utils";
+import { getLocalEditorialImage } from "@/lib/article-image-resolver";
 
 const REAL_IMAGE_KINDS = ["source", "opengraph", "wikimedia", "pexels", "unsplash", "google_custom", "bing"];
 
@@ -35,14 +36,23 @@ export function ArticleImage({
   category,
   imageKind,
   imageCredit,
-  imageSource,
   ratio = "card",
   priority = false,
   className,
   showCredit = false,
+  id,
+  slug,
+  title,
+  tags,
+  sourceName,
 }: ArticleImageProps) {
-  const normalizedKind = normalizeArticleImageKind(imageKind, Boolean(src));
-  const hasRealImage = isValidArticleImageUrl(src) && (!normalizedKind || REAL_IMAGE_KINDS.includes(normalizedKind as string));
+  const localEditorialImage = id && slug && title
+    ? getLocalEditorialImage({ id, slug, title, category, tags, sourceName })
+    : undefined;
+  const resolvedSrc = localEditorialImage?.imageUrl ?? src;
+  const resolvedAlt = localEditorialImage?.alt ?? alt;
+  const normalizedKind = normalizeArticleImageKind(localEditorialImage ? "generated" : imageKind, Boolean(resolvedSrc));
+  const hasRealImage = isValidArticleImageUrl(resolvedSrc) && (!normalizedKind || REAL_IMAGE_KINDS.includes(normalizedKind as string) || normalizedKind === "generated");
 
   // Track errored URLs to prevent infinite loops
   const [errored, setErrored] = useState(false);
@@ -65,8 +75,8 @@ export function ArticleImage({
         {needsImg ? (
           /* eslint-disable-next-line @next/next/no-img-element */
           <img
-            src={src!}
-            alt={alt}
+            src={resolvedSrc!}
+            alt={resolvedAlt}
             className="absolute inset-0 h-full w-full object-cover"
             loading={priority ? "eager" : "lazy"}
             fetchPriority={priority ? "high" : "auto"}

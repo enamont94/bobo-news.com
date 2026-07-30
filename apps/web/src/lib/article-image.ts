@@ -87,6 +87,23 @@ export function getArticleImage(article: ArticleImageInput): ResolvedArticleImag
   const category = article.category;
   const normalizedKind = normalizeArticleImageKind(article.imageKind, Boolean(article.imageUrl));
   const imageUrl = normalizeArticleImageUrl(article.imageUrl);
+
+  // Les images des sources servent au travail éditorial, jamais à l'habillage
+  // public. Chaque article reçoit un visuel local cohérent avec son thème.
+  const localEditorialImage = getLocalEditorialImage(article);
+  if (localEditorialImage) {
+    return {
+      src: localEditorialImage.imageUrl,
+      alt: article.imageAlt?.trim() || localEditorialImage.alt || `Illustration éditoriale pour ${category}`,
+      category,
+      imageKind: "generated",
+      imageCredit: "Illustration éditoriale Bobo News",
+      imageSource: "bobo-news-editorial",
+      isFallback: false,
+      fallback: localEditorialImage,
+    };
+  }
+
   const hasValidImage = Boolean(imageUrl);
 
   if (hasValidImage && imageUrl) {

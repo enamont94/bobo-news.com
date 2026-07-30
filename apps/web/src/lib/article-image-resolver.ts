@@ -301,7 +301,23 @@ export async function resolveBestArticleImage(article: ArticleForResolution): Pr
   }) || "generic";
   const altBase = article.imageAlt?.trim() || article.title || `Illustration éditoriale pour ${category}`;
 
-  // 1. Image réelle déjà présente
+  // Les photos récupérées depuis les flux servent uniquement de référence
+  // documentaire. Le rendu public utilise toujours notre bibliothèque locale.
+  const localEditorialImage = getLocalEditorialImage(article);
+  if (localEditorialImage) {
+    return {
+      imageUrl: localEditorialImage.imageUrl,
+      imageAlt: localEditorialImage.alt || altBase,
+      imageCredit: "Illustration éditoriale Bobo News",
+      imageSource: "bobo-news-editorial",
+      imageKind: "generated",
+      imageTheme: theme,
+      confidence: 100,
+      provider: "local",
+    };
+  }
+
+  // 1. Image réelle déjà présente (cas de secours uniquement)
   if (imageUrl) {
     const isLocal = imageUrl.startsWith("/") || imageUrl.includes("localhost") || imageUrl.includes("bobo-news.com");
     return {
