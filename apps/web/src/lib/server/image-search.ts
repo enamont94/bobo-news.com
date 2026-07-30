@@ -313,7 +313,11 @@ const PROVIDERS: Array<{ name: SearchProvider; search: (query: string) => Promis
   {
     name: "google",
     search: searchGoogle,
-    enabled: () => Boolean(process.env.GOOGLE_IMAGE_SEARCH_API_KEY && process.env.GOOGLE_IMAGE_SEARCH_CX),
+    enabled: () => Boolean(
+      process.env.ENABLE_GOOGLE_IMAGE_SEARCH === "true" &&
+      process.env.GOOGLE_IMAGE_SEARCH_API_KEY &&
+      process.env.GOOGLE_IMAGE_SEARCH_CX,
+    ),
   },
   {
     name: "unsplash",
@@ -340,6 +344,11 @@ export async function searchArticleImage(
 ): Promise<ImageSearchResult | null> {
   const query = buildSearchQuery(title, tags, category);
   if (!query) return null;
+  const queryVariants = Array.from(new Set([
+    query,
+    [title.replace(/[^\w\s-]/g, "").split(/\s+/).slice(0, 8).join(" "), ...(tags ?? []).slice(0, 2), category ? newsCategoryToSearchTerm(category) : ""].filter(Boolean).join(" ").slice(0, 180),
+    [category ? newsCategoryToSearchTerm(category) : "", ...(tags ?? []).slice(0, 2)].filter(Boolean).join(" ").slice(0, 120),
+  ].filter(Boolean)));
 
   const ordered = [...PROVIDERS];
 
@@ -351,11 +360,13 @@ export async function searchArticleImage(
     }
   }
 
-  for (const provider of ordered) {
-    if (!provider.enabled()) continue;
+  for (const candidateQuery of queryVariants) {
+    for (const provider of ordered) {
+      if (!provider.enabled()) continue;
 
-    const result = await provider.search(query);
-    if (result) return result;
+      const result = await provider.search(candidateQuery);
+      if (result) return result;
+    }
   }
 
   return null;

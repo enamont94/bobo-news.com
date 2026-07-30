@@ -28,8 +28,11 @@ export async function POST(request: NextRequest) {
       const imageUrl = (article.image_url ?? article.imageUrl) as string | undefined;
       const imageKind = (article.image_kind ?? article.imageKind) as string | undefined;
 
-      const shouldProcess = (!imageUrl || imageKind === "fallback" || imageKind === "stock");
-if (shouldProcess) {
+      // Rechercher à nouveau les images source/RSS et les anciens stocks :
+      // l'image finale doit venir d'une requête liée au sujet de l'article.
+      // Une image spécifique choisie manuellement reste intacte.
+      const shouldProcess = imageKind !== "specific";
+      if (shouldProcess) {
         processedCount++;
 
         const tags = Array.isArray(article.tags)

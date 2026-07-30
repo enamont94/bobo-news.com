@@ -147,6 +147,29 @@ type LocalStockEntry = {
   credit?: string;
 };
 
+const EDITORIAL_PHOTO_BY_THEME: Record<string, LocalStockEntry> = {
+  france: { path: "/media/photos/editorial/france.jpg", alt: "Scène de vie urbaine dans une ville française" },
+  international: { path: "/media/photos/editorial/international.jpg", alt: "Réunion de travail autour d'une table" },
+  diplomacy: { path: "/media/photos/editorial/international.jpg", alt: "Réunion diplomatique autour d'une table" },
+  defense: { path: "/media/photos/editorial/international.jpg", alt: "Réunion stratégique internationale" },
+  nato: { path: "/media/photos/editorial/international.jpg", alt: "Réunion internationale de haut niveau" },
+  politics: { path: "/media/photos/editorial/politics.jpg", alt: "Hémicycle parlementaire contemporain" },
+  justice: { path: "/media/photos/editorial/politics.jpg", alt: "Architecture institutionnelle et espace de débat" },
+  tech: { path: "/media/photos/editorial/tech.jpg", alt: "Baies de serveurs dans un centre de données" },
+  ai: { path: "/media/photos/editorial/tech.jpg", alt: "Infrastructure informatique et réseau de données" },
+  cybersecurity: { path: "/media/photos/editorial/tech.jpg", alt: "Réseau de serveurs sécurisé" },
+  "data-center": { path: "/media/photos/editorial/tech.jpg", alt: "Centre de données en fonctionnement" },
+  science: { path: "/media/photos/editorial/science.jpg", alt: "Équipement scientifique dans un laboratoire" },
+  health: { path: "/media/photos/editorial/science.jpg", alt: "Équipement médical et recherche clinique" },
+  space: { path: "/media/photos/editorial/science.jpg", alt: "Recherche scientifique en laboratoire" },
+  sport: { path: "/media/photos/editorial/sport.jpg", alt: "Stade et piste d'athlétisme" },
+  football: { path: "/media/photos/editorial/sport.jpg", alt: "Stade sportif avant une compétition" },
+  culture: { path: "/media/photos/editorial/culture.jpg", alt: "Scène de spectacle en plein air" },
+  cinema: { path: "/media/photos/editorial/culture.jpg", alt: "Scène culturelle éclairée" },
+  music: { path: "/media/photos/editorial/culture.jpg", alt: "Scène de concert et public" },
+  generic: { path: "/media/photos/editorial/france.jpg", alt: "Scène urbaine éditoriale" },
+};
+
 const LOCAL_STOCK_BY_THEME: Record<string, LocalStockEntry[]> = {
   nato: [
     { path: "/media/photos/defense/world-flags.webp", alt: "Drapeaux de l'OTAN lors d'un sommet diplomatique" },
@@ -328,29 +351,10 @@ export async function resolveBestArticleImage(
   const theme = getEditorialImageTheme(article) || "generic";
   const altBase = article.imageAlt?.trim() || article.title || `Illustration éditoriale pour ${article.category}`;
 
-  // Pour les médias avec logo : on ignore l'image RSS source et on cherche via Openverse en priorité
-  const skipSourceImage = isMediaWithLogo(article.sourceName);
-
-  // 1. Image stockée (RSS/source) — prioritaire sauf pour les médias avec logo
-  if (!skipSourceImage && article.imageUrl) {
-    const isLocal = article.imageUrl.startsWith("/") || article.imageUrl.includes("localhost") || article.imageUrl.includes("bobo-news.com");
-    if (isLocal || !isLogoUrl(article.imageUrl)) {
-      return {
-        imageUrl: article.imageUrl,
-        imageAlt: altBase,
-        imageCredit: article.imageCredit,
-        imageSource: article.imageSource || (isLocal ? "local" : "source"),
-        imageKind: (article.imageKind as any) || (isLocal ? "specific" : "source"),
-        imageTheme: theme,
-        confidence: 100,
-        provider: isLocal ? "local" : "rss",
-      };
-    }
-  }
-
-  // 2. Search APIs (Openverse en priorité pour les médias avec logo, sinon repli)
+  // Recherche d'abord une image liée au titre et aux tags. Les photos RSS et
+  // les images OG des médias sources ne sont jamais reprises automatiquement.
   try {
-    const result = await searchArticleImage(article.title, article.tags, article.category, env);
+    const result = await searchArticleImage(article.title, article.tags, article.category, env, { preferProvider: "google" });
     if (result && result.url && validateCandidateImage(result)) {
       let confidence = 70;
       if (result.source === "openverse") confidence = 85;
@@ -373,8 +377,9 @@ export async function resolveBestArticleImage(
     console.error("[Worker Search API Error]", e);
   }
 
-  // 3. Image stockée en repli pour les médias avec logo (si Openverse n'a rien trouvé)
-  if (skipSourceImage && article.imageUrl) {
+  // Une image spécifique choisie manuellement reste intacte si la recherche
+  // n'a rien trouvé.
+  if (article.imageKind === "specific" && article.imageUrl) {
     const isLocal = article.imageUrl.startsWith("/") || article.imageUrl.includes("localhost") || article.imageUrl.includes("bobo-news.com");
     if (isLocal || !isLogoUrl(article.imageUrl)) {
       return {
@@ -390,29 +395,23 @@ export async function resolveBestArticleImage(
     }
   }
 
-  // 4. OpenGraph / Twitter image depuis sourceUrl
-  if (article.sourceUrl) {
-    try {
-      const og = await extractOpenGraphImage(article.sourceUrl);
-      if (og && validateCandidateImage({ url: og.url, alt: og.alt })) {
-        return {
-          imageUrl: og.url,
-          imageAlt: og.alt || altBase,
-          imageCredit: article.sourceName,
-          imageSource: article.sourceName ?? "opengraph",
-          imageKind: "opengraph",
-          imageTheme: theme,
-          confidence: 65,
-          provider: "opengraph",
-        };
-      }
-    } catch {
-      // Echec silencieux : on continue vers local, fallback.
-    }
+  // Fallback local uniquement si aucune image proche n'a été trouvée.
+  const seed = [article.slug, article.category, ...(article.tags ?? []), article.title].filter(Boolean).join("|");
+  const editorialPhoto = EDITORIAL_PHOTO_BY_THEME[theme] ?? EDITORIAL_PHOTO_BY_THEME[article.category] ?? EDITORIAL_PHOTO_BY_THEME.generic;
+  if (editorialPhoto) {
+    return {
+      imageUrl: editorialPhoto.path,
+      imageAlt: editorialPhoto.alt || altBase,
+      imageCredit: editorialPhoto.credit,
+      imageSource: "local",
+      imageKind: "stock",
+      imageTheme: theme,
+      confidence: 50,
+      provider: "local",
+    };
   }
 
-  // 4. Local stock photo by theme
-  const seed = [article.slug, article.category, ...(article.tags ?? []), article.title].filter(Boolean).join("|");
+  // Legacy local stock photo by theme
   const themeEntries = theme ? (LOCAL_STOCK_BY_THEME[theme] ?? []) : [];
   if (themeEntries.length > 0) {
     const entry = pickEntry(themeEntries, seed + theme);

@@ -5111,15 +5111,15 @@ async function imagesBackfill(context: RouteContext): Promise<Response> {
   }>(context.request);
 
   const dryRun = body.dryRun !== false;
-  const limit = typeof body.limit === "number" ? Math.max(1, Math.min(body.limit, 10)) : 5;
+  const limit = typeof body.limit === "number" ? Math.max(1, Math.min(body.limit, 100)) : 10;
   const statusFilter = body.status?.trim().toLowerCase();
 
   await ensureEditorialMediaSchema(context.env);
   await ensureArticlesSchema(context.env);
 
-  // --- Fetch articles without image_url ---
+  // --- Fetch articles whose image has not yet been resolved by search ---
   const articleParams: Array<string | number> = [];
-  let articleQuery = "SELECT * FROM articles WHERE (image_url IS NULL OR image_url = '' OR image_kind = 'fallback')";
+  let articleQuery = "SELECT * FROM articles WHERE (image_url IS NULL OR image_url = '' OR image_kind IN ('fallback', 'source', 'opengraph', 'stock', 'generated'))";
   if (statusFilter) {
     articleQuery += " AND status = ?";
     articleParams.push(statusFilter);
@@ -5127,13 +5127,13 @@ async function imagesBackfill(context: RouteContext): Promise<Response> {
   articleQuery += " ORDER BY COALESCE(published_at, created_at) DESC";
   const articleRows = (await context.env.DB.prepare(articleQuery).bind(...articleParams).all<ArticleRow>()).results ?? [];
 
-  // --- Fetch drafts without image_url ---
+  // --- Fetch drafts whose image has not yet been resolved by search ---
   const draftParams: Array<string | number> = [];
   let draftQuery = `
     SELECT d.*, c.id AS cluster_id_ref
     FROM article_drafts d
     LEFT JOIN clusters c ON c.id = d.cluster_id
-    WHERE (d.image_url IS NULL OR d.image_url = '' OR d.image_kind = 'fallback')
+    WHERE (d.image_url IS NULL OR d.image_url = '' OR d.image_kind IN ('fallback', 'source', 'opengraph', 'stock', 'generated'))
   `;
   if (statusFilter) {
     draftQuery += " AND d.status = ?";
@@ -5148,6 +5148,12 @@ async function imagesBackfill(context: RouteContext): Promise<Response> {
 
   // Helper: try raw_items chain for a draft
   async function findRawItemImage(env: Env, draft: Record<string, unknown>): Promise<{ imageUrl?: string; imageAlt?: string; imageSource?: string; provider?: string } | null> {
+    // Les images des flux et leurs OG ne doivent plus devenir les visuels
+    // publics des articles. Le résolveur thématique est appelé ensuite.
+    return null;
+
+    /* legacy source-image lookup kept out of the publication path */
+    /*
     const clusterId = (draft as any).cluster_id ?? (draft as any).cluster_id_ref;
     if (!clusterId) return null;
 
@@ -5208,6 +5214,7 @@ async function imagesBackfill(context: RouteContext): Promise<Response> {
     }
 
     return null;
+    */
   }
 
   // --- Process articles ---
@@ -5517,73 +5524,9 @@ async function repairImageForArticle(env: Env, candidate: {
     return kind !== "stock" && kind !== "fallback";
   }
 
-  // 1 & 2: Search raw_items image_url & raw_items OpenGraph from cluster
-  const clusterId = candidate.clusterId;
-  if (clusterId) {
-    const rawItems = await env.DB.prepare(`
-      SELECT ri.image_url, ri.image_alt, ri.url, ri.title, s.name as source_name
-      FROM cluster_items ci
-      JOIN raw_items ri ON ri.id = ci.raw_item_id
-      LEFT JOIN sources s ON s.id = ri.source_id
-      WHERE ci.cluster_id = ?
-      ORDER BY ri.published_at DESC
-    `).bind(Number(clusterId)).all();
-    const items = rawItems.results ?? [];
-    const { isMediaWithLogo } = await import("./media/image-resolver");
-
-    // Step 1: raw_items.image_url (on ignore les logos/favicons et les medias
-    // dont les vignettes portent systematiquement un bandeau/logo de la chaine)
-    for (const item of items) {
-      const url = (item as any).image_url;
-      const sourceName = (item as any).source_name;
-      if (isMediaWithLogo(sourceName)) continue;
-      if (url && isValidImageUrl(url) && !isLogoUrl(url) && validateCandidateImage({ url })) {
-        return {
-          imageUrl: url,
-          imageAlt: (item as any).image_alt || (item as any).title || title,
-          imageCredit: sourceName || "RSS",
-          imageSource: sourceName || "RSS",
-          imageKind: "source",
-        };
-      }
-    }
-
-    // Step 2: raw_items.url -> OpenGraph (meme regle : on ignore les medias a logo)
-    for (const item of items) {
-      const sourceUrl = (item as any).url;
-      const sourceName = (item as any).source_name;
-      if (isMediaWithLogo(sourceName)) continue;
-      if (sourceUrl) {
-        const og = await fetchOpenGraphImage(sourceUrl);
-        if (og && validateCandidateImage({ url: og.imageUrl, alt: og.imageAlt })) {
-          return {
-            imageUrl: og.imageUrl,
-            imageAlt: og.imageAlt || (item as any).title || title,
-            imageCredit: sourceName || "opengraph",
-            imageSource: sourceName || "opengraph",
-            imageKind: "opengraph",
-          };
-        }
-      }
-    }
-  }
-
-  // Step 3: source_url -> OpenGraph / Twitter Card
-  if (candidate.sourceUrl) {
-    const og = await fetchOpenGraphImage(candidate.sourceUrl);
-    if (og && validateCandidateImage({ url: og.imageUrl, alt: og.imageAlt })) {
-      return {
-        imageUrl: og.imageUrl,
-        imageAlt: og.imageAlt || title,
-        imageCredit: "opengraph",
-        imageSource: "opengraph",
-        imageKind: "opengraph",
-      };
-    }
-  }
-
-  // Step 5 to 9: searchArticleImage
-  const searchRes = await searchArticleImage(title, tags, category, env);
+  // Recherche directement liée au titre et aux tags : les images RSS/OG
+  // des sources ne sont pas utilisées comme solution automatique.
+  const searchRes = await searchArticleImage(title, tags, category, env, { preferProvider: "google" });
   if (searchRes && searchRes.url && validateCandidateImage(searchRes)) {
     let kind = "stock";
     if (searchRes.source === "google") kind = "google_custom";

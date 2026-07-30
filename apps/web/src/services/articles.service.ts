@@ -1,7 +1,6 @@
 import { articlesMock } from "@/data/articles.mock";
 import { articleLongForm } from "@/data/articles-content";
 import { isValidArticleImageUrl, normalizeArticleImageKind, normalizeArticleImageUrl } from "@/lib/article-image";
-import { extractOpenGraphImage } from "@/lib/server/og-image";
 import { searchArticleImage } from "@/lib/server/image-search";
 import { isArticleLongEnough, isArticlePublishable } from "@/lib/editorial-rules";
 import {
@@ -557,22 +556,9 @@ function getPublishedMockArticles() {
 }
 
 async function enrichArticleImage(article: Article): Promise<Article> {
-  if (article.imageUrl && isValidArticleImageUrl(article.imageUrl)) {
+  if (article.imageUrl && isValidArticleImageUrl(article.imageUrl) &&
+    ["specific", "stock", "generated", "google_custom", "openverse", "unsplash", "pexels", "wikimedia"].includes(article.imageKind ?? "")) {
     return article;
-  }
-
-  if (article.sourceUrl) {
-    const og = await extractOpenGraphImage(article.sourceUrl);
-    if (og?.url) {
-      return {
-        ...article,
-        imageUrl: og.url,
-        imageAlt: og.alt || article.title,
-        imageCredit: og.source === "og" ? undefined : article.imageCredit,
-        imageSource: article.sourceName || new URL(article.sourceUrl).hostname,
-        imageKind: "opengraph" as Article["imageKind"],
-      };
-    }
   }
 
   try {
@@ -580,6 +566,7 @@ async function enrichArticleImage(article: Article): Promise<Article> {
       article.title,
       article.tags,
       article.category,
+      { preferProvider: "google" },
     );
 
     if (searchResult?.url) {
@@ -589,7 +576,7 @@ async function enrichArticleImage(article: Article): Promise<Article> {
         imageAlt: searchResult.alt || article.title,
         imageCredit: searchResult.credit,
         imageSource: searchResult.source,
-        imageKind: "search" as Article["imageKind"],
+        imageKind: searchResult.source === "google" ? "google_custom" : searchResult.source,
       };
     }
   } catch {

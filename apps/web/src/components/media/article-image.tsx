@@ -46,12 +46,13 @@ export function ArticleImage({
   tags,
   sourceName,
 }: ArticleImageProps) {
-  const localEditorialImage = id && slug && title
+  const normalizedKind = normalizeArticleImageKind(imageKind, Boolean(src));
+  const hasArticleSpecificImage = Boolean(src) && ["stock", "specific", "generated"].includes(normalizedKind);
+  const localEditorialImage = !hasArticleSpecificImage && id && slug && title
     ? getLocalEditorialImage({ id, slug, title, category, tags, sourceName })
     : undefined;
-  const resolvedSrc = localEditorialImage?.imageUrl ?? src;
-  const resolvedAlt = localEditorialImage?.alt ?? alt;
-  const normalizedKind = normalizeArticleImageKind(localEditorialImage ? "generated" : imageKind, Boolean(resolvedSrc));
+  const resolvedSrc = hasArticleSpecificImage ? src : (localEditorialImage?.imageUrl ?? src);
+  const resolvedAlt = hasArticleSpecificImage ? alt : (localEditorialImage?.alt ?? alt);
   const hasRealImage = isValidArticleImageUrl(resolvedSrc) && (!normalizedKind || REAL_IMAGE_KINDS.includes(normalizedKind as string) || normalizedKind === "generated");
 
   // Track errored URLs to prevent infinite loops

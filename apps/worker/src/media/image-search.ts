@@ -361,17 +361,23 @@ async function searchGoogle(query: string, env: any): Promise<ImageSearchResult 
       safe: "active",
     });
 
-    const response = await fetch(`${GOOGLE_API_URL}?${params}`, {
+  const response = await fetch(`${GOOGLE_API_URL}?${params}`, {
       headers: { "User-Agent": "BoboNews/1.0 (image-search)" },
       signal: AbortSignal.timeout(REQUEST_TIMEOUT),
-    });
+  });
 
-    if (!response.ok) return null;
+    if (!response.ok) {
+      console.error(`[ImageSearch] Google HTTP ${response.status}`);
+      return null;
+    }
 
     const data: any = await response.json();
     const items = data?.items;
 
-    if (!items?.length) return null;
+    if (!items?.length) {
+      console.log("[ImageSearch] Google returned no image");
+      return null;
+    }
 
     for (const item of items) {
       const link = item.link;
@@ -494,6 +500,11 @@ export async function searchArticleImage(
  ): Promise<ImageSearchResult | null> {
   const query = buildSearchQuery(title, tags, category);
   if (!query) return null;
+  const queryVariants = Array.from(new Set([
+    query,
+    [title.replace(/[^\w\s-]/g, "").split(/\s+/).slice(0, 8).join(" "), ...(tags ?? []).slice(0, 2), category ? newsCategoryToSearchTerm(category) : ""].filter(Boolean).join(" ").slice(0, 180),
+    [category ? newsCategoryToSearchTerm(category) : "", ...(tags ?? []).slice(0, 2)].filter(Boolean).join(" ").slice(0, 120),
+  ].filter(Boolean)));
 
   const PROVIDERS: Array<{
     name: SearchProvider;
@@ -537,11 +548,13 @@ export async function searchArticleImage(
     }
   }
 
-  for (const provider of ordered) {
-    if (!provider.enabled(env)) continue;
+  for (const candidateQuery of queryVariants) {
+    for (const provider of ordered) {
+      if (!provider.enabled(env)) continue;
 
-    const result = await provider.search(query, env);
-    if (result) return result;
+      const result = await provider.search(candidateQuery, env);
+      if (result) return result;
+    }
   }
 
   return null;

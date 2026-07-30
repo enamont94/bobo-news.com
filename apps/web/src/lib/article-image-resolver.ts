@@ -335,63 +335,11 @@ export async function resolveBestArticleImage(article: ArticleForResolution): Pr
   }) || "generic";
   const altBase = article.imageAlt?.trim() || article.title || `Illustration éditoriale pour ${category}`;
 
-  // Les photos récupérées depuis les flux servent uniquement de référence
-  // documentaire. Le rendu public utilise toujours notre bibliothèque locale.
-  const localEditorialImage = getLocalEditorialImage(article);
-  if (localEditorialImage) {
-    return {
-      imageUrl: localEditorialImage.imageUrl,
-      imageAlt: localEditorialImage.alt || altBase,
-      imageCredit: "Illustration éditoriale Bobo News",
-      imageSource: "bobo-news-editorial",
-      imageKind: "generated",
-      imageTheme: theme,
-      confidence: 100,
-      provider: "local",
-    };
-  }
-
-  // 1. Image réelle déjà présente (cas de secours uniquement)
-  if (imageUrl) {
-    const isLocal = imageUrl.startsWith("/") || imageUrl.includes("localhost") || imageUrl.includes("bobo-news.com");
-    return {
-      imageUrl,
-      imageAlt: altBase,
-      imageCredit: article.imageCredit,
-      imageSource: article.imageSource || (isLocal ? "local" : "source"),
-      imageKind: (article.imageKind as ArticleImageKind) || (isLocal ? "specific" : "source"),
-      imageTheme: theme,
-      confidence: 100,
-      provider: isLocal ? "local" : "rss",
-    };
-  }
-
-  // 2. OpenGraph / Twitter Card
-  if (article.sourceUrl) {
-    try {
-      const { extractOpenGraphImage } = await import("./server/og-image");
-      const og = await extractOpenGraphImage(article.sourceUrl);
-      if (og && og.url && validateCandidateImage(og)) {
-        return {
-          imageUrl: og.url,
-          imageAlt: og.alt || altBase,
-          imageCredit: undefined,
-          imageSource: og.source,
-          imageKind: "source",
-          imageTheme: theme,
-          confidence: 80,
-          provider: "opengraph",
-        };
-      }
-    } catch (e) {
-      console.error("[OG Resolution Error]", e);
-    }
-  }
-
-  // 3. API d'images (Google, Unsplash, Pexels, Wikimedia)
+  // 1. Recherche d'abord une image proche du titre et des tags.
+  // On ne reprend ni l'OpenGraph ni la photo du flux source de l'article.
   try {
     const { searchArticleImage } = await import("./server/image-search");
-    const result = await searchArticleImage(article.title, article.tags, article.category);
+    const result = await searchArticleImage(article.title, article.tags, article.category, { preferProvider: "google" });
     if (result && result.url && validateCandidateImage(result)) {
       let confidence = 70;
       if (result.source === "google") confidence = 85;
@@ -410,10 +358,25 @@ export async function resolveBestArticleImage(article: ArticleForResolution): Pr
       };
     }
   } catch (e) {
-    console.error("[API Search Error]", e);
+    console.error("[Image Search Error]", e);
   }
 
-  // 4. Image locale éditoriale par thème
+  // 2. Une image locale déjà sélectionnée peut être conservée.
+  if (imageUrl && (article.imageKind === "generated" || article.imageKind === "stock" || article.imageKind === "specific")) {
+    const isLocal = imageUrl.startsWith("/") || imageUrl.includes("localhost") || imageUrl.includes("bobo-news.com");
+    return {
+      imageUrl,
+      imageAlt: altBase,
+      imageCredit: article.imageCredit,
+      imageSource: article.imageSource || (isLocal ? "local" : "source"),
+      imageKind: (article.imageKind as ArticleImageKind) || (isLocal ? "specific" : "source"),
+      imageTheme: theme,
+      confidence: 100,
+      provider: isLocal ? "local" : "rss",
+    };
+  }
+
+  // 3. Fallback local uniquement si aucune image proche n'a été trouvée.
   const localStock = getLocalEditorialImage(article);
   if (localStock && localStock.imageUrl) {
     return {
@@ -428,7 +391,7 @@ export async function resolveBestArticleImage(article: ArticleForResolution): Pr
     };
   }
 
-  // 5. Fallback final : ne JAMAIS retourner de data:image SVG
+  // 4. Fallback final : ne JAMAIS retourner de data:image SVG
   const genericEntries = LOCAL_STOCK_BY_THEME.generic ?? [];
   if (genericEntries.length > 0) {
     const genericSeed = [article.id, article.slug, article.category, ...(article.tags ?? []), article.title].filter(Boolean).join("|");

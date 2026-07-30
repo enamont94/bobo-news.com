@@ -88,19 +88,19 @@ export function getArticleImage(article: ArticleImageInput): ResolvedArticleImag
   const normalizedKind = normalizeArticleImageKind(article.imageKind, Boolean(article.imageUrl));
   const imageUrl = normalizeArticleImageUrl(article.imageUrl);
 
-  // Les images des sources servent au travail éditorial, jamais à l'habillage
-  // public. Chaque article reçoit un visuel local cohérent avec son thème.
-  const localEditorialImage = getLocalEditorialImage(article);
-  if (localEditorialImage) {
+  // Une image stock/générée déjà résolue par la recherche est propre à l'article.
+  // Une image marquée source/RSS est ignorée et bascule vers le fallback local.
+  const isArticleSpecificImage = Boolean(imageUrl) && ["stock", "specific", "generated"].includes(normalizedKind);
+  const localEditorialImage = isArticleSpecificImage ? undefined : getLocalEditorialImage(article);
+  if (isArticleSpecificImage && imageUrl) {
     return {
-      src: localEditorialImage.imageUrl,
-      alt: article.imageAlt?.trim() || localEditorialImage.alt || `Illustration éditoriale pour ${category}`,
+      src: imageUrl,
+      alt: getImageAlt(article, normalizedKind),
       category,
-      imageKind: "generated",
-      imageCredit: "Illustration éditoriale Bobo News",
-      imageSource: "bobo-news-editorial",
+      imageKind: normalizedKind,
+      imageCredit: getImageCredit(normalizedKind, article.imageCredit),
+      imageSource: article.imageSource,
       isFallback: false,
-      fallback: localEditorialImage,
     };
   }
 
