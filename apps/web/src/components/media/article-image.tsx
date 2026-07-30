@@ -57,6 +57,7 @@ export function ArticleImage({
 
   // Track errored URLs to prevent infinite loops
   const [errored, setErrored] = useState(false);
+  const [loaded, setLoaded] = useState(false);
 
   const needsImg = hasRealImage && !errored;
 
@@ -73,6 +74,7 @@ export function ArticleImage({
           className,
         )}
       >
+        {needsImg && !loaded ? <div className="absolute inset-0 animate-pulse bg-neutral-200" aria-hidden="true" /> : null}
         {needsImg ? (
           /* eslint-disable-next-line @next/next/no-img-element */
           <img
@@ -82,6 +84,8 @@ export function ArticleImage({
             loading={priority ? "eager" : "lazy"}
             fetchPriority={priority ? "high" : "auto"}
             onError={handleImageError}
+            onLoad={() => setLoaded(true)}
+            style={{ opacity: loaded ? 1 : 0 }}
           />
         ) : (
           <div className="flex h-full w-full items-center justify-center bg-neutral-100 text-neutral-400" aria-hidden="true" />

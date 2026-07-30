@@ -80,9 +80,10 @@ export function ArticleCard({ article, compact = false, horizontal = false, clas
           </h3>
         </Link>
         {!compact ? <p className="mt-3 line-clamp-3 text-sm leading-6 text-neutral-600">{article.excerpt}</p> : null}
-        <div className="mt-4 space-y-1">
-          <ArticleMeta article={article} />
-          {!compact ? <ArticleSource article={article} /> : null}
+            <div className="mt-4 space-y-1">
+              <ArticleMeta article={article} />
+              <p className="text-xs font-medium text-neutral-500">Par la rédaction de Bobo News</p>
+              {!compact ? <ArticleSource article={article} /> : null}
         </div>
       </div>
     </article>

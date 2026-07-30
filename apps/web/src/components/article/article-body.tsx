@@ -16,7 +16,7 @@ export function ArticleBody({ article }: ArticleBodyProps) {
     return (
       <div className="@container">
         <div className="prose-news">
-          <EditorialSection title="Article" paragraphs={contentParagraphs} />
+          <EditorialSection id="section-1" title="Article" paragraphs={contentParagraphs} />
         </div>
       </div>
     );
@@ -25,12 +25,12 @@ export function ArticleBody({ article }: ArticleBodyProps) {
   return (
     <div className="@container">
       <div className="prose-news">
-      <EditorialSection title="Contexte" paragraphs={context} />
-      <EditorialSection title="Les faits" paragraphs={facts} />
-      <EditorialSection title="Perspective" paragraphs={perspective} />
+      <EditorialSection id="section-1" title="Contexte" paragraphs={context} />
+      <EditorialSection id="section-2" title="Les faits" paragraphs={facts} quote={facts[1]} />
+      <EditorialSection id="section-3" title="Perspective" paragraphs={perspective} />
 
       {takeaway.length ? (
-        <aside className="my-8 border-l-4 border-neutral-950 bg-neutral-50 p-5">
+        <aside id="section-4" className="article-takeaway my-10 p-5 sm:p-7">
           <h2>{"Ce qu'il faut retenir"}</h2>
           <ul className="mt-3 space-y-2">
             {takeaway.map((item) => (
@@ -44,17 +44,18 @@ export function ArticleBody({ article }: ArticleBodyProps) {
   );
 }
 
-function EditorialSection({ title, paragraphs }: { title: string; paragraphs: string[] }) {
+function EditorialSection({ id, title, paragraphs, quote }: { id: string; title: string; paragraphs: string[]; quote?: string }) {
   if (paragraphs.length === 0) {
     return null;
   }
 
   return (
-    <section>
+    <section id={id}>
       <h2>{title}</h2>
       {paragraphs.map((paragraph) => (
         <p key={paragraph}>{paragraph}</p>
       ))}
+      {quote ? <blockquote className="article-pullquote">“{quote}”</blockquote> : null}
     </section>
   );
 }
