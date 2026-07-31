@@ -3,6 +3,9 @@ next-dev.err.log
 *.log
 *.err.log
 .DS_Store
+\.env
+\.env.*
+!.env.example
 node_modules/
 .next/
 .vercel/
