@@ -104,20 +104,6 @@ export function getArticleImage(article: ArticleImageInput): ResolvedArticleImag
     };
   }
 
-  const hasValidImage = Boolean(imageUrl);
-
-  if (hasValidImage && imageUrl) {
-    return {
-      src: imageUrl,
-      alt: getImageAlt(article, normalizedKind),
-      category,
-      imageKind: normalizedKind === "fallback" ? "source" : normalizedKind,
-      imageCredit: getImageCredit(normalizedKind, article.imageCredit),
-      imageSource: article.imageSource,
-      isFallback: false,
-    };
-  }
-
   const localStock = getLocalEditorialImage(article);
 
   if (localStock) {

@@ -31,13 +31,12 @@ export async function AdSlot({ slot, pagePath, articleSlug, format, label, activ
   const resolvedFormat = format ?? config.format;
   const resolvedLabel = label ?? config.label;
   const isActive = active ?? config.active;
+  if (!isActive) return null;
   const resolvedMediaUrl = imageUrl ?? config.mediaUrl ?? config.imageUrl;
   const resolvedTargetUrl = linkUrl ?? config.targetUrl ?? config.linkUrl;
   const resolvedAlt = config.altText ?? resolvedLabel;
   const aspectRatio = config.aspectRatio?.replace(" / ", "/") ?? `${config.width}/${config.height}`;
-  const displayText = isActive
-    ? [config.partnerName, resolvedLabel].filter(Boolean).join(" - ") || resolvedLabel
-    : config.placeholder;
+  const displayText = [config.partnerName, resolvedLabel].filter(Boolean).join(" - ") || resolvedLabel;
 
   const isSidebar = slot.toLowerCase().includes("sidebar");
   const maxHClass = isSidebar ? "max-h-[300px]" : "max-h-[150px] md:max-h-[220px]";

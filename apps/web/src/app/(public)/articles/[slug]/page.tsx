@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import { notFound } from "next/navigation";
 import { AdSlot } from "@/components/ads/ad-slot";
 import { AnalyticsBeacon } from "@/components/analytics/analytics-beacon";
@@ -15,9 +16,9 @@ import { ArticleImage } from "@/components/media/article-image";
 import { ReadingProgress } from "@/components/article/reading-progress";
 import { Container } from "@/components/ui/container";
 import { getCategoryLabel } from "@/config/categories";
-import { getArticleImage } from "@/lib/article-image";
 import { getArticleDisplayIntro } from "@/lib/article-utils";
-import type { Article } from "@/lib/types";
+import { buildArticleJsonLd, buildArticleMetadata } from "@/lib/article-seo";
+import { buildArticleMarkdown, getArticleOutline } from "@/lib/markdown";
 import { getAllArticles, getArticleBySlug, getRelatedArticles } from "@/services/articles.service";
 
 export const revalidate = 60;
@@ -35,65 +36,7 @@ export async function generateMetadata({ params }: { params: Promise<{ slug: str
     return {};
   }
 
-  const image = getArticleImage(imageFallbackArticle(article));
-  const categoryLabel = getCategoryLabel(article.category);
-  const canonicalUrl = `https://bobo-news.com/articles/${article.slug}`;
-
-  return {
-    title: article.title,
-    description: article.seoDescription ?? article.excerpt,
-    alternates: {
-      canonical: canonicalUrl,
-    },
-    keywords: [...(article.tags ?? []), categoryLabel].filter(Boolean).join(", "),
-    openGraph: {
-      title: article.title,
-      description: article.seoDescription ?? article.excerpt,
-      url: canonicalUrl,
-      type: "article",
-      locale: "fr_FR",
-      siteName: "Bobo News",
-      publishedTime: article.publishedAt,
-      modifiedTime: article.updatedAt,
-      images: [
-        {
-          url: image.src,
-          alt: image.alt,
-          width: 1200,
-          height: 720,
-        },
-      ],
-      tags: article.tags?.filter(Boolean) as string[] | undefined,
-    },
-    twitter: {
-      card: "summary_large_image",
-      title: article.title,
-      description: article.seoDescription ?? article.excerpt,
-      images: [image.src],
-    },
-  };
-}
-
-function imageFallbackArticle(article: Article) {
-  return { id: article.id, slug: article.slug, title: article.title, category: article.category, tags: article.tags, imageUrl: article.imageUrl, imageAlt: article.imageAlt, imageCredit: article.imageCredit, imageSource: article.imageSource, imageKind: article.imageKind };
-}
-
-function articleJsonLd(article: Article, image: { src: string; alt: string }): string {
-  return JSON.stringify({
-    "@context": "https://schema.org",
-    "@type": "NewsArticle",
-    headline: article.title,
-    description: article.seoDescription ?? article.excerpt,
-    image: image.src,
-    datePublished: article.publishedAt,
-    dateModified: article.updatedAt ?? article.publishedAt,
-    author: { "@type": "Organization", name: "Bobo News", url: "https://bobo-news.com" },
-    publisher: { "@type": "Organization", name: "Bobo News", url: "https://bobo-news.com" },
-    mainEntityOfPage: { "@type": "WebPage", "@id": `https://bobo-news.com/articles/${article.slug}` },
-    articleSection: getCategoryLabel(article.category),
-    keywords: article.tags?.join(", "),
-    inLanguage: "fr-FR",
-  });
+  return buildArticleMetadata(article);
 }
 
 export default async function ArticlePage({ params }: { params: Promise<{ slug: string }> }) {
@@ -107,15 +50,17 @@ export default async function ArticlePage({ params }: { params: Promise<{ slug: 
   const [related, allArticles] = await Promise.all([getRelatedArticles(article.id), getAllArticles()]);
   const latest = allArticles.filter((item) => item.id !== article.id).sort((a, b) => new Date(b.publishedAt ?? 0).getTime() - new Date(a.publishedAt ?? 0).getTime()).slice(0, 3);
   const trending = allArticles.filter((item) => item.id !== article.id).sort((a, b) => (b.score ?? 0) - (a.score ?? 0)).slice(0, 3);
-  const image = getArticleImage(imageFallbackArticle(article));
+  const outline = getArticleOutline(buildArticleMarkdown(article));
+  if (article.sections?.takeaway?.length) outline.push("À retenir");
 
   return (
     <>
-      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: articleJsonLd(article, image) }} />
+      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(buildArticleJsonLd(article)) }} />
       <ReadingProgress />
       <AnalyticsBeacon eventType="page_view" pagePath={`/articles/${article.slug}`} articleSlug={article.slug} category={article.category} />
       <Container className="article-page-shell py-[var(--space-page-y)]">
         <article className="mx-auto max-w-[1280px] px-0">
+          <nav className="article-breadcrumb" aria-label="Fil d’Ariane"><Link href="/">Accueil</Link><span aria-hidden="true">/</span><Link href={`/categories/${article.category}`}>{getCategoryLabel(article.category)}</Link><span aria-hidden="true">/</span><span aria-current="page">Lecture</span></nav>
           <header className="article-hero space-y-5 sm:space-y-6">
             <div className="flex flex-wrap items-center gap-2">
               <CategoryBadge category={article.category} />
@@ -126,7 +71,6 @@ export default async function ArticlePage({ params }: { params: Promise<{ slug: 
             <div className="flex flex-wrap items-center gap-x-5 gap-y-2 border-y border-neutral-200 py-4">
               <ArticleMeta article={article} mode="article" />
               <span className="text-xs font-medium text-neutral-600">Par la rédaction de Bobo News</span>
-              <ArticleSource article={article} />
             </div>
             <ShareArticleButton title={article.title} slug={article.slug} excerpt={article.excerpt} />
           </header>
@@ -150,11 +94,16 @@ export default async function ArticlePage({ params }: { params: Promise<{ slug: 
             />
           </div>
           <div className="article-layout mt-10 sm:mt-14">
-            <ArticleReadingRail title={article.title} slug={article.slug} excerpt={article.excerpt} readingTime={article.readingTime} sections={["Contexte", "Les faits", "Perspective", "À retenir"]} latestArticles={latest} trendingArticles={trending} />
+            <ArticleReadingRail title={article.title} slug={article.slug} excerpt={article.excerpt} readingTime={article.readingTime} sections={outline} latestArticles={latest} trendingArticles={trending} />
             <div className="article-column"><ArticleBody article={article} /></div>
           </div>
+          <section className="article-source-note" aria-label="Source et mise à jour">
+            <ArticleSource article={article} />
+            {article.updatedAt ? <p className="mt-2 text-xs text-neutral-500">Mis à jour le {new Date(article.updatedAt).toLocaleDateString("fr-FR")}</p> : null}
+          </section>
           <div className="article-mobile-share lg:hidden"><ShareArticleButton title={article.title} slug={article.slug} excerpt={article.excerpt} /></div>
           <AdSlot slot="article_middle" pagePath={`/articles/${article.slug}`} articleSlug={article.slug} className="my-8 sm:my-10" />
+          <section className="article-author-card" aria-label="Auteur de l’article"><div className="article-author-card__avatar" aria-hidden="true">BN</div><div><p className="article-rail__label">Rédaction</p><h2>Bobo News</h2><p>Une rédaction indépendante qui privilégie les faits, le contexte et la clarté.</p></div></section>
           <RelatedArticles articles={related} />
           <section id="newsletter" className="article-newsletter mt-12 sm:mt-16" aria-labelledby="newsletter-title">
             <div><p className="article-rail__label">La newsletter Bobo News</p><h2 id="newsletter-title" className="text-2xl font-bold tracking-tight text-neutral-950 sm:text-3xl">Comprendre l’essentiel, avant le bruit.</h2><p className="mt-3 max-w-xl text-sm leading-6 text-neutral-600">Une sélection des faits, analyses et histoires qui méritent votre temps.</p></div>

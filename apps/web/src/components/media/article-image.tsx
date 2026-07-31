@@ -96,9 +96,9 @@ export function ArticleImage({
         ) : <EditorialImagePlaceholder category={category} />}
       </div>
 
-      {showCredit && imageCredit && (
+      {showCredit && (
         <figcaption className="mt-2 text-xs leading-5 text-neutral-500">
-          {imageCredit}
+          {imageCredit ? `${resolvedAlt} — ${imageCredit}` : resolvedAlt}
         </figcaption>
       )}
     </figure>

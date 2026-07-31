@@ -1,4 +1,5 @@
 import { MIN_PUBLISHED_ARTICLE_CHARACTERS } from "@/lib/editorial-rules";
+import { logArticleValidation, validateArticleForPublication } from "@/lib/article-validation";
 
 const DEFAULT_API_URL = "https://bobonews-automation.nessimrami123.workers.dev";
 export const MIN_PUBLISHABLE_ARTICLE_CHARACTERS = MIN_PUBLISHED_ARTICLE_CHARACTERS;
@@ -148,6 +149,28 @@ export async function publishEditorialDraft(input: { id?: string | number; slug?
       ok: false,
       message: getPublicationBlockedMessage(draft, contentLength),
     } satisfies EditorialMutationResult;
+  }
+
+  if (draft) {
+    const validation = logArticleValidation(draft.slug, validateArticleForPublication({
+      title: draft.title,
+      slug: draft.slug,
+      excerpt: draft.excerpt,
+      category: draft.category,
+      content: draft.content,
+      imageUrl: draft.image_url,
+      imageAlt: draft.image_alt,
+      imageCredit: draft.image_credit,
+      imageSource: draft.image_source,
+      imageKind: draft.image_kind,
+      publishedAt: draft.published_at,
+    }));
+    if (!validation.ok) {
+      return {
+        ok: false,
+        message: `Publication bloquée : ${validation.issues.filter((issue) => issue.severity === "error").map((issue) => issue.message).join(" ")}`,
+      } satisfies EditorialMutationResult;
+    }
   }
 
   const payload = {
@@ -421,7 +444,7 @@ export async function generateMissingArticles(payload: {
         categories: {},
         publishedArticles: [],
         blockedArticles: [],
-        error: (result as any).error ?? `Erreur ${response.status}`,
+        error: result.error ?? `Erreur ${response.status}`,
       };
     }
     return result;

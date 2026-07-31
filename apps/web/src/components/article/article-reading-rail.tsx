@@ -35,7 +35,7 @@ export function ArticleReadingRail({ title, slug, excerpt, readingTime, sections
       </div>
       <div className="article-rail__block">
         <p className="article-rail__label">À retenir dans cet article</p>
-        <nav aria-label="Sommaire"><ol className="space-y-2 text-sm leading-5 text-neutral-600">{sections.map((section, index) => <li key={section}><a className="inline-flex gap-2 hover:text-neutral-950" href={`#section-${index + 1}`}><span className="text-neutral-400">0{index + 1}</span>{section}</a></li>)}</ol></nav>
+        {sections.length ? <nav aria-label="Sommaire"><ol className="space-y-2 text-sm leading-5 text-neutral-600">{sections.map((section, index) => <li key={section}><a className="inline-flex gap-2 hover:text-neutral-950" href={`#${sectionId(section)}`}><span className="text-neutral-400">0{index + 1}</span>{section}</a></li>)}</ol></nav> : <p className="text-sm text-neutral-500">Lecture libre</p>}
       </div>
       {latestArticles.length ? <RailList title="Dernières nouvelles" articles={latestArticles} /> : null}
       {trendingArticles.length ? <RailList title="Les plus lus" articles={trendingArticles} /> : null}
@@ -47,6 +47,11 @@ export function ArticleReadingRail({ title, slug, excerpt, readingTime, sections
       <div className="article-rail__newsletter"><Mail className="h-5 w-5" aria-hidden="true" /><p className="mt-3 font-semibold text-neutral-950">Le point du jour, sans bruit.</p><p className="mt-1 text-sm leading-6 text-neutral-600">Les sujets essentiels, trois fois par semaine.</p><Link href="/#newsletter" className="mt-4 inline-flex text-sm font-semibold text-neutral-950 underline underline-offset-4">S’inscrire</Link></div>
     </aside>
   );
+}
+
+function sectionId(value: string) {
+  if (value === "À retenir") return "section-a-retenir";
+  return value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
 }
 
 function RailList({ title, articles }: { title: string; articles: Article[] }) {
