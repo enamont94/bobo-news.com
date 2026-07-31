@@ -44,6 +44,10 @@ type ApiArticle = {
   sections?: any;
   image_url?: string;
   imageUrl?: string;
+  thumbnail?: string;
+  image?: string;
+  ogImage?: string;
+  og_image?: string;
   image_alt?: string;
   imageAlt?: string;
   image_credit?: string;
@@ -466,7 +470,7 @@ function mapApiArticle(item: ApiArticle): Article {
   }
 
   const category = mapApiCategory(item.category);
-  const rawImageUrl = item.image_url ?? item.imageUrl;
+  const rawImageUrl = item.thumbnail ?? item.image ?? item.ogImage ?? item.og_image ?? item.image_url ?? item.imageUrl;
   const imageUrl = normalizeArticleImageUrl(rawImageUrl);
   const hasValidImage = isValidArticleImageUrl(imageUrl);
   const imageKind = normalizeArticleImageKind(item.image_kind ?? item.imageKind, hasValidImage);
@@ -492,6 +496,9 @@ function mapApiArticle(item: ApiArticle): Article {
     excerpt: item.excerpt?.trim() || content.split(/\n{2,}/)[0] || "",
     content,
     category,
+    thumbnail: normalizeArticleImageUrl(item.thumbnail),
+    image: normalizeArticleImageUrl(item.image),
+    ogImage: normalizeArticleImageUrl(item.ogImage ?? item.og_image),
     imageUrl,
     imageAlt,
     imageCredit: item.image_credit ?? item.imageCredit,

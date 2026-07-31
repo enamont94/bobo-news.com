@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useCallback } from "react";
+import { Building2, Cpu, FlaskConical, Globe2, Landmark, Palette, Trophy } from "lucide-react";
 import {
   normalizeArticleImageKind,
   isValidArticleImageUrl,
@@ -9,8 +10,7 @@ import {
 import type { ArticleImageKind, CategorySlug } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { getLocalEditorialImage } from "@/lib/article-image-resolver";
-
-const REAL_IMAGE_KINDS = ["source", "opengraph", "wikimedia", "pexels", "unsplash", "google_custom", "bing"];
+import { getCategoryLabel } from "@/config/categories";
 
 type ArticleImageProps = {
   src?: string;
@@ -53,17 +53,23 @@ export function ArticleImage({
     : undefined;
   const resolvedSrc = hasArticleSpecificImage ? src : (localEditorialImage?.imageUrl ?? src);
   const resolvedAlt = hasArticleSpecificImage ? alt : (localEditorialImage?.alt ?? alt);
-  const hasRealImage = isValidArticleImageUrl(resolvedSrc) && (!normalizedKind || REAL_IMAGE_KINDS.includes(normalizedKind as string) || normalizedKind === "generated");
+  const fallbackSrc = localEditorialImage?.imageUrl;
 
   // Track errored URLs to prevent infinite loops
   const [errored, setErrored] = useState(false);
   const [loaded, setLoaded] = useState(false);
+  const [activeSrc, setActiveSrc] = useState(resolvedSrc);
 
-  const needsImg = hasRealImage && !errored;
+  const needsImg = Boolean(activeSrc && isValidArticleImageUrl(activeSrc) && !errored);
 
   const handleImageError = useCallback(() => {
+    if (fallbackSrc && activeSrc !== fallbackSrc && isValidArticleImageUrl(fallbackSrc)) {
+      setActiveSrc(fallbackSrc);
+      setLoaded(false);
+      return;
+    }
     setErrored(true);
-  }, []);
+  }, [activeSrc, fallbackSrc]);
 
   return (
     <figure className="m-0 select-none">
@@ -78,18 +84,16 @@ export function ArticleImage({
         {needsImg ? (
           /* eslint-disable-next-line @next/next/no-img-element */
           <img
-            src={resolvedSrc!}
+            src={activeSrc!}
             alt={resolvedAlt}
-            className="absolute inset-0 h-full w-full object-cover"
+            className="absolute inset-0 h-full w-full object-cover transition-opacity duration-500 ease-out"
             loading={priority ? "eager" : "lazy"}
             fetchPriority={priority ? "high" : "auto"}
             onError={handleImageError}
             onLoad={() => setLoaded(true)}
             style={{ opacity: loaded ? 1 : 0 }}
           />
-        ) : (
-          <div className="flex h-full w-full items-center justify-center bg-neutral-100 text-neutral-400" aria-hidden="true" />
-        )}
+        ) : <EditorialImagePlaceholder category={category} />}
       </div>
 
       {showCredit && imageCredit && (
@@ -101,8 +105,16 @@ export function ArticleImage({
   );
 }
 
+function EditorialImagePlaceholder({ category }: { category: CategorySlug }) {
+  const Icon = categoryIcon[category];
+  return <div className={`editorial-image-placeholder editorial-image-placeholder--${category}`} role="img" aria-label={`Illustration éditoriale ${getCategoryLabel(category)}`}><div className="editorial-image-placeholder__glow" aria-hidden="true" /><Icon className="editorial-image-placeholder__icon" aria-hidden="true" /><span>{getCategoryLabel(category)}</span><small>Illustration éditoriale</small></div>;
+}
+
+const categoryIcon: Record<CategorySlug, typeof Globe2> = { france: Landmark, international: Globe2, tech: Cpu, sport: Trophy, politique: Building2, science: FlaskConical, culture: Palette };
+
 const ratioClasses: Record<ArticleImageRatio, string> = {
   hero: "aspect-[16/9] min-h-0 w-full",
+  featured: "aspect-[16/10] min-h-0 w-full",
   card: "aspect-[4/3] min-h-0 w-full",
   related: "aspect-[4/3] min-h-0 w-full",
   inline: "aspect-[16/9] min-h-0 w-full",

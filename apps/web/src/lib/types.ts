@@ -56,6 +56,9 @@ export type Article = {
   editorialDepthScore?: number;
   sections?: ArticleSections;
   category: CategorySlug;
+  thumbnail?: string;
+  image?: string;
+  ogImage?: string;
   imageUrl?: string;
   imageAlt?: string;
   imageCredit?: string;

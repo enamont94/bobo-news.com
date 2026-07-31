@@ -19,7 +19,7 @@ export function HomepageStoryCard({ article, variant = "medium", showExcerpt = t
     );
   }
 
-  const ratio = variant === "horizontal" ? "related" : variant === "feature" ? "hero" : "card";
+  const ratio = variant === "horizontal" ? "related" : variant === "feature" ? "featured" : "card";
   return (
     <article className={`home-story home-story--${variant} group`}>
       <div className="relative overflow-hidden"><ArticleImage src={article.imageUrl} alt={article.imageAlt ?? article.title} category={article.category} imageKind={article.imageKind} imageCredit={article.imageCredit} imageSource={article.imageSource} ratio={ratio} priority={variant === "feature"} id={article.id} slug={article.slug} title={article.title} tags={article.tags} className="home-story__image" /></div>

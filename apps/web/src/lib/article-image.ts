@@ -3,7 +3,7 @@ import { getEditorialImageTheme } from "@/lib/editorial-theme";
 import { getLocalEditorialImage } from "@/lib/article-image-resolver";
 import type { Article, ArticleImageKind, CategorySlug } from "@/lib/types";
 
-export type ArticleImageRatio = "hero" | "card" | "related" | "inline" | "thumbnail";
+export type ArticleImageRatio = "hero" | "featured" | "card" | "related" | "inline" | "thumbnail";
 
 export type ResolvedArticleImage = {
   src: string;

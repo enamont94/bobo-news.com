@@ -5,10 +5,11 @@ import { SearchBox } from "./search-box";
 import { TopbarDate } from "./topbar-date";
 import { SiteLogo } from "./site-logo";
 import { WeatherDisplay } from "./weather-display";
+import { HeaderTools } from "./header-tools";
 
 export function SiteHeader() {
   return (
-    <header className="bg-white w-full">
+    <header className="site-header bg-white w-full">
       <a
         href="#main-content"
         className="sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-4 focus:z-50 focus:bg-white focus:px-4 focus:py-2 focus:text-sm focus:font-semibold"
@@ -24,11 +25,13 @@ export function SiteHeader() {
             <SiteLogo variant="header" href="/" />
           </div>
           <div className="col-start-3 flex items-center justify-end gap-4 justify-self-end">
+            <div className="hidden lg:block"><SearchBox /></div>
             <WeatherDisplay />
             <div className="hidden items-center gap-2 text-sm font-medium text-neutral-900 lg:flex">
               <Heart aria-hidden="true" className="h-5 w-5" />
               <span>Nous aider</span>
             </div>
+            <HeaderTools />
             <MobileCategoryMenu />
           </div>
         </div>
