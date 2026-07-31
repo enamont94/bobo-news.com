@@ -5,7 +5,6 @@ import { SearchBox } from "./search-box";
 import { TopbarDate } from "./topbar-date";
 import { SiteLogo } from "./site-logo";
 import { WeatherDisplay } from "./weather-display";
-import { HeaderTools } from "./header-tools";
 
 export function SiteHeader() {
   return (
@@ -31,7 +30,6 @@ export function SiteHeader() {
               <Heart aria-hidden="true" className="h-5 w-5" />
               <span>Nous aider</span>
             </div>
-            <HeaderTools />
             <MobileCategoryMenu />
           </div>
         </div>
