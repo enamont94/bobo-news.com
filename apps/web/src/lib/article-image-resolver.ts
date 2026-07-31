@@ -19,40 +19,6 @@ type LocalStockEntry = {
   credit?: string;
 };
 
-// Série photo locale : des scènes réelles, recadrées par le composant article,
-// avec une image concrète pour chaque grande famille éditoriale.
-const EDITORIAL_PHOTO_BY_THEME: Record<string, LocalStockEntry> = {
-  france: { path: "/media/photos/editorial/france.jpg", alt: "Scène de vie urbaine dans une ville française" },
-  international: { path: "/media/photos/editorial/international.jpg", alt: "Réunion de travail autour d'une table" },
-  diplomacy: { path: "/media/photos/editorial/international.jpg", alt: "Réunion diplomatique autour d'une table" },
-  defense: { path: "/media/photos/editorial/international.jpg", alt: "Réunion stratégique internationale" },
-  nato: { path: "/media/photos/editorial/international.jpg", alt: "Réunion internationale de haut niveau" },
-  politics: { path: "/media/photos/editorial/politics.jpg", alt: "Hémicycle parlementaire contemporain" },
-  "social-dialogue": { path: "/media/photos/editorial/politics.jpg", alt: "Salle de débat parlementaire" },
-  "pension-reform": { path: "/media/photos/editorial/politics.jpg", alt: "Hémicycle parlementaire avant une séance" },
-  budget: { path: "/media/photos/editorial/politics.jpg", alt: "Salle institutionnelle dédiée au débat public" },
-  justice: { path: "/media/photos/editorial/politics.jpg", alt: "Architecture institutionnelle et espace de débat" },
-  tech: { path: "/media/photos/editorial/tech.jpg", alt: "Baies de serveurs dans un centre de données" },
-  ai: { path: "/media/photos/editorial/tech.jpg", alt: "Infrastructure informatique et réseau de données" },
-  cybersecurity: { path: "/media/photos/editorial/tech.jpg", alt: "Réseau de serveurs sécurisé" },
-  "data-center": { path: "/media/photos/editorial/tech.jpg", alt: "Centre de données en fonctionnement" },
-  science: { path: "/media/photos/editorial/science.jpg", alt: "Équipement scientifique dans un laboratoire" },
-  health: { path: "/media/photos/editorial/science.jpg", alt: "Équipement médical et recherche clinique" },
-  space: { path: "/media/photos/editorial/science.jpg", alt: "Recherche scientifique en laboratoire" },
-  climate: { path: "/media/photos/editorial/science.jpg", alt: "Recherche scientifique et environnement" },
-  research: { path: "/media/photos/editorial/science.jpg", alt: "Équipement de recherche scientifique" },
-  sport: { path: "/media/photos/editorial/sport.jpg", alt: "Stade et piste d'athlétisme" },
-  football: { path: "/media/photos/editorial/sport.jpg", alt: "Stade sportif avant une compétition" },
-  culture: { path: "/media/photos/editorial/culture.jpg", alt: "Scène de spectacle en plein air" },
-  cinema: { path: "/media/photos/editorial/culture.jpg", alt: "Scène culturelle éclairée" },
-  music: { path: "/media/photos/editorial/culture.jpg", alt: "Scène de concert et public" },
-  education: { path: "/media/photos/editorial/france.jpg", alt: "Vie quotidienne et espace urbain français" },
-  economy: { path: "/media/photos/editorial/tech.jpg", alt: "Échange professionnel autour de données" },
-  weather: { path: "/media/photos/editorial/france.jpg", alt: "Rue française sous la lumière du jour" },
-  heatwave: { path: "/media/photos/editorial/france.jpg", alt: "Rue urbaine française par temps lumineux" },
-  generic: { path: "/media/photos/editorial/france.jpg", alt: "Scène urbaine éditoriale" },
-};
-
 const LOCAL_STOCK_BY_THEME: Record<string, LocalStockEntry[]> = {
   nato: [
     { path: "/media/photos/defense/world-flags.webp", alt: "Drapeaux de l'OTAN lors d'un sommet diplomatique" },
@@ -458,11 +424,6 @@ export function getLocalEditorialImage(
     excerpt: article.excerpt,
   });
 
-  const editorialPhoto = EDITORIAL_PHOTO_BY_THEME[theme ?? ""] ?? EDITORIAL_PHOTO_BY_THEME[category];
-  if (editorialPhoto) {
-    return buildFallbackImage(editorialPhoto, category, 0);
-  }
-
   const themeEntries = theme ? (LOCAL_STOCK_BY_THEME[theme] ?? []) : [];
   if (themeEntries.length > 0) {
     const entry = pickEntry(themeEntries, seed + theme);
@@ -532,7 +493,7 @@ function normalizeArticleImageUrl(src?: string) {
   if (!trimmed) return undefined;
   if (/\/(?:logo|favicon)(?:[._/-]|$)/i.test(trimmed) || /(?:^|[._/-])(?:pixel|tracking|spacer|blank)(?:[._/-]|$)/i.test(trimmed)) return undefined;
   if (/^http:\/\//i.test(trimmed)) return trimmed.replace(/^http:/i, "https:");
-  if (trimmed.startsWith("data:image/svg+xml")) return undefined;
-  if (trimmed.startsWith("https://") || trimmed.startsWith("/") || trimmed.startsWith("data:image/")) return trimmed;
+  if (trimmed.startsWith("data:image/")) return undefined;
+  if (trimmed.startsWith("https://") || trimmed.startsWith("/")) return trimmed;
   return undefined;
 }

@@ -31,16 +31,6 @@ type VariantDef = {
   scene: (p: Palette) => string;
 };
 
-const palettes: Record<CategorySlug, Palette> = {
-  france: { bg1: "#1e3a5f", bg2: "#2d5a8e", ink: "#f8fafc", mid: "#94a3b8", soft: "#1e293b", accent: "#dc2626" },
-  international: { bg1: "#1a365d", bg2: "#2c5282", ink: "#f0f4f8", mid: "#a0aec0", soft: "#2d3748", accent: "#2563eb" },
-  tech: { bg1: "#0f172a", bg2: "#1e293b", ink: "#e2e8f0", mid: "#64748b", soft: "#0f172a", accent: "#06b6d4" },
-  sport: { bg1: "#1e293b", bg2: "#334155", ink: "#f1f5f9", mid: "#94a3b8", soft: "#1e293b", accent: "#eab308" },
-  politique: { bg1: "#1e1b4b", bg2: "#312e81", ink: "#e0e7ff", mid: "#a5b4fc", soft: "#1e1b4b", accent: "#f59e0b" },
-  science: { bg1: "#0f172a", bg2: "#1e3a5f", ink: "#e2e8f0", mid: "#64748b", soft: "#0f172a", accent: "#10b981" },
-  culture: { bg1: "#1a1a2e", bg2: "#2d1b69", ink: "#e2e8f0", mid: "#a78bfa", soft: "#1a1a2e", accent: "#ec4899" },
-};
-
 const categoryLabels: Record<CategorySlug, string> = {
   france: "France",
   international: "International",
@@ -492,33 +482,20 @@ const variants: Record<CategorySlug, VariantDef[]> = {
 
 /* ------------------------------- Assembly --------------------------------- */
 
-function buildSvg(p: Palette, scene: string) {
-  const glow = [
-    `<radialGradient id="g" cx="30%" cy="24%" r="80%"><stop offset="0%" stop-color="#fff" stop-opacity="0.15"/><stop offset="100%" stop-color="#fff" stop-opacity="0"/></radialGradient>`,
-    `<radialGradient id="g" cx="72%" cy="20%" r="85%"><stop offset="0%" stop-color="#fff" stop-opacity="0.12"/><stop offset="100%" stop-color="#fff" stop-opacity="0"/></radialGradient>`,
-    `<radialGradient id="g" cx="50%" cy="10%" r="90%"><stop offset="0%" stop-color="#fff" stop-opacity="0.1"/><stop offset="100%" stop-color="#fff" stop-opacity="0"/></radialGradient>`,
-  ][0];
-
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 720" preserveAspectRatio="xMidYMid slice">
-    <defs>
-      <linearGradient id="s" x1="0%" y1="0%" x2="100%" y2="100%"><stop offset="0%" stop-color="${p.bg1}"/><stop offset="100%" stop-color="${p.bg2}"/></linearGradient>
-      ${glow}
-      <linearGradient id="sc" x1="0%" y1="0%" x2="0%" y2="100%"><stop offset="55%" stop-color="${p.ink}" stop-opacity="0"/><stop offset="100%" stop-color="${p.ink}" stop-opacity="0.35"/></linearGradient>
-    </defs>
-    <rect width="1200" height="720" fill="url(#s)"/>
-    <rect width="1200" height="720" fill="url(#g)"/>
-    ${scene}
-    <rect width="1200" height="720" fill="url(#sc)"/>
-  </svg>`.replace(/\s{2,}/g, " ").replace(/>\s+</g, "><").trim();
-
-  return `data:image/svg+xml;charset=UTF-8,${encodeURIComponent(svg)}`;
-}
+const fallbackPaths: Record<CategorySlug, string[]> = {
+  france: ["/media/photos/france/paris-skyline.webp", "/media/photos/france/national-assembly.webp", "/media/photos/france/french-village.webp", "/media/photos/france/heatwave-city.webp", "/media/photos/generic/newsroom.webp", "/media/photos/generic/paris-skyline.webp"],
+  international: ["/media/photos/international/global-map.webp", "/media/photos/international/world-flags.webp", "/media/photos/international/diplomacy-summit.webp", "/media/photos/international/europe-security.webp"],
+  tech: ["/media/photos/tech/server-room.webp", "/media/photos/tech/ai-network.webp", "/media/photos/tech/data-center.webp", "/media/photos/tech/digital-interface.webp"],
+  sport: ["/media/photos/sport/stadium.webp", "/media/photos/sport/football-match.webp", "/media/photos/sport/athletics-track.webp", "/media/photos/sport/sports-arena.webp"],
+  politique: ["/media/photos/politique/parliament-hemicycle.webp", "/media/photos/politique/government-press.webp", "/media/photos/politique/election-campaign.webp", "/media/photos/politique/social-dialogue-table.webp"],
+  science: ["/media/photos/science/laboratory.webp", "/media/photos/science/microscope-analysis.webp", "/media/photos/science/research-lab.webp", "/media/photos/science/space-exploration.webp"],
+  culture: ["/media/photos/culture/art-exhibition.webp", "/media/photos/culture/cinema-hall.webp", "/media/photos/culture/concert-stage.webp", "/media/photos/culture/library-books.webp"],
+};
 
 function build(): Record<CategorySlug, ArticleFallbackImage[]> {
   const entries = (Object.keys(variants) as CategorySlug[]).map((category) => {
-    const palette = palettes[category];
     const { className, accent } = containerClass[category];
-    const list = variants[category].map((def) => ({
+    const list = variants[category].map((def, index) => ({
       id: def.id,
       category,
       variant: def.variant,
@@ -527,7 +504,7 @@ function build(): Record<CategorySlug, ArticleFallbackImage[]> {
       className,
       accent,
       themes: def.themes,
-      imageUrl: buildSvg(palette, def.scene(palette)),
+      imageUrl: fallbackPaths[category][index % fallbackPaths[category].length] ?? fallbackPaths[category][0],
     }));
     return [category, list] as const;
   });

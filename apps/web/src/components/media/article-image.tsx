@@ -9,7 +9,6 @@ import {
 } from "@/lib/article-image";
 import type { ArticleImageKind, CategorySlug } from "@/lib/types";
 import { cn } from "@/lib/utils";
-import { getLocalEditorialImage } from "@/lib/article-image-resolver";
 import { getCategoryLabel } from "@/config/categories";
 
 type ArticleImageProps = {
@@ -40,36 +39,23 @@ export function ArticleImage({
   priority = false,
   className,
   showCredit = false,
-  id,
-  slug,
-  title,
-  tags,
-  sourceName,
 }: ArticleImageProps) {
   const normalizedKind = normalizeArticleImageKind(imageKind, Boolean(src));
-  const hasArticleSpecificImage = Boolean(src) && ["stock", "specific", "generated"].includes(normalizedKind);
-  const localEditorialImage = !hasArticleSpecificImage && id && slug && title
-    ? getLocalEditorialImage({ id, slug, title, category, tags, sourceName })
-    : undefined;
-  const resolvedSrc = hasArticleSpecificImage ? src : (localEditorialImage?.imageUrl ?? src);
-  const resolvedAlt = hasArticleSpecificImage ? alt : (localEditorialImage?.alt ?? alt);
-  const fallbackSrc = localEditorialImage?.imageUrl;
+  const isEditorialPlaceholder = Boolean(src && /^\/media\/photos\/editorial\//i.test(src));
+  const hasArticleSpecificImage = Boolean(src) && ["specific", "generated", "google_custom", "openverse", "unsplash", "pexels", "wikimedia"].includes(normalizedKind) && !isEditorialPlaceholder;
+  const resolvedSrc = hasArticleSpecificImage ? src : undefined;
+  const resolvedAlt = alt;
 
   // Track errored URLs to prevent infinite loops
   const [errored, setErrored] = useState(false);
   const [loaded, setLoaded] = useState(false);
-  const [activeSrc, setActiveSrc] = useState(resolvedSrc);
+  const [activeSrc] = useState(resolvedSrc);
 
-  const needsImg = Boolean(activeSrc && (isValidArticleImageUrl(activeSrc) || activeSrc.startsWith("data:image/svg+xml")) && !errored);
+  const needsImg = Boolean(activeSrc && isValidArticleImageUrl(activeSrc) && !errored);
 
   const handleImageError = useCallback(() => {
-    if (fallbackSrc && activeSrc !== fallbackSrc && isValidArticleImageUrl(fallbackSrc)) {
-      setActiveSrc(fallbackSrc);
-      setLoaded(false);
-      return;
-    }
     setErrored(true);
-  }, [activeSrc, fallbackSrc]);
+  }, []);
 
   return (
     <figure className="m-0 select-none">

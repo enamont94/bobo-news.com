@@ -46,7 +46,7 @@ export function getUniqueArticleImages(articles: Article[]): Article[] {
       imageUrl: selected.src,
       imageAlt: selected.alt,
       imageCredit: selected.credit ?? article.imageCredit,
-      imageSource: selected.src.startsWith("data:image/") ? "editorial-illustration" : article.imageSource,
+      imageSource: article.imageSource,
       imageKind: "specific",
     };
   });
@@ -54,7 +54,7 @@ export function getUniqueArticleImages(articles: Article[]): Article[] {
 
 type ArticleImageInput = Pick<Article, "id" | "slug" | "title" | "category" | "tags" | "imageUrl" | "imageAlt" | "imageCredit" | "imageSource" | "imageKind">;
 
-const allowedImageKinds: ArticleImageKind[] = ["specific", "source", "stock", "generated", "fallback"];
+const allowedImageKinds: ArticleImageKind[] = ["specific", "source", "stock", "generated", "fallback", "google_custom", "openverse", "unsplash", "pexels", "wikimedia"];
 
 /**
  * Domaines médias tiers INTERDITS pour le hotlinking côté frontend.
@@ -241,7 +241,7 @@ export function normalizeArticleImageUrl(src?: string) {
     return httpsVersion;
   }
 
-  if (trimmed.startsWith("data:image/svg+xml")) {
+  if (trimmed.startsWith("data:image/")) {
     return undefined;
   }
 
@@ -253,7 +253,7 @@ export function normalizeArticleImageUrl(src?: string) {
     return trimmed;
   }
 
-  if (trimmed.startsWith("/") || trimmed.startsWith("data:image/")) {
+  if (trimmed.startsWith("/")) {
     return trimmed;
   }
 
