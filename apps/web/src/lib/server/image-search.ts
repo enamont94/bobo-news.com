@@ -1,3 +1,5 @@
+import { unstable_cache } from "next/cache";
+
 export type ImageSearchResult = {
   url: string;
   alt: string;
@@ -5,6 +7,7 @@ export type ImageSearchResult = {
   source: "google" | "unsplash" | "pexels" | "wikimedia";
   width?: number;
   height?: number;
+  thumbnailUrl?: string;
 };
 
 type SearchProvider = "google" | "unsplash" | "pexels" | "wikimedia";
@@ -40,11 +43,11 @@ function isImageValid(url: string): boolean {
 }
 
 function buildSearchQuery(title: string, tags?: string[], category?: string): string {
-  const parts: string[] = [];
-  if (title) parts.push(title.replace(/[^\w\s-]/g, "").slice(0, 100));
-  if (tags?.length) parts.push(tags.slice(0, 3).join(" "));
-  if (category) parts.push(newsCategoryToSearchTerm(category));
-  return parts.filter(Boolean).join(" ").slice(0, 200);
+  const stopWords = new Set(["avec", "dans", "pour", "après", "apres", "face", "avant", "entre", "plus", "sans", "sous", "vers", "leur", "cette", "mais", "les", "des", "une", "un", "le", "la", "de", "du", "et", "en", "au", "aux"]);
+  const titleTerms = title.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-zA-Z0-9\s-]/g, " ").split(/\s+/).filter((term) => term.length > 2 && !stopWords.has(term.toLowerCase())).slice(0, 4);
+  const tagTerms = (tags ?? []).flatMap((tag) => tag.split(/\s+/)).filter((term) => term.length > 2 && !stopWords.has(term.toLowerCase())).slice(0, 2);
+  const categoryTerm = category ? newsCategoryToSearchTerm(category).split(/\s+/).slice(0, 2) : [];
+  return [...titleTerms, ...tagTerms, ...categoryTerm].slice(0, 7).join(" ").slice(0, 140);
 }
 
 function newsCategoryToSearchTerm(category: string): string {
@@ -174,6 +177,7 @@ async function searchGoogle(query: string): Promise<ImageSearchResult | null> {
       imgSize: "large",
       num: "5",
       safe: "active",
+      rights: "cc_publicdomain,cc_attribute,cc_sharealike",
     });
 
     const response = await fetch(`${GOOGLE_API_URL}?${params}`, {
@@ -204,6 +208,7 @@ async function searchGoogle(query: string): Promise<ImageSearchResult | null> {
         source: "google",
         width: width || undefined,
         height: height || undefined,
+        thumbnailUrl: item.image?.thumbnailLink,
       };
     }
 
@@ -212,6 +217,12 @@ async function searchGoogle(query: string): Promise<ImageSearchResult | null> {
     return null;
   }
 }
+
+const cachedGoogleSearch = unstable_cache(
+  async (query: string) => searchGoogle(query),
+  ["bobo-news-google-image-search"],
+  { revalidate: 60 * 60 * 24 },
+);
 
 const UNSPLASH_API_URL = "https://api.unsplash.com";
 
@@ -364,7 +375,7 @@ export async function searchArticleImage(
     for (const provider of ordered) {
       if (!provider.enabled()) continue;
 
-      const result = await provider.search(candidateQuery);
+      const result = provider.name === "google" ? await cachedGoogleSearch(candidateQuery) : await provider.search(candidateQuery);
       if (result) return result;
     }
   }

@@ -1,10 +1,45 @@
 import Link from "next/link";
-import { Cloud, Mail, Tag, TrendingUp } from "lucide-react";
-import { ArticleMeta } from "@/components/article/article-meta";
+import { ArrowUpRight, Mail, Tag, TrendingUp } from "lucide-react";
 import type { Article } from "@/lib/types";
+import { getCategoryLabel } from "@/config/categories";
 import { routes } from "@/lib/routes";
 
 export function HomepageSidebar({ latest, trending }: { latest: Article[]; trending: Article[] }) {
-  const tags = ["Intelligence artificielle", "Climat", "Élections", "Europe", "Start-up"];
-  return <aside className="homepage-sidebar" aria-label="Informations complémentaires"><section className="sidebar-module sidebar-module--dark"><p className="home-kicker home-kicker--light"><Mail className="h-4 w-4" aria-hidden="true" />La newsletter</p><h2>Le monde en clair, trois fois par semaine.</h2><p>Une sélection courte des histoires qui méritent votre temps.</p><Link href="/#newsletter" className="sidebar-module__button">S’inscrire</Link></section><section className="sidebar-module"><div className="sidebar-module__title"><TrendingUp className="h-4 w-4" aria-hidden="true" />Les plus lus</div><div className="sidebar-list">{trending.slice(0, 4).map((article, index) => <Link key={article.id} href={routes.article(article.slug)}><span className="sidebar-list__number">0{index + 1}</span><span><strong>{article.title}</strong><small>{article.readingTime} min · {Math.max(1, (article.score ?? 0) * 12)} lectures</small></span></Link>)}</div></section><section className="sidebar-module"><div className="sidebar-module__title"><Tag className="h-4 w-4" aria-hidden="true" />Sujets suivis</div><div className="sidebar-tags">{tags.map((tag) => <Link key={tag} href={`/search?q=${encodeURIComponent(tag)}`}>{tag}</Link>)}</div></section><section className="sidebar-module"><div className="sidebar-module__title"><Cloud className="h-4 w-4" aria-hidden="true" />À Paris aujourd’hui</div><p className="sidebar-weather">18° <span>Nuageux</span></p><p className="text-xs leading-5 text-neutral-500">Un point météo discret pour situer la journée.</p></section><section className="sidebar-module"><div className="sidebar-module__title">Dernières publications</div><div className="space-y-3">{latest.slice(0, 4).map((article) => <Link key={article.id} href={routes.article(article.slug)} className="block border-b border-neutral-200 pb-3 last:border-0"><strong className="block text-sm leading-5 text-neutral-900">{article.title}</strong><div className="mt-1"><ArticleMeta article={article} showCategory={false} /></div></Link>)}</div></section></aside>;
+  return (
+    <aside className="homepage-sidebar" aria-label="En complément de l’actualité">
+      <section className="homepage-widget homepage-widget--newsletter">
+        <div className="homepage-widget__icon"><Mail aria-hidden="true" /></div>
+        <p className="homepage-widget__eyebrow">La newsletter Bobo News</p>
+        <h2>Les faits qui méritent votre temps.</h2>
+        <p>Une sélection claire, trois fois par semaine, directement dans votre boîte mail.</p>
+        <Link href="/#newsletter" className="homepage-widget__button">S’inscrire <ArrowUpRight aria-hidden="true" /></Link>
+      </section>
+
+      <section className="homepage-widget">
+        <div className="homepage-widget__heading"><TrendingUp aria-hidden="true" /><h2>🔥 Tendances</h2></div>
+        <div className="homepage-trend-list">{trending.slice(0, 5).map((article, index) => <Link key={article.id} href={routes.article(article.slug)}><span className="homepage-trend-list__rank">{String(index + 1).padStart(2, "0")}</span><span><strong>{article.title}</strong><small>{Math.max(1, (article.score ?? 0) * 12).toLocaleString("fr-FR")} lectures</small></span></Link>)}</div>
+      </section>
+
+      <section className="homepage-widget">
+        <div className="homepage-widget__heading"><span aria-hidden="true">📈</span><h2>Les plus lus</h2></div>
+        <div className="homepage-widget__links">{trending.slice(0, 3).map((article) => <Link key={article.id} href={routes.article(article.slug)}>{article.title}<ArrowUpRight aria-hidden="true" /></Link>)}</div>
+      </section>
+
+      <section className="homepage-widget">
+        <div className="homepage-widget__heading"><span aria-hidden="true">📰</span><h2>Dernières actualités</h2></div>
+        <div className="homepage-widget__links">{latest.slice(0, 4).map((article) => <Link key={article.id} href={routes.article(article.slug)}><span><strong>{article.title}</strong><small>{formatDate(article.publishedAt)}</small></span><ArrowUpRight aria-hidden="true" /></Link>)}</div>
+      </section>
+
+      <section className="homepage-widget">
+        <div className="homepage-widget__heading"><Tag aria-hidden="true" /><h2>📂 Catégories</h2></div>
+        <div className="homepage-category-links">{["france", "international", "politique", "tech", "science", "culture", "sport"].map((category) => <Link key={category} href={routes.category(category as Article["category"])}>{getCategoryLabel(category as Article["category"])}</Link>)}</div>
+      </section>
+    </aside>
+  );
+}
+
+function formatDate(value?: string) {
+  if (!value) return "Aujourd’hui";
+  const date = new Date(value);
+  return Number.isFinite(date.getTime()) ? new Intl.DateTimeFormat("fr-FR", { day: "numeric", month: "short" }).format(date) : "Aujourd’hui";
 }
