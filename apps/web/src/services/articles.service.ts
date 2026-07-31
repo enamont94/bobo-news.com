@@ -1,7 +1,7 @@
 import { articlesMock } from "@/data/articles.mock";
 import { articleLongForm } from "@/data/articles-content";
 import { getUniqueArticleImages, isValidArticleImageUrl, normalizeArticleImageKind, normalizeArticleImageUrl } from "@/lib/article-image";
-import { searchArticleImage } from "@/lib/server/image-search";
+import { resolveBestArticleImage } from "@/lib/article-image-resolver";
 import { isArticleLongEnough, isArticlePublishable } from "@/lib/editorial-rules";
 import {
   calculateReadingTime,
@@ -564,26 +564,21 @@ function getPublishedMockArticles() {
 
 async function enrichArticleImage(article: Article): Promise<Article> {
   if (article.imageUrl && isValidArticleImageUrl(article.imageUrl) &&
-    ["specific", "stock", "generated", "google_custom", "openverse", "unsplash", "pexels", "wikimedia"].includes(article.imageKind ?? "")) {
+    ["specific", "stock", "generated", "serper", "openverse", "unsplash", "pexels", "wikimedia"].includes(article.imageKind ?? "")) {
     return article;
   }
 
   try {
-    const searchResult = await searchArticleImage(
-      article.title,
-      article.tags,
-      article.category,
-      { preferProvider: "google" },
-    );
+    const resolved = await resolveBestArticleImage(article, { forceSearch: true });
 
-    if (searchResult?.url) {
+    if (resolved.imageUrl && resolved.imageKind === "specific") {
       return {
         ...article,
-        imageUrl: searchResult.url,
-        imageAlt: searchResult.alt || article.title,
-        imageCredit: searchResult.credit,
-        imageSource: searchResult.source,
-        imageKind: searchResult.source === "google" ? "google_custom" : searchResult.source,
+        imageUrl: resolved.imageUrl,
+        imageAlt: resolved.imageAlt || article.title,
+        imageCredit: resolved.imageCredit,
+        imageSource: resolved.imageSource,
+        imageKind: resolved.imageKind,
       };
     }
   } catch {

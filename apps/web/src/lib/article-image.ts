@@ -54,7 +54,7 @@ export function getUniqueArticleImages(articles: Article[]): Article[] {
 
 type ArticleImageInput = Pick<Article, "id" | "slug" | "title" | "category" | "tags" | "imageUrl" | "imageAlt" | "imageCredit" | "imageSource" | "imageKind">;
 
-const allowedImageKinds: ArticleImageKind[] = ["specific", "source", "stock", "generated", "fallback", "google_custom", "openverse", "unsplash", "pexels", "wikimedia"];
+const allowedImageKinds: ArticleImageKind[] = ["specific", "source", "stock", "generated", "fallback", "serper", "openverse", "unsplash", "pexels", "wikimedia"];
 
 /**
  * Domaines médias tiers INTERDITS pour le hotlinking côté frontend.

@@ -26,7 +26,7 @@ export function getCategoryLabel(slug: NewsCategorySlug): string {
   return NEWS_CATEGORIES.find((c) => c.slug === slug)?.label ?? slug;
 }
 
-// Construit la requête envoyée à Google Programmable Search.
+// Construit la requête envoyée au fournisseur de recherche d'actualités.
 // N'injecte JAMAIS le nom du site ("bobo", "bobo-news", etc.).
 export function buildEditorialQuery(category: NewsCategorySlug): NewsQuery {
   const definition = NEWS_CATEGORIES.find((c) => c.slug === category);
@@ -61,8 +61,7 @@ export function buildUserQuery(rawQuery: string, category?: NewsCategorySlug): N
   };
 }
 
-// Concatène la requête finale avec les termes négatifs, au format attendu par
-// l'API Google Custom Search.
+// Concatène la requête finale avec les termes négatifs.
 export function serializeQuery(query: NewsQuery): string {
   const negatives = query.excludeTerms.map((term) => `-${term}`).join(" ");
   return `${query.query} ${negatives}`.trim();

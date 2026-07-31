@@ -1,4 +1,6 @@
 import { callWorker } from "./worker-api";
+import { resolveBestArticleImage } from "@/lib/article-image-resolver";
+import type { CategorySlug } from "@/lib/types";
 
 export type PublishResult = {
   publishedCount: number;
@@ -18,6 +20,12 @@ interface DraftRow {
   image_url?: string;
   image_alt?: string;
   image_kind?: string;
+  image_source?: string;
+  image_credit?: string;
+  tags?: string[];
+  source_name?: string;
+  source_url?: string;
+  excerpt?: string;
 }
 
 export async function publishAllConformantDrafts(): Promise<PublishResult> {
@@ -50,9 +58,9 @@ export async function publishAllConformantDrafts(): Promise<PublishResult> {
     const content = (draft.content ?? "").trim();
     const category = (draft.category ?? "").trim();
     const qualityScore = draft.quality_score ?? 0;
-    const imageUrl = (draft.image_url ?? "").trim();
-    const imageAlt = (draft.image_alt ?? "").trim();
-    const imageKind = (draft.image_kind ?? "").trim();
+    let imageUrl = (draft.image_url ?? "").trim();
+    let imageAlt = (draft.image_alt ?? "").trim();
+    let imageKind = (draft.image_kind ?? "").trim();
 
     const reasons: string[] = [];
 
@@ -79,6 +87,49 @@ export async function publishAllConformantDrafts(): Promise<PublishResult> {
     const isRootRelative = imageUrl.startsWith("/") && !imageUrl.startsWith("//");
     const isValidUrl = isRootRelative || imageUrl.startsWith("https://");
     if (!isValidUrl || !imageAlt || imageKind === "fallback") {
+      try {
+        const resolved = await resolveBestArticleImage({
+          id: String(draft.id),
+          slug,
+          title,
+          category: category.toLowerCase() as CategorySlug,
+          tags: draft.tags ?? [],
+          sourceName: draft.source_name,
+          sourceUrl: draft.source_url,
+          excerpt: draft.excerpt,
+          imageUrl: undefined,
+          imageAlt: undefined,
+          imageCredit: undefined,
+          imageSource: undefined,
+          imageKind: undefined,
+        }, { forceSearch: true });
+
+        if (resolved.imageUrl && resolved.imageKind === "specific") {
+          const patchResult = await callWorker(`/articles/${encodeURIComponent(String(draft.id))}`, {
+            method: "PATCH",
+            body: JSON.stringify({
+              imageUrl: resolved.imageUrl,
+              imageAlt: resolved.imageAlt,
+              imageCredit: resolved.imageCredit,
+              imageSource: resolved.imageSource,
+              imageKind: resolved.imageKind,
+            }),
+          });
+          if (!patchResult.ok) {
+            reasons.push(`Image Serper trouvée mais sauvegarde impossible : ${patchResult.message ?? "erreur Worker"}`);
+          } else {
+            imageUrl = resolved.imageUrl;
+            imageAlt = resolved.imageAlt;
+            imageKind = resolved.imageKind;
+          }
+        }
+      } catch (error) {
+        reasons.push(`Recherche Serper impossible : ${error instanceof Error ? error.message : "erreur inconnue"}`);
+      }
+    }
+
+    const finalIsValid = (imageUrl.startsWith("/") && !imageUrl.startsWith("//")) || imageUrl.startsWith("https://");
+    if (!finalIsValid || !imageAlt || imageKind === "fallback") {
       reasons.push("Image absente, non conforme ou de type fallback");
     }
 

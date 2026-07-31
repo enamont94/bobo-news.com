@@ -1,7 +1,6 @@
 "use client";
 
 import { useState, useCallback } from "react";
-import { Building2, Cpu, FlaskConical, Globe2, Landmark, Palette, Trophy } from "lucide-react";
 import {
   normalizeArticleImageKind,
   isValidArticleImageUrl,
@@ -42,7 +41,7 @@ export function ArticleImage({
 }: ArticleImageProps) {
   const normalizedKind = normalizeArticleImageKind(imageKind, Boolean(src));
   const isEditorialPlaceholder = Boolean(src && /^\/media\/photos\/editorial\//i.test(src));
-  const hasArticleSpecificImage = Boolean(src) && ["specific", "generated", "google_custom", "openverse", "unsplash", "pexels", "wikimedia"].includes(normalizedKind) && !isEditorialPlaceholder;
+  const hasArticleSpecificImage = Boolean(src) && ["specific", "generated", "serper", "openverse", "unsplash", "pexels", "wikimedia"].includes(normalizedKind) && !isEditorialPlaceholder;
   const resolvedSrc = hasArticleSpecificImage ? src : undefined;
   const resolvedAlt = alt;
 
@@ -92,11 +91,8 @@ export function ArticleImage({
 }
 
 function EditorialImagePlaceholder({ category }: { category: CategorySlug }) {
-  const Icon = categoryIcon[category];
-  return <div className={`editorial-image-placeholder editorial-image-placeholder--${category}`} role="img" aria-label={`Illustration éditoriale ${getCategoryLabel(category)}`}><div className="editorial-image-placeholder__glow" aria-hidden="true" /><Icon className="editorial-image-placeholder__icon" aria-hidden="true" /><span>{getCategoryLabel(category)}</span><small>Illustration éditoriale</small></div>;
+  return <div className={`editorial-image-placeholder editorial-image-placeholder--${category}`} role="img" aria-label={`Illustration éditoriale ${getCategoryLabel(category)}`}><img src={`/media/placeholders/${category}.svg`} alt="" aria-hidden="true" /><span>{getCategoryLabel(category)}</span><small>Illustration éditoriale</small></div>;
 }
-
-const categoryIcon: Record<CategorySlug, typeof Globe2> = { france: Landmark, international: Globe2, tech: Cpu, sport: Trophy, politique: Building2, science: FlaskConical, culture: Palette };
 
 const ratioClasses: Record<ArticleImageRatio, string> = {
   hero: "aspect-[16/9] min-h-0 w-full",

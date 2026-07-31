@@ -19,7 +19,7 @@ export type ArticleImageKind =
   | "wikimedia"
   | "pexels"
   | "unsplash"
-  | "google_custom"
+  | "serper"
   | "openverse"
   | "search";
 

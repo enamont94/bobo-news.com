@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import {
   fetchNewsArticlesWithFallback,
   isNewsSearchConfigured,
-} from "@/lib/news/google-news-search";
+} from "@/lib/news/serper-news-search";
 import { buildEditorialQuery, buildUserQuery, getCategoryLabel } from "@/lib/news/queries";
 import type { NewsCategorySlug } from "@/lib/news/types";
 import { NEWS_CATEGORIES } from "@/lib/news/queries";

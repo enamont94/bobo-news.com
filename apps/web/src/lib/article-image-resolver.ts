@@ -10,7 +10,7 @@ export type ImageResolution = {
   imageKind: ArticleImageKind;
   imageTheme: string;
   confidence: number;
-  provider?: "rss" | "opengraph" | "google" | "bing" | "unsplash" | "pexels" | "wikimedia" | "local" | "fallback";
+  provider?: "rss" | "opengraph" | "serper" | "local" | "fallback";
 };
 
 type LocalStockEntry = {
@@ -307,22 +307,22 @@ export async function resolveBestArticleImage(
   // 1. Recherche d'abord une image proche du titre et des tags.
   // On ne reprend ni l'OpenGraph ni la photo du flux source de l'article.
   try {
-    const { searchArticleImage } = await import("./server/image-search");
-    const result = await searchArticleImage(article.title, article.tags, article.category, { preferProvider: "google" });
+    const { downloadArticleImage, searchArticleImage } = await import("./server/image-search");
+    const result = await searchArticleImage(article.title);
     if (result && result.url && validateCandidateImage(result)) {
-      let confidence = 70;
-      if (result.source === "google") confidence = 85;
-      else if (result.source === "unsplash" || result.source === "pexels") confidence = 80;
-      else if (result.source === "wikimedia") confidence = 75;
+      const downloaded = await downloadArticleImage(article.id, result);
+      if (!downloaded.downloaded) {
+        throw new Error(`Téléchargement Serper impossible pour l'article ${article.id}`);
+      }
 
       return {
-        imageUrl: result.url,
+        imageUrl: downloaded.path,
         imageAlt: result.alt || altBase,
         imageCredit: result.credit,
         imageSource: result.source,
-        imageKind: "stock",
+        imageKind: "specific",
         imageTheme: theme,
-        confidence,
+        confidence: 85,
         provider: result.source,
       };
     }
@@ -399,7 +399,7 @@ export async function searchStockImage(
         imageAlt: result.alt,
         imageCredit: result.credit,
         imageSource: result.source,
-        imageKind: "stock",
+        imageKind: "specific",
         imageTheme: "generic",
         confidence: 70,
         provider: result.source,

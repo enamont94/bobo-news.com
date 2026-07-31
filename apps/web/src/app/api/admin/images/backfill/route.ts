@@ -27,11 +27,14 @@ export async function POST(request: NextRequest) {
       if (statusFilter && articleStatus !== statusFilter) continue;
 
       const imageKind = (article.image_kind ?? article.imageKind) as string | undefined;
+      const imageUrl = (article.image_url ?? article.imageUrl) as string | undefined;
 
       // Rechercher à nouveau les images source/RSS et les anciens stocks :
       // l'image finale doit venir d'une requête liée au sujet de l'article.
       // Une image spécifique choisie manuellement reste intacte.
-      const shouldProcess = imageKind !== "specific";
+      const isLegacyStock = Boolean(imageUrl && /\/media\/photos\/editorial\//i.test(imageUrl));
+      const isDataUri = Boolean(imageUrl && /^data:image\//i.test(imageUrl));
+      const shouldProcess = imageKind !== "specific" || isLegacyStock || isDataUri;
       if (shouldProcess) {
         processedCount++;
 
@@ -73,9 +76,11 @@ export async function POST(request: NextRequest) {
           reason: null as string | null,
           searchQuery,
           saved: false,
+          downloaded: false,
         };
 
         if (resolution.imageUrl && resolution.imageKind !== "fallback") {
+          item.downloaded = resolution.imageUrl.startsWith("/media/photos/articles/");
           wouldBackfillCount++;
           const payload = {
             title: articleToResolve.title,
