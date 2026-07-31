@@ -193,8 +193,8 @@ Pas de scraping.
 
 Utiliser Google Custom Search API avec :
 
-GOOGLE_IMAGE_SEARCH_API_KEY
-GOOGLE_IMAGE_SEARCH_CX
+GOOGLE_CSE_API_KEY
+GOOGLE_CSE_CX
 ENABLE_IMAGE_SEARCH=true
 
 Si les variables ne sont pas configurées :

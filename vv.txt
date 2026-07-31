@@ -112,16 +112,16 @@ Lorsque Pexels ne trouve aucune photo suffisamment pertinente, utiliser Google C
 Variables :
 
 ```env
-GOOGLE_IMAGE_SEARCH_API_KEY=
-GOOGLE_IMAGE_SEARCH_CX=
+GOOGLE_CSE_API_KEY=
+GOOGLE_CSE_CX=
 ```
 
 Requête :
 
 ```http
 GET https://www.googleapis.com/customsearch/v1
-  ?key=GOOGLE_IMAGE_SEARCH_API_KEY
-  &cx=GOOGLE_IMAGE_SEARCH_CX
+  ?key=GOOGLE_CSE_API_KEY
+  &cx=GOOGLE_CSE_CX
   &q=<requête précise>
   &searchType=image
   &imgType=photo

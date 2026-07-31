@@ -159,9 +159,9 @@ async function searchWikimedia(query: string): Promise<ImageSearchResult | null>
 const GOOGLE_API_URL = "https://www.googleapis.com/customsearch/v1";
 
 async function searchGoogle(query: string): Promise<ImageSearchResult | null> {
-  const apiKey = process.env.GOOGLE_IMAGE_SEARCH_API_KEY;
-  const cx = process.env.GOOGLE_IMAGE_SEARCH_CX;
-  const enabled = process.env.ENABLE_GOOGLE_IMAGE_SEARCH === "true";
+  const apiKey = process.env.GOOGLE_CSE_API_KEY;
+  const cx = process.env.GOOGLE_CSE_CX;
+  const enabled = process.env.ENABLE_GOOGLE_CSE === "true";
 
   if (!apiKey || !cx || !enabled) return null;
 
@@ -186,7 +186,19 @@ async function searchGoogle(query: string): Promise<ImageSearchResult | null> {
     });
     clearTimeout(timeout);
 
-    if (!response.ok) return null;
+    if (!response.ok) {
+      if (response.status === 403 || response.status === 429) {
+        let detail = "";
+        try {
+          const payload = await response.clone().json() as { error?: { message?: string } };
+          detail = payload.error?.message ? ` (${payload.error.message})` : "";
+        } catch {
+          // The response body is optional; never expose credentials in logs.
+        }
+        console.warn(`[Bobo News image search] Google API ${response.status} for query "${query}"${detail} — clé, CX, restriction serveur ou quota à vérifier.`);
+      }
+      return null;
+    }
 
     const data = await response.json();
     const items = data?.items;
@@ -195,6 +207,7 @@ async function searchGoogle(query: string): Promise<ImageSearchResult | null> {
 
     for (const item of items) {
       const link = item.link;
+      const thumbnailLink = item.image?.thumbnailLink;
       if (!link || !isImageValid(link)) continue;
 
       const width = parseInt(item.image?.width, 10) || 0;
@@ -202,13 +215,15 @@ async function searchGoogle(query: string): Promise<ImageSearchResult | null> {
       if (width < IMAGE_MIN_WIDTH || height < IMAGE_MIN_HEIGHT) continue;
 
       return {
-        url: link,
+        // Google’s thumbnailLink is used first: it is optimized for delivery
+        // and avoids the hotlink failures common with the original source URL.
+        url: thumbnailLink && /^https:\/\//i.test(thumbnailLink) ? thumbnailLink : link,
         alt: item.title?.slice(0, 300) ?? query,
         credit: item.image?.contextLink ? `Source: ${new URL(item.image.contextLink).hostname}` : undefined,
         source: "google",
         width: width || undefined,
         height: height || undefined,
-        thumbnailUrl: item.image?.thumbnailLink,
+        thumbnailUrl: thumbnailLink,
       };
     }
 
@@ -325,9 +340,9 @@ const PROVIDERS: Array<{ name: SearchProvider; search: (query: string) => Promis
     name: "google",
     search: searchGoogle,
     enabled: () => Boolean(
-      process.env.ENABLE_GOOGLE_IMAGE_SEARCH === "true" &&
-      process.env.GOOGLE_IMAGE_SEARCH_API_KEY &&
-      process.env.GOOGLE_IMAGE_SEARCH_CX,
+      process.env.ENABLE_GOOGLE_CSE === "true" &&
+      process.env.GOOGLE_CSE_API_KEY &&
+      process.env.GOOGLE_CSE_CX,
     ),
   },
   {

@@ -345,8 +345,8 @@ async function searchWikimedia(query: string): Promise<ImageSearchResult | null>
 const GOOGLE_API_URL = "https://www.googleapis.com/customsearch/v1";
 
 async function searchGoogle(query: string, env: any): Promise<ImageSearchResult | null> {
-  const apiKey = env.GOOGLE_IMAGE_SEARCH_API_KEY;
-  const cx = env.GOOGLE_IMAGE_SEARCH_CX;
+  const apiKey = env.GOOGLE_CSE_API_KEY;
+  const cx = env.GOOGLE_CSE_CX;
 
   if (!apiKey || !cx) return null;
 
@@ -359,6 +359,7 @@ async function searchGoogle(query: string, env: any): Promise<ImageSearchResult 
       imgSize: "large",
       num: "5",
       safe: "active",
+      rights: "cc_publicdomain,cc_attribute,cc_sharealike",
     });
 
   const response = await fetch(`${GOOGLE_API_URL}?${params}`, {
@@ -367,7 +368,14 @@ async function searchGoogle(query: string, env: any): Promise<ImageSearchResult 
   });
 
     if (!response.ok) {
-      console.error(`[ImageSearch] Google HTTP ${response.status}`);
+      let detail = "";
+      try {
+        const payload = await response.clone().json() as { error?: { message?: string } };
+        detail = payload.error?.message ? ` (${payload.error.message})` : "";
+      } catch {
+        // Do not make diagnostics depend on a JSON error body.
+      }
+      console.error(`[ImageSearch] Google HTTP ${response.status}${detail} — vérifier GOOGLE_CSE_API_KEY, GOOGLE_CSE_CX, les restrictions serveur et le quota.`);
       return null;
     }
 
@@ -519,7 +527,7 @@ export async function searchArticleImage(
     {
       name: "google",
       search: searchGoogle,
-      enabled: (env) => Boolean(env.GOOGLE_IMAGE_SEARCH_API_KEY && env.GOOGLE_IMAGE_SEARCH_CX),
+      enabled: (env) => Boolean(env.GOOGLE_CSE_API_KEY && env.GOOGLE_CSE_CX),
     },
     {
       name: "unsplash",

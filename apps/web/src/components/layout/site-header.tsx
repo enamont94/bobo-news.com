@@ -6,7 +6,6 @@ import { TopbarDate } from "./topbar-date";
 import { SiteLogo } from "./site-logo";
 import { WeatherDisplay } from "./weather-display";
 import { HeaderTools } from "./header-tools";
-import Link from "next/link";
 
 export function SiteHeader() {
   return (
@@ -33,7 +32,6 @@ export function SiteHeader() {
               <span>Nous aider</span>
             </div>
             <HeaderTools />
-            <Link href="/#newsletter" className="header-newsletter-cta">Newsletter</Link>
             <MobileCategoryMenu />
           </div>
         </div>

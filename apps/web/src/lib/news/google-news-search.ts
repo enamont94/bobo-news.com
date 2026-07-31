@@ -20,8 +20,8 @@ function getConfig(): EnvConfig | null {
 
   // Priorité 2 : clés partagées avec la recherche d'images
   // Acceptées si la fonctionnalité n'est pas explicitement désactivée.
-  const imageApiKey = process.env.GOOGLE_IMAGE_SEARCH_API_KEY;
-  const imageCx = process.env.GOOGLE_IMAGE_SEARCH_CX;
+  const imageApiKey = process.env.GOOGLE_CSE_API_KEY;
+  const imageCx = process.env.GOOGLE_CSE_CX;
   const enabled = process.env.ENABLE_GOOGLE_NEWS_SEARCH !== "false";
 
   if (imageApiKey && imageCx && enabled) {

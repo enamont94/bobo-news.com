@@ -1,6 +1,6 @@
 "use client";
 
-import { Bookmark, Check, Clock3, Mail, Share2 } from "lucide-react";
+import { Bookmark, Check, Clock3, Share2 } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { ShareArticleButton } from "./share-article-button";
@@ -44,7 +44,6 @@ export function ArticleReadingRail({ title, slug, excerpt, readingTime, sections
         <button type="button" className={`touch-target inline-flex items-center gap-2 border px-3 py-2 text-sm font-semibold transition-colors ${saved ? "border-neutral-950 bg-neutral-950 text-white" : "border-neutral-300 bg-white text-neutral-800 hover:border-neutral-950"}`} onClick={() => setSaved((value) => !value)} aria-pressed={saved}><Bookmark className="h-4 w-4" fill={saved ? "currentColor" : "none"} aria-hidden="true" />{saved ? "Enregistré" : "Garder"}</button>
         <button type="button" className="touch-target inline-flex items-center gap-2 border border-neutral-300 bg-white px-3 py-2 text-sm font-semibold text-neutral-800 hover:border-neutral-950" onClick={copyLink}>{copied ? <Check className="h-4 w-4" aria-hidden="true" /> : <Share2 className="h-4 w-4" aria-hidden="true" />}{copied ? "Copié" : "Copier"}</button>
       </div>
-      <div className="article-rail__newsletter"><Mail className="h-5 w-5" aria-hidden="true" /><p className="mt-3 font-semibold text-neutral-950">Le point du jour, sans bruit.</p><p className="mt-1 text-sm leading-6 text-neutral-600">Les sujets essentiels, trois fois par semaine.</p><Link href="/#newsletter" className="mt-4 inline-flex text-sm font-semibold text-neutral-950 underline underline-offset-4">S’inscrire</Link></div>
     </aside>
   );
 }

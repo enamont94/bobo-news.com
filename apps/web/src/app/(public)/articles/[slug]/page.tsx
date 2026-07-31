@@ -112,10 +112,6 @@ export default async function ArticlePage({ params }: { params: Promise<{ slug: 
           <AdSlot slot="article_middle" pagePath={`/articles/${article.slug}`} articleSlug={article.slug} className="my-8 sm:my-10" />
           <section className="article-author-card" aria-label="Auteur de l’article"><div className="article-author-card__avatar" aria-hidden="true">BN</div><div><p className="article-rail__label">Rédaction</p><h2>Bobo News</h2><p>Une rédaction indépendante qui privilégie les faits, le contexte et la clarté.</p></div></section>
           <RelatedArticles articles={related} />
-          <section id="newsletter" className="article-newsletter mt-12 sm:mt-16" aria-labelledby="newsletter-title">
-            <div><p className="article-rail__label">La newsletter Bobo News</p><h2 id="newsletter-title" className="text-2xl font-bold tracking-tight text-neutral-950 sm:text-3xl">Comprendre l’essentiel, avant le bruit.</h2><p className="mt-3 max-w-xl text-sm leading-6 text-neutral-600">Une sélection des faits, analyses et histoires qui méritent votre temps.</p></div>
-            <form className="flex w-full flex-col gap-2 sm:max-w-md sm:flex-row" action="/#newsletter" method="post"><label className="sr-only" htmlFor="article-newsletter-email">Votre adresse e-mail</label><input id="article-newsletter-email" name="email" type="email" required placeholder="vous@exemple.fr" className="min-h-12 min-w-0 flex-1 border border-neutral-300 bg-white px-4 text-sm text-neutral-950 outline-none transition focus:border-neutral-950" /><button type="submit" className="touch-target min-h-12 bg-neutral-950 px-5 text-sm font-semibold text-white transition-colors hover:bg-neutral-700">S’inscrire</button></form>
-          </section>
           <AdSlot slot="article_bottom" pagePath={`/articles/${article.slug}`} articleSlug={article.slug} className="mt-8 sm:mt-10" />
         </article>
       </Container>

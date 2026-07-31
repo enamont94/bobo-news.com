@@ -37,7 +37,7 @@ if (unsafe.ok || !unsafe.issues.some((issue) => issue.code === "unsafe_link") ||
   throw new Error("Les contenus dangereux ou factices ne sont pas bloqués.");
 }
 
-const duplicateArticles = ["a", "b"].map((id): Article => ({
+const duplicateArticles = ["a", "b", "c", "d", "e"].map((id): Article => ({
   id,
   title: `Article ${id}`,
   slug: `article-${id}`,
@@ -54,5 +54,6 @@ const uniqueArticles = getUniqueArticleImages(duplicateArticles);
 if (new Set(uniqueArticles.map((article) => article.imageUrl)).size !== uniqueArticles.length) {
   throw new Error("Deux articles conservent la même image après déduplication.");
 }
+console.log("Unique article images:", uniqueArticles.map((article) => `${article.id}=${article.imageUrl}`).join(" | "));
 
 console.log("Editorial validation tests passed.");

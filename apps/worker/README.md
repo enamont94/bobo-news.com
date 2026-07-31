@@ -21,6 +21,13 @@ Secrets/variables a configurer dans Cloudflare, hors Git :
 - `ADMIN_SECRET` : secret Cloudflare requis pour les routes internes (`Authorization: Bearer <ADMIN_SECRET>`)
 - `OPENROUTER_API_KEY` : secret Cloudflare utilise par la generation LLM
 - `OPENROUTER_MODEL` : variable Cloudflare indiquant le modele LLM
+- `GOOGLE_CSE_API_KEY` : secret Google Custom Search JSON API, uniquement côté serveur
+- `GOOGLE_CSE_CX` : identifiant du moteur Programmable Search Engine
+
+Pour les appels serveur/serverless, ne pas utiliser une restriction HTTP referer. La
+restriction recommandée est l’API « Custom Search API » uniquement. Une restriction
+par IP ne convient que si l’IP sortante est stable ; elle est généralement à éviter
+sur un déploiement serverless.
 
 Ne jamais commiter les valeurs de secrets dans le repo.
 

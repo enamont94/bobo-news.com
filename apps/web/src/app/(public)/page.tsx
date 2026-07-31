@@ -70,7 +70,6 @@ export default async function HomePage() {
           </div>
           <HomepageSidebar latest={latest} trending={trending.length ? trending : featured} />
         </div>
-        <section id="newsletter" className="homepage-newsletter" aria-labelledby="homepage-newsletter-title"><div><p className="homepage-section__eyebrow">Le rendez-vous Bobo News</p><h2 id="homepage-newsletter-title">Comprendre l’essentiel, avant le bruit.</h2><p>Une sélection éditoriale courte, claire et sans remplissage.</p></div><form action="/#newsletter" method="post"><label className="sr-only" htmlFor="homepage-newsletter-email">Votre adresse e-mail</label><input id="homepage-newsletter-email" name="email" type="email" required placeholder="vous@exemple.fr" /><button type="submit">S’inscrire <ArrowRight aria-hidden="true" /></button></form></section>
       </Container>
     </main>
     <MobileBottomNav />
