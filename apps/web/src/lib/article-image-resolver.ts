@@ -288,7 +288,10 @@ export function buildImageSearchQuery(article: Pick<Article, "title" | "category
   return `${cleanTitle} ${themeKeywords}`.trim().slice(0, 150);
 }
 
-export async function resolveBestArticleImage(article: ArticleForResolution): Promise<ImageResolution> {
+export async function resolveBestArticleImage(
+  article: ArticleForResolution,
+  options?: { forceSearch?: boolean },
+): Promise<ImageResolution> {
   const category = article.category;
   const imageUrl = normalizeArticleImageUrl(article.imageUrl);
   const theme = getEditorialImageTheme({
@@ -328,7 +331,7 @@ export async function resolveBestArticleImage(article: ArticleForResolution): Pr
   }
 
   // 2. Une image locale déjà sélectionnée peut être conservée.
-  if (imageUrl && (article.imageKind === "generated" || article.imageKind === "stock" || article.imageKind === "specific")) {
+  if (!options?.forceSearch && imageUrl && (article.imageKind === "generated" || article.imageKind === "stock" || article.imageKind === "specific")) {
     const isLocal = imageUrl.startsWith("/") || imageUrl.includes("localhost") || imageUrl.includes("bobo-news.com");
     return {
       imageUrl,
@@ -386,7 +389,6 @@ export async function resolveBestArticleImage(article: ArticleForResolution): Pr
 
 export async function searchStockImage(
   query: string,
-  _config?: { unsplashKey?: string; pexelsKey?: string },
 ): Promise<ImageResolution | null> {
   try {
     const { searchArticleImage } = await import("./server/image-search");

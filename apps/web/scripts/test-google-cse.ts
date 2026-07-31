@@ -9,6 +9,7 @@ type CseResponse = {
 };
 
 async function main() {
+  const testedAt = new Date().toISOString();
   const apiKey = process.env.GOOGLE_CSE_API_KEY;
   const cx = process.env.GOOGLE_CSE_CX;
 
@@ -35,6 +36,9 @@ async function main() {
     });
     const payload = (await response.json()) as CseResponse;
 
+    console.log(`Google CSE test at ${testedAt}`);
+    console.log(`HTTP ${response.status}`);
+    console.log(`Project configuration: key present=${Boolean(apiKey)}, cx present=${Boolean(cx)}`);
     // The payload is safe to print: the API key is never part of the JSON body.
     console.log(JSON.stringify(payload, null, 2));
 

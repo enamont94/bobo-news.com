@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getAdminArticlesFromWorker, updateAdminArticle } from "@/lib/admin-articles-api";
-import { resolveBestArticleImage } from "@/lib/article-image-resolver";
+import { buildImageSearchQuery, resolveBestArticleImage } from "@/lib/article-image-resolver";
 import type { ArticleStatus, CategorySlug } from "@/lib/types";
 
 export async function POST(request: NextRequest) {
@@ -16,6 +16,7 @@ export async function POST(request: NextRequest) {
 
     let processedCount = 0;
     let backfilledCount = 0;
+    let wouldBackfillCount = 0;
     const details = [];
 
     for (const article of articles) {
@@ -25,7 +26,6 @@ export async function POST(request: NextRequest) {
       const articleStatus = ((article.status ?? article.status) as string)?.trim().toLowerCase();
       if (statusFilter && articleStatus !== statusFilter) continue;
 
-      const imageUrl = (article.image_url ?? article.imageUrl) as string | undefined;
       const imageKind = (article.image_kind ?? article.imageKind) as string | undefined;
 
       // Rechercher à nouveau les images source/RSS et les anciens stocks :
@@ -54,7 +54,8 @@ export async function POST(request: NextRequest) {
           excerpt: (article.excerpt ?? article.chapo ?? "") as string,
         };
 
-        const resolution = await resolveBestArticleImage(articleToResolve);
+        const searchQuery = buildImageSearchQuery(articleToResolve);
+        const resolution = await resolveBestArticleImage(articleToResolve, { forceSearch: includeStock });
 
         const item = {
           id,
@@ -70,9 +71,12 @@ export async function POST(request: NextRequest) {
           confidence: resolution.confidence,
           skipped: false,
           reason: null as string | null,
+          searchQuery,
+          saved: false,
         };
 
         if (resolution.imageUrl && resolution.imageKind !== "fallback") {
+          wouldBackfillCount++;
           const payload = {
             title: articleToResolve.title,
             slug: articleToResolve.slug,
@@ -97,8 +101,9 @@ export async function POST(request: NextRequest) {
 
           if (!dryRun) {
             await updateAdminArticle(id, payload);
+            item.saved = true;
+            backfilledCount++;
           }
-          backfilledCount++;
         } else {
           item.skipped = true;
           item.reason = !resolution.imageUrl
@@ -115,6 +120,7 @@ export async function POST(request: NextRequest) {
       dryRun,
       processedCount,
       backfilledCount,
+      wouldBackfillCount,
       skippedCount: details.filter((d) => d.skipped).length,
       limit: limit > 0 ? limit : null,
       statusFilter: statusFilter ?? null,
