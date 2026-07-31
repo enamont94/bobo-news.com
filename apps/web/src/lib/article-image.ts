@@ -16,6 +16,42 @@ export type ResolvedArticleImage = {
   fallback?: ArticleFallbackImage;
 };
 
+/**
+ * Resolves a collection in display order while preventing the same visual
+ * from being assigned to two articles. When source images collide, the next
+ * category illustration is selected deterministically.
+ */
+export function getUniqueArticleImages(articles: Article[]): Article[] {
+  const used = new Set<string>();
+
+  return articles.map((article) => {
+    const resolved = getArticleImage(article);
+    const candidates = [
+      { src: resolved.src, alt: resolved.alt, credit: resolved.imageCredit },
+      ...getFallbacksForCategory(article.category).map((fallback) => ({
+        src: fallback.imageUrl,
+        alt: fallback.alt,
+        credit: fallback.credit,
+      })),
+    ];
+    const selected = candidates.find((candidate) => !used.has(normalizeImageKey(candidate.src))) ?? candidates[0];
+    used.add(normalizeImageKey(selected.src));
+
+    if (selected.src === article.imageUrl && selected.alt === article.imageAlt) {
+      return article;
+    }
+
+    return {
+      ...article,
+      imageUrl: selected.src,
+      imageAlt: selected.alt,
+      imageCredit: selected.credit ?? article.imageCredit,
+      imageSource: selected.src.startsWith("data:image/") ? "editorial-illustration" : article.imageSource,
+      imageKind: "specific",
+    };
+  });
+}
+
 type ArticleImageInput = Pick<Article, "id" | "slug" | "title" | "category" | "tags" | "imageUrl" | "imageAlt" | "imageCredit" | "imageSource" | "imageKind">;
 
 const allowedImageKinds: ArticleImageKind[] = ["specific", "source", "stock", "generated", "fallback"];
@@ -91,7 +127,6 @@ export function getArticleImage(article: ArticleImageInput): ResolvedArticleImag
   // Une image stock/générée déjà résolue par la recherche est propre à l'article.
   // Une image marquée source/RSS est ignorée et bascule vers le fallback local.
   const isArticleSpecificImage = Boolean(imageUrl) && ["stock", "specific", "generated"].includes(normalizedKind);
-  const localEditorialImage = isArticleSpecificImage ? undefined : getLocalEditorialImage(article);
   if (isArticleSpecificImage && imageUrl) {
     return {
       src: imageUrl,
@@ -291,4 +326,12 @@ function getImageCredit(imageKind: ArticleImageKind, imageCredit?: string) {
   }
 
   return undefined;
+}
+
+function normalizeImageKey(value: string) {
+  try {
+    return new URL(value, "https://bobo-news.com").toString().replace(/[?&](?:w|width|h|height)=\d+/gi, "").toLowerCase();
+  } catch {
+    return value.trim().toLowerCase();
+  }
 }

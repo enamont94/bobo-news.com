@@ -1,6 +1,6 @@
 import { articlesMock } from "@/data/articles.mock";
 import { articleLongForm } from "@/data/articles-content";
-import { isValidArticleImageUrl, normalizeArticleImageKind, normalizeArticleImageUrl } from "@/lib/article-image";
+import { getUniqueArticleImages, isValidArticleImageUrl, normalizeArticleImageKind, normalizeArticleImageUrl } from "@/lib/article-image";
 import { searchArticleImage } from "@/lib/server/image-search";
 import { isArticleLongEnough, isArticlePublishable } from "@/lib/editorial-rules";
 import {
@@ -41,7 +41,7 @@ type ApiArticle = {
   slug?: string;
   excerpt?: string;
   content?: string;
-  sections?: any;
+  sections?: unknown;
   image_url?: string;
   imageUrl?: string;
   thumbnail?: string;
@@ -83,7 +83,7 @@ type ApiArticleResponse = ApiArticle | {
 
 export async function getAllArticles() {
   const apiArticles = await fetchApiArticles();
-  return apiArticles ?? [];
+  return getUniqueArticleImages(apiArticles ?? []);
 }
 
 export async function getPublicArticles() {
@@ -118,16 +118,16 @@ export async function getPublicArticlesByCategory(category: CategorySlug) {
   const apiArticles = await fetchApiArticles(category);
   const source = apiArticles ?? [];
 
-  return source
+  return getUniqueArticleImages(source
     .filter((article) => article.category.toLowerCase() === category.toLowerCase())
-    .sort(byEditorialRelevance);
+    .sort(byEditorialRelevance));
 }
 
 export async function getArticlesByCategory(category: CategorySlug) {
   return getPublicArticlesByCategory(category);
 }
 
-export function isPublicArticleValid(article: any): boolean {
+export function isPublicArticleValid(article: Article): boolean {
   return isArticlePublishable(article);
 }
 

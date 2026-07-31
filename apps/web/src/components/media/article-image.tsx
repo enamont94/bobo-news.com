@@ -60,7 +60,7 @@ export function ArticleImage({
   const [loaded, setLoaded] = useState(false);
   const [activeSrc, setActiveSrc] = useState(resolvedSrc);
 
-  const needsImg = Boolean(activeSrc && isValidArticleImageUrl(activeSrc) && !errored);
+  const needsImg = Boolean(activeSrc && (isValidArticleImageUrl(activeSrc) || activeSrc.startsWith("data:image/svg+xml")) && !errored);
 
   const handleImageError = useCallback(() => {
     if (fallbackSrc && activeSrc !== fallbackSrc && isValidArticleImageUrl(fallbackSrc)) {

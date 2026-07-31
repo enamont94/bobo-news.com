@@ -14,7 +14,7 @@ import { TrendingStrip } from "@/components/home/trending-strip";
 import { SearchBox } from "@/components/layout/search-box";
 import { Container } from "@/components/ui/container";
 import { OFFICIAL_CATEGORIES } from "@/config/categories";
-import { getArticleImage } from "@/lib/article-image";
+import { getArticleImage, getUniqueArticleImages } from "@/lib/article-image";
 import { routes } from "@/lib/routes";
 import { getArticlesByCategory, getFeaturedArticles, getHomeHeroArticle, getLatestArticles, getTimelineItems, getTrendingArticles } from "@/services/articles.service";
 import Link from "next/link";
@@ -46,11 +46,34 @@ export default async function HomePage() {
     return <Container className="py-24"><AnalyticsBeacon eventType="page_view" pagePath="/" /><section className="rounded-2xl border border-neutral-200 bg-neutral-50 p-10 text-center"><h1 className="text-2xl font-bold text-neutral-950">Aucun article complet disponible pour le moment.</h1></section></Container>;
   }
 
-  const sideArticles = featured.filter((article) => article.id !== hero.id).slice(0, 3);
-  const categoryMap = new Map(categoryResults);
-  const featuredPool = featured.filter((article) => article.id !== hero.id && !sideArticles.some((side) => side.id === article.id));
-  const mosaic = [...featuredPool, ...latest].filter((article, index, list) => list.findIndex((candidate) => candidate.id === article.id) === index).slice(0, 8);
-  const breaking = live.length ? live : latest;
+  const displayArticles = getUniqueArticleImages([
+    hero,
+    ...featured,
+    ...latest,
+    ...live,
+    ...trending,
+    ...categoryResults.flatMap(([, articles]) => articles),
+  ]);
+  const displayById = new Map(displayArticles.map((article) => [article.id, article]));
+  const display = (article: typeof hero) => displayById.get(article.id) ?? article;
+  const displayHero = display(hero);
+  const displayFeatured = featured.map(display);
+  const displayLatest = latest.map(display);
+  const displayLive = live.map(display);
+  const displayTrending = trending.map(display);
+  const displayCategoryResults = categoryResults.map(([slug, articles]) => [slug, articles.map(display)] as const);
+  for (const collection of [[hero], featured, latest, live, trending, ...categoryResults.map(([, articles]) => articles)]) {
+    for (const article of collection) {
+      const unique = displayById.get(article.id);
+      if (unique) Object.assign(article, unique);
+    }
+  }
+
+  const sideArticles = displayFeatured.filter((article) => article.id !== displayHero.id).slice(0, 3);
+  const categoryMap = new Map(displayCategoryResults);
+  const featuredPool = displayFeatured.filter((article) => article.id !== displayHero.id && !sideArticles.some((side) => side.id === article.id));
+  const mosaic = [...featuredPool, ...displayLatest].filter((article, index, list) => list.findIndex((candidate) => candidate.id === article.id) === index).slice(0, 8);
+  const breaking = displayLive.length ? displayLive : displayLatest;
   const topCategories = OFFICIAL_CATEGORIES.map((category) => ({ category, articles: (categoryMap.get(category.slug) ?? []).slice(0, 4) })).filter((item) => item.articles.length);
 
   return <>
@@ -69,7 +92,7 @@ export default async function HomePage() {
         </section>
 
         <BreakingTicker articles={breaking} />
-        <TrendingStrip articles={trending.length ? trending : featuredPool.slice(0, 6)} />
+        <TrendingStrip articles={displayTrending.length ? displayTrending : featuredPool.slice(0, 6)} />
 
         <div className="homepage-main-grid">
           <div className="homepage-content">
@@ -80,7 +103,7 @@ export default async function HomePage() {
             {topCategories.slice(2).map(({ category, articles }) => <CategoryBlock key={category.slug} category={category.slug} articles={articles} />)}
             {latest.length ? <section className="home-section"><div className="home-section__heading"><div><p className="home-kicker">En continu</p><h2 className="home-section__title">Dernières publications</h2></div></div><div className="latest-river">{latest.slice(0, 6).map((article) => <HomepageStoryCard key={article.id} article={article} variant="horizontal" />)}</div></section> : null}
           </div>
-          <HomepageSidebar latest={latest} trending={trending.length ? trending : featuredPool} />
+          <HomepageSidebar latest={displayLatest} trending={displayTrending.length ? displayTrending : featuredPool} />
         </div>
       </Container>
     </main>

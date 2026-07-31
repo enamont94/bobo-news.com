@@ -19,6 +19,7 @@ import { getCategoryLabel } from "@/config/categories";
 import { getArticleDisplayIntro } from "@/lib/article-utils";
 import { buildArticleJsonLd, buildArticleMetadata } from "@/lib/article-seo";
 import { buildArticleMarkdown, getArticleOutline } from "@/lib/markdown";
+import { getUniqueArticleImages } from "@/lib/article-image";
 import { getAllArticles, getArticleBySlug, getRelatedArticles } from "@/services/articles.service";
 
 export const revalidate = 60;
@@ -50,6 +51,12 @@ export default async function ArticlePage({ params }: { params: Promise<{ slug: 
   const [related, allArticles] = await Promise.all([getRelatedArticles(article.id), getAllArticles()]);
   const latest = allArticles.filter((item) => item.id !== article.id).sort((a, b) => new Date(b.publishedAt ?? 0).getTime() - new Date(a.publishedAt ?? 0).getTime()).slice(0, 3);
   const trending = allArticles.filter((item) => item.id !== article.id).sort((a, b) => (b.score ?? 0) - (a.score ?? 0)).slice(0, 3);
+  const uniqueDisplayArticles = getUniqueArticleImages([article, ...related, ...latest, ...trending]);
+  const uniqueById = new Map(uniqueDisplayArticles.map((item) => [item.id, item]));
+  for (const item of [article, ...related, ...latest, ...trending]) {
+    const unique = uniqueById.get(item.id);
+    if (unique) Object.assign(item, unique);
+  }
   const outline = getArticleOutline(buildArticleMarkdown(article));
   if (article.sections?.takeaway?.length) outline.push("À retenir");
 
