@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getAdminArticlesFromWorker, updateAdminArticle } from "@/lib/admin-articles-api";
 import { buildImageSearchQuery, resolveBestArticleImage } from "@/lib/article-image-resolver";
+import { downloadArticleImage } from "@/lib/server/article-image-storage";
 import type { ArticleStatus, CategorySlug } from "@/lib/types";
 
 export async function POST(request: NextRequest) {
@@ -59,19 +60,32 @@ export async function POST(request: NextRequest) {
 
         const searchQuery = buildImageSearchQuery(articleToResolve);
         const resolution = await resolveBestArticleImage(articleToResolve, { forceSearch: includeStock });
+        let persistedResolution = resolution;
+        if (resolution.provider === "serper" && resolution.imageUrl) {
+          const candidates = [resolution.imageUrl];
+          const downloaded = await downloadArticleImage(id, {
+            url: resolution.imageUrl,
+            alt: resolution.imageAlt,
+            source: "serper",
+            query: searchQuery,
+            httpStatus: 200,
+            candidates: resolution.candidates ?? candidates,
+          });
+          if (downloaded.downloaded) persistedResolution = { ...resolution, imageUrl: downloaded.path, imageKind: "specific" };
+        }
 
         const item = {
           id,
           slug: articleToResolve.slug,
           title: articleToResolve.title,
           category: articleToResolve.category,
-          imageUrl: resolution.imageUrl,
-          imageAlt: resolution.imageAlt,
-          imageCredit: resolution.imageCredit,
-          imageSource: resolution.imageSource,
-          imageKind: resolution.imageKind,
-          provider: resolution.provider,
-          confidence: resolution.confidence,
+          imageUrl: persistedResolution.imageUrl,
+          imageAlt: persistedResolution.imageAlt,
+          imageCredit: persistedResolution.imageCredit,
+          imageSource: persistedResolution.imageSource,
+          imageKind: persistedResolution.imageKind,
+          provider: persistedResolution.provider,
+          confidence: persistedResolution.confidence,
           skipped: false,
           reason: null as string | null,
           searchQuery,
@@ -79,8 +93,8 @@ export async function POST(request: NextRequest) {
           downloaded: false,
         };
 
-        if (resolution.imageUrl && resolution.imageKind !== "fallback") {
-          item.downloaded = resolution.imageUrl.startsWith("/media/photos/articles/");
+        if (persistedResolution.imageUrl && persistedResolution.imageKind !== "fallback") {
+          item.downloaded = persistedResolution.imageUrl.startsWith("/media/photos/articles/");
           wouldBackfillCount++;
           const payload = {
             title: articleToResolve.title,
@@ -95,11 +109,11 @@ export async function POST(request: NextRequest) {
             tags,
             seoTitle: (article.seo_title ?? article.seoTitle) as string | undefined,
             seoDescription: (article.seo_description ?? article.seoDescription) as string | undefined,
-            imageUrl: resolution.imageUrl,
-            imageAlt: resolution.imageAlt,
-            imageCredit: resolution.imageCredit,
-            imageSource: resolution.imageSource,
-            imageKind: resolution.imageKind,
+            imageUrl: persistedResolution.imageUrl,
+            imageAlt: persistedResolution.imageAlt,
+            imageCredit: persistedResolution.imageCredit,
+            imageSource: persistedResolution.imageSource,
+            imageKind: persistedResolution.imageKind,
             sourceName: articleToResolve.sourceName,
             sourceUrl: articleToResolve.sourceUrl,
           };
@@ -111,7 +125,7 @@ export async function POST(request: NextRequest) {
           }
         } else {
           item.skipped = true;
-          item.reason = !resolution.imageUrl
+          item.reason = !persistedResolution.imageUrl
             ? "Aucune image trouvée"
             : `Image de type fallback (${resolution.imageKind})`;
         }

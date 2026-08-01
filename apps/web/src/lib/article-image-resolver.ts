@@ -10,6 +10,7 @@ export type ImageResolution = {
   imageKind: ArticleImageKind;
   imageTheme: string;
   confidence: number;
+  candidates?: string[];
   provider?: "rss" | "opengraph" | "serper" | "local" | "fallback";
 };
 
@@ -307,23 +308,19 @@ export async function resolveBestArticleImage(
   // 1. Recherche d'abord une image proche du titre et des tags.
   // On ne reprend ni l'OpenGraph ni la photo du flux source de l'article.
   try {
-    const { downloadArticleImage, searchArticleImage } = await import("./server/image-search");
+    const { searchArticleImage } = await import("./server/image-search");
     const result = await searchArticleImage(article.title);
     if (result && result.url && validateCandidateImage(result)) {
-      const downloaded = await downloadArticleImage(article.id, result);
-      if (!downloaded.downloaded) {
-        throw new Error(`Téléchargement Serper impossible pour l'article ${article.id}`);
-      }
-
       return {
-        imageUrl: downloaded.path,
+        imageUrl: result.url,
         imageAlt: article.title || altBase,
         imageCredit: result.credit,
         imageSource: result.source,
-        imageKind: "specific",
+        imageKind: "serper",
         imageTheme: theme,
         confidence: 85,
         provider: result.source,
+        candidates: result.candidates,
       };
     }
   } catch (e) {

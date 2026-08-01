@@ -1,6 +1,7 @@
 import { callWorker } from "./worker-api";
 import { resolveBestArticleImage } from "@/lib/article-image-resolver";
 import type { CategorySlug } from "@/lib/types";
+import { downloadArticleImage } from "./article-image-storage";
 
 export type PublishResult = {
   publishedCount: number;
@@ -104,23 +105,37 @@ export async function publishAllConformantDrafts(): Promise<PublishResult> {
           imageKind: undefined,
         }, { forceSearch: true });
 
-        if (resolved.imageUrl && resolved.imageKind === "specific") {
+        let persisted = resolved;
+        if (resolved.provider === "serper" && resolved.imageUrl) {
+          const downloaded = await downloadArticleImage(String(draft.id), {
+            url: resolved.imageUrl,
+            thumbnailUrl: resolved.candidates?.[resolved.candidates.length - 1],
+            alt: resolved.imageAlt,
+            source: "serper",
+            query: title,
+            httpStatus: 200,
+            candidates: resolved.candidates ?? [resolved.imageUrl],
+          });
+          if (downloaded.downloaded) persisted = { ...resolved, imageUrl: downloaded.path, imageKind: "specific" };
+        }
+
+        if (persisted.imageUrl && persisted.imageKind === "specific") {
           const patchResult = await callWorker(`/articles/${encodeURIComponent(String(draft.id))}`, {
             method: "PATCH",
             body: JSON.stringify({
-              imageUrl: resolved.imageUrl,
-              imageAlt: resolved.imageAlt,
-              imageCredit: resolved.imageCredit,
-              imageSource: resolved.imageSource,
-              imageKind: resolved.imageKind,
+              imageUrl: persisted.imageUrl,
+              imageAlt: persisted.imageAlt,
+              imageCredit: persisted.imageCredit,
+              imageSource: persisted.imageSource,
+              imageKind: persisted.imageKind,
             }),
           });
           if (!patchResult.ok) {
             reasons.push(`Image Serper trouvée mais sauvegarde impossible : ${patchResult.message ?? "erreur Worker"}`);
           } else {
-            imageUrl = resolved.imageUrl;
-            imageAlt = resolved.imageAlt;
-            imageKind = resolved.imageKind;
+            imageUrl = persisted.imageUrl;
+            imageAlt = persisted.imageAlt;
+            imageKind = persisted.imageKind;
           }
         }
       } catch (error) {

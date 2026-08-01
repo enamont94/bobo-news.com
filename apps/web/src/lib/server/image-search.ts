@@ -1,6 +1,3 @@
-import { mkdir, writeFile } from "node:fs/promises";
-import path from "node:path";
-
 export type ImageSearchResult = {
   url: string;
   thumbnailUrl?: string;
@@ -98,30 +95,6 @@ export async function searchArticleImage(title: string): Promise<ImageSearchResu
     console.error(`[Bobo News image search] Serper network error for "${query}":`, error);
     return null;
   }
-}
-
-export async function downloadArticleImage(
-  articleId: string,
-  result: ImageSearchResult,
-): Promise<{ path: string; downloaded: boolean; attemptedUrl?: string }> {
-  const targetDir = path.join(process.cwd(), "public", "media", "photos", "articles");
-  const targetPath = path.join(targetDir, `${articleId}.jpg`);
-  await mkdir(targetDir, { recursive: true });
-
-  for (const candidate of result.candidates) {
-    try {
-      const response = await fetch(candidate, { signal: AbortSignal.timeout(REQUEST_TIMEOUT) });
-      if (!response.ok) continue;
-      const buffer = Buffer.from(await response.arrayBuffer());
-      if (buffer.length < 1024) continue;
-      await writeFile(targetPath, buffer);
-      return { path: `/media/photos/articles/${articleId}.jpg`, downloaded: true, attemptedUrl: candidate };
-    } catch {
-      // Try the next Serper image, then the thumbnail fallback.
-    }
-  }
-
-  return { path: "", downloaded: false };
 }
 
 export function isImageSearchConfigured(): boolean {
