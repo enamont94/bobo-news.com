@@ -317,7 +317,7 @@ export async function resolveBestArticleImage(
 
       return {
         imageUrl: downloaded.path,
-        imageAlt: result.alt || altBase,
+        imageAlt: article.title || altBase,
         imageCredit: result.credit,
         imageSource: result.source,
         imageKind: "specific",

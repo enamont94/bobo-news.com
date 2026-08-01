@@ -32,6 +32,7 @@ export function ArticleImage({
   src,
   alt,
   category,
+  title,
   imageKind,
   imageCredit,
   ratio = "card",
@@ -43,7 +44,7 @@ export function ArticleImage({
   const isEditorialPlaceholder = Boolean(src && /^\/media\/photos\/editorial\//i.test(src));
   const hasArticleSpecificImage = Boolean(src) && ["specific", "generated", "serper", "openverse", "unsplash", "pexels", "wikimedia"].includes(normalizedKind) && !isEditorialPlaceholder;
   const resolvedSrc = hasArticleSpecificImage ? src : undefined;
-  const resolvedAlt = alt;
+  const resolvedAlt = decodeHtmlEntities(title || alt);
 
   // Track errored URLs to prevent infinite loops
   const [errored, setErrored] = useState(false);
@@ -92,6 +93,22 @@ export function ArticleImage({
 
 function EditorialImagePlaceholder({ category }: { category: CategorySlug }) {
   return <div className={`editorial-image-placeholder editorial-image-placeholder--${category}`} role="img" aria-label={`Illustration éditoriale ${getCategoryLabel(category)}`}><img src={`/media/placeholders/${category}.svg`} alt="" aria-hidden="true" /><span>{getCategoryLabel(category)}</span><small>Illustration éditoriale</small></div>;
+}
+
+function decodeHtmlEntities(value: string): string {
+  if (typeof document === "undefined") {
+    return value
+      .replace(/&amp;/gi, "&")
+      .replace(/&eacute;/gi, "é")
+      .replace(/&egrave;/gi, "è")
+      .replace(/&agrave;/gi, "à")
+      .replace(/&ccedil;/gi, "ç")
+      .replace(/&quot;/gi, '"')
+      .replace(/&#39;/gi, "'");
+  }
+  const element = document.createElement("textarea");
+  element.innerHTML = value;
+  return element.value;
 }
 
 const ratioClasses: Record<ArticleImageRatio, string> = {
