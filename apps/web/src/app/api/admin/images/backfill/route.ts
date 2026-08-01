@@ -70,6 +70,7 @@ export async function POST(request: NextRequest) {
             query: searchQuery,
             httpStatus: 200,
             candidates: resolution.candidates ?? candidates,
+            rightsStatus: "pending_review",
           });
           if (downloaded.downloaded) persistedResolution = { ...resolution, imageUrl: downloaded.path, imageKind: "specific" };
         }

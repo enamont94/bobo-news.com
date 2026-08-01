@@ -115,6 +115,7 @@ export async function publishAllConformantDrafts(): Promise<PublishResult> {
             query: title,
             httpStatus: 200,
             candidates: resolved.candidates ?? [resolved.imageUrl],
+            rightsStatus: "pending_review",
           });
           if (downloaded.downloaded) persisted = { ...resolved, imageUrl: downloaded.path, imageKind: "specific" };
         }

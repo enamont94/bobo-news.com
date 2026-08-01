@@ -9,6 +9,7 @@
     "lint": "eslint",
     "test:editorial": "tsx scripts/test-editorial-validation.ts",
     "test:serper": "tsx scripts/test-serper.ts",
+    "test:image-search-pipeline": "tsx scripts/test-image-search-pipeline.ts",
     "backfill:serper": "tsx scripts/backfill-serper.ts"
   },
   "dependencies": {

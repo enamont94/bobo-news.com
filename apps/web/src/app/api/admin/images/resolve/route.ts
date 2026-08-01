@@ -54,10 +54,11 @@ export async function POST(request: Request) {
       query: buildImageSearchQuery(article),
     });
   } catch (error) {
+    console.error(JSON.stringify({ event: "admin_image_resolve_failed", reason: error instanceof Error ? error.name : "unknown" }));
     return NextResponse.json(
       {
         ok: false,
-        error: error instanceof Error ? error.message : "Erreur inattendue.",
+        error: "La recherche d’image a échoué. Consultez les logs serveur.",
       },
       { status: 500 }
     );

@@ -20,8 +20,12 @@ function isSafeRemoteUrl(value: string): boolean {
 
 export async function downloadArticleImage(
   articleId: string,
-  result: ImageSearchResult,
+  result: ImageSearchResult & { rightsStatus?: "pending_review" | "authorized" | "restricted" | "rejected" },
 ): Promise<{ path: string; downloaded: boolean; attemptedUrl?: string }> {
+  if (result.rightsStatus !== "authorized") {
+    console.warn(JSON.stringify({ event: "image_download_blocked_pending_rights_review", articleId }));
+    return { path: "", downloaded: false };
+  }
   const targetDir = path.join(process.cwd(), "public", "media", "photos", "articles");
   const targetPath = path.join(targetDir, `${articleId}.jpg`);
   await mkdir(targetDir, { recursive: true });
