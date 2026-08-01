@@ -18,6 +18,8 @@ import { getArticlesByCategory, getFeaturedArticles, getHomeHeroArticle, getLate
 
 const SITE_NAME = "Bobo News";
 
+export const dynamic = "force-dynamic";
+
 export async function generateMetadata(): Promise<Metadata> {
   const hero = await getHomeHeroArticle();
   return {

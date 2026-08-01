@@ -1,6 +1,5 @@
 import { getFallbacksForCategory, type ArticleFallbackImage } from "@/data/image-fallbacks";
 import { getEditorialImageTheme } from "@/lib/editorial-theme";
-import { getLocalEditorialImage } from "@/lib/article-image-resolver";
 import type { Article, ArticleImageKind, CategorySlug } from "@/lib/types";
 
 export type ArticleImageRatio = "hero" | "featured" | "card" | "related" | "inline" | "thumbnail";
@@ -126,7 +125,7 @@ export function getArticleImage(article: ArticleImageInput): ResolvedArticleImag
 
   // Une image stock/générée déjà résolue par la recherche est propre à l'article.
   // Une image marquée source/RSS est ignorée et bascule vers le fallback local.
-  const isArticleSpecificImage = Boolean(imageUrl) && ["stock", "specific", "generated"].includes(normalizedKind);
+  const isArticleSpecificImage = Boolean(imageUrl) && ["specific", "serper"].includes(normalizedKind);
   if (isArticleSpecificImage && imageUrl) {
     return {
       src: imageUrl,
@@ -136,21 +135,6 @@ export function getArticleImage(article: ArticleImageInput): ResolvedArticleImag
       imageCredit: getImageCredit(normalizedKind, article.imageCredit),
       imageSource: article.imageSource,
       isFallback: false,
-    };
-  }
-
-  const localStock = getLocalEditorialImage(article);
-
-  if (localStock) {
-    return {
-      src: localStock.imageUrl,
-      alt: article.imageAlt?.trim() || localStock.alt || `Illustration editoriale pour ${category}`,
-      category,
-      imageKind: "stock",
-      imageCredit: localStock.credit,
-      imageSource: "stock",
-      isFallback: false,
-      fallback: localStock,
     };
   }
 

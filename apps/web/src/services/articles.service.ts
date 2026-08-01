@@ -83,7 +83,8 @@ type ApiArticleResponse = ApiArticle | {
 
 export async function getAllArticles() {
   const apiArticles = await fetchApiArticles();
-  return getUniqueArticleImages(apiArticles ?? []);
+  const articles = await Promise.all((apiArticles ?? []).map(enrichArticleImage));
+  return getUniqueArticleImages(articles);
 }
 
 export async function getPublicArticles() {
@@ -116,7 +117,7 @@ export async function getArticleById(id: string) {
 
 export async function getPublicArticlesByCategory(category: CategorySlug) {
   const apiArticles = await fetchApiArticles(category);
-  const source = apiArticles ?? [];
+  const source = await Promise.all((apiArticles ?? []).map(enrichArticleImage));
 
   return getUniqueArticleImages(source
     .filter((article) => article.category.toLowerCase() === category.toLowerCase())
@@ -563,15 +564,15 @@ function getPublishedMockArticles() {
 }
 
 async function enrichArticleImage(article: Article): Promise<Article> {
-  if (article.imageUrl && isValidArticleImageUrl(article.imageUrl) &&
-    ["specific", "stock", "generated", "serper", "openverse", "unsplash", "pexels", "wikimedia"].includes(article.imageKind ?? "")) {
+  // Une image legacy/stock ne doit pas court-circuiter Serper.
+  if (article.imageUrl && isValidArticleImageUrl(article.imageUrl) && article.imageKind === "serper") {
     return article;
   }
 
   try {
     const resolved = await resolveBestArticleImage(article, { forceSearch: true });
 
-    if (resolved.imageUrl && resolved.imageKind === "specific") {
+    if (resolved.imageUrl && ["serper", "specific"].includes(resolved.imageKind)) {
       return {
         ...article,
         imageUrl: resolved.imageUrl,
@@ -582,10 +583,17 @@ async function enrichArticleImage(article: Article): Promise<Article> {
       };
     }
   } catch {
-    // Silently continue to local fallback
+    // Le rendu utilise le placeholder statique si Serper ne répond pas.
   }
 
-  return article;
+  return {
+    ...article,
+    imageUrl: undefined,
+    imageKind: "fallback",
+    imageSource: "fallback",
+    imageCredit: undefined,
+    imageAlt: article.title,
+  };
 }
 
 function normalizeArticle(article: Article): Article {

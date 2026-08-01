@@ -342,38 +342,8 @@ export async function resolveBestArticleImage(
     };
   }
 
-  // 3. Fallback local uniquement si aucune image proche n'a été trouvée.
-  const localStock = getLocalEditorialImage(article);
-  if (localStock && localStock.imageUrl) {
-    return {
-      imageUrl: localStock.imageUrl,
-      imageAlt: localStock.alt || altBase,
-      imageCredit: localStock.credit,
-      imageSource: "local",
-      imageKind: "stock",
-      imageTheme: theme,
-      confidence: 50,
-      provider: "local",
-    };
-  }
-
-  // 4. Fallback final : ne JAMAIS retourner de data:image SVG
-  const genericEntries = LOCAL_STOCK_BY_THEME.generic ?? [];
-  if (genericEntries.length > 0) {
-    const genericSeed = [article.id, article.slug, article.category, ...(article.tags ?? []), article.title].filter(Boolean).join("|");
-    const entry = pickEntry(genericEntries, genericSeed);
-    return {
-      imageUrl: entry.path,
-      imageAlt: entry.alt || altBase,
-      imageCredit: entry.credit,
-      imageSource: "local",
-      imageKind: "stock",
-      imageTheme: theme,
-      confidence: 40,
-      provider: "local",
-    };
-  }
-
+  // Aucun stock local ne doit être présenté comme une image trouvée.
+  // Le composant d'affichage utilisera le placeholder statique de catégorie.
   return {
     imageUrl: null,
     imageAlt: altBase,

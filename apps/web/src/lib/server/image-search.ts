@@ -21,7 +21,9 @@ export function buildSerperQuery(title: string): string {
 }
 
 export async function searchArticleImage(title: string): Promise<ImageSearchResult | null> {
-  if (process.env.IMAGE_SEARCH_ENABLED !== "true" || !process.env.SERPER_API_KEY) return null;
+  // La présence de la clé active Serper par défaut. Le flag ne sert qu'à
+  // désactiver explicitement le provider (`false`) pour une maintenance.
+  if (process.env.IMAGE_SEARCH_ENABLED === "false" || !process.env.SERPER_API_KEY) return null;
   const query = buildSerperQuery(title);
   if (!query) return null;
 
@@ -54,5 +56,5 @@ export async function searchArticleImage(title: string): Promise<ImageSearchResu
 }
 
 export function isImageSearchConfigured(): boolean {
-  return process.env.IMAGE_SEARCH_ENABLED === "true" && Boolean(process.env.SERPER_API_KEY);
+  return process.env.IMAGE_SEARCH_ENABLED !== "false" && Boolean(process.env.SERPER_API_KEY);
 }
