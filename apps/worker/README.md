@@ -15,19 +15,26 @@ Definis dans `wrangler.toml` :
 - `DB` : base Cloudflare D1
 - `NEWS_QUEUE` : producer Queue vers `bobonews-news-queue`
 - consumer Queue : `bobonews-news-queue`
+- `MEDIA_BUCKET` : binding R2 optionnel pour persister les images dans `media/photos/articles/`
 
 Secrets/variables a configurer dans Cloudflare, hors Git :
 
 - `ADMIN_SECRET` : secret Cloudflare requis pour les routes internes (`Authorization: Bearer <ADMIN_SECRET>`)
 - `OPENROUTER_API_KEY` : secret Cloudflare utilise par la generation LLM
 - `OPENROUTER_MODEL` : variable Cloudflare indiquant le modele LLM
-- `GOOGLE_CSE_API_KEY` : secret Google Custom Search JSON API, uniquement côté serveur
-- `GOOGLE_CSE_CX` : identifiant du moteur Programmable Search Engine
+- `SERPER_API_KEY` : secret Serper Images, uniquement côté serveur
+- `IMAGE_SEARCH_ENABLED` : variable `true` pour activer la recherche d'images
 
-Pour les appels serveur/serverless, ne pas utiliser une restriction HTTP referer. La
-restriction recommandée est l’API « Custom Search API » uniquement. Une restriction
-par IP ne convient que si l’IP sortante est stable ; elle est généralement à éviter
-sur un déploiement serverless.
+Le secret Serper doit être configuré avec `npx wrangler secret put SERPER_API_KEY`.
+Ne jamais le commiter dans Git ni l'exposer au navigateur.
+
+Pour activer le stockage durable, créer un bucket R2 puis ajouter dans `wrangler.toml` :
+
+```toml
+[[r2_buckets]]
+binding = "MEDIA_BUCKET"
+bucket_name = "bobonews-media"
+```
 
 Ne jamais commiter les valeurs de secrets dans le repo.
 

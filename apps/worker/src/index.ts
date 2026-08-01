@@ -5,8 +5,9 @@ type Env = {
   OPENROUTER_API_KEY?: string;
   OPENROUTER_MODEL?: string;
   OPENROUTER_FALLBACK_MODEL?: string;
-  GOOGLE_CSE_API_KEY?: string;
-  GOOGLE_CSE_CX?: string;
+  SERPER_API_KEY?: string;
+  IMAGE_SEARCH_ENABLED?: string;
+  MEDIA_BUCKET?: R2Bucket;
 };
 
 type RouteContext = {
@@ -263,7 +264,7 @@ type AdminUserRow = {
 
 const allowedCategories = ["France", "International", "Tech", "Sport", "Politique", "Science", "Culture"] as const;
 
-const allowedPublicImageKinds = ["source", "opengraph", "wikimedia", "pexels", "unsplash", "google_custom", "openverse", "stock"] as const;
+const allowedPublicImageKinds = ["source", "opengraph", "wikimedia", "pexels", "unsplash", "serper", "openverse", "stock"] as const;
 const PUBLIC_IMAGE_KIND_SQL = allowedPublicImageKinds.map((kind) => `'${kind}'`).join(", ");
 
 /**
@@ -5243,7 +5244,11 @@ async function imagesBackfill(context: RouteContext): Promise<Response> {
       }, context.env);
 
       if (resolution.imageUrl) {
-        item.imageUrl = resolution.imageUrl;
+        const storedImageUrl = !dryRun
+          ? await (await import("./media/image-storage")).persistArticleImage(context.env.MEDIA_BUCKET, row.id, resolution.imageUrl)
+          : null;
+        const persistedImageUrl = storedImageUrl ?? resolution.imageUrl;
+        item.imageUrl = persistedImageUrl;
         item.imageAlt = resolution.imageAlt;
         item.imageCredit = resolution.imageCredit ?? null;
         item.imageSource = resolution.imageSource ?? null;
@@ -5259,7 +5264,7 @@ async function imagesBackfill(context: RouteContext): Promise<Response> {
             content: row.content,
             category: row.category,
             status: row.status as string,
-            imageUrl: resolution.imageUrl,
+            imageUrl: persistedImageUrl,
             imageAlt: resolution.imageAlt,
             imageCredit: resolution.imageCredit,
             imageSource: resolution.imageSource,
@@ -5269,7 +5274,7 @@ async function imagesBackfill(context: RouteContext): Promise<Response> {
           }, row);
           await upsertArticleRow(context.env, updateRow);
         }
-        backfilledCount++;
+        if (!dryRun) backfilledCount++;
       } else {
         item.skipped = true;
         item.reason = "Aucune image trouvée";
@@ -5334,7 +5339,11 @@ async function imagesBackfill(context: RouteContext): Promise<Response> {
       }, context.env);
 
       if (resolution.imageUrl) {
-        item.imageUrl = resolution.imageUrl;
+        const storedImageUrl = !dryRun
+          ? await (await import("./media/image-storage")).persistArticleImage(context.env.MEDIA_BUCKET, String(draftId), resolution.imageUrl)
+          : null;
+        const persistedImageUrl = storedImageUrl ?? resolution.imageUrl;
+        item.imageUrl = persistedImageUrl;
         item.imageAlt = resolution.imageAlt;
         item.imageCredit = resolution.imageCredit ?? null;
         item.imageSource = resolution.imageSource ?? null;
@@ -5349,7 +5358,7 @@ async function imagesBackfill(context: RouteContext): Promise<Response> {
               image_url = ?, image_alt = ?, image_credit = ?, image_source = ?, image_kind = ?
             WHERE id = ?
           `).bind(
-            resolution.imageUrl,
+            persistedImageUrl,
             resolution.imageAlt,
             resolution.imageCredit ?? null,
             resolution.imageSource ?? null,
@@ -5357,7 +5366,7 @@ async function imagesBackfill(context: RouteContext): Promise<Response> {
             draftId,
           ).run();
         }
-        backfilledCount++;
+        if (!dryRun) backfilledCount++;
       } else {
         item.skipped = true;
         item.reason = "Aucune image trouvée";
@@ -5526,10 +5535,10 @@ async function repairImageForArticle(env: Env, candidate: {
 
   // Recherche directement liée au titre et aux tags : les images RSS/OG
   // des sources ne sont pas utilisées comme solution automatique.
-  const searchRes = await searchArticleImage(title, tags, category, env, { preferProvider: "google" });
+  const searchRes = await searchArticleImage(title, tags, category, env, { preferProvider: "serper" });
   if (searchRes && searchRes.url && validateCandidateImage(searchRes)) {
     let kind = "stock";
-    if (searchRes.source === "google") kind = "google_custom";
+    if (searchRes.source === "serper") kind = "serper";
     else if (searchRes.source === "unsplash") kind = "unsplash";
     else if (searchRes.source === "pexels") kind = "pexels";
     else if (searchRes.source === "wikimedia") kind = "wikimedia";

@@ -45,12 +45,12 @@ export type ImageSearchResult = {
   url: string;
   alt: string;
   credit?: string;
-  source: "openverse" | "google" | "unsplash" | "pexels" | "wikimedia";
+  source: "openverse" | "serper" | "unsplash" | "pexels" | "wikimedia";
   width?: number;
   height?: number;
 };
 
-type SearchProvider = "openverse" | "google" | "unsplash" | "pexels" | "wikimedia";
+type SearchProvider = "openverse" | "serper" | "unsplash" | "pexels" | "wikimedia";
 
 const BLOCKED_IMAGE_DOMAINS = [
   "lemonde.fr",
@@ -182,11 +182,23 @@ export function validateCandidateImage(image: { url: string; width?: number; hei
   return true;
 }
 
+const IMAGE_STOPWORDS = new Set(["le", "la", "les", "un", "une", "des", "de", "du", "d", "et", "ou", "à", "au", "aux", "en", "dans", "sur", "pour", "avec", "par", "face", "après", "avant", "entre", "vers", "qui", "que"]);
+
 function buildSearchQuery(title: string, tags?: string[], category?: string): string {
   const parts: string[] = [];
-  if (title) parts.push(title.replace(/[^\w\s-]/g, "").slice(0, 100));
-  if (tags?.length) parts.push(tags.slice(0, 3).join(" "));
-  if (category) parts.push(newsCategoryToSearchTerm(category));
+  if (title) {
+    const titleTerms = title
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .replace(/[^\w\s-]/g, " ")
+      .toLowerCase()
+      .split(/\s+/)
+      .filter((term) => term.length > 2 && !IMAGE_STOPWORDS.has(term))
+      .slice(0, 3);
+    parts.push(...titleTerms);
+  }
+  if (tags?.length) parts.push(...tags.slice(0, 2));
+  if (category && parts.length < 2) parts.push(newsCategoryToSearchTerm(category));
   return parts.filter(Boolean).join(" ").slice(0, 200);
 }
 
@@ -342,64 +354,84 @@ async function searchWikimedia(query: string): Promise<ImageSearchResult | null>
   }
 }
 
-const GOOGLE_API_URL = "https://www.googleapis.com/customsearch/v1";
+const SERPER_API_URL = "https://google.serper.dev/images";
 
-async function searchGoogle(query: string, env: any): Promise<ImageSearchResult | null> {
-  const apiKey = env.GOOGLE_CSE_API_KEY;
-  const cx = env.GOOGLE_CSE_CX;
+function canonicalImageUrl(value: string): string {
+  try {
+    const url = new URL(value);
+    url.hash = "";
+    for (const key of ["utm_source", "utm_medium", "utm_campaign", "utm_content", "utm_term", "fbclid", "gclid"]) {
+      url.searchParams.delete(key);
+    }
+    return url.toString().replace(/\/$/, "");
+  } catch {
+    return value.trim().toLowerCase();
+  }
+}
 
-  if (!apiKey || !cx) return null;
+function scoreSerperCandidate(item: any, query: string): number {
+  const width = Number(item.imageWidth) || 0;
+  const height = Number(item.imageHeight) || 0;
+  const ratio = width && height ? width / height : 0;
+  const haystack = `${item.title ?? ""} ${item.source ?? ""}`.toLowerCase();
+  const terms = query.toLowerCase().split(/\s+/).filter((term) => term.length > 2);
+  const relevance = terms.length ? terms.filter((term) => haystack.includes(term)).length / terms.length : 0;
+  const quality = Math.min(1, (width * height) / (1600 * 900));
+  const landscape = ratio >= 1.3 && ratio <= 2.2 ? 1 : 0.45;
+  const penalty = /logo|icon|avatar|thumbnail|watermark|illustration|stock/i.test(`${item.imageUrl ?? ""} ${item.title ?? ""}`) ? 0.35 : 0;
+  return relevance * 55 + quality * 30 + landscape * 15 - penalty * 30;
+}
+
+async function searchSerper(query: string, env: any): Promise<ImageSearchResult | null> {
+  const apiKey = env.SERPER_API_KEY;
+
+  if (!apiKey || env.IMAGE_SEARCH_ENABLED === "false") return null;
 
   try {
-    const params = new URLSearchParams({
-      key: apiKey,
-      cx,
-      q: query,
-      searchType: "image",
-      imgSize: "large",
-      num: "5",
-      safe: "active",
-      rights: "cc_publicdomain,cc_attribute,cc_sharealike",
+    const response = await fetch(SERPER_API_URL, {
+      method: "POST",
+      headers: { "X-API-KEY": apiKey, "Content-Type": "application/json" },
+      body: JSON.stringify({ q: query, gl: "fr", hl: "fr", num: 3 }),
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT),
     });
 
-  const response = await fetch(`${GOOGLE_API_URL}?${params}`, {
-      headers: { "User-Agent": "BoboNews/1.0 (image-search)" },
-      signal: AbortSignal.timeout(REQUEST_TIMEOUT),
-  });
-
     if (!response.ok) {
-      let detail = "";
-      try {
-        const payload = await response.clone().json() as { error?: { message?: string } };
-        detail = payload.error?.message ? ` (${payload.error.message})` : "";
-      } catch {
-        // Do not make diagnostics depend on a JSON error body.
-      }
-      console.error(`[ImageSearch] Google HTTP ${response.status}${detail} — vérifier GOOGLE_CSE_API_KEY, GOOGLE_CSE_CX, les restrictions serveur et le quota.`);
+      console.error(`[ImageSearch] Serper HTTP ${response.status} for query "${query}"`);
       return null;
     }
 
     const data: any = await response.json();
-    const items = data?.items;
+    const items = data?.images;
 
     if (!items?.length) {
-      console.log("[ImageSearch] Google returned no image");
+      console.log("[ImageSearch] Serper returned no image");
       return null;
     }
 
-    for (const item of items) {
-      const link = item.link;
+    const seen = new Set<string>();
+    const ranked = items
+      .filter((item: any) => item?.imageUrl)
+      .filter((item: any) => {
+        const key = canonicalImageUrl(item.imageUrl);
+        if (seen.has(key)) return false;
+        seen.add(key);
+        return true;
+      })
+      .sort((a: any, b: any) => scoreSerperCandidate(b, query) - scoreSerperCandidate(a, query));
+
+    for (const item of ranked) {
+      const link = item.imageUrl;
       if (!link || !isImageValid(link)) continue;
 
-      const width = parseInt(item.image?.width, 10) || 0;
-      const height = parseInt(item.image?.height, 10) || 0;
+      const width = Number(item.imageWidth) || 0;
+      const height = Number(item.imageHeight) || 0;
       if (width < IMAGE_MIN_WIDTH || height < IMAGE_MIN_HEIGHT) continue;
 
       return {
         url: link,
-        alt: item.title?.slice(0, 300) ?? query,
-        credit: item.image?.contextLink ? `Source: ${new URL(item.image.contextLink).hostname}` : undefined,
-        source: "google",
+        alt: query,
+        credit: item.source ? `Source : ${item.source}` : undefined,
+        source: "serper",
         width: width || undefined,
         height: height || undefined,
       };
@@ -525,9 +557,9 @@ export async function searchArticleImage(
       enabled: () => true,
     },
     {
-      name: "google",
-      search: searchGoogle,
-      enabled: (env) => Boolean(env.GOOGLE_CSE_API_KEY && env.GOOGLE_CSE_CX),
+      name: "serper",
+      search: searchSerper,
+      enabled: (env) => Boolean(env.SERPER_API_KEY && env.IMAGE_SEARCH_ENABLED !== "false"),
     },
     {
       name: "unsplash",

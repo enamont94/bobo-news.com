@@ -298,10 +298,10 @@ export type ImageResolution = {
   imageAlt: string;
   imageCredit?: string;
   imageSource?: string;
-  imageKind: "specific" | "source" | "opengraph" | "wikimedia" | "pexels" | "unsplash" | "google_custom" | "openverse" | "stock" | "generated" | "fallback";
+  imageKind: "specific" | "source" | "opengraph" | "wikimedia" | "pexels" | "unsplash" | "serper" | "openverse" | "stock" | "generated" | "fallback";
   imageTheme: string;
   confidence: number;
-  provider?: "rss" | "opengraph" | "google" | "unsplash" | "pexels" | "wikimedia" | "openverse" | "local" | "fallback";
+  provider?: "rss" | "opengraph" | "serper" | "unsplash" | "pexels" | "wikimedia" | "openverse" | "local" | "fallback";
 };
 
 async function extractOpenGraphImage(sourceUrl: string): Promise<{ url: string; alt?: string } | null> {
@@ -354,20 +354,20 @@ export async function resolveBestArticleImage(
   // Recherche d'abord une image liée au titre et aux tags. Les photos RSS et
   // les images OG des médias sources ne sont jamais reprises automatiquement.
   try {
-    const result = await searchArticleImage(article.title, article.tags, article.category, env, { preferProvider: "google" });
+    const result = await searchArticleImage(article.title, article.tags, article.category, env, { preferProvider: "serper" });
     if (result && result.url && validateCandidateImage(result)) {
       let confidence = 70;
       if (result.source === "openverse") confidence = 85;
-      else if (result.source === "google") confidence = 90;
+      else if (result.source === "serper") confidence = 90;
       else if (result.source === "unsplash" || result.source === "pexels") confidence = 80;
       else if (result.source === "wikimedia") confidence = 75;
 
       return {
         imageUrl: result.url,
-        imageAlt: result.alt || altBase,
+        imageAlt: altBase,
         imageCredit: result.credit,
         imageSource: result.source,
-        imageKind: result.source === "google" ? "google_custom" : result.source === "openverse" ? "openverse" : result.source === "unsplash" ? "unsplash" : result.source === "pexels" ? "pexels" : result.source === "wikimedia" ? "wikimedia" : "stock",
+        imageKind: result.source === "serper" ? "serper" : result.source === "openverse" ? "openverse" : result.source === "unsplash" ? "unsplash" : result.source === "pexels" ? "pexels" : result.source === "wikimedia" ? "wikimedia" : "stock",
         imageTheme: theme,
         confidence,
         provider: result.source,
@@ -397,27 +397,13 @@ export async function resolveBestArticleImage(
 
   // Fallback local uniquement si aucune image proche n'a été trouvée.
   const seed = [article.slug, article.category, ...(article.tags ?? []), article.title].filter(Boolean).join("|");
-  const editorialPhoto = EDITORIAL_PHOTO_BY_THEME[theme] ?? EDITORIAL_PHOTO_BY_THEME[article.category] ?? EDITORIAL_PHOTO_BY_THEME.generic;
-  if (editorialPhoto) {
-    return {
-      imageUrl: editorialPhoto.path,
-      imageAlt: editorialPhoto.alt || altBase,
-      imageCredit: editorialPhoto.credit,
-      imageSource: "local",
-      imageKind: "stock",
-      imageTheme: theme,
-      confidence: 50,
-      provider: "local",
-    };
-  }
-
-  // Legacy local stock photo by theme
+  // Fallback documentaire déterministe, après Serper et les images spécifiques.
   const themeEntries = theme ? (LOCAL_STOCK_BY_THEME[theme] ?? []) : [];
   if (themeEntries.length > 0) {
     const entry = pickEntry(themeEntries, seed + theme);
     return {
       imageUrl: entry.path,
-      imageAlt: entry.alt || altBase,
+      imageAlt: altBase,
       imageCredit: entry.credit,
       imageSource: "local",
       imageKind: "stock",
@@ -432,7 +418,7 @@ export async function resolveBestArticleImage(
   const entry = pickEntry(genericEntries, seed);
   return {
     imageUrl: entry.path,
-    imageAlt: entry.alt || altBase,
+    imageAlt: altBase,
     imageCredit: entry.credit,
     imageSource: "local",
     imageKind: "stock",
