@@ -1,4 +1,5 @@
 import type { ImageCandidate } from "./image-search.types";
+import type { ImageProvider } from "./image-provider";
 
 const ENDPOINT = "https://google.serper.dev/images";
 
@@ -48,3 +49,14 @@ export function mapSerperImage(raw: RawImage, query: string): ImageCandidate | n
     copyrightNotice: raw.copyright, creator: raw.creator, credit: raw.credit, retrievedAt: new Date(),
   };
 }
+
+export const serperImageProvider: ImageProvider = {
+  name: "serper",
+  async search(query, limit) {
+    const response = await fetchSerperImages(query, limit);
+    return {
+      status: response.status,
+      candidates: response.images.map((image) => mapSerperImage(image, query)).filter((image): image is ImageCandidate => image !== null),
+    };
+  },
+};

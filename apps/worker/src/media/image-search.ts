@@ -546,35 +546,17 @@ export async function searchArticleImage(
     [category ? newsCategoryToSearchTerm(category) : "", ...(tags ?? []).slice(0, 2)].filter(Boolean).join(" ").slice(0, 120),
   ].filter(Boolean)));
 
+  // Serper est le seul provider actif. Les fonctions historiques restent
+  // isolées pour faciliter une future migration, mais ne sont jamais appelées.
   const PROVIDERS: Array<{
     name: SearchProvider;
     search: (query: string, env: any) => Promise<ImageSearchResult | null>;
     enabled: (env: any) => boolean;
   }> = [
     {
-      name: "openverse",
-      search: (q) => searchOpenverse(q),
-      enabled: () => true,
-    },
-    {
       name: "serper",
       search: searchSerper,
       enabled: (env) => Boolean(env.SERPER_API_KEY && env.IMAGE_SEARCH_ENABLED !== "false"),
-    },
-    {
-      name: "unsplash",
-      search: searchUnsplash,
-      enabled: (env) => Boolean(env.UNSPLASH_ACCESS_KEY),
-    },
-    {
-      name: "pexels",
-      search: searchPexels,
-      enabled: (env) => Boolean(env.PEXELS_API_KEY),
-    },
-    {
-      name: "wikimedia",
-      search: (q) => searchWikimedia(q),
-      enabled: () => true,
     },
   ];
 

@@ -5,11 +5,13 @@
   "scripts": {
     "dev": "next dev",
     "build": "next build --webpack",
+    "typecheck": "tsc --noEmit",
     "start": "next start",
     "lint": "eslint",
     "test:editorial": "tsx scripts/test-editorial-validation.ts",
     "test:serper": "tsx scripts/test-serper.ts",
     "test:image-search-pipeline": "tsx scripts/test-image-search-pipeline.ts",
+    "test:image-search-integration": "tsx scripts/test-image-search-integration.ts",
     "backfill:serper": "tsx scripts/backfill-serper.ts"
   },
   "dependencies": {

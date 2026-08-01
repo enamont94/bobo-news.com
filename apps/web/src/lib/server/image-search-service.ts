@@ -1,4 +1,4 @@
-import { fetchSerperImages, mapSerperImage } from "./serper-client";
+import { serperImageProvider } from "./serper-client";
 import { imageSearchCache, imageSearchCacheKey } from "./image-search-cache";
 import { assertSafeImageUrl, validateRemoteImage } from "./image-search-validation";
 import type { ImageCandidate, ImageSearchResult } from "./image-search.types";
@@ -30,14 +30,13 @@ export async function searchBestImage(query: string): Promise<ImageSearchResult>
   const cached = await imageSearchCache.get(key);
   if (cached) return { ...cached, cacheHit: true };
 
-  const response = await fetchSerperImages(query, 10);
+  const response = await serperImageProvider.search(query, 10);
   const seenUrls = new Set<string>();
   const seenHashes = new Set<string>();
   const candidates: ImageCandidate[] = [];
 
-  for (const raw of response.images) {
-    const candidate = mapSerperImage(raw, query);
-    if (!candidate || candidate.width < 400 || candidate.height < 250) continue;
+  for (const candidate of response.candidates) {
+    if (candidate.width < 400 || candidate.height < 250) continue;
     let url: string;
     try { url = canonicalUrl(assertSafeImageUrl(candidate.imageUrl).toString()); } catch { continue; }
     if (BLACKLIST.some((domain) => candidate.sourceDomain === domain || candidate.sourceDomain.endsWith(`.${domain}`))) continue;

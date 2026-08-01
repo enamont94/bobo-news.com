@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { resolveBestArticleImage, buildImageSearchQuery } from "@/lib/article-image-resolver";
 import type { CategorySlug } from "@/lib/types";
+import { parseImageSearchRequest } from "@/lib/server/image-search-middleware";
 
 type ResolveRequest = {
   title?: string;
@@ -22,6 +23,8 @@ export async function POST(request: Request) {
         error: "Fournissez au moins un titre ou une URL source pour résoudre l'image.",
       }, { status: 400 });
     }
+
+    if (body.title) parseImageSearchRequest({ topic: body.title });
 
     const article = {
       id: body.slug ?? body.title ?? "auto-resolve",

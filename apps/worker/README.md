@@ -28,6 +28,9 @@ Secrets/variables a configurer dans Cloudflare, hors Git :
 Le secret Serper doit être configuré avec `npx wrangler secret put SERPER_API_KEY`.
 Ne jamais le commiter dans Git ni l'exposer au navigateur.
 
+Le provider actif du worker est exclusivement Serper Images. Les anciens modules
+de fournisseurs restent inactifs pour compatibilité, mais ne sont pas sélectionnés.
+
 Pour activer le stockage durable, créer un bucket R2 puis ajouter dans `wrangler.toml` :
 
 ```toml
