@@ -564,8 +564,15 @@ function getPublishedMockArticles() {
 }
 
 async function enrichArticleImage(article: Article): Promise<Article> {
-  // Une image legacy/stock ne doit pas court-circuiter Serper.
-  if (article.imageUrl && isValidArticleImageUrl(article.imageUrl) && article.imageKind === "serper") {
+  // Le rendu public ne doit jamais relancer une recherche distante. Une image
+  // déjà servie par notre médiathèque (ou validée par le pipeline Worker) est
+  // conservée telle quelle. La recherche externe appartient au backend et au
+  // workflow de publication, jamais au chargement d'une page.
+  if (
+    article.imageUrl &&
+    isValidArticleImageUrl(article.imageUrl) &&
+    (article.imageKind === "serper" || article.imageUrl.startsWith("/media/"))
+  ) {
     return article;
   }
 
