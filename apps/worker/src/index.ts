@@ -12,6 +12,7 @@ type Env = {
   MEDIA_BUCKET?: R2Bucket;
   IMAGES?: ImagesBinding;
   MEDIA_PUBLIC_URL?: string;
+  PUBLIC_SITE_URL?: string;
   IMAGE_SEARCH_DAILY_LIMIT?: string;
   IMAGE_SEARCH_TOTAL_LIMIT?: string;
   SERPER_TOTAL_CREDITS?: string;
@@ -542,6 +543,7 @@ const routes: Route[] = [
   route("GET", "/articles/:slug", articlesBySlug),
   route("GET", "/publish/status", publishStatus),
   route("POST", "/images/backfill", imagesBackfill),
+  route("POST", "/admin/images/reconcile-local", reconcileLocalArticleImages),
   route("POST", "/articles/:id/image/resolve", resolveArticleImageHandler),
   route("POST", "/articles/:id/image/lock", lockArticleImageHandler),
   route("POST", "/articles/:id/image/unlock", unlockArticleImageHandler),
@@ -5598,6 +5600,41 @@ async function callOpenRouter(env: Env, systemPrompt: string, userPrompt: string
     ref,
   });
   return result.text.trim();
+}
+
+async function reconcileLocalArticleImages(context: RouteContext): Promise<Response> {
+  if (!requireAdmin(context.request, context.env)) return json({ ok: false, error: "Unauthorized" }, 401);
+  const body = await readJson<{ dryRun?: boolean; limit?: number }>(context.request);
+  const dryRun = body.dryRun === true;
+  const limit = Math.max(1, Math.min(Number(body.limit ?? 100), 500));
+  const publicSiteUrl = context.env.PUBLIC_SITE_URL;
+  if (!publicSiteUrl) return json({ ok: false, error: "PUBLIC_SITE_URL_NOT_CONFIGURED" }, 503);
+  const { validateStoredImage } = await import("./media/stored-image-validation");
+  const rows = (await context.env.DB.prepare(`
+    SELECT id, title, image_url, featured_image_url, image_kind
+    FROM articles
+    WHERE status = 'published'
+      AND COALESCE(image_url, '') LIKE '/media/%'
+      AND (featured_image_url IS NULL OR featured_image_url = '' OR image_search_status != 'stored')
+    ORDER BY COALESCE(published_at, created_at) DESC
+    LIMIT ?
+  `).bind(limit).all<any>()).results ?? [];
+  const details: Array<Record<string, unknown>> = [];
+  const updates: D1PreparedStatement[] = [];
+  for (const row of rows) {
+    try {
+      const validation = await validateStoredImage(String(row.image_url), publicSiteUrl);
+      const detail = { id: row.id, imageUrl: row.image_url, valid: validation.valid, reason: validation.reason ?? null, bytes: validation.bytes ?? null };
+      details.push(detail);
+      if (validation.valid && !dryRun) {
+        updates.push(context.env.DB.prepare(`UPDATE articles SET featured_image_url = ?, image_url = ?, image_kind = 'specific', image_status = 'ready', image_search_status = 'stored', image_search_completed = 1, image_search_locked = 1, image_search_completed_at = COALESCE(image_search_completed_at, CURRENT_TIMESTAMP), updated_at = CURRENT_TIMESTAMP WHERE id = ?`).bind(row.image_url, row.image_url, row.id));
+      }
+    } catch (error) {
+      details.push({ id: row.id, imageUrl: row.image_url, valid: false, reason: error instanceof Error ? error.message : "VALIDATION_FAILED" });
+    }
+  }
+  if (updates.length) await context.env.DB.batch(updates);
+  return json({ ok: true, dryRun, analysed: details.length, validated: details.filter((item) => item.valid).length, updated: dryRun ? 0 : updates.length, details });
 }
 
 async function repairStructuredContentLlm(env: Env, article: {
