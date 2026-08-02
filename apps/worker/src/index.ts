@@ -5607,6 +5607,7 @@ async function reconcileLocalArticleImages(context: RouteContext): Promise<Respo
   const body = await readJson<{ dryRun?: boolean; limit?: number }>(context.request);
   const dryRun = body.dryRun === true;
   const limit = Math.max(1, Math.min(Number(body.limit ?? 100), 500));
+  const includeExternal = (body as { includeExternal?: boolean }).includeExternal === true;
   const publicSiteUrl = context.env.PUBLIC_SITE_URL;
   if (!publicSiteUrl) return json({ ok: false, error: "PUBLIC_SITE_URL_NOT_CONFIGURED" }, 503);
   const { validateStoredImage } = await import("./media/stored-image-validation");
@@ -5636,8 +5637,9 @@ async function reconcileLocalArticleImages(context: RouteContext): Promise<Respo
   const draftRows = (await context.env.DB.prepare(`
     SELECT id, category, image_url
     FROM article_drafts
-    WHERE status = 'published' AND COALESCE(image_url, '') LIKE '/media/photos/%'
-      AND (COALESCE(image_kind, '') != 'specific' OR image_url LIKE '/media/photos/editorial/%')
+    WHERE status = 'published'
+      AND ${includeExternal ? "COALESCE(image_url, '') LIKE 'http%'" : "COALESCE(image_url, '') LIKE '/media/photos/%'"}
+      AND COALESCE(image_kind, '') != 'specific'
     ORDER BY COALESCE(published_at, created_at) DESC
     LIMIT ?
   `).bind(limit).all<any>()).results ?? [];
@@ -5648,6 +5650,27 @@ async function reconcileLocalArticleImages(context: RouteContext): Promise<Respo
       ? ({ france: "/media/photos/france/paris-skyline.webp", international: "/media/photos/defense/world-flags.webp", politique: "/media/photos/politics/parliament-hemicycle.webp", science: "/media/photos/science/laboratory.webp", sport: "/media/photos/sport/stadium.webp", tech: "/media/photos/tech/ai-network.webp", culture: "/media/photos/culture/cinema-hall.webp" } as Record<string, string>)[category] ?? "/media/photos/generic/paris-skyline.webp"
       : currentUrl;
     try {
+      if (includeExternal) {
+        const { downloadImage, convertToWebp } = await import("./media/remote-image");
+        const { createMediaStorage } = await import("./media/media-storage");
+        const storage = createMediaStorage(context.env.MEDIA_BUCKET, context.env.MEDIA_PUBLIC_URL);
+        if (!storage || !context.env.IMAGES) throw new Error("STORAGE_NOT_CONFIGURED");
+        const sourceUrl = String(row.image_url);
+        const processed = await convertToWebp(context.env.IMAGES, await downloadImage(sourceUrl));
+        const mediaId = `media_legacy_${crypto.randomUUID().replace(/-/g, "")}`;
+        const key = `articles/legacy/${String(row.id).replace(/[^a-zA-Z0-9_-]/g, "_")}-${processed.sha256}.webp`;
+        const existing = await context.env.DB.prepare("SELECT id, public_url_article FROM media_assets WHERE sha256_hash = ? LIMIT 1").bind(processed.sha256).first<{ id: string; public_url_article: string }>();
+        let publicUrl = existing?.public_url_article;
+        if (!publicUrl) {
+          await storage.upload(key, processed, { sourceUrl, provider: "legacy", rightsStatus: "pending_review" });
+          if (!(await storage.exists(key))) throw new Error("STORAGE_UPLOAD_NOT_CONFIRMED");
+          publicUrl = storage.getPublicUrl(key);
+          await context.env.DB.prepare(`INSERT INTO media_assets (id, original_source_url, original_source_domain, original_provider, storage_provider, storage_key_article, public_url_article, mime_type, extension, width, height, aspect_ratio, size_bytes, sha256_hash, title, alt_text, search_query, normalized_search_query, category, rights_status, validation_status) VALUES (?, ?, ?, 'legacy', 'r2', ?, ?, 'image/webp', 'webp', 1200, 675, ?, ?, ?, ?, ?, ?, ?, ?, 'pending_review', 'validated')`).bind(mediaId, sourceUrl, new URL(sourceUrl).hostname, key, publicUrl, 1200 / 675, processed.sizeBytes, processed.sha256, String(row.category ?? ""), String(row.category ?? ""), String(row.category ?? "")).run();
+        }
+        details.push({ id: row.id, source: "article_drafts", imageUrl: publicUrl, valid: true, migrated: true, bytes: processed.sizeBytes });
+        if (!dryRun) updates.push(context.env.DB.prepare("UPDATE article_drafts SET image_url = ?, image_kind = 'specific', image_source = 'legacy' WHERE id = ?").bind(publicUrl, row.id));
+        continue;
+      }
       const validation = await validateStoredImage(imageUrl, publicSiteUrl);
       details.push({ id: row.id, source: "article_drafts", imageUrl, valid: validation.valid, reason: validation.reason ?? null, bytes: validation.bytes ?? null });
       if (validation.valid && !dryRun) {
@@ -5655,6 +5678,7 @@ async function reconcileLocalArticleImages(context: RouteContext): Promise<Respo
       }
     } catch (error) {
       details.push({ id: row.id, source: "article_drafts", imageUrl, valid: false, reason: error instanceof Error ? error.message : "VALIDATION_FAILED" });
+      if (includeExternal && !dryRun) updates.push(context.env.DB.prepare("UPDATE article_drafts SET image_kind = 'fallback', image_source = 'manual_image_repair_required' WHERE id = ?").bind(row.id));
     }
   }
   if (updates.length) await context.env.DB.batch(updates);

@@ -6,6 +6,7 @@ async function main() {
   const dryRun = process.argv.includes("--dry-run");
   const limitArg = process.argv.find((value) => value.startsWith("--limit="));
   const limit = limitArg ? Number(limitArg.slice("--limit=".length)) : 100;
+  const includeExternal = process.argv.includes("--migrate-external");
   let remaining = true;
   let totalAnalysed = 0;
   let totalValidated = 0;
@@ -14,7 +15,7 @@ async function main() {
     const response = await fetch(`${apiUrl}/admin/images/reconcile-local`, {
       method: "POST",
       headers: { Authorization: `Bearer ${adminSecret}`, "Content-Type": "application/json" },
-      body: JSON.stringify({ dryRun, limit }),
+      body: JSON.stringify({ dryRun, limit, includeExternal }),
     });
     const payload = await response.json() as { analysed?: number; validated?: number; updated?: number; details?: unknown[] };
     if (!response.ok) throw new Error(JSON.stringify(payload));
