@@ -5635,11 +5635,12 @@ async function reconcileLocalArticleImages(context: RouteContext): Promise<Respo
     }
   }
   const draftRows = (await context.env.DB.prepare(`
-    SELECT id, category, image_url
+    SELECT id, title, category, image_url
     FROM article_drafts
     WHERE status = 'published'
       AND ${includeExternal ? "COALESCE(image_url, '') LIKE 'http%'" : "COALESCE(image_url, '') LIKE '/media/photos/%'"}
       AND COALESCE(image_kind, '') != 'specific'
+      AND COALESCE(image_source, '') != 'manual_image_repair_required'
     ORDER BY COALESCE(published_at, created_at) DESC
     LIMIT ?
   `).bind(limit).all<any>()).results ?? [];
@@ -5665,7 +5666,7 @@ async function reconcileLocalArticleImages(context: RouteContext): Promise<Respo
           await storage.upload(key, processed, { sourceUrl, provider: "legacy", rightsStatus: "pending_review" });
           if (!(await storage.exists(key))) throw new Error("STORAGE_UPLOAD_NOT_CONFIRMED");
           publicUrl = storage.getPublicUrl(key);
-          await context.env.DB.prepare(`INSERT INTO media_assets (id, original_source_url, original_source_domain, original_provider, storage_provider, storage_key_article, public_url_article, mime_type, extension, width, height, aspect_ratio, size_bytes, sha256_hash, title, alt_text, search_query, normalized_search_query, category, rights_status, validation_status) VALUES (?, ?, ?, 'legacy', 'r2', ?, ?, 'image/webp', 'webp', 1200, 675, ?, ?, ?, ?, ?, ?, ?, ?, 'pending_review', 'validated')`).bind(mediaId, sourceUrl, new URL(sourceUrl).hostname, key, publicUrl, 1200 / 675, processed.sizeBytes, processed.sha256, String(row.category ?? ""), String(row.category ?? ""), String(row.category ?? "")).run();
+          await context.env.DB.prepare(`INSERT INTO media_assets (id, original_source_url, original_source_domain, original_provider, storage_provider, storage_key_article, public_url_article, mime_type, extension, width, height, aspect_ratio, size_bytes, sha256_hash, title, alt_text, search_query, normalized_search_query, category, rights_status, validation_status) VALUES (?, ?, ?, 'legacy', 'r2', ?, ?, 'image/webp', 'webp', 1200, 675, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending_review', 'validated')`).bind(mediaId, sourceUrl, new URL(sourceUrl).hostname, key, publicUrl, 1200 / 675, processed.sizeBytes, processed.sha256, String(row.title ?? row.category ?? ""), String(row.title ?? row.category ?? ""), sourceUrl, sourceUrl, String(row.category ?? "")).run();
         }
         details.push({ id: row.id, source: "article_drafts", imageUrl: publicUrl, valid: true, migrated: true, bytes: processed.sizeBytes });
         if (!dryRun) updates.push(context.env.DB.prepare("UPDATE article_drafts SET image_url = ?, image_kind = 'specific', image_source = 'legacy' WHERE id = ?").bind(publicUrl, row.id));

@@ -17,7 +17,7 @@ async function main() {
       headers: { Authorization: `Bearer ${adminSecret}`, "Content-Type": "application/json" },
       body: JSON.stringify({ dryRun, limit, includeExternal }),
     });
-    const payload = await response.json() as { analysed?: number; validated?: number; updated?: number; details?: unknown[] };
+    const payload = await response.json().catch(() => ({ error: `HTTP_${response.status}` })) as { analysed?: number; validated?: number; updated?: number; details?: unknown[]; error?: string };
     if (!response.ok) throw new Error(JSON.stringify(payload));
     totalAnalysed += Number(payload.analysed ?? 0);
     totalValidated += Number(payload.validated ?? 0);
