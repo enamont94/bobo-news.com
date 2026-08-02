@@ -64,7 +64,7 @@ export function buildArticleMarkdown(article: { title: string; content: string; 
   if (!article.sections) return normalizeArticleMarkdown(article.content, article.title);
   const sections = [
     article.sections.context ? `## Contexte\n\n${article.sections.context}` : "",
-    article.sections.facts?.length ? `## Les faits\n\n${article.sections.facts.join("\n\n")}` : "",
+    article.sections.facts?.length ? `## Les faits\n\n${article.sections.facts.map((fact) => `- ${fact}`).join("\n")}` : "",
     article.sections.perspective ? `## Perspective\n\n${article.sections.perspective}` : "",
   ].filter(Boolean).join("\n\n");
   return normalizeArticleMarkdown(sections || article.content, article.title);

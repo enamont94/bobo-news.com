@@ -7,6 +7,7 @@ import { ArticleBody } from "@/components/article/article-body";
 import { ArticleReadingRail } from "@/components/article/article-reading-rail";
 import { ArticleMeta } from "@/components/article/article-meta";
 import { ArticleSource } from "@/components/article/article-source";
+import { ArticleKeyFacts } from "@/components/article/article-key-facts";
 import { CategoryBadge } from "@/components/article/category-badge";
 import { EditorialBadge } from "@/components/article/editorial-badge";
 import { RelatedArticles } from "@/components/article/related-articles";
@@ -19,6 +20,7 @@ import { getCategoryLabel } from "@/config/categories";
 import { getArticleDisplayIntro } from "@/lib/article-utils";
 import { buildArticleJsonLd, buildArticleMetadata } from "@/lib/article-seo";
 import { buildArticleMarkdown, getArticleOutline } from "@/lib/markdown";
+import { extractArticleLocation, extractArticleTakeaway } from "@/lib/article-insights";
 import { getUniqueArticleImages } from "@/lib/article-image";
 import { getAllArticles, getArticleBySlug, getRelatedArticles } from "@/services/articles.service";
 
@@ -58,6 +60,9 @@ export default async function ArticlePage({ params }: { params: Promise<{ slug: 
     if (unique) Object.assign(item, unique);
   }
   const outline = getArticleOutline(buildArticleMarkdown(article));
+  if (extractArticleTakeaway(article).length && !outline.includes("À retenir")) outline.push("À retenir");
+  const location = extractArticleLocation(article);
+  const readingOutline = [...new Set(outline)];
   if (article.sections?.takeaway?.length) outline.push("À retenir");
 
   return (
@@ -72,6 +77,7 @@ export default async function ArticlePage({ params }: { params: Promise<{ slug: 
             <div className="flex flex-wrap items-center gap-2">
               <CategoryBadge category={article.category} />
               <EditorialBadge badge={article.badge} />
+              {location ? <span className="article-location"><span aria-hidden="true">•</span>{location}</span> : null}
             </div>
             <h1 className="max-w-5xl text-[clamp(2.5rem,6vw,4.5rem)] font-bold leading-[0.98] tracking-[-0.035em] text-neutral-950">{article.title}</h1>
             <p className="max-w-3xl text-lg leading-8 text-neutral-700 sm:text-xl sm:leading-9">{getArticleDisplayIntro(article)}</p>
@@ -100,8 +106,9 @@ export default async function ArticlePage({ params }: { params: Promise<{ slug: 
               className="aspect-[16/9] min-h-0"
             />
           </div>
+          <ArticleKeyFacts article={article} />
           <div className="article-layout mt-10 sm:mt-14">
-            <ArticleReadingRail title={article.title} slug={article.slug} excerpt={article.excerpt} readingTime={article.readingTime} sections={outline} latestArticles={latest} trendingArticles={trending} />
+            <ArticleReadingRail title={article.title} slug={article.slug} excerpt={article.excerpt} readingTime={article.readingTime} sections={readingOutline} latestArticles={latest} trendingArticles={trending} />
             <div className="article-column"><ArticleBody article={article} /></div>
           </div>
           <section className="article-source-note" aria-label="Source et mise à jour">

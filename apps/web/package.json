@@ -12,6 +12,7 @@
     "test:serper": "tsx scripts/test-serper.ts",
     "test:image-search-pipeline": "tsx scripts/test-image-search-pipeline.ts",
     "test:image-search-integration": "tsx scripts/test-image-search-integration.ts",
+    "test:article-insights": "tsx scripts/test-article-insights.ts",
     "backfill:serper": "tsx scripts/backfill-serper.ts"
   },
   "dependencies": {
