@@ -190,9 +190,18 @@ function tokenize(text: string): string[] {
 }
 
 export async function getHomeHeroArticle() {
-  const candidates = (await getPublishedArticles())
+  const published = await getPublishedArticles();
+  const recentCandidates = published
     .filter((article) => (article.score ?? 0) >= 70 && hoursSince(article) <= 48)
     .sort(byScoreThenFreshness);
+
+  // Le flux peut rester calme plus de 48 heures. Dans ce cas, la page
+  // d'accueil doit conserver une Une à partir du meilleur article publié.
+  const candidates = recentCandidates.length
+    ? recentCandidates
+    : published
+        .filter((article) => (article.score ?? 0) >= 70)
+        .sort(byScoreThenFreshness);
 
   // On privilégie un article complet (>= 10 000 caractères) pour le hero public :
   // pas d'article visuellement trop court mis en avant. Si aucun n'est encore
