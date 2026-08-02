@@ -5518,7 +5518,31 @@ async function imagesBackfill(context: RouteContext): Promise<Response> {
         continue;
       }
 
-      // Priority 2: resolver fallback (Wikimedia → local stock)
+      // Priority 2: Serper.dev search (same atomic pipeline as published articles),
+      // stored automatically in R2 + media_assets.
+      if (dryRun) { item.skipped = true; item.reason = "DRY_RUN_NO_EXTERNAL_SIDE_EFFECT"; details.push(item); continue; }
+      const { resolveAndPersistArticleImage } = await import("./media/article-image-pipeline");
+      const serperResult = await resolveAndPersistArticleImage(context.env, {
+        id: String(draftId),
+        title: (draftRecord.title as string) ?? "",
+        category: (draftRecord.category as string) ?? "",
+        image_url: (draftRecord.image_url as string) ?? null,
+        featured_image_media_id: (draftRecord as any).featured_image_media_id ?? null,
+        featured_image_locked: (draftRecord as any).featured_image_locked ?? null,
+        image_alt: (draftRecord.image_alt as string) ?? null,
+        image_search_completed: (draftRecord as any).image_search_completed ?? null,
+      }, "article_drafts");
+
+      if (["external", "internal", "cache"].includes(String(serperResult.status))) {
+        item.status = serperResult.status;
+        item.mediaId = (serperResult as any).mediaId ?? null;
+        item.provider = "serper";
+        backfilledCount++;
+        details.push(item);
+        continue;
+      }
+
+      // Priority 3: resolver fallback (Wikimedia → local stock) when Serper found nothing.
       const { resolveBestArticleImage } = await import("./media/image-resolver");
       const resolution = await resolveBestArticleImage({
         title: (draftRecord.title as string) ?? "",

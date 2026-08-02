@@ -18,14 +18,15 @@ export async function createMediaAsset(db: D1Database, storage: MediaStorage, im
   return { id: mediaId, publicUrl, sha256: image.sha256, width: image.width, height: image.height, mimeType: image.mimeType };
 }
 
-export async function assignMediaToArticle(db: D1Database, articleId: string, mediaId: string, publicUrl: string, altText: string, sourceName: string, query: string, locked = false) {
-  const existing = await db.prepare("SELECT featured_image_media_id, featured_image_locked FROM articles WHERE id = ?").bind(articleId).first<any>();
+export async function assignMediaToArticle(db: D1Database, table: "articles" | "article_drafts", articleId: string, mediaId: string, publicUrl: string, altText: string, sourceName: string, query: string, locked = false) {
+  const existing = await db.prepare(`SELECT featured_image_media_id, featured_image_locked FROM ${table} WHERE id = ?`).bind(articleId).first<any>();
   if (existing?.featured_image_locked && existing.featured_image_media_id) return { changed: false, reason: "IMAGE_LOCKED" };
+  const associationKey = table === "articles" ? articleId : `draft:${articleId}`;
   const associationId = id("article_media");
   await db.batch([
-    db.prepare("INSERT INTO article_media (id, article_id, media_id, role, assigned_by, assignment_reason) VALUES (?, ?, ?, 'featured', 'automatic', ? ) ON CONFLICT(article_id, role) DO UPDATE SET media_id=excluded.media_id, assignment_reason=excluded.assignment_reason").bind(associationId, articleId, mediaId, "internal-media-library"),
+    db.prepare("INSERT INTO article_media (id, article_id, media_id, role, assigned_by, assignment_reason) VALUES (?, ?, ?, 'featured', 'automatic', ? ) ON CONFLICT(article_id, role) DO UPDATE SET media_id=excluded.media_id, assignment_reason=excluded.assignment_reason").bind(associationId, associationKey, mediaId, "internal-media-library"),
     db.prepare("UPDATE media_assets SET usage_count = usage_count + 1, last_used_at = CURRENT_TIMESTAMP WHERE id = ?").bind(mediaId),
-    db.prepare("UPDATE articles SET image_url = ?, featured_image_url = ?, image_alt = ?, image_credit = ?, image_source = ?, image_kind = 'serper', featured_image_media_id = ?, image_status = 'ready', image_search_status = 'stored', image_search_locked = 1, image_query = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?").bind(publicUrl, publicUrl, altText, sourceName, "serper", mediaId, query, articleId),
+    db.prepare(`UPDATE ${table} SET image_url = ?, featured_image_url = ?, image_alt = ?, image_credit = ?, image_source = ?, image_kind = 'serper', featured_image_media_id = ?, image_status = 'ready', image_search_status = 'stored', image_search_locked = 1, image_query = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?`).bind(publicUrl, publicUrl, altText, sourceName, "serper", mediaId, query, articleId),
   ]);
   return { changed: true, mediaId };
 }
