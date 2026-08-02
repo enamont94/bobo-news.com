@@ -5633,6 +5633,30 @@ async function reconcileLocalArticleImages(context: RouteContext): Promise<Respo
       details.push({ id: row.id, imageUrl: row.image_url, valid: false, reason: error instanceof Error ? error.message : "VALIDATION_FAILED" });
     }
   }
+  const draftRows = (await context.env.DB.prepare(`
+    SELECT id, category, image_url
+    FROM article_drafts
+    WHERE status = 'published' AND COALESCE(image_url, '') LIKE '/media/photos/%'
+      AND (COALESCE(image_kind, '') != 'specific' OR image_url LIKE '/media/photos/editorial/%')
+    ORDER BY COALESCE(published_at, created_at) DESC
+    LIMIT ?
+  `).bind(limit).all<any>()).results ?? [];
+  for (const row of draftRows) {
+    const category = String(row.category ?? "").toLowerCase();
+    const currentUrl = String(row.image_url ?? "");
+    const imageUrl = currentUrl.includes("/editorial/")
+      ? ({ france: "/media/photos/france/paris-skyline.webp", international: "/media/photos/defense/world-flags.webp", politique: "/media/photos/politics/parliament-hemicycle.webp", science: "/media/photos/science/laboratory.webp", sport: "/media/photos/sport/stadium.webp", tech: "/media/photos/tech/ai-network.webp", culture: "/media/photos/culture/cinema-hall.webp" } as Record<string, string>)[category] ?? "/media/photos/generic/paris-skyline.webp"
+      : currentUrl;
+    try {
+      const validation = await validateStoredImage(imageUrl, publicSiteUrl);
+      details.push({ id: row.id, source: "article_drafts", imageUrl, valid: validation.valid, reason: validation.reason ?? null, bytes: validation.bytes ?? null });
+      if (validation.valid && !dryRun) {
+        updates.push(context.env.DB.prepare("UPDATE article_drafts SET image_url = ?, image_kind = 'specific', image_source = 'local' WHERE id = ?").bind(imageUrl, row.id));
+      }
+    } catch (error) {
+      details.push({ id: row.id, source: "article_drafts", imageUrl, valid: false, reason: error instanceof Error ? error.message : "VALIDATION_FAILED" });
+    }
+  }
   if (updates.length) await context.env.DB.batch(updates);
   return json({ ok: true, dryRun, analysed: details.length, validated: details.filter((item) => item.valid).length, updated: dryRun ? 0 : updates.length, details });
 }

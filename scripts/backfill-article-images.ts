@@ -6,14 +6,25 @@ async function main() {
   const dryRun = process.argv.includes("--dry-run");
   const limitArg = process.argv.find((value) => value.startsWith("--limit="));
   const limit = limitArg ? Number(limitArg.slice("--limit=".length)) : 100;
-  const response = await fetch(`${apiUrl}/admin/images/reconcile-local`, {
-    method: "POST",
-    headers: { Authorization: `Bearer ${adminSecret}`, "Content-Type": "application/json" },
-    body: JSON.stringify({ dryRun, limit }),
-  });
-  const payload = await response.json();
-  if (!response.ok) throw new Error(JSON.stringify(payload));
-  console.log(JSON.stringify(payload, null, 2));
+  let remaining = true;
+  let totalAnalysed = 0;
+  let totalValidated = 0;
+  let totalUpdated = 0;
+  while (remaining) {
+    const response = await fetch(`${apiUrl}/admin/images/reconcile-local`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${adminSecret}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ dryRun, limit }),
+    });
+    const payload = await response.json() as { analysed?: number; validated?: number; updated?: number; details?: unknown[] };
+    if (!response.ok) throw new Error(JSON.stringify(payload));
+    totalAnalysed += Number(payload.analysed ?? 0);
+    totalValidated += Number(payload.validated ?? 0);
+    totalUpdated += Number(payload.updated ?? 0);
+    console.log(JSON.stringify(payload, null, 2));
+    remaining = !dryRun && Number(payload.updated ?? 0) > 0;
+  }
+  console.log(JSON.stringify({ totalAnalysed, totalValidated, totalUpdated }, null, 2));
 }
 
 main().catch((error) => { console.error(error); process.exitCode = 1; });
