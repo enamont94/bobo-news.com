@@ -8,6 +8,8 @@ type Env = {
   SERPER_API_KEY?: string;
   IMAGE_SEARCH_ENABLED?: string;
   MEDIA_BUCKET?: R2Bucket;
+  MEDIA_PUBLIC_URL?: string;
+  IMAGE_SEARCH_DAILY_LIMIT?: string;
 };
 
 type RouteContext = {
@@ -504,6 +506,14 @@ const routes: Route[] = [
   route("GET", "/articles/:slug", articlesBySlug),
   route("GET", "/publish/status", publishStatus),
   route("POST", "/images/backfill", imagesBackfill),
+  route("POST", "/articles/:id/image/resolve", resolveArticleImageHandler),
+  route("POST", "/articles/:id/image/lock", lockArticleImageHandler),
+  route("POST", "/articles/:id/image/unlock", unlockArticleImageHandler),
+  route("GET", "/media", mediaListHandler),
+  route("GET", "/media/:id", mediaDetailHandler),
+  route("GET", "/media/(.*)", serveMediaHandler),
+  route("POST", "/media/:id/archive", archiveMediaHandler),
+  route("GET", "/admin/image-usage", imageUsageHandler),
   route("POST", "/admin/editorial/images/repair-branded", adminRepairBrandedImages),
   route("GET", "/admin/editorial/status", adminEditorialStatus),
   route("POST", "/admin/editorial/post-today", adminPostToday),
@@ -1187,6 +1197,53 @@ async function ensureColumn(env: Env, table: string, columns: Set<string>, name:
       error: error instanceof Error ? error.message : "Unknown error",
     });
   }
+}
+
+let mediaLibrarySchemaPromise: Promise<void> | null = null;
+
+async function ensureMediaLibrarySchema(env: Env) {
+  if (!mediaLibrarySchemaPromise) {
+    mediaLibrarySchemaPromise = (async () => {
+      await env.DB.prepare(`CREATE TABLE IF NOT EXISTS media_assets (
+        id TEXT PRIMARY KEY, type TEXT NOT NULL DEFAULT 'image', status TEXT NOT NULL DEFAULT 'active',
+        original_source_url TEXT, original_source_domain TEXT, original_provider TEXT, original_result_id TEXT,
+        storage_provider TEXT NOT NULL, storage_bucket TEXT, storage_key_original TEXT, storage_key_thumbnail TEXT,
+        storage_key_card TEXT, storage_key_article TEXT NOT NULL, public_url_thumbnail TEXT, public_url_card TEXT,
+        public_url_article TEXT NOT NULL, mime_type TEXT NOT NULL, extension TEXT NOT NULL, width INTEGER NOT NULL DEFAULT 0,
+        height INTEGER NOT NULL DEFAULT 0, aspect_ratio REAL NOT NULL DEFAULT 0, size_bytes INTEGER NOT NULL DEFAULT 0,
+        sha256_hash TEXT NOT NULL UNIQUE, perceptual_hash TEXT, title TEXT, alt_text TEXT NOT NULL, caption TEXT, credit TEXT,
+        copyright_notice TEXT, search_query TEXT, normalized_search_query TEXT, category TEXT, keywords_json TEXT,
+        entities_json TEXT, location TEXT, quality_score REAL, relevance_score REAL, rights_status TEXT NOT NULL DEFAULT 'pending_review',
+        validation_status TEXT NOT NULL DEFAULT 'validated', usage_count INTEGER NOT NULL DEFAULT 0, last_used_at TEXT,
+        created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+      )`).run();
+      await env.DB.prepare(`CREATE TABLE IF NOT EXISTS article_media (
+        id TEXT PRIMARY KEY, article_id TEXT NOT NULL, media_id TEXT NOT NULL, role TEXT NOT NULL,
+        position INTEGER, assigned_by TEXT NOT NULL, assignment_reason TEXT, relevance_score REAL,
+        created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, UNIQUE(article_id, role)
+      )`).run();
+      await env.DB.prepare(`CREATE TABLE IF NOT EXISTS image_search_cache (
+        id TEXT PRIMARY KEY, query TEXT NOT NULL, normalized_query TEXT NOT NULL, query_hash TEXT NOT NULL UNIQUE,
+        provider TEXT NOT NULL, results_json TEXT NOT NULL, selected_media_id TEXT, request_count INTEGER NOT NULL DEFAULT 1,
+        last_requested_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, expires_at TEXT NOT NULL,
+        created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+      )`).run();
+      await env.DB.prepare(`CREATE TABLE IF NOT EXISTS image_api_usage (
+        id TEXT PRIMARY KEY, provider TEXT NOT NULL, usage_date TEXT NOT NULL, request_count INTEGER NOT NULL DEFAULT 0,
+        success_count INTEGER NOT NULL DEFAULT 0, failure_count INTEGER NOT NULL DEFAULT 0, cache_hit_count INTEGER NOT NULL DEFAULT 0,
+        media_library_hit_count INTEGER NOT NULL DEFAULT 0, daily_limit INTEGER, estimated_cost REAL,
+        created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        UNIQUE(provider, usage_date)
+      )`).run();
+      await env.DB.prepare(`CREATE TABLE IF NOT EXISTS image_processing_locks (article_id TEXT PRIMARY KEY, locked_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, expires_at TEXT NOT NULL)`).run();
+      const articleColumns = await getTableColumns(env, "articles");
+      await ensureColumn(env, "articles", articleColumns, "featured_image_media_id", "TEXT");
+      await ensureColumn(env, "articles", articleColumns, "featured_image_locked", "INTEGER NOT NULL DEFAULT 0");
+      await ensureColumn(env, "articles", articleColumns, "image_status", "TEXT NOT NULL DEFAULT 'pending'");
+      await ensureColumn(env, "articles", articleColumns, "image_query", "TEXT");
+    })().catch((error) => { mediaLibrarySchemaPromise = null; throw error; });
+  }
+  await mediaLibrarySchemaPromise;
 }
 
 // ============================================
@@ -4270,6 +4327,13 @@ function mapArticleInputToRow(body: ArticleWriteBody, existing?: ArticleRow): Ar
 }
 
 async function upsertArticleRow(env: Env, row: ArticleRow) {
+  // Les URLs de fournisseurs ne sont jamais persistées comme URL publiques.
+  // Seules les URLs servies par le stockage média configuré, ou les fallbacks
+  // éditoriaux internes, sont autorisées dans la table canonique.
+  const publicBase = env.MEDIA_PUBLIC_URL?.replace(/\/$/, "");
+  const managedImage = row.image_url && (row.image_url.startsWith("/media/") || (publicBase && row.image_url.startsWith(publicBase)));
+  const safeImageUrl = managedImage || row.image_kind === "fallback" ? row.image_url : null;
+  const safeImageKind = safeImageUrl ? row.image_kind : "fallback";
   const contentHash = computeContentHash(row.content);
   const wordCount = row.content.trim().split(/\s+/).filter(Boolean).length;
   const characterCount = row.content.length;
@@ -4310,7 +4374,7 @@ async function upsertArticleRow(env: Env, row: ArticleRow) {
       canonical_url = excluded.canonical_url
   `).bind(
     row.id, row.title, row.slug, row.excerpt, row.chapo ?? null, row.content, row.sections_json ?? null, row.category,
-    row.image_url ?? null, row.image_alt ?? null, row.image_credit ?? null, row.image_source ?? null, row.image_kind ?? null,
+    safeImageUrl ?? null, safeImageUrl ? row.image_alt ?? null : null, safeImageUrl ? row.image_credit ?? null : null, safeImageUrl ? row.image_source ?? null : null, safeImageKind ?? null,
     row.source_name ?? null, row.source_url ?? null, row.source_display ?? null,
     row.published_at ?? null, row.updated_at ?? null, row.created_at, row.reading_time ?? 1, row.score ?? null,
     row.status, row.badge ?? null, row.tags_json ?? null, row.seo_title ?? null, row.seo_description ?? null,
@@ -4638,6 +4702,19 @@ async function setArticleStatusHandler(context: RouteContext, status: (typeof al
       .prepare("UPDATE articles SET status = ?, published_at = ?, publication_blocked_reason = CASE WHEN ? = 'published' THEN NULL ELSE publication_blocked_reason END, updated_at = ? WHERE id = ?")
       .bind(status, publishedAt, status, now, existing.id)
       .run();
+
+    if (status === "published") {
+      await ensureMediaLibrarySchema(context.env);
+      try {
+        const { resolveAndPersistArticleImage } = await import("./media/article-image-pipeline");
+        await resolveAndPersistArticleImage(context.env, existing);
+      } catch (error) {
+        console.error("[media] publication image resolution failed", {
+          articleId: existing.id,
+          error: error instanceof Error ? error.message : "unknown",
+        });
+      }
+    }
 
     return json({ ok: true, id: existing.id, status });
   }
@@ -5100,6 +5177,78 @@ async function adminPostToday(context: RouteContext): Promise<Response> {
   });
 }
 
+async function resolveArticleImageHandler(context: RouteContext): Promise<Response> {
+  if (!requireAdmin(context.request, context.env)) return json({ ok: false, error: "Unauthorized" }, 401);
+  await ensureArticlesSchema(context.env);
+  await ensureMediaLibrarySchema(context.env);
+  const article = await context.env.DB.prepare("SELECT id, title, category, image_url, image_alt, featured_image_media_id, featured_image_locked FROM articles WHERE id = ?").bind(context.params.id).first<any>();
+  if (!article) return json({ ok: false, error: "ARTICLE_NOT_FOUND" }, 404);
+  const { resolveAndPersistArticleImage } = await import("./media/article-image-pipeline");
+  const result = await resolveAndPersistArticleImage(context.env, article);
+  return json({ ok: true, articleId: article.id, ...result });
+}
+
+async function lockArticleImageHandler(context: RouteContext): Promise<Response> {
+  if (!requireAdmin(context.request, context.env)) return json({ ok: false, error: "Unauthorized" }, 401);
+  await ensureArticlesSchema(context.env);
+  await ensureMediaLibrarySchema(context.env);
+  await context.env.DB.prepare("UPDATE articles SET featured_image_locked = 1, updated_at = CURRENT_TIMESTAMP WHERE id = ?").bind(context.params.id).run();
+  return json({ ok: true, articleId: context.params.id, locked: true });
+}
+
+async function unlockArticleImageHandler(context: RouteContext): Promise<Response> {
+  if (!requireAdmin(context.request, context.env)) return json({ ok: false, error: "Unauthorized" }, 401);
+  await ensureArticlesSchema(context.env);
+  await ensureMediaLibrarySchema(context.env);
+  await context.env.DB.prepare("UPDATE articles SET featured_image_locked = 0, updated_at = CURRENT_TIMESTAMP WHERE id = ?").bind(context.params.id).run();
+  return json({ ok: true, articleId: context.params.id, locked: false });
+}
+
+async function mediaListHandler(context: RouteContext): Promise<Response> {
+  if (!requireAdmin(context.request, context.env)) return json({ ok: false, error: "Unauthorized" }, 401);
+  await ensureMediaLibrarySchema(context.env);
+  const limit = limitFromUrl(context.url, 50);
+  const rows = await context.env.DB.prepare("SELECT * FROM media_assets ORDER BY created_at DESC LIMIT ?").bind(limit).all();
+  return json({ ok: true, media: rows.results ?? [] });
+}
+
+async function mediaDetailHandler(context: RouteContext): Promise<Response> {
+  if (!requireAdmin(context.request, context.env)) return json({ ok: false, error: "Unauthorized" }, 401);
+  await ensureMediaLibrarySchema(context.env);
+  const media = await context.env.DB.prepare("SELECT * FROM media_assets WHERE id = ?").bind(context.params.id).first();
+  if (!media) return json({ ok: false, error: "MEDIA_NOT_FOUND" }, 404);
+  const usages = await context.env.DB.prepare("SELECT article_id, role, assigned_by, created_at FROM article_media WHERE media_id = ? ORDER BY created_at DESC").bind(context.params.id).all();
+  return json({ ok: true, media, usages: usages.results ?? [] });
+}
+
+async function serveMediaHandler(context: RouteContext): Promise<Response> {
+  if (!context.env.MEDIA_BUCKET) return new Response("Media storage is not configured", { status: 503 });
+  const key = context.url.pathname.replace(/^\/media\//, "");
+  if (!key || key.includes("..") || key.startsWith("/")) return new Response("Not found", { status: 404 });
+  const object = await context.env.MEDIA_BUCKET.get(key);
+  if (!object) return new Response("Not found", { status: 404 });
+  const headers = new Headers();
+  object.writeHttpMetadata(headers);
+  headers.set("cache-control", "public, max-age=31536000, immutable");
+  headers.set("x-content-type-options", "nosniff");
+  return new Response(object.body, { headers });
+}
+
+async function archiveMediaHandler(context: RouteContext): Promise<Response> {
+  if (!requireAdmin(context.request, context.env)) return json({ ok: false, error: "Unauthorized" }, 401);
+  await ensureMediaLibrarySchema(context.env);
+  await context.env.DB.prepare("UPDATE media_assets SET status = 'archived', updated_at = CURRENT_TIMESTAMP WHERE id = ?").bind(context.params.id).run();
+  return json({ ok: true, mediaId: context.params.id, status: "archived" });
+}
+
+async function imageUsageHandler(context: RouteContext): Promise<Response> {
+  if (!requireAdmin(context.request, context.env)) return json({ ok: false, error: "Unauthorized" }, 401);
+  await ensureMediaLibrarySchema(context.env);
+  const usage = await context.env.DB.prepare("SELECT * FROM image_api_usage ORDER BY usage_date DESC LIMIT 90").all();
+  const totals = await context.env.DB.prepare("SELECT COUNT(*) AS media_count, COALESCE(SUM(size_bytes),0) AS storage_bytes, COALESCE(SUM(usage_count),0) AS assignments FROM media_assets WHERE status = 'active'").first();
+  return json({ ok: true, usage: usage.results ?? [], totals });
+}
+
 async function imagesBackfill(context: RouteContext): Promise<Response> {
   if (!requireAdmin(context.request, context.env)) {
     return json({ ok: false, error: "Unauthorized" }, 401);
@@ -5232,53 +5381,12 @@ async function imagesBackfill(context: RouteContext): Promise<Response> {
     };
 
     try {
-      const { resolveBestArticleImage } = await import("./media/image-resolver");
-      const resolution = await resolveBestArticleImage({
-        title: row.title,
-        category: row.category,
-        tags: parseJsonField<string[]>(row.tags_json, []),
-        slug: row.slug,
-        sourceName: row.source_name ?? undefined,
-        sourceUrl: row.source_url ?? undefined,
-        excerpt: row.excerpt,
-      }, context.env);
-
-      if (resolution.imageUrl) {
-        const storedImageUrl = !dryRun
-          ? await (await import("./media/image-storage")).persistArticleImage(context.env.MEDIA_BUCKET, row.id, resolution.imageUrl)
-          : null;
-        const persistedImageUrl = storedImageUrl ?? resolution.imageUrl;
-        item.imageUrl = persistedImageUrl;
-        item.imageAlt = resolution.imageAlt;
-        item.imageCredit = resolution.imageCredit ?? null;
-        item.imageSource = resolution.imageSource ?? null;
-        item.imageKind = resolution.imageKind;
-        item.provider = resolution.provider;
-        item.confidence = resolution.confidence;
-
-        if (!dryRun) {
-          const updateRow = mapArticleInputToRow({
-            title: row.title,
-            slug: row.slug,
-            excerpt: row.excerpt,
-            content: row.content,
-            category: row.category,
-            status: row.status as string,
-            imageUrl: persistedImageUrl,
-            imageAlt: resolution.imageAlt,
-            imageCredit: resolution.imageCredit,
-            imageSource: resolution.imageSource,
-            imageKind: resolution.imageKind,
-            sourceName: row.source_name ?? undefined,
-            sourceUrl: row.source_url ?? undefined,
-          }, row);
-          await upsertArticleRow(context.env, updateRow);
-        }
-        if (!dryRun) backfilledCount++;
-      } else {
-        item.skipped = true;
-        item.reason = "Aucune image trouvée";
-      }
+      if (dryRun) { item.skipped = true; item.reason = "DRY_RUN_NO_EXTERNAL_SIDE_EFFECT"; details.push(item); continue; }
+      const { resolveAndPersistArticleImage } = await import("./media/article-image-pipeline");
+      const result = await resolveAndPersistArticleImage(context.env, { ...row, featured_image_media_id: (row as any).featured_image_media_id, featured_image_locked: (row as any).featured_image_locked });
+      item.status = result.status;
+      item.mediaId = (result as any).mediaId ?? null;
+      if (["external", "internal", "cache"].includes(String(result.status))) backfilledCount++;
     } catch (error) {
       item.skipped = true;
       item.reason = error instanceof Error ? error.message : "Erreur inconnue";
@@ -5342,7 +5450,13 @@ async function imagesBackfill(context: RouteContext): Promise<Response> {
         const storedImageUrl = !dryRun
           ? await (await import("./media/image-storage")).persistArticleImage(context.env.MEDIA_BUCKET, String(draftId), resolution.imageUrl)
           : null;
-        const persistedImageUrl = storedImageUrl ?? resolution.imageUrl;
+        const persistedImageUrl = storedImageUrl;
+        if (!persistedImageUrl) {
+          item.skipped = true;
+          item.reason = "MEDIA_STORAGE_NOT_CONFIGURED_OR_DOWNLOAD_FAILED";
+          details.push(item);
+          continue;
+        }
         item.imageUrl = persistedImageUrl;
         item.imageAlt = resolution.imageAlt;
         item.imageCredit = resolution.imageCredit ?? null;

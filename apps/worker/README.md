@@ -15,7 +15,8 @@ Definis dans `wrangler.toml` :
 - `DB` : base Cloudflare D1
 - `NEWS_QUEUE` : producer Queue vers `bobonews-news-queue`
 - consumer Queue : `bobonews-news-queue`
-- `MEDIA_BUCKET` : binding R2 optionnel pour persister les images dans `media/photos/articles/`
+- `MEDIA_BUCKET` : binding R2 pour persister les images dans `articles/{année}/{mois}/{mediaId}/`
+- `MEDIA_PUBLIC_URL` : URL publique du Worker ou du domaine CDN qui sert le préfixe `/media`
 
 Secrets/variables a configurer dans Cloudflare, hors Git :
 
@@ -31,13 +32,19 @@ Ne jamais le commiter dans Git ni l'exposer au navigateur.
 Le provider actif du worker est exclusivement Serper Images. Les anciens modules
 de fournisseurs restent inactifs pour compatibilité, mais ne sont pas sélectionnés.
 
-Pour activer le stockage durable, créer un bucket R2 puis ajouter dans `wrangler.toml` :
+Le dépôt déclare le bucket `bobonews-media`. Il doit être créé une seule fois avant le déploiement :
 
 ```toml
 [[r2_buckets]]
 binding = "MEDIA_BUCKET"
 bucket_name = "bobonews-media"
 ```
+
+Le pipeline refuse désormais de publier une URL distante : si le bucket ou `MEDIA_PUBLIC_URL`
+manque, il retourne `storage_not_configured`. Les routes d'administration de la médiathèque
+sont authentifiées par `ADMIN_SECRET`.
+
+Migration D1 : `npx wrangler d1 migrations apply bobonews-db --remote`.
 
 Ne jamais commiter les valeurs de secrets dans le repo.
 

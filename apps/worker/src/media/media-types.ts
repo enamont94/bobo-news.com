@@ -1,0 +1,38 @@
+export type MediaStatus = "active" | "archived" | "blocked" | "failed";
+export type RightsStatus = "pending_review" | "authorized" | "restricted" | "rejected";
+export type ValidationStatus = "pending" | "validated" | "failed";
+
+export interface ImageCandidate {
+  title: string;
+  imageUrl: string;
+  thumbnailUrl: string;
+  sourcePageUrl: string;
+  sourceDomain: string;
+  sourceName: string;
+  width: number;
+  height: number;
+  provider: "serper";
+  providerPosition: number;
+  copyrightNotice?: string;
+  creator?: string;
+  credit?: string;
+}
+
+export interface DownloadedImage {
+  bytes: ArrayBuffer;
+  mimeType: string;
+  extension: "jpg" | "png" | "webp" | "gif";
+  width: number;
+  height: number;
+  sha256: string;
+  sizeBytes: number;
+}
+
+export interface StoredMedia {
+  id: string;
+  publicUrl: string;
+  sha256: string;
+  width: number;
+  height: number;
+  mimeType: string;
+}

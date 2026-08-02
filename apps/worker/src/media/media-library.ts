@@ -1,0 +1,39 @@
+import type { D1Database } from "@cloudflare/workers-types";
+import type { ImageCandidate, DownloadedImage, StoredMedia } from "./media-types";
+import type { MediaStorage } from "./media-storage";
+
+function id(prefix: string) { return `${prefix}_${crypto.randomUUID().replace(/-/g, "")}`; }
+
+export async function findDuplicateMedia(db: D1Database, sha256: string, sourceUrl: string) {
+  return db.prepare("SELECT * FROM media_assets WHERE sha256_hash = ? OR original_source_url = ? LIMIT 1").bind(sha256, sourceUrl).first<any>();
+}
+
+export async function createMediaAsset(db: D1Database, storage: MediaStorage, image: DownloadedImage, candidate: ImageCandidate, query: string, category: string, altText: string): Promise<StoredMedia> {
+  const mediaId = id("media");
+  const date = new Date();
+  const key = `articles/${date.getUTCFullYear()}/${String(date.getUTCMonth() + 1).padStart(2, "0")}/${mediaId}/article.${image.extension}`;
+  await storage.upload(key, image, { sourceUrl: candidate.imageUrl, sourcePageUrl: candidate.sourcePageUrl, provider: "serper", rightsStatus: "pending_review" });
+  const publicUrl = storage.getPublicUrl(key);
+  await db.prepare(`INSERT INTO media_assets (id, original_source_url, original_source_domain, original_provider, original_result_id, storage_provider, storage_key_article, public_url_article, mime_type, extension, width, height, aspect_ratio, size_bytes, sha256_hash, title, alt_text, credit, copyright_notice, search_query, normalized_search_query, category, quality_score, relevance_score, rights_status, validation_status) VALUES (?, ?, ?, 'serper', ?, 'r2', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending_review', 'validated')`).bind(mediaId, candidate.imageUrl, candidate.sourceDomain, String(candidate.providerPosition), key, publicUrl, image.mimeType, image.extension, image.width, image.height, image.width && image.height ? image.width / image.height : 0, image.sizeBytes, image.sha256, candidate.title || altText, altText, candidate.credit ?? candidate.sourceName, candidate.copyrightNotice ?? null, query, query.toLowerCase(), category || null, null, null).run();
+  return { id: mediaId, publicUrl, sha256: image.sha256, width: image.width, height: image.height, mimeType: image.mimeType };
+}
+
+export async function assignMediaToArticle(db: D1Database, articleId: string, mediaId: string, publicUrl: string, altText: string, sourceName: string, query: string, locked = false) {
+  const existing = await db.prepare("SELECT featured_image_media_id, featured_image_locked FROM articles WHERE id = ?").bind(articleId).first<any>();
+  if (existing?.featured_image_locked && existing.featured_image_media_id) return { changed: false, reason: "IMAGE_LOCKED" };
+  const associationId = id("article_media");
+  await db.batch([
+    db.prepare("INSERT INTO article_media (id, article_id, media_id, role, assigned_by, assignment_reason) VALUES (?, ?, ?, 'featured', 'automatic', ? ) ON CONFLICT(article_id, role) DO UPDATE SET media_id=excluded.media_id, assignment_reason=excluded.assignment_reason").bind(associationId, articleId, mediaId, "internal-media-library"),
+    db.prepare("UPDATE media_assets SET usage_count = usage_count + 1, last_used_at = CURRENT_TIMESTAMP WHERE id = ?").bind(mediaId),
+    db.prepare("UPDATE articles SET image_url = ?, image_alt = ?, image_credit = ?, image_source = ?, image_kind = 'serper', featured_image_media_id = ?, image_status = 'ready', image_query = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?").bind(publicUrl, altText, sourceName, "serper", mediaId, query, articleId),
+  ]);
+  return { changed: true, mediaId };
+}
+
+export async function findInternalMedia(db: D1Database, category: string, query: string) {
+  const terms = query.split(/\s+/).filter(Boolean).slice(0, 3);
+  const like = terms.map(() => "(LOWER(COALESCE(title,'')) LIKE ? OR LOWER(COALESCE(alt_text,'')) LIKE ? OR LOWER(COALESCE(category,'')) LIKE ?)").join(" OR ");
+  if (!like) return null;
+  const params = terms.flatMap((term) => [`%${term}%`, `%${term}%`, `%${category.toLowerCase()}%`]);
+  return db.prepare(`SELECT * FROM media_assets WHERE status = 'active' AND (${like}) ORDER BY usage_count ASC, quality_score DESC LIMIT 1`).bind(...params).first<any>();
+}
