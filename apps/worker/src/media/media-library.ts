@@ -31,10 +31,18 @@ export async function assignMediaToArticle(db: D1Database, table: "articles" | "
   return { changed: true, mediaId };
 }
 
+// Reuse an existing media asset only when its title/alt text genuinely shares
+// a keyword with the query. A category-only match (no title overlap) used to
+// be enough, which meant almost any article in a broad category ("France",
+// "International"...) could be handed someone else's unrelated photo. Assets
+// imported from the pre-policy `legacy` pipeline are excluded entirely: their
+// original_source_domain is often a competitor newsroom the editorial policy
+// bans republishing images from, and they must stay pinned to the single
+// article they were originally migrated for, not be redistributed.
 export async function findInternalMedia(db: D1Database, category: string, query: string) {
-  const terms = query.split(/\s+/).filter(Boolean).slice(0, 3);
-  const like = terms.map(() => "(LOWER(COALESCE(title,'')) LIKE ? OR LOWER(COALESCE(alt_text,'')) LIKE ? OR LOWER(COALESCE(category,'')) LIKE ?)").join(" OR ");
-  if (!like) return null;
-  const params = terms.flatMap((term) => [`%${term}%`, `%${term}%`, `%${category.toLowerCase()}%`]);
-  return db.prepare(`SELECT * FROM media_assets WHERE status = 'active' AND (${like}) ORDER BY usage_count ASC, quality_score DESC LIMIT 1`).bind(...params).first<any>();
+  const terms = query.split(/\s+/).filter((t) => t.length > 2).slice(0, 3);
+  if (!terms.length) return null;
+  const like = terms.map(() => "(LOWER(COALESCE(title,'')) LIKE ? OR LOWER(COALESCE(alt_text,'')) LIKE ?)").join(" OR ");
+  const params = terms.flatMap((term) => [`%${term.toLowerCase()}%`, `%${term.toLowerCase()}%`]);
+  return db.prepare(`SELECT * FROM media_assets WHERE status = 'active' AND original_provider != 'legacy' AND (${like}) ORDER BY usage_count ASC, quality_score DESC LIMIT 1`).bind(...params).first<any>();
 }
