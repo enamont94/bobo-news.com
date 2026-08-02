@@ -1,4 +1,4 @@
-import { searchArticleImage, validateCandidateImage, isLogoUrl } from "./image-search";
+import { isLogoUrl } from "./image-search";
 
 const MEDIA_WITH_LOGO_PATTERNS = [
   "france 24", "france24", "france-24",
@@ -328,31 +328,8 @@ export async function resolveBestArticleImage(
   const theme = getEditorialImageTheme(article) || "generic";
   const altBase = article.imageAlt?.trim() || article.title || `Illustration éditoriale pour ${article.category}`;
 
-  // Recherche d'abord une image liée au titre et aux tags. Les photos RSS et
-  // les images OG des médias sources ne sont jamais reprises automatiquement.
-  try {
-    const result = await searchArticleImage(article.title, article.tags, article.category, env, { preferProvider: "serper" });
-    if (result && result.url && validateCandidateImage(result)) {
-      let confidence = 70;
-      if (result.source === "openverse") confidence = 85;
-      else if (result.source === "serper") confidence = 90;
-      else if (result.source === "unsplash" || result.source === "pexels") confidence = 80;
-      else if (result.source === "wikimedia") confidence = 75;
-
-      return {
-        imageUrl: result.url,
-        imageAlt: altBase,
-        imageCredit: result.credit,
-        imageSource: result.source,
-        imageKind: result.source === "serper" ? "serper" : result.source === "openverse" ? "openverse" : result.source === "unsplash" ? "unsplash" : result.source === "pexels" ? "pexels" : result.source === "wikimedia" ? "wikimedia" : "stock",
-        imageTheme: theme,
-        confidence,
-        provider: result.source,
-      };
-    }
-  } catch (e) {
-    console.error("[Worker Search API Error]", e);
-  }
+  // Les recherches externes sont exclusivement effectuées par
+  // article-image-pipeline.ts, après revendication atomique par article.
 
   // Une image spécifique choisie manuellement reste intacte si la recherche
   // n'a rien trouvé.

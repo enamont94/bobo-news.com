@@ -391,7 +391,7 @@ async function searchSerper(query: string, env: any): Promise<ImageSearchResult 
     const response = await fetch(SERPER_API_URL, {
       method: "POST",
       headers: { "X-API-KEY": apiKey, "Content-Type": "application/json" },
-      body: JSON.stringify({ q: query, gl: "fr", hl: "fr", num: 3 }),
+      body: JSON.stringify({ q: query, gl: "fr", hl: "fr", num: 1 }),
       signal: AbortSignal.timeout(REQUEST_TIMEOUT),
     });
 

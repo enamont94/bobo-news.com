@@ -8,8 +8,10 @@ type Env = {
   SERPER_API_KEY?: string;
   IMAGE_SEARCH_ENABLED?: string;
   MEDIA_BUCKET?: R2Bucket;
+  IMAGES?: ImagesBinding;
   MEDIA_PUBLIC_URL?: string;
   IMAGE_SEARCH_DAILY_LIMIT?: string;
+  IMAGE_SEARCH_TOTAL_LIMIT?: string;
 };
 
 type RouteContext = {
@@ -52,6 +54,7 @@ type ClusterDraftRow = {
   image_source?: string;
   image_kind?: string;
   image_query?: string;
+  image_search_completed?: number | null;
   image_prompt?: string;
   content_length?: number;
   publication_blocked_reason?: string;
@@ -1241,6 +1244,7 @@ async function ensureMediaLibrarySchema(env: Env) {
       await ensureColumn(env, "articles", articleColumns, "featured_image_locked", "INTEGER NOT NULL DEFAULT 0");
       await ensureColumn(env, "articles", articleColumns, "image_status", "TEXT NOT NULL DEFAULT 'pending'");
       await ensureColumn(env, "articles", articleColumns, "image_query", "TEXT");
+      await ensureColumn(env, "articles", articleColumns, "image_search_completed", "INTEGER NOT NULL DEFAULT 0");
     })().catch((error) => { mediaLibrarySchemaPromise = null; throw error; });
   }
   await mediaLibrarySchemaPromise;
@@ -5635,40 +5639,8 @@ async function repairImageForArticle(env: Env, candidate: {
   sourceUrl?: string;
   clusterId?: number;
 }): Promise<{ imageUrl: string; imageAlt: string; imageCredit?: string; imageSource?: string; imageKind: string } | null> {
-  const tags = candidate.tags || [];
-  const category = candidate.category;
-  const title = candidate.title;
-
-  const { searchArticleImage, validateCandidateImage, isLogoUrl } = await import("./media/image-search");
-
-  // Helper to validate and verify it is not stock/fallback
-  function isImageOk(url: string | null | undefined, kind: string | null | undefined) {
-    if (!url || url.trim() === "") return false;
-    return kind !== "stock" && kind !== "fallback";
-  }
-
-  // Recherche directement liée au titre et aux tags : les images RSS/OG
-  // des sources ne sont pas utilisées comme solution automatique.
-  const searchRes = await searchArticleImage(title, tags, category, env, { preferProvider: "serper" });
-  if (searchRes && searchRes.url && validateCandidateImage(searchRes)) {
-    let kind = "stock";
-    if (searchRes.source === "serper") kind = "serper";
-    else if (searchRes.source === "unsplash") kind = "unsplash";
-    else if (searchRes.source === "pexels") kind = "pexels";
-    else if (searchRes.source === "wikimedia") kind = "wikimedia";
-    else if (searchRes.source === "openverse") kind = "openverse";
-
-    if (kind !== "stock" && kind !== "fallback") {
-      return {
-        imageUrl: searchRes.url,
-        imageAlt: searchRes.alt || title,
-        imageCredit: searchRes.credit,
-        imageSource: searchRes.source,
-        imageKind: kind,
-      };
-    }
-  }
-
+  // L'ancien réparateur ne contacte plus de fournisseur. Le pipeline atomique
+  // est l'unique point d'entrée pour une recherche externe.
   return null;
 }
 

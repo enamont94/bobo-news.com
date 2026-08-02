@@ -17,6 +17,7 @@ Definis dans `wrangler.toml` :
 - consumer Queue : `bobonews-news-queue`
 - `MEDIA_BUCKET` : binding R2 pour persister les images dans `articles/{année}/{mois}/{mediaId}/`
 - `MEDIA_PUBLIC_URL` : URL publique du Worker ou du domaine CDN qui sert le préfixe `/media`
+- `IMAGES` : Cloudflare Images Transformations utilisé pour produire un unique WebP 1280x720
 
 Secrets/variables a configurer dans Cloudflare, hors Git :
 
@@ -25,6 +26,7 @@ Secrets/variables a configurer dans Cloudflare, hors Git :
 - `OPENROUTER_MODEL` : variable Cloudflare indiquant le modele LLM
 - `SERPER_API_KEY` : secret Serper Images, uniquement côté serveur
 - `IMAGE_SEARCH_ENABLED` : variable `true` pour activer la recherche d'images
+- `IMAGE_SEARCH_TOTAL_LIMIT` : plafond total de crédits Serper pour le compte/article pipeline
 
 Le secret Serper doit être configuré avec `npx wrangler secret put SERPER_API_KEY`.
 Ne jamais le commiter dans Git ni l'exposer au navigateur.
@@ -43,6 +45,11 @@ bucket_name = "bobonews-media"
 Le pipeline refuse désormais de publier une URL distante : si le bucket ou `MEDIA_PUBLIC_URL`
 manque, il retourne `storage_not_configured`. Les routes d'administration de la médiathèque
 sont authentifiées par `ADMIN_SECRET`.
+
+Chaque article possède `image_search_completed`. Cette valeur est revendiquée avant l'appel
+Serper et devient terminale, y compris en cas d'erreur. Un article ne peut donc consommer
+qu'un seul crédit automatiquement. Une nouvelle tentative doit être explicitement réinitialisée
+par un outil d'administration.
 
 Migration D1 : `npx wrangler d1 migrations apply bobonews-db --remote`.
 

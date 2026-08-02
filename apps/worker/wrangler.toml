@@ -21,10 +21,14 @@ queue = "bobonews-news-queue"
 binding = "MEDIA_BUCKET"
 bucket_name = "bobonews-media"
 
+[images]
+binding = "IMAGES"
+
 [vars]
 OPENROUTER_MODEL = "qwen/qwen3.6-flash"
 # Modele de secours gratuit (l'ancien openai/gpt-oss-120b:free a ete retire par OpenRouter, 404).
 OPENROUTER_FALLBACK_MODEL = "google/gemma-4-26b-a4b-it:free"
 MEDIA_PUBLIC_URL = "https://bobonews-automation.nessimrami123.workers.dev/media"
 IMAGE_SEARCH_ENABLED = "true"
-IMAGE_SEARCH_DAILY_LIMIT = "100"
+IMAGE_SEARCH_DAILY_LIMIT = "2500"
+IMAGE_SEARCH_TOTAL_LIMIT = "2500"

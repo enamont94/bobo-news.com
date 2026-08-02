@@ -21,7 +21,7 @@ function sniffMime(bytes: Uint8Array): string | null {
   return null;
 }
 
-async function sha256(bytes: ArrayBuffer): Promise<string> {
+export async function hashBytes(bytes: ArrayBuffer): Promise<string> {
   const digest = await crypto.subtle.digest("SHA-256", bytes);
   return [...new Uint8Array(digest)].map((v) => v.toString(16).padStart(2, "0")).join("");
 }
@@ -53,9 +53,19 @@ export async function downloadImage(sourceUrl: string): Promise<DownloadedImage>
     if (!sniffed || (declared && declared !== sniffed)) throw new Error("IMAGE_MIME_INVALID");
     const extension = ALLOWED_MIME[sniffed];
     if (!extension) throw new Error("IMAGE_FORMAT_UNSUPPORTED");
-    return { bytes, mimeType: sniffed, extension, width: 0, height: 0, sha256: await sha256(bytes), sizeBytes: bytes.byteLength };
+    return { bytes, mimeType: sniffed, extension, width: 0, height: 0, sha256: await hashBytes(bytes), sizeBytes: bytes.byteLength };
   }
   throw new Error("IMAGE_DOWNLOAD_FAILED");
 }
 
 export function isBlockedImageHost(hostname: string): boolean { return blockedHostname(hostname); }
+
+export async function convertToWebp(images: ImagesBinding, image: DownloadedImage): Promise<DownloadedImage> {
+  const input = new Response(image.bytes).body;
+  if (!input) throw new Error("IMAGE_PROCESSING_INPUT_FAILED");
+  const transformed = await images.input(input).transform({ width: 1280, height: 720, fit: "cover" }).output({ format: "image/webp", quality: 82 });
+  const response = transformed.response();
+  const bytes = await response.arrayBuffer();
+  if (!bytes.byteLength || bytes.byteLength > MAX_BYTES) throw new Error("IMAGE_PROCESSED_SIZE_INVALID");
+  return { bytes, mimeType: "image/webp", extension: "webp", width: 1280, height: 720, sha256: await hashBytes(bytes), sizeBytes: bytes.byteLength };
+}
