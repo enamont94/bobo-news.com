@@ -1,7 +1,6 @@
 import { articlesMock } from "@/data/articles.mock";
 import { articleLongForm } from "@/data/articles-content";
 import { getUniqueArticleImages, isValidArticleImageUrl, normalizeArticleImageKind, normalizeArticleImageUrl } from "@/lib/article-image";
-import { resolveBestArticleImage } from "@/lib/article-image-resolver";
 import { isArticleLongEnough, isArticlePublishable } from "@/lib/editorial-rules";
 import {
   calculateReadingTime,
@@ -585,8 +584,8 @@ async function enrichArticleImage(article: Article): Promise<Article> {
     return article;
   }
 
-  try {
-    const resolved = await resolveBestArticleImage(article, { forceSearch: true });
+  /* public rendering never performs remote image resolution */
+  /*
 
     if (resolved.imageUrl && ["serper", "specific"].includes(resolved.imageKind)) {
       return {
@@ -601,6 +600,7 @@ async function enrichArticleImage(article: Article): Promise<Article> {
   } catch {
     // Le rendu utilise le placeholder statique si Serper ne répond pas.
   }
+  */
 
   return {
     ...article,

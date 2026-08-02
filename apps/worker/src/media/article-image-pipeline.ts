@@ -33,8 +33,8 @@ async function incrementUsage(db: D1Database, field: "request_count" | "success_
   await db.prepare(`INSERT INTO image_api_usage (id, provider, usage_date, ${field}) VALUES (?, 'serper', ?, 1) ON CONFLICT(provider, usage_date) DO UPDATE SET ${field} = ${field} + 1, updated_at = CURRENT_TIMESTAMP`).bind(id, today()).run();
 }
 
-async function createUniqueSerperUsage(db: D1Database, articleId: string, query: string) {
-  const result = await db.prepare("INSERT INTO serper_image_usage (id, article_id, search_query, credits_used) VALUES (?, ?, ?, 1) ON CONFLICT(article_id) DO NOTHING").bind(`serper_${crypto.randomUUID()}`, articleId, query).run();
+export async function reserveSerperCall(db: D1Database, articleId: string, query: string) {
+  const result = await db.prepare("INSERT INTO serper_image_usage (id, article_id, search_query, normalized_query, status, credits_used) VALUES (?, ?, ?, ?, 'reserved', 1) ON CONFLICT(article_id) DO NOTHING").bind(`serper_${crypto.randomUUID()}`, articleId, query, normalizeMediaQuery(query)).run();
   return (result.meta.changes ?? 0) === 1;
 }
 
@@ -95,45 +95,52 @@ export async function resolveAndPersistArticleImage(env: PipelineEnv, article: {
       return { status: "fallback-serper-not-configured" };
     }
     if (!(await withinQuota(env.DB, env))) { await markFallback(env.DB, article.id); return { status: "fallback-quota-exceeded" }; }
-    const usageCreated = await createUniqueSerperUsage(env.DB, article.id, query);
+    const usageCreated = await reserveSerperCall(env.DB, article.id, query);
     if (!usageCreated) { await markFallback(env.DB, article.id); return { status: "search-already-consumed" }; }
-    await env.DB.prepare("UPDATE articles SET image_search_query = ?, image_query = ?, image_search_provider = 'serper', image_search_status = 'processing', image_search_locked = 1, image_search_started_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP WHERE id = ?").bind(query, query, article.id).run();
+    await env.DB.prepare("UPDATE articles SET image_search_query = ?, image_query = ?, image_search_provider = 'serper', image_search_status = 'reserved', image_search_locked = 1, image_search_started_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP WHERE id = ?").bind(query, query, article.id).run();
     await incrementUsage(env.DB, "request_count");
-    let candidate: ImageCandidate | null = null;
+    let candidates: ImageCandidate[] = [];
     let requestStatus: number | null = null;
     try {
-      const response = await fetch("https://google.serper.dev/images", { method: "POST", headers: { "X-API-KEY": env.SERPER_API_KEY ?? "", "Content-Type": "application/json" }, body: JSON.stringify({ q: query, gl: env.SERPER_IMAGE_COUNTRY ?? "fr", hl: env.SERPER_IMAGE_LANGUAGE ?? "fr", num: 1 }), signal: AbortSignal.timeout(8000) });
+      await env.DB.prepare("UPDATE articles SET image_search_status = 'searching', updated_at = CURRENT_TIMESTAMP WHERE id = ?").bind(article.id).run();
+      await env.DB.prepare("UPDATE serper_image_usage SET status = 'called' WHERE article_id = ?").bind(article.id).run();
+      const response = await fetch("https://google.serper.dev/images", { method: "POST", headers: { "X-API-KEY": env.SERPER_API_KEY ?? "", "Content-Type": "application/json" }, body: JSON.stringify({ q: query, gl: env.SERPER_IMAGE_COUNTRY ?? "fr", hl: env.SERPER_IMAGE_LANGUAGE ?? "fr", num: 10 }), signal: AbortSignal.timeout(8000) });
       requestStatus = response.status;
       await env.DB.prepare("UPDATE serper_image_usage SET request_status = ? WHERE article_id = ?").bind(response.status, article.id).run();
       if (!response.ok) throw new Error(`SERPER_HTTP_${response.status}`);
       const data = await response.json() as { images?: any[] };
-      const x = data.images?.[0];
-      candidate = x?.imageUrl ? { title: String(x.title ?? query), imageUrl: String(x.imageUrl), thumbnailUrl: String(x.thumbnailUrl ?? ""), sourcePageUrl: String(x.link ?? ""), sourceDomain: String(x.domain ?? ""), sourceName: String(x.source ?? x.domain ?? "Serper"), width: Number(x.imageWidth ?? 0), height: Number(x.imageHeight ?? 0), provider: "serper", providerPosition: Number(x.position ?? 1), copyrightNotice: x.copyright ? String(x.copyright) : undefined, creator: x.creator ? String(x.creator) : undefined, credit: x.credit ? String(x.credit) : undefined } : null;
+      candidates = (data.images ?? []).flatMap((x): ImageCandidate[] => {
+        if (!x?.imageUrl) return [];
+        return [{ title: String(x.title ?? query), imageUrl: String(x.imageUrl), thumbnailUrl: String(x.thumbnailUrl ?? ""), sourcePageUrl: String(x.link ?? ""), sourceDomain: String(x.domain ?? ""), sourceName: String(x.source ?? x.domain ?? "Serper"), width: Number(x.imageWidth ?? 0), height: Number(x.imageHeight ?? 0), provider: "serper", providerPosition: Number(x.position ?? 1), ...(x.copyright ? { copyrightNotice: String(x.copyright) } : {}), ...(x.creator ? { creator: String(x.creator) } : {}), ...(x.credit ? { credit: String(x.credit) } : {}) }];
+      });
     } catch (error) {
       await incrementUsage(env.DB, "failure_count");
-      await env.DB.prepare("UPDATE serper_image_usage SET request_status = ? WHERE article_id = ?").bind(requestStatus, article.id).run();
+      await env.DB.prepare("UPDATE serper_image_usage SET request_status = ?, status = 'failed' WHERE article_id = ?").bind(requestStatus, article.id).run();
       await markSearchCompleted(env.DB, article.id, "failed");
       await markFallback(env.DB, article.id);
       log("serper_request_failed", { articleId: article.id, query, durationMs: Date.now() - start });
       return { status: "fallback-provider-error" };
     }
-    await markSearchCompleted(env.DB, article.id, "processing");
+    await markSearchCompleted(env.DB, article.id, "downloading", false);
     let selected: { mediaId: string; url: string } | null = null;
-    if (candidate && (!candidate.width || candidate.width >= 800) && (!candidate.height || candidate.height >= 450)) {
+    for (const candidate of candidates) {
+      if (selected) break;
+      if ((!candidate.width || candidate.width >= 800) && (!candidate.height || candidate.height >= 450)) {
       try {
         const downloaded = await convertToWebp(env.IMAGES, await downloadImage(candidate.imageUrl));
         const duplicate = await findDuplicateMedia(env.DB, downloaded.sha256, candidate.imageUrl);
         if (duplicate) selected = { mediaId: duplicate.id, url: duplicate.public_url_article };
         else { const media = await createMediaAsset(env.DB, storage, downloaded, candidate, query, article.category ?? "", article.title); selected = { mediaId: media.id, url: media.publicUrl }; }
       } catch (error) { log("image_candidate_rejected", { articleId: article.id, position: candidate.providerPosition, reason: error instanceof Error ? error.message : "unknown" }); }
+      }
     }
-    await env.DB.prepare("INSERT INTO image_search_cache (id, query, normalized_query, query_hash, provider, results_json, selected_media_id, expires_at) VALUES (?, ?, ?, ?, 'serper', ?, ?, datetime('now', '+14 days')) ON CONFLICT(query_hash) DO UPDATE SET results_json=excluded.results_json, selected_media_id=excluded.selected_media_id, request_count=image_search_cache.request_count+1, last_requested_at=CURRENT_TIMESTAMP, updated_at=CURRENT_TIMESTAMP").bind(`search_${crypto.randomUUID()}`, query, normalized, queryHash, JSON.stringify(candidate ? [candidate] : []), selected?.mediaId ?? null).run();
-    if (!selected) { await markFallback(env.DB, article.id); return { status: "fallback-no-acceptable-image" }; }
+    await env.DB.prepare("INSERT INTO image_search_cache (id, query, normalized_query, query_hash, provider, results_json, selected_media_id, expires_at) VALUES (?, ?, ?, ?, 'serper', ?, ?, datetime('now', '+14 days')) ON CONFLICT(query_hash) DO UPDATE SET results_json=excluded.results_json, selected_media_id=excluded.selected_media_id, request_count=image_search_cache.request_count+1, last_requested_at=CURRENT_TIMESTAMP, updated_at=CURRENT_TIMESTAMP").bind(`search_${crypto.randomUUID()}`, query, normalized, queryHash, JSON.stringify(candidates), selected?.mediaId ?? null).run();
+    if (!selected) { await env.DB.prepare("UPDATE serper_image_usage SET status = 'failed' WHERE article_id = ?").bind(article.id).run(); await markFallback(env.DB, article.id); return { status: "fallback-no-acceptable-image" }; }
     await incrementUsage(env.DB, "success_count");
     await assignMediaToArticle(env.DB, article.id, selected.mediaId, selected.url, article.title, "Serper", query);
-    await env.DB.prepare("UPDATE serper_image_usage SET success = 1 WHERE article_id = ?").bind(article.id).run();
+    await env.DB.prepare("UPDATE serper_image_usage SET success = 1, status = 'success' WHERE article_id = ?").bind(article.id).run();
     await env.DB.prepare("UPDATE articles SET featured_image_url = ?, image_search_status = 'stored', image_search_locked = 1, image_search_completed = 1, image_search_completed_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP WHERE id = ?").bind(selected.url, article.id).run();
-    log("image_search_success", { articleId: article.id, query, candidates: candidate ? 1 : 0, durationMs: Date.now() - start });
+    log("image_search_success", { articleId: article.id, query, candidates: candidates.length, durationMs: Date.now() - start });
     return { status: "external", mediaId: selected.mediaId };
   } finally { await releaseLock(env.DB, article.id); }
 }

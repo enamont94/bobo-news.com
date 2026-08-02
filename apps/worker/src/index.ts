@@ -1285,9 +1285,13 @@ async function ensureMediaLibrarySchema(env: Env) {
       await env.DB.prepare(`CREATE TABLE IF NOT EXISTS image_processing_locks (article_id TEXT PRIMARY KEY, locked_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, expires_at TEXT NOT NULL)`).run();
       await env.DB.prepare(`CREATE TABLE IF NOT EXISTS serper_image_usage (
         id TEXT PRIMARY KEY, article_id TEXT NOT NULL UNIQUE, search_query TEXT NOT NULL,
-        credits_used INTEGER NOT NULL DEFAULT 1, request_status INTEGER, success INTEGER NOT NULL DEFAULT 0,
+        normalized_query TEXT, status TEXT NOT NULL DEFAULT 'reserved', credits_used INTEGER NOT NULL DEFAULT 1, request_status INTEGER, success INTEGER NOT NULL DEFAULT 0,
         created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
       )`).run();
+      const serperColumns = await getTableColumns(env, "serper_image_usage");
+      await ensureColumn(env, "serper_image_usage", serperColumns, "normalized_query", "TEXT");
+      await ensureColumn(env, "serper_image_usage", serperColumns, "status", "TEXT NOT NULL DEFAULT 'reserved'");
+      await env.DB.prepare("CREATE UNIQUE INDEX IF NOT EXISTS unique_serper_image_call_per_article ON serper_image_usage(article_id)").run();
       const articleColumns = await getTableColumns(env, "articles");
       await ensureColumn(env, "articles", articleColumns, "featured_image_media_id", "TEXT");
       await ensureColumn(env, "articles", articleColumns, "featured_image_locked", "INTEGER NOT NULL DEFAULT 0");
@@ -4778,18 +4782,8 @@ async function setArticleStatusHandler(context: RouteContext, status: (typeof al
       .bind(status, publishedAt, status, now, existing.id)
       .run();
 
-    if (status === "published") {
-      await ensureMediaLibrarySchema(context.env);
-      try {
-        const { resolveAndPersistArticleImage } = await import("./media/article-image-pipeline");
-        await resolveAndPersistArticleImage(context.env, existing);
-      } catch (error) {
-        console.error("[media] publication image resolution failed", {
-          articleId: existing.id,
-          error: error instanceof Error ? error.message : "unknown",
-        });
-      }
-    }
+    // Publication is deliberately side-effect free for media. Image search is
+    // reserved for the dedicated backend job/backfill endpoint.
 
     return json({ ok: true, id: existing.id, status });
   }
