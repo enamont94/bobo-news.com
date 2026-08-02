@@ -25,7 +25,7 @@ export async function assignMediaToArticle(db: D1Database, articleId: string, me
   await db.batch([
     db.prepare("INSERT INTO article_media (id, article_id, media_id, role, assigned_by, assignment_reason) VALUES (?, ?, ?, 'featured', 'automatic', ? ) ON CONFLICT(article_id, role) DO UPDATE SET media_id=excluded.media_id, assignment_reason=excluded.assignment_reason").bind(associationId, articleId, mediaId, "internal-media-library"),
     db.prepare("UPDATE media_assets SET usage_count = usage_count + 1, last_used_at = CURRENT_TIMESTAMP WHERE id = ?").bind(mediaId),
-    db.prepare("UPDATE articles SET image_url = ?, image_alt = ?, image_credit = ?, image_source = ?, image_kind = 'serper', featured_image_media_id = ?, image_status = 'ready', image_query = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?").bind(publicUrl, altText, sourceName, "serper", mediaId, query, articleId),
+    db.prepare("UPDATE articles SET image_url = ?, featured_image_url = ?, image_alt = ?, image_credit = ?, image_source = ?, image_kind = 'serper', featured_image_media_id = ?, image_status = 'ready', image_search_status = 'stored', image_search_locked = 1, image_query = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?").bind(publicUrl, publicUrl, altText, sourceName, "serper", mediaId, query, articleId),
   ]);
   return { changed: true, mediaId };
 }

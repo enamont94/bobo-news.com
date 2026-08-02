@@ -2,7 +2,7 @@ import type { DownloadedImage } from "./media-types";
 
 const MAX_BYTES = 10 * 1024 * 1024;
 const MAX_REDIRECTS = 3;
-const ALLOWED_MIME: Record<string, "jpg" | "png" | "webp" | "gif"> = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp", "image/gif": "gif" };
+const ALLOWED_MIME: Record<string, "jpg" | "png" | "webp" | "gif" | "avif"> = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp", "image/gif": "gif", "image/avif": "avif" };
 
 function blockedHostname(hostname: string): boolean {
   const host = hostname.toLowerCase();
@@ -17,6 +17,10 @@ function sniffMime(bytes: Uint8Array): string | null {
   if (bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return "image/jpeg";
   if (bytes.length >= 8 && bytes.slice(0, 8).every((v, i) => v === [137, 80, 78, 71, 13, 10, 26, 10][i])) return "image/png";
   if (bytes.length >= 12 && new TextDecoder().decode(bytes.slice(0, 4)) === "RIFF" && new TextDecoder().decode(bytes.slice(8, 12)) === "WEBP") return "image/webp";
+  if (bytes.length >= 12 && new TextDecoder().decode(bytes.slice(4, 8)) === "ftyp") {
+    const brand = new TextDecoder().decode(bytes.slice(8, 12));
+    if (brand === "avif" || brand === "avis") return "image/avif";
+  }
   if (bytes.length >= 6 && ["GIF87a", "GIF89a"].includes(new TextDecoder().decode(bytes.slice(0, 6)))) return "image/gif";
   return null;
 }

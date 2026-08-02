@@ -27,6 +27,7 @@ Secrets/variables a configurer dans Cloudflare, hors Git :
 - `SERPER_API_KEY` : secret Serper Images, uniquement côté serveur
 - `IMAGE_SEARCH_ENABLED` : variable `true` pour activer la recherche d'images
 - `IMAGE_SEARCH_TOTAL_LIMIT` : plafond total de crédits Serper pour le compte/article pipeline
+- `SERPER_TOTAL_CREDITS` : plafond global de crédits Serper, par défaut 2500
 
 Le secret Serper doit être configuré avec `npx wrangler secret put SERPER_API_KEY`.
 Ne jamais le commiter dans Git ni l'exposer au navigateur.

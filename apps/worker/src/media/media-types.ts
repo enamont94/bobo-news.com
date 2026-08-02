@@ -21,7 +21,7 @@ export interface ImageCandidate {
 export interface DownloadedImage {
   bytes: ArrayBuffer;
   mimeType: string;
-  extension: "jpg" | "png" | "webp" | "gif";
+  extension: "jpg" | "png" | "webp" | "gif" | "avif";
   width: number;
   height: number;
   sha256: string;

@@ -536,48 +536,11 @@ export async function searchArticleImage(
   tags: string[] | undefined,
   category: string | undefined,
   env: any,
-  options?: { preferProvider?: SearchProvider },
+ options?: { preferProvider?: SearchProvider },
  ): Promise<ImageSearchResult | null> {
-  const query = buildSearchQuery(title, tags, category);
-  if (!query) return null;
-  const queryVariants = Array.from(new Set([
-    query,
-    [title.replace(/[^\w\s-]/g, "").split(/\s+/).slice(0, 8).join(" "), ...(tags ?? []).slice(0, 2), category ? newsCategoryToSearchTerm(category) : ""].filter(Boolean).join(" ").slice(0, 180),
-    [category ? newsCategoryToSearchTerm(category) : "", ...(tags ?? []).slice(0, 2)].filter(Boolean).join(" ").slice(0, 120),
-  ].filter(Boolean)));
-
-  // Serper est le seul provider actif. Les fonctions historiques restent
-  // isolées pour faciliter une future migration, mais ne sont jamais appelées.
-  const PROVIDERS: Array<{
-    name: SearchProvider;
-    search: (query: string, env: any) => Promise<ImageSearchResult | null>;
-    enabled: (env: any) => boolean;
-  }> = [
-    {
-      name: "serper",
-      search: searchSerper,
-      enabled: (env) => Boolean(env.SERPER_API_KEY && env.IMAGE_SEARCH_ENABLED !== "false"),
-    },
-  ];
-
-  const ordered = [...PROVIDERS];
-
-  if (options?.preferProvider) {
-    const preferred = ordered.findIndex((p) => p.name === options.preferProvider);
-    if (preferred > 0) {
-      const [item] = ordered.splice(preferred, 1);
-      ordered.unshift(item);
-    }
-  }
-
-  for (const candidateQuery of queryVariants) {
-    for (const provider of ordered) {
-      if (!provider.enabled(env)) continue;
-
-      const result = await provider.search(candidateQuery, env);
-      if (result) return result;
-    }
-  }
+  // Désactivé : les recherches sont désormais centralisées dans
+  // article-image-pipeline.ts, qui garantit une tentative unique par article.
+  return null;
 
   return null;
 }

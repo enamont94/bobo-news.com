@@ -12,6 +12,10 @@ type Env = {
   MEDIA_PUBLIC_URL?: string;
   IMAGE_SEARCH_DAILY_LIMIT?: string;
   IMAGE_SEARCH_TOTAL_LIMIT?: string;
+  SERPER_TOTAL_CREDITS?: string;
+  SERPER_IMAGE_SEARCH_ENABLED?: string;
+  SERPER_IMAGE_COUNTRY?: string;
+  SERPER_IMAGE_LANGUAGE?: string;
 };
 
 type RouteContext = {
@@ -512,6 +516,7 @@ const routes: Route[] = [
   route("POST", "/articles/:id/image/resolve", resolveArticleImageHandler),
   route("POST", "/articles/:id/image/lock", lockArticleImageHandler),
   route("POST", "/articles/:id/image/unlock", unlockArticleImageHandler),
+  route("POST", "/articles/:id/image/reset-search", resetArticleImageHandler),
   route("GET", "/media", mediaListHandler),
   route("GET", "/media/:id", mediaDetailHandler),
   route("GET", "/media/(.*)", serveMediaHandler),
@@ -1239,12 +1244,23 @@ async function ensureMediaLibrarySchema(env: Env) {
         UNIQUE(provider, usage_date)
       )`).run();
       await env.DB.prepare(`CREATE TABLE IF NOT EXISTS image_processing_locks (article_id TEXT PRIMARY KEY, locked_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, expires_at TEXT NOT NULL)`).run();
+      await env.DB.prepare(`CREATE TABLE IF NOT EXISTS serper_image_usage (
+        id TEXT PRIMARY KEY, article_id TEXT NOT NULL UNIQUE, search_query TEXT NOT NULL,
+        credits_used INTEGER NOT NULL DEFAULT 1, request_status INTEGER, success INTEGER NOT NULL DEFAULT 0,
+        created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+      )`).run();
       const articleColumns = await getTableColumns(env, "articles");
       await ensureColumn(env, "articles", articleColumns, "featured_image_media_id", "TEXT");
       await ensureColumn(env, "articles", articleColumns, "featured_image_locked", "INTEGER NOT NULL DEFAULT 0");
       await ensureColumn(env, "articles", articleColumns, "image_status", "TEXT NOT NULL DEFAULT 'pending'");
       await ensureColumn(env, "articles", articleColumns, "image_query", "TEXT");
       await ensureColumn(env, "articles", articleColumns, "image_search_completed", "INTEGER NOT NULL DEFAULT 0");
+      await ensureColumn(env, "articles", articleColumns, "featured_image_url", "TEXT");
+      await ensureColumn(env, "articles", articleColumns, "image_search_status", "TEXT NOT NULL DEFAULT 'pending'");
+      await ensureColumn(env, "articles", articleColumns, "image_search_provider", "TEXT");
+      await ensureColumn(env, "articles", articleColumns, "image_search_started_at", "TEXT");
+      await ensureColumn(env, "articles", articleColumns, "image_search_completed_at", "TEXT");
+      await ensureColumn(env, "articles", articleColumns, "image_search_locked", "INTEGER NOT NULL DEFAULT 0");
     })().catch((error) => { mediaLibrarySchemaPromise = null; throw error; });
   }
   await mediaLibrarySchemaPromise;
@@ -5208,6 +5224,17 @@ async function unlockArticleImageHandler(context: RouteContext): Promise<Respons
   return json({ ok: true, articleId: context.params.id, locked: false });
 }
 
+async function resetArticleImageHandler(context: RouteContext): Promise<Response> {
+  if (!requireAdmin(context.request, context.env)) return json({ ok: false, error: "Unauthorized" }, 401);
+  await ensureArticlesSchema(context.env);
+  await ensureMediaLibrarySchema(context.env);
+  await context.env.DB.batch([
+    context.env.DB.prepare("DELETE FROM serper_image_usage WHERE article_id = ?").bind(context.params.id),
+    context.env.DB.prepare("UPDATE articles SET image_search_completed = 0, image_search_status = 'pending', image_search_locked = 0, image_search_started_at = NULL, image_search_completed_at = NULL, updated_at = CURRENT_TIMESTAMP WHERE id = ?").bind(context.params.id),
+  ]);
+  return json({ ok: true, articleId: context.params.id, warning: "Cette action autorise une nouvelle consommation Serper.dev." });
+}
+
 async function mediaListHandler(context: RouteContext): Promise<Response> {
   if (!requireAdmin(context.request, context.env)) return json({ ok: false, error: "Unauthorized" }, 401);
   await ensureMediaLibrarySchema(context.env);
@@ -5249,8 +5276,10 @@ async function imageUsageHandler(context: RouteContext): Promise<Response> {
   if (!requireAdmin(context.request, context.env)) return json({ ok: false, error: "Unauthorized" }, 401);
   await ensureMediaLibrarySchema(context.env);
   const usage = await context.env.DB.prepare("SELECT * FROM image_api_usage ORDER BY usage_date DESC LIMIT 90").all();
+  const serper = await context.env.DB.prepare("SELECT COUNT(*) AS requests, COALESCE(SUM(credits_used), 0) AS credits_used, COALESCE(SUM(success), 0) AS successful FROM serper_image_usage").first<{ requests: number; credits_used: number; successful: number }>();
   const totals = await context.env.DB.prepare("SELECT COUNT(*) AS media_count, COALESCE(SUM(size_bytes),0) AS storage_bytes, COALESCE(SUM(usage_count),0) AS assignments FROM media_assets WHERE status = 'active'").first();
-  return json({ ok: true, usage: usage.results ?? [], totals });
+  const creditsUsed = Number(serper?.credits_used ?? 0);
+  return json({ ok: true, usage: usage.results ?? [], serper: { creditsUsed, creditsRemaining: Math.max(0, 2500 - creditsUsed), requests: Number(serper?.requests ?? 0), successful: Number(serper?.successful ?? 0) }, totals });
 }
 
 async function imagesBackfill(context: RouteContext): Promise<Response> {
