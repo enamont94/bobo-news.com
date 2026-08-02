@@ -55,22 +55,25 @@ async function markFallback(db: D1Database, table: ArticleTable, articleId: stri
   await db.prepare(`UPDATE ${table} SET image_search_completed = 1, image_search_status = 'fallback', image_search_locked = 1, image_search_completed_at = CURRENT_TIMESTAMP, image_status = 'fallback', updated_at = CURRENT_TIMESTAMP WHERE id = ?`).bind(articleId).run();
 }
 
-export async function resolveAndPersistArticleImage(env: PipelineEnv, article: { id: string; title: string; category?: string | null; image_url?: string | null; featured_image_media_id?: string | null; featured_image_locked?: number | null; image_alt?: string | null; image_search_completed?: number | null }, table: ArticleTable = "articles") {
+export async function resolveAndPersistArticleImage(env: PipelineEnv, article: { id: string; title: string; category?: string | null; image_url?: string | null; featured_image_media_id?: string | null; featured_image_locked?: number | null; image_alt?: string | null; image_search_completed?: number | null }, table: ArticleTable = "articles", options: { forceSearch?: boolean } = {}) {
   const start = Date.now();
   const lockId = lockKey(table, String(article.id));
-  if (article.image_search_completed) return { status: "search_already_completed" };
+  const forceSearch = options.forceSearch === true;
+  if (!forceSearch && article.image_search_completed) return { status: "search_already_completed" };
   if (article.featured_image_locked && article.featured_image_media_id) return { status: "locked", mediaId: article.featured_image_media_id };
   if (!(await acquireLock(env.DB, lockId))) return { status: "in_progress" };
   try {
     const current = await env.DB.prepare(`SELECT image_url, image_kind, featured_image_url, featured_image_media_id, featured_image_locked, image_search_completed, image_search_locked FROM ${table} WHERE id = ?`).bind(article.id).first<any>();
-    if (current?.image_search_completed) return { status: "search_already_completed" };
-    if (current?.featured_image_url) { await markSearchCompleted(env.DB, table, article.id, "stored"); return { status: "already-stored", imageUrl: current.featured_image_url }; }
     if (current?.featured_image_locked || current?.image_search_locked) { await markFallback(env.DB, table, article.id); return { status: "fallback-locked" }; }
-    if (current?.featured_image_media_id) { await markSearchCompleted(env.DB, table, article.id, "existing"); return { status: "existing", mediaId: current.featured_image_media_id }; }
-    const hasUsableInternalImage = typeof current?.image_url === "string"
-      && current.image_url.startsWith("/media/")
-      && !["stock", "fallback", "placeholder"].includes(String(current.image_kind ?? "").toLowerCase());
-    if (hasUsableInternalImage) { await markSearchCompleted(env.DB, table, article.id, "stored"); return { status: "existing-url", url: current.image_url }; }
+    if (!forceSearch) {
+      if (current?.image_search_completed) return { status: "search_already_completed" };
+      if (current?.featured_image_url) { await markSearchCompleted(env.DB, table, article.id, "stored"); return { status: "already-stored", imageUrl: current.featured_image_url }; }
+      if (current?.featured_image_media_id) { await markSearchCompleted(env.DB, table, article.id, "existing"); return { status: "existing", mediaId: current.featured_image_media_id }; }
+      const hasUsableInternalImage = typeof current?.image_url === "string"
+        && current.image_url.startsWith("/media/")
+        && !["stock", "fallback", "placeholder"].includes(String(current.image_kind ?? "").toLowerCase());
+      if (hasUsableInternalImage) { await markSearchCompleted(env.DB, table, article.id, "stored"); return { status: "existing-url", url: current.image_url }; }
+    }
     const query = buildMediaQuery(article.title, article.category ?? undefined);
     const normalized = normalizeMediaQuery(query);
     const queryHash = await hashMediaQuery(query);

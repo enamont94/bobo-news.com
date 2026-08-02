@@ -5342,18 +5342,24 @@ async function imagesBackfill(context: RouteContext): Promise<Response> {
     dryRun?: boolean;
     limit?: number;
     status?: string;
+    replaceGenericStock?: boolean;
   }>(context.request);
 
   const dryRun = body.dryRun !== false;
   const limit = typeof body.limit === "number" ? Math.max(1, Math.min(body.limit, 100)) : 10;
   const statusFilter = body.status?.trim().toLowerCase();
+  const replaceGenericStock = body.replaceGenericStock === true;
 
   await ensureEditorialMediaSchema(context.env);
   await ensureArticlesSchema(context.env);
 
   // --- Fetch articles whose image has not yet been resolved by search ---
+  // (or, when replaceGenericStock is set, whose image is one of the local
+  // generic /media/photos/* stock photos reused across many articles)
   const articleParams: Array<string | number> = [];
-  let articleQuery = "SELECT * FROM articles WHERE (image_url IS NULL OR image_url = '' OR image_kind IN ('fallback', 'source', 'opengraph', 'stock', 'generated'))";
+  let articleQuery = replaceGenericStock
+    ? "SELECT * FROM articles WHERE (image_url IS NULL OR image_url = '' OR image_kind IN ('fallback', 'source', 'opengraph', 'stock', 'generated') OR image_url LIKE '/media/photos/%')"
+    : "SELECT * FROM articles WHERE (image_url IS NULL OR image_url = '' OR image_kind IN ('fallback', 'source', 'opengraph', 'stock', 'generated'))";
   if (statusFilter) {
     articleQuery += " AND status = ?";
     articleParams.push(statusFilter);
@@ -5367,7 +5373,7 @@ async function imagesBackfill(context: RouteContext): Promise<Response> {
     SELECT d.*, c.id AS cluster_id_ref
     FROM article_drafts d
     LEFT JOIN clusters c ON c.id = d.cluster_id
-    WHERE (d.image_url IS NULL OR d.image_url = '' OR d.image_kind IN ('fallback', 'source', 'opengraph', 'stock', 'generated'))
+    WHERE (d.image_url IS NULL OR d.image_url = '' OR d.image_kind IN ('fallback', 'source', 'opengraph', 'stock', 'generated')${replaceGenericStock ? " OR d.image_url LIKE '/media/photos/%'" : ""})
   `;
   if (statusFilter) {
     draftQuery += " AND d.status = ?";
@@ -5467,7 +5473,7 @@ async function imagesBackfill(context: RouteContext): Promise<Response> {
     try {
       if (dryRun) { item.skipped = true; item.reason = "DRY_RUN_NO_EXTERNAL_SIDE_EFFECT"; details.push(item); continue; }
       const { resolveAndPersistArticleImage } = await import("./media/article-image-pipeline");
-      const result = await resolveAndPersistArticleImage(context.env, { ...row, featured_image_media_id: (row as any).featured_image_media_id, featured_image_locked: (row as any).featured_image_locked });
+      const result = await resolveAndPersistArticleImage(context.env, { ...row, featured_image_media_id: (row as any).featured_image_media_id, featured_image_locked: (row as any).featured_image_locked }, "articles", { forceSearch: replaceGenericStock });
       item.status = result.status;
       item.mediaId = (result as any).mediaId ?? null;
       if (["external", "internal", "cache"].includes(String(result.status))) backfilledCount++;
@@ -5531,7 +5537,7 @@ async function imagesBackfill(context: RouteContext): Promise<Response> {
         featured_image_locked: (draftRecord as any).featured_image_locked ?? null,
         image_alt: (draftRecord.image_alt as string) ?? null,
         image_search_completed: (draftRecord as any).image_search_completed ?? null,
-      }, "article_drafts");
+      }, "article_drafts", { forceSearch: replaceGenericStock });
 
       if (["external", "internal", "cache"].includes(String(serperResult.status))) {
         item.status = serperResult.status;
