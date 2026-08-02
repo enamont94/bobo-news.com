@@ -52,12 +52,15 @@ export async function resolveAndPersistArticleImage(env: PipelineEnv, article: {
   if (article.featured_image_locked && article.featured_image_media_id) return { status: "locked", mediaId: article.featured_image_media_id };
   if (!(await acquireLock(env.DB, article.id))) return { status: "in_progress" };
   try {
-    const current = await env.DB.prepare("SELECT image_url, featured_image_url, featured_image_media_id, featured_image_locked, image_search_completed, image_search_locked FROM articles WHERE id = ?").bind(article.id).first<any>();
+    const current = await env.DB.prepare("SELECT image_url, image_kind, featured_image_url, featured_image_media_id, featured_image_locked, image_search_completed, image_search_locked FROM articles WHERE id = ?").bind(article.id).first<any>();
     if (current?.image_search_completed) return { status: "search_already_completed" };
     if (current?.featured_image_url) { await markSearchCompleted(env.DB, article.id, "stored"); return { status: "already-stored", imageUrl: current.featured_image_url }; }
     if (current?.featured_image_locked || current?.image_search_locked) { await markFallback(env.DB, article.id); return { status: "fallback-locked" }; }
     if (current?.featured_image_media_id) { await markSearchCompleted(env.DB, article.id, "existing"); return { status: "existing", mediaId: current.featured_image_media_id }; }
-    if (typeof current?.image_url === "string" && current.image_url.startsWith("/media/")) { await markSearchCompleted(env.DB, article.id, "stored"); return { status: "existing-url", url: current.image_url }; }
+    const hasUsableInternalImage = typeof current?.image_url === "string"
+      && current.image_url.startsWith("/media/")
+      && !["stock", "fallback", "placeholder"].includes(String(current.image_kind ?? "").toLowerCase());
+    if (hasUsableInternalImage) { await markSearchCompleted(env.DB, article.id, "stored"); return { status: "existing-url", url: current.image_url }; }
     const query = buildMediaQuery(article.title, article.category ?? undefined);
     const normalized = normalizeMediaQuery(query);
     const queryHash = await hashMediaQuery(query);
@@ -81,8 +84,16 @@ export async function resolveAndPersistArticleImage(env: PipelineEnv, article: {
       }
     }
     const storage = createMediaStorage(env.MEDIA_BUCKET, env.MEDIA_PUBLIC_URL);
-    if (!storage || !env.IMAGES) { await markFallback(env.DB, article.id); return { status: "fallback-storage-not-configured" }; }
-    if (!env.SERPER_API_KEY || (env.SERPER_IMAGE_SEARCH_ENABLED ?? env.IMAGE_SEARCH_ENABLED) === "false") { await markFallback(env.DB, article.id); return { status: "fallback-serper-not-configured" }; }
+    if (!storage || !env.IMAGES) {
+      log("image_search_preflight_failed", { articleId: article.id, reason: !storage ? "storage_not_configured" : "images_binding_not_configured", durationMs: Date.now() - start });
+      await markFallback(env.DB, article.id);
+      return { status: "fallback-storage-not-configured" };
+    }
+    if (!env.SERPER_API_KEY || (env.SERPER_IMAGE_SEARCH_ENABLED ?? env.IMAGE_SEARCH_ENABLED) === "false") {
+      log("image_search_preflight_failed", { articleId: article.id, reason: !env.SERPER_API_KEY ? "serper_api_key_missing" : "image_search_disabled", durationMs: Date.now() - start });
+      await markFallback(env.DB, article.id);
+      return { status: "fallback-serper-not-configured" };
+    }
     if (!(await withinQuota(env.DB, env))) { await markFallback(env.DB, article.id); return { status: "fallback-quota-exceeded" }; }
     const usageCreated = await createUniqueSerperUsage(env.DB, article.id, query);
     if (!usageCreated) { await markFallback(env.DB, article.id); return { status: "search-already-consumed" }; }

@@ -67,9 +67,9 @@ export function isBlockedImageHost(hostname: string): boolean { return blockedHo
 export async function convertToWebp(images: ImagesBinding, image: DownloadedImage): Promise<DownloadedImage> {
   const input = new Response(image.bytes).body;
   if (!input) throw new Error("IMAGE_PROCESSING_INPUT_FAILED");
-  const transformed = await images.input(input).transform({ width: 1280, height: 720, fit: "cover" }).output({ format: "image/webp", quality: 82 });
+  const transformed = await images.input(input).transform({ width: 1200, height: 675, fit: "cover" }).output({ format: "image/webp", quality: 82 });
   const response = transformed.response();
   const bytes = await response.arrayBuffer();
   if (!bytes.byteLength || bytes.byteLength > MAX_BYTES) throw new Error("IMAGE_PROCESSED_SIZE_INVALID");
-  return { bytes, mimeType: "image/webp", extension: "webp", width: 1280, height: 720, sha256: await hashBytes(bytes), sizeBytes: bytes.byteLength };
+  return { bytes, mimeType: "image/webp", extension: "webp", width: 1200, height: 675, sha256: await hashBytes(bytes), sizeBytes: bytes.byteLength };
 }
