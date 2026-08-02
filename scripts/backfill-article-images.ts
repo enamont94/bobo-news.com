@@ -7,6 +7,7 @@ async function main() {
   const limitArg = process.argv.find((value) => value.startsWith("--limit="));
   const limit = limitArg ? Number(limitArg.slice("--limit=".length)) : 100;
   const includeExternal = process.argv.includes("--migrate-external");
+  const quiet = process.argv.includes("--quiet");
   let remaining = true;
   let totalAnalysed = 0;
   let totalValidated = 0;
@@ -22,7 +23,7 @@ async function main() {
     totalAnalysed += Number(payload.analysed ?? 0);
     totalValidated += Number(payload.validated ?? 0);
     totalUpdated += Number(payload.updated ?? 0);
-    console.log(JSON.stringify(payload, null, 2));
+    if (!quiet) console.log(JSON.stringify(payload, null, 2));
     remaining = !dryRun && Number(payload.updated ?? 0) > 0;
   }
   console.log(JSON.stringify({ totalAnalysed, totalValidated, totalUpdated }, null, 2));
