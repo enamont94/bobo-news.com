@@ -1,3 +1,5 @@
+import { normalizeStructuredArticleResponse, type StructuredSection } from "./content/structured-content";
+
 type Env = {
   DB: D1Database;
   NEWS_QUEUE: Queue;
@@ -48,6 +50,10 @@ type ClusterDraftRow = {
   slug?: string;
   excerpt?: string;
   content?: string;
+  introduction?: string | null;
+  sections_json?: string | null;
+  key_takeaways_json?: string | null;
+  conclusion?: string | null;
   tags?: string;
   category?: string;
   quality_score?: number;
@@ -85,6 +91,11 @@ type GeneratedDraftPayload = {
   title: string;
   excerpt: string;
   content: string;
+  introduction?: string;
+  sections?: StructuredSection[];
+  keyTakeaways?: string[];
+  conclusion?: string | null;
+  sectionsJson?: string;
   tags: string[];
   imageQuery?: string;
   imagePrompt?: string;
@@ -451,6 +462,24 @@ Regles image_prompt :
 - Pas de texte dans l'image, pas de logo, pas de watermark.
 - Evite les fausses photos realistes de personnes publiques reconnaissables si ce n'est pas necessaire.
 - Cadrage horizontal, style presse moderne.`;
+const STRUCTURED_CONTENT_SYSTEM_PROMPT = `
+Tu dois retourner uniquement un objet JSON valide, sans bloc de code, sans Markdown et sans commentaire.
+Structure obligatoire :
+{
+  "title": "string",
+  "excerpt": "1 ou 2 phrases completes",
+  "introduction": "1 a 3 paragraphes courts",
+  "sections": [{ "heading": "string", "content": "string" }],
+  "keyTakeaways": ["3 a 5 phrases completes"],
+  "conclusion": "string ou null",
+  "slug": "string",
+  "tags": ["string"],
+  "image_query": "string",
+  "image_prompt": "string",
+  "image_alt": "string",
+  "quality_score": 70
+}
+Regles de structure : aucun titre ne doit etre recopie dans excerpt, introduction, keyTakeaways ou conclusion. Les titres de sections vont uniquement dans heading. Les contenus doivent etre des phrases completes, sans coupure au milieu d'un mot. keyTakeaways contient 3 a 5 points distincts, sans Markdown ni HTML. Ne concatene jamais plusieurs champs.`;
 let editorialMediaSchemaPromise: Promise<void> | null = null;
 let analyticsSchemaPromise: Promise<void> | null = null;
 const protectedPaths = new Set([
@@ -952,6 +981,11 @@ async function ensureEditorialMediaSchema(env: Env) {
           slug TEXT NOT NULL UNIQUE,
           excerpt TEXT,
           content TEXT,
+          introduction TEXT,
+          sections_json TEXT,
+          key_takeaways_json TEXT,
+          conclusion TEXT,
+          content_schema_version INTEGER NOT NULL DEFAULT 1,
           tags TEXT,
           category TEXT,
           quality_score INTEGER,
@@ -987,6 +1021,11 @@ async function ensureEditorialMediaSchema(env: Env) {
       await ensureColumn(env, "article_drafts", draftColumns, "image_prompt", "TEXT");
       await ensureColumn(env, "article_drafts", draftColumns, "content_length", "INTEGER DEFAULT 0");
       await ensureColumn(env, "article_drafts", draftColumns, "publication_blocked_reason", "TEXT");
+      await ensureColumn(env, "article_drafts", draftColumns, "introduction", "TEXT");
+      await ensureColumn(env, "article_drafts", draftColumns, "sections_json", "TEXT");
+      await ensureColumn(env, "article_drafts", draftColumns, "key_takeaways_json", "TEXT");
+      await ensureColumn(env, "article_drafts", draftColumns, "conclusion", "TEXT");
+      await ensureColumn(env, "article_drafts", draftColumns, "content_schema_version", "INTEGER NOT NULL DEFAULT 1");
 
       // ============================================
       // Tables du schema etendu (migration 0006)
@@ -2719,7 +2758,7 @@ async function generateLlmDraft(
 ): Promise<LlmDraftResult> {
   try {
     const result = await openRouterChat(env, {
-      systemPrompt: STRICT_DRAFT_SYSTEM_PROMPT,
+      systemPrompt: `${STRICT_DRAFT_SYSTEM_PROMPT}\n\n${STRUCTURED_CONTENT_SYSTEM_PROMPT}`,
       userPrompt: buildDraftPrompt(input),
       temperature: 0.5,
       // 14 000 caracteres francais ~ 5 500 tokens : 6 000 suffit et empeche le
@@ -2829,7 +2868,11 @@ Retourne uniquement un JSON valide de la forme :
 {
   "title": "titre propre",
   "excerpt": "2 phrases maximum",
-  "content": "article developpe en plusieurs paragraphes",
+  "introduction": "introduction courte et autonome",
+  "sections": [{"heading": "Faits principaux", "content": "contenu complet"}, {"heading": "Contexte", "content": "contenu complet"}],
+  "keyTakeaways": ["point complet 1", "point complet 2", "point complet 3"],
+  "conclusion": "conclusion ou null",
+  "content": "article developpe genere a partir des champs structures",
   "tags": ["tag1", "tag2", "tag3"],
   "image_query": "requete image concise et exploitable",
   "image_prompt": "prompt image editorial sans texte, sans logo, sans watermark",
@@ -2839,73 +2882,51 @@ Retourne uniquement un JSON valide de la forme :
 }
 function parseGeneratedDraft(content: string, clusterId: number): GeneratedDraftPayload | null {
   const jsonBlock = extractJsonObject(content);
-
   if (!jsonBlock) {
     console.error("[draft] generated content is not valid JSON", { cluster_id: clusterId });
     return null;
   }
 
   try {
-    const parsed = JSON.parse(jsonBlock) as {
-      title?: unknown;
-      excerpt?: unknown;
-      content?: unknown;
-      tags?: unknown;
-      image_query?: unknown;
-      image_prompt?: unknown;
-      image_alt?: unknown;
-      image_credit?: unknown;
-      image_source?: unknown;
-      quality_score?: unknown;
-    };
-
-    const title = normalizeDraftText(parsed.title);
-    const excerpt = normalizeDraftText(parsed.excerpt);
-    const articleContent = normalizeDraftContent(parsed.content);
-    const tags = normalizeDraftTags(parsed.tags);
-    const imageQuery = normalizeDraftText(parsed.image_query);
-    const imagePrompt = normalizeDraftText(parsed.image_prompt);
-    const imageAlt = normalizeDraftText(parsed.image_alt);
-    const imageCredit = normalizeDraftText(parsed.image_credit);
-    const imageSource = normalizeDraftText(parsed.image_source);
-    const qualityScore = normalizeQualityScore(parsed.quality_score);
-
-    if (!title || !excerpt || !articleContent) {
-      console.error("[draft] generated JSON missing required fields", { cluster_id: clusterId });
+    const parsed = JSON.parse(jsonBlock) as Record<string, unknown>;
+    const normalized = normalizeStructuredArticleResponse(content, {
+      title: normalizeDraftText(parsed.title),
+      excerpt: normalizeDraftText(parsed.excerpt),
+      content: normalizeDraftContent(parsed.content),
+    });
+    if (!normalized) {
+      console.error("[draft] structured content validation failed", { cluster_id: clusterId });
       return null;
     }
 
-    const contentLength = articleContent.trim().length;
-    const publicationBlockedReason = getDraftBlockedReason({
-      contentLength,
-      qualityScore,
-      sourceCount: undefined,
-      imageUrl: undefined,
-      imageAlt,
-      imageKind: imageSource ? "source" : undefined,
-    });
-    const adjustedQualityScore = publicationBlockedReason ? 45 : qualityScore ?? 70;
+    const qualityScore = normalizeQualityScore(parsed.quality_score);
+    const imageAlt = normalizeDraftText(parsed.image_alt);
+    const imageSource = normalizeDraftText(parsed.image_source);
+    const contentLength = normalized.content.length;
+    const publicationBlockedReason = getDraftBlockedReason({ contentLength, qualityScore, sourceCount: undefined, imageUrl: undefined, imageAlt, imageKind: imageSource ? "source" : undefined });
 
     return {
-      title,
-      excerpt,
-      content: articleContent,
-      tags,
-      imageQuery: imageQuery || undefined,
-      imagePrompt: imagePrompt || undefined,
+      title: normalized.data.title,
+      excerpt: normalized.data.excerpt,
+      content: normalized.content,
+      introduction: normalized.data.introduction,
+      sections: normalized.data.sections,
+      keyTakeaways: normalized.data.keyTakeaways,
+      conclusion: normalized.data.conclusion,
+      sectionsJson: normalized.sectionsJson,
+      tags: normalizeDraftTags(parsed.tags),
+      imageQuery: normalizeDraftText(parsed.image_query) || undefined,
+      imagePrompt: normalizeDraftText(parsed.image_prompt) || undefined,
       imageAlt: imageAlt || undefined,
-      imageCredit: imageCredit || undefined,
+      imageCredit: normalizeDraftText(parsed.image_credit) || undefined,
       imageSource: imageSource || undefined,
       imageKind: imageSource ? "source" : undefined,
-      qualityScore: adjustedQualityScore,
+      qualityScore: publicationBlockedReason ? 45 : qualityScore ?? 70,
       contentLength,
       publicationBlockedReason,
     };
   } catch (error) {
-    console.error("[draft] JSON parse failed", {
-      cluster_id: clusterId,
-      error: error instanceof Error ? error.message : "Unknown error",
-    });
+    console.error("[draft] structured JSON parse failed", { cluster_id: clusterId, error: error instanceof Error ? error.message : "Unknown error" });
     return null;
   }
 }
@@ -3244,6 +3265,8 @@ async function upsertDraft(
       input.existingDraftId,
     ).run();
 
+    await persistStructuredDraftFields(env, input.existingDraftId, input.draft);
+
     return input.existingDraftId;
   }
 
@@ -3270,7 +3293,23 @@ async function upsertDraft(
     input.draft.publicationBlockedReason ?? null,
   ).run();
 
-  return Number(result.meta.last_row_id);
+  const draftId = Number(result.meta.last_row_id);
+  await persistStructuredDraftFields(env, draftId, input.draft);
+  return draftId;
+}
+
+async function persistStructuredDraftFields(env: Env, draftId: number, draft: GeneratedDraftPayload) {
+  await env.DB.prepare(`
+    UPDATE article_drafts
+    SET introduction = ?, sections_json = ?, key_takeaways_json = ?, conclusion = ?, content_schema_version = 1
+    WHERE id = ?
+  `).bind(
+    draft.introduction ?? null,
+    draft.sectionsJson ?? null,
+    JSON.stringify(draft.keyTakeaways ?? []),
+    draft.conclusion ?? null,
+    draftId,
+  ).run();
 }
 
 async function recordQueueEvent(env: Env, body: unknown) {
@@ -3441,20 +3480,6 @@ function getOpenRouterFallbackModel(env: Env) {
   return model;
 }
 
-// Ne jamais logguer la cle complete : uniquement prefixe + 4 derniers caracteres.
-function maskOpenRouterKey(key?: string) {
-  if (!key) {
-    return null;
-  }
-
-  const trimmed = key.trim();
-  if (trimmed.length <= 12) {
-    return "****";
-  }
-
-  return `${trimmed.slice(0, 9)}****${trimmed.slice(-4)}`;
-}
-
 class OpenRouterError extends Error {
   status?: number;
   model: string;
@@ -3537,7 +3562,6 @@ async function openRouterChatOnce(env: Env, model: string, options: OpenRouterCa
       model,
       durationMs,
       error: message,
-      apiKey: maskOpenRouterKey(env.OPENROUTER_API_KEY),
     }));
     throw new OpenRouterError(`Erreur reseau/timeout OpenRouter (${message})`, model);
   }
@@ -3565,7 +3589,6 @@ async function openRouterChatOnce(env: Env, model: string, options: OpenRouterCa
       status: response.status,
       durationMs,
       error: providerMessage || "sans detail",
-      apiKey: maskOpenRouterKey(env.OPENROUTER_API_KEY),
     }));
     throw new OpenRouterError(`OpenRouter HTTP ${response.status} (${model}) : ${providerMessage || "sans detail"}`, model, response.status);
   }
@@ -3963,7 +3986,10 @@ type ArticleRow = {
   excerpt: string;
   chapo?: string | null;
   content: string;
+  introduction?: string | null;
   sections_json?: string | null;
+  key_takeaways_json?: string | null;
+  conclusion?: string | null;
   category: string;
   category_id?: string | null;
   image_url?: string | null;
@@ -4023,7 +4049,11 @@ async function ensureArticlesSchema(env: Env) {
           excerpt TEXT NOT NULL,
           chapo TEXT,
           content TEXT NOT NULL,
+          introduction TEXT,
           sections_json TEXT,
+          key_takeaways_json TEXT,
+          conclusion TEXT,
+          content_schema_version INTEGER NOT NULL DEFAULT 1,
           category TEXT NOT NULL,
           image_url TEXT,
           image_alt TEXT,
@@ -4073,6 +4103,10 @@ async function ensureArticlesSchema(env: Env) {
       await ensureColumn(env, "articles", articleColumns, "content_hash", "TEXT");
       await ensureColumn(env, "articles", articleColumns, "semantic_group_id", "TEXT");
       await ensureColumn(env, "articles", articleColumns, "canonical_url", "TEXT");
+      await ensureColumn(env, "articles", articleColumns, "introduction", "TEXT");
+      await ensureColumn(env, "articles", articleColumns, "key_takeaways_json", "TEXT");
+      await ensureColumn(env, "articles", articleColumns, "conclusion", "TEXT");
+      await ensureColumn(env, "articles", articleColumns, "content_schema_version", "INTEGER NOT NULL DEFAULT 1");
 
       // Index additionnels
       await env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_articles_category_id ON articles(category_id)").run();
@@ -4192,7 +4226,10 @@ function mapArticleRowToPublicArticle(row: ArticleRow) {
     excerpt: row.excerpt,
     chapo: row.chapo ?? undefined,
     content: row.content,
+    introduction: row.introduction ?? undefined,
     sections: parseJsonField<unknown>(row.sections_json, undefined),
+    keyTakeaways: parseJsonField<string[]>(row.key_takeaways_json, []),
+    conclusion: row.conclusion ?? undefined,
     category: row.category,
     category_id: row.category_id ?? undefined,
     image_url: row.image_url ?? undefined,
@@ -4245,6 +4282,10 @@ function mapDraftRowToPublicArticle(row: ClusterDraftRow) {
     slug: row.slug ?? "",
     excerpt: row.excerpt ?? "",
     content: row.content ?? row.excerpt ?? "",
+    introduction: row.introduction ?? undefined,
+    sections: parseJsonField<unknown>(row.sections_json, undefined),
+    keyTakeaways: parseJsonField<string[]>(row.key_takeaways_json, []),
+    conclusion: row.conclusion ?? undefined,
     tags: row.tags ?? "",
     category: normalizeCategorySlug(row.category),
     quality_score: row.quality_score ?? undefined,
@@ -4302,6 +4343,11 @@ function mapArticleInputToRow(body: ArticleWriteBody, existing?: ArticleRow): Ar
     ? (body.tags as unknown[]).map(String)
     : parseJsonField<string[]>(existing?.tags_json, []);
   const sections = body.sections !== undefined ? body.sections : parseJsonField<unknown>(existing?.sections_json, undefined);
+  const introduction = strValue(body.introduction) ?? existing?.introduction ?? null;
+  const keyTakeaways = Array.isArray(body.keyTakeaways)
+    ? (body.keyTakeaways as unknown[]).map(String)
+    : parseJsonField<string[]>(existing?.key_takeaways_json, []);
+  const conclusion = strValue(body.conclusion) ?? existing?.conclusion ?? null;
   const related = Array.isArray(body.relatedArticles)
     ? (body.relatedArticles as unknown[]).map(String)
     : parseJsonField<string[]>(existing?.related_articles_json, []);
@@ -4321,7 +4367,10 @@ function mapArticleInputToRow(body: ArticleWriteBody, existing?: ArticleRow): Ar
     excerpt,
     chapo: pick("chapo", existing?.chapo),
     content,
+    introduction,
     sections_json: serializeJsonField(sections),
+    key_takeaways_json: serializeJsonField(keyTakeaways),
+    conclusion,
     category,
     image_url: pick("imageUrl", existing?.image_url),
     image_alt: pick("imageAlt", existing?.image_alt),
@@ -4408,6 +4457,12 @@ async function upsertArticleRow(env: Env, row: ArticleRow) {
     row.failure_code ?? null, row.failure_message ?? null,
     row.content_hash ?? contentHash, row.semantic_group_id ?? null, row.canonical_url ?? null,
   ).run();
+
+  await env.DB.prepare(`
+    UPDATE articles
+    SET introduction = ?, key_takeaways_json = ?, conclusion = ?, content_schema_version = 1
+    WHERE id = ?
+  `).bind(row.introduction ?? null, row.key_takeaways_json ?? null, row.conclusion ?? null, row.id).run();
 
   // Sync FTS5 index
   await syncArticleFts(env, row.id, row.title, row.excerpt, row.content);
@@ -5551,6 +5606,49 @@ async function callOpenRouter(env: Env, systemPrompt: string, userPrompt: string
   return result.text.trim();
 }
 
+async function repairStructuredContentLlm(env: Env, article: {
+  title: string;
+  category: string;
+  excerpt: string;
+  content: string;
+}, options?: { deadlineAt?: number; ref?: string | number }): Promise<ReturnType<typeof normalizeStructuredArticleResponse>> {
+  if (options?.deadlineAt !== undefined && Date.now() > options.deadlineAt) return null;
+
+  const systemPrompt = `${STRUCTURED_CONTENT_SYSTEM_PROMPT}
+
+Important : tu utilises les informations fournies, sans inventer de faits. Retourne un JSON complet même si le contenu historique est mal formé.`;
+  const userPrompt = `Titre : ${article.title}
+Catégorie : ${article.category}
+Résumé actuel : ${article.excerpt}
+Contenu historique à nettoyer et restructurer :
+${article.content}
+
+Retourne uniquement l'objet JSON structuré demandé. Ne recopie pas le titre dans les autres champs.`;
+
+  const raw = await callOpenRouter(env, systemPrompt, userPrompt, 12000, "structured_content_repair", options?.ref);
+  return normalizeStructuredArticleResponse(raw, article);
+}
+
+function hasMalformedStructuredContent(row: {
+  title?: string | null;
+  excerpt?: string | null;
+  content?: string | null;
+  sections_json?: string | null;
+  introduction?: string | null;
+  key_takeaways_json?: string | null;
+}) {
+  const fields = [row.title, row.excerpt, row.content, row.introduction, row.key_takeaways_json].filter(Boolean).join("\n");
+  if (/```|#{2,6}\s|\*\*|\[[^\]]+\]\([^\)]+\)/.test(fields)) return true;
+  if (!row.sections_json || !row.introduction || !row.key_takeaways_json) return true;
+  try {
+    const parsed = JSON.parse(row.sections_json) as Record<string, unknown>;
+    const takeaways = JSON.parse(row.key_takeaways_json) as unknown;
+    return !Array.isArray(parsed.sections) || !Array.isArray(takeaways) || takeaways.length < 3;
+  } catch {
+    return true;
+  }
+}
+
 async function repairContentLlm(env: Env, article: {
   title: string;
   category: string;
@@ -6019,7 +6117,7 @@ async function adminEditorialRepairExisting(context: RouteContext): Promise<Resp
     const imageUrl = row.image_url ?? null;
     const imageKind = row.image_kind ?? null;
     const status = row.status ?? "draft";
-    if (!isConforming(content, imageUrl, imageKind, status, (row as any).quality_score)) {
+    if (!isConforming(content, imageUrl, imageKind, status, (row as any).quality_score) || hasMalformedStructuredContent(row)) {
       candidates.push({
         sourceTable: "articles",
         rawRow: row,
@@ -6030,6 +6128,9 @@ async function adminEditorialRepairExisting(context: RouteContext): Promise<Resp
         content,
         imageUrl,
         imageKind,
+        introduction: row.introduction ?? null,
+        sectionsJson: row.sections_json ?? null,
+        keyTakeawaysJson: row.key_takeaways_json ?? null,
         publicationBlockedReason: (row as any).publication_blocked_reason ?? null,
       });
     }
@@ -6043,7 +6144,7 @@ async function adminEditorialRepairExisting(context: RouteContext): Promise<Resp
     const imageUrl = row.image_url ?? null;
     const imageKind = row.image_kind ?? null;
     const status = row.status ?? "draft";
-    if (!isConforming(content, imageUrl, imageKind, status, row.quality_score)) {
+    if (!isConforming(content, imageUrl, imageKind, status, row.quality_score) || hasMalformedStructuredContent(row)) {
       candidates.push({
         sourceTable: "article_drafts",
         rawRow: row,
@@ -6054,6 +6155,9 @@ async function adminEditorialRepairExisting(context: RouteContext): Promise<Resp
         content,
         imageUrl,
         imageKind,
+        introduction: row.introduction ?? null,
+        sectionsJson: row.sections_json ?? null,
+        keyTakeawaysJson: row.key_takeaways_json ?? null,
         publicationBlockedReason: row.publication_blocked_reason ?? null,
       });
     }
@@ -6093,39 +6197,57 @@ async function adminEditorialRepairExisting(context: RouteContext): Promise<Resp
     const publicationBlockedReasonBefore = candidate.publicationBlockedReason;
 
     let currentContent = candidate.content ?? "";
+    let currentExcerpt = candidate.rawRow.excerpt ?? candidate.rawRow.chapo ?? "";
+    let currentIntroduction = candidate.introduction ?? null;
+    let currentSectionsJson = candidate.sectionsJson ?? null;
+    let currentKeyTakeawaysJson = candidate.keyTakeawaysJson ?? null;
+    let currentConclusion = candidate.rawRow.conclusion ?? null;
     let currentImageUrl = candidate.imageUrl;
     let currentImageKind = candidate.imageKind;
     let currentStatus = candidate.status;
     let currentBlockedReason = candidate.publicationBlockedReason;
 
-    // 1. Repair content if < MIN_PUBLISHED_ARTICLE_CHARACTERS
+    // 1. Repair/normalize the complete content with one structured model call.
     let contentRepaired = false;
-    if (repairContent && currentContent.trim().length < MIN_PUBLISHED_ARTICLE_CHARACTERS) {
+    const needsStructuredRepair = hasMalformedStructuredContent({
+      title,
+      excerpt: currentExcerpt,
+      content: currentContent,
+      sections_json: currentSectionsJson,
+      introduction: currentIntroduction,
+      key_takeaways_json: currentKeyTakeawaysJson,
+    });
+    if (repairContent && needsStructuredRepair) {
       tooShortCount++;
       if (openRouterOutage) {
         skippedCount++;
-        failures.push({ slug, step: "repair_content", reason: `Ignore : OpenRouter indisponible (${openRouterOutage})` });
+        failures.push({ slug, step: "repair_structured_content", reason: `Ignore : API modèle indisponible (${openRouterOutage})` });
       } else {
         try {
-          const newContent = await repairContentLlm(env, {
+          const normalized = await repairStructuredContentLlm(env, {
             title,
             category: candidate.rawRow.category ?? "france",
-            excerpt: candidate.rawRow.excerpt ?? candidate.rawRow.chapo ?? "",
+            excerpt: currentExcerpt,
             content: currentContent,
           }, { deadlineAt: deadlineAt - 5_000, ref: slug });
-          if (newContent && newContent.trim().length >= 10000) {
-            currentContent = newContent;
+          if (normalized) {
+            currentContent = normalized.content;
+            currentExcerpt = normalized.data.excerpt;
+            currentIntroduction = normalized.data.introduction;
+            currentSectionsJson = normalized.sectionsJson;
+            currentKeyTakeawaysJson = JSON.stringify(normalized.data.keyTakeaways);
+            currentConclusion = normalized.data.conclusion;
             contentRepaired = true;
             contentRepairedCount++;
           } else {
-            failures.push({ slug, step: "repair_content", reason: `Contenu toujours trop court apres reparation (${(newContent ?? "").trim().length} caracteres)` });
+            failures.push({ slug, step: "repair_structured_content", reason: "Réponse modèle absente ou non conforme" });
           }
         } catch (err) {
           const reason = err instanceof Error ? err.message : "Erreur inconnue";
           if (isOpenRouterOutage(err)) {
             openRouterOutage = reason;
           }
-          failures.push({ slug, step: "repair_content", reason });
+          failures.push({ slug, step: "repair_structured_content", reason });
           console.error("Content repair failed for candidate:", slug, err);
         }
       }
@@ -6198,19 +6320,21 @@ async function adminEditorialRepairExisting(context: RouteContext): Promise<Resp
       if (candidate.sourceTable === "articles") {
         await env.DB.prepare(`
           UPDATE articles
-          SET content = ?, image_url = ?, image_kind = ?, status = ?, publication_blocked_reason = ?, updated_at = CURRENT_TIMESTAMP,
+          SET excerpt = ?, content = ?, introduction = ?, sections_json = ?, key_takeaways_json = ?, conclusion = ?, content_schema_version = 1,
+              image_url = ?, image_kind = ?, status = ?, publication_blocked_reason = ?, updated_at = CURRENT_TIMESTAMP,
               quality_score = CASE WHEN ? = 1 THEN MAX(COALESCE(quality_score, 0), 70) ELSE quality_score END,
               published_at = CASE WHEN ? = 'published' THEN COALESCE(published_at, CURRENT_TIMESTAMP) ELSE published_at END
           WHERE id = ?
-        `).bind(currentContent, currentImageUrl, currentImageKind, currentStatus, currentBlockedReason, conformingFlag, currentStatus, String(candidate.id)).run();
+        `).bind(currentExcerpt, currentContent, currentIntroduction, currentSectionsJson, currentKeyTakeawaysJson, currentConclusion, currentImageUrl, currentImageKind, currentStatus, currentBlockedReason, conformingFlag, currentStatus, String(candidate.id)).run();
       } else {
         await env.DB.prepare(`
           UPDATE article_drafts
-          SET content = ?, image_url = ?, image_kind = ?, status = ?, publication_blocked_reason = ?, content_length = ?, updated_at = CURRENT_TIMESTAMP,
+          SET excerpt = ?, content = ?, introduction = ?, sections_json = ?, key_takeaways_json = ?, conclusion = ?, content_schema_version = 1,
+              image_url = ?, image_kind = ?, status = ?, publication_blocked_reason = ?, content_length = ?, updated_at = CURRENT_TIMESTAMP,
               quality_score = CASE WHEN ? = 1 THEN MAX(COALESCE(quality_score, 0), 70) ELSE quality_score END,
               published_at = CASE WHEN ? = 'published' THEN COALESCE(published_at, CURRENT_TIMESTAMP) ELSE published_at END
           WHERE id = ?
-        `).bind(currentContent, currentImageUrl, currentImageKind, currentStatus, currentBlockedReason, currentLength, conformingFlag, currentStatus, Number(candidate.id)).run();
+        `).bind(currentExcerpt, currentContent, currentIntroduction, currentSectionsJson, currentKeyTakeawaysJson, currentConclusion, currentImageUrl, currentImageKind, currentStatus, currentBlockedReason, currentLength, conformingFlag, currentStatus, Number(candidate.id)).run();
       }
     }
 
@@ -6356,7 +6480,6 @@ async function adminOpenRouterDiagnostic(context: RouteContext): Promise<Respons
     stage: "openrouter_diagnostic",
     endpoint: "https://openrouter.ai/api/v1/chat/completions",
     hasApiKey: Boolean(env.OPENROUTER_API_KEY),
-    apiKeyMasked: maskOpenRouterKey(env.OPENROUTER_API_KEY),
     model: primaryModel,
     fallbackModel,
     keyInfo: null,
@@ -6672,24 +6795,44 @@ async function runGenerateMissing(env: Env, options: {
             const draft = await env.DB.prepare("SELECT * FROM article_drafts WHERE id = ?").bind(genResult.draftId).first<any>();
             if (draft) {
               let draftContent = draft.content ?? "";
+              let draftExcerpt = draft.excerpt ?? "";
+              let draftIntroduction = draft.introduction ?? null;
+              let draftSectionsJson = draft.sections_json ?? null;
+              let draftKeyTakeawaysJson = draft.key_takeaways_json ?? null;
+              let draftConclusion = draft.conclusion ?? null;
               let draftImageUrl = draft.image_url ?? null;
               let draftImageKind = draft.image_kind ?? null;
               let draftImageAlt = draft.image_alt ?? "";
               let draftImageCredit = draft.image_credit ?? null;
               let draftImageSource = draft.image_source ?? null;
 
-              if (forceGenerate && draftContent.trim().length < MIN_PUBLISHED_ARTICLE_CHARACTERS) {
+              if (forceGenerate && hasMalformedStructuredContent({
+                title: draft.title,
+                excerpt: draftExcerpt,
+                content: draftContent,
+                sections_json: draftSectionsJson,
+                introduction: draftIntroduction,
+                key_takeaways_json: draftKeyTakeawaysJson,
+              })) {
                 try {
-                  const newContent = await repairContentLlm(env, {
+                  const normalized = await repairStructuredContentLlm(env, {
                     title: draft.title,
                     category: draft.category || catSlug,
-                    excerpt: draft.excerpt || "",
+                    excerpt: draftExcerpt,
                     content: draftContent,
                   }, { ref: draft.slug });
-          if (newContent && newContent.trim().length >= MIN_PUBLISHED_ARTICLE_CHARACTERS) {
-                    draftContent = newContent;
-                    await env.DB.prepare("UPDATE article_drafts SET content = ?, content_length = ? WHERE id = ?")
-                      .bind(draftContent, draftContent.trim().length, Number(draft.id)).run();
+                  if (normalized) {
+                    draftContent = normalized.content;
+                    draftExcerpt = normalized.data.excerpt;
+                    draftIntroduction = normalized.data.introduction;
+                    draftSectionsJson = normalized.sectionsJson;
+                    draftKeyTakeawaysJson = JSON.stringify(normalized.data.keyTakeaways);
+                    draftConclusion = normalized.data.conclusion;
+                    await env.DB.prepare(`
+                      UPDATE article_drafts
+                      SET excerpt = ?, content = ?, introduction = ?, sections_json = ?, key_takeaways_json = ?, conclusion = ?, content_schema_version = 1, content_length = ?
+                      WHERE id = ?
+                    `).bind(draftExcerpt, draftContent, draftIntroduction, draftSectionsJson, draftKeyTakeawaysJson, draftConclusion, draftContent.trim().length, Number(draft.id)).run();
                   }
                 } catch (repairErr) {
                   if (isOpenRouterOutage(repairErr)) {
