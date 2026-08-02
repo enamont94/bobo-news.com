@@ -72,6 +72,9 @@ export function ArticleImage({
           <img
             src={activeSrc!}
             alt={resolvedAlt}
+            width={1200}
+            height={675}
+            decoding="async"
             className="absolute inset-0 h-full w-full object-cover transition-opacity duration-500 ease-out"
             loading={priority ? "eager" : "lazy"}
             fetchPriority={priority ? "high" : "auto"}

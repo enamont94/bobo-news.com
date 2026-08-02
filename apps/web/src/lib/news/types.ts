@@ -25,6 +25,7 @@ export type NewsResult = {
   articles: NewsArticle[];
   nextCursor: number | null;
   totalEstimate: number;
+  mode?: "serper" | "local";
 };
 
 export type NewsQuery = {

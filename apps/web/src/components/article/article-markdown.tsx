@@ -24,7 +24,7 @@ function MarkdownImage({ src, alt, title }: { src?: string | Blob; alt?: string;
   if (typeof src !== "string" || !isSafeUrl(src)) return null;
   return <figure className="article-markdown-image">
     {/* eslint-disable-next-line @next/next/no-img-element */}
-    <img src={src} alt={alt || "Illustration de l’article"} loading="lazy" />
+    <img src={src} alt={alt || "Illustration de l’article"} width={1200} height={675} loading="lazy" decoding="async" />
     <figcaption>{title || alt}</figcaption>
   </figure>;
 }

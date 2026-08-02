@@ -73,7 +73,7 @@ export default async function ArticlePage({ params }: { params: Promise<{ slug: 
       <Container className="article-page-shell py-[var(--space-page-y)]">
         <article className="mx-auto max-w-[1280px] px-0">
           <nav className="article-breadcrumb" aria-label="Fil d’Ariane"><Link href="/">Accueil</Link><span aria-hidden="true">/</span><Link href={`/categories/${article.category}`}>{getCategoryLabel(article.category)}</Link><span aria-hidden="true">/</span><span aria-current="page">Lecture</span></nav>
-          <header className="article-hero space-y-5 sm:space-y-6">
+          <header className="article-hero article-hero--consistent space-y-5 sm:space-y-6">
             <div className="flex flex-wrap items-center gap-2">
               <CategoryBadge category={article.category} />
               <EditorialBadge badge={article.badge} />
@@ -88,7 +88,7 @@ export default async function ArticlePage({ params }: { params: Promise<{ slug: 
             <ShareArticleButton title={article.title} slug={article.slug} excerpt={article.excerpt} />
           </header>
           <AdSlot slot="article_top" pagePath={`/articles/${article.slug}`} articleSlug={article.slug} className="my-6 sm:my-8" />
-          <div className="article-cover relative overflow-hidden">
+          <div className="article-cover relative overflow-hidden" aria-label={`Image principale : ${article.title}`}>
             <ArticleImage
               src={article.imageUrl}
               alt={article.imageAlt ?? article.title}

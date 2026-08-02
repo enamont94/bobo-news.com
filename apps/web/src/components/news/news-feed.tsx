@@ -93,7 +93,7 @@ export function NewsFeed() {
           articles: opts.append ? state.articles : [],
           nextCursor: null,
           loadingMore: false,
-          error: error instanceof Error ? error.message : "Erreur inattendue.",
+          error: "La recherche est momentanément indisponible. Découvrez les dernières actualités ci-dessous.",
         });
       }
     },
