@@ -591,7 +591,7 @@ export function isLikelyNonEditorialImage(candidate: { title?: string; imageUrl?
   return isLogoUrl(candidate.imageUrl);
 }
 
-const MIN_CANDIDATE_SCORE = 0;
+const MIN_CANDIDATE_SCORE = -20;
 
 export function scoreImageCandidate(
   candidate: { title: string; sourceDomain: string; sourceName: string; imageUrl: string; width: number; height: number },

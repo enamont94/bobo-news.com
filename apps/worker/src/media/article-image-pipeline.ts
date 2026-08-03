@@ -2,7 +2,7 @@ import type { D1Database, R2Bucket } from "@cloudflare/workers-types";
 import { buildMediaQuery, normalizeMediaQuery, hashMediaQuery } from "./media-query";
 import { convertToWebp, downloadImage } from "./remote-image";
 import { createMediaStorage } from "./media-storage";
-import { assignMediaToArticle, createMediaAsset, findDuplicateMedia, findInternalMedia } from "./media-library";
+import { assignMediaToArticle, createMediaAsset, findDuplicateMedia } from "./media-library";
 import type { ImageCandidate } from "./media-types";
 
 type PipelineEnv = { DB: D1Database; MEDIA_BUCKET?: R2Bucket; IMAGES?: ImagesBinding; MEDIA_PUBLIC_URL?: string; SERPER_API_KEY?: string; IMAGE_SEARCH_ENABLED?: string; SERPER_IMAGE_SEARCH_ENABLED?: string; SERPER_IMAGE_COUNTRY?: string; SERPER_IMAGE_LANGUAGE?: string; IMAGE_SEARCH_DAILY_LIMIT?: string; IMAGE_SEARCH_TOTAL_LIMIT?: string; SERPER_TOTAL_CREDITS?: string };
@@ -77,14 +77,14 @@ export async function resolveAndPersistArticleImage(env: PipelineEnv, article: {
     const query = buildMediaQuery(article.title, article.category ?? undefined);
     const normalized = normalizeMediaQuery(query);
     const queryHash = await hashMediaQuery(query);
-    const internal = await findInternalMedia(env.DB, article.category ?? "", query);
-    if (internal?.public_url_article) {
-      await incrementUsage(env.DB, "media_library_hit_count");
-      await assignMediaToArticle(env.DB, table, article.id, internal.id, internal.public_url_article, article.title, internal.original_source_domain ?? "Médiathèque Bobo News", query);
-      await markSearchCompleted(env.DB, table, article.id, "internal");
-      log("media_library_hit", { articleId: article.id, table, query, durationMs: Date.now() - start });
-      return { status: "internal", mediaId: internal.id };
-    }
+    // findInternalMedia's keyword-overlap matching (any one of ~3 query terms
+    // present anywhere in a previously-downloaded asset's title/alt) proved
+    // too permissive in practice — it handed unrelated articles someone
+    // else's photo (an NBA shot on a politics piece, a barbecue grill on a
+    // hosting article...). Serper credits are cheap relative to that risk, so
+    // every article now gets its own fresh, scored search; only an exact
+    // normalized-query cache hit (below) or a byte-identical duplicate reuse
+    // an existing asset.
     const cached = await env.DB.prepare("SELECT selected_media_id FROM image_search_cache WHERE query_hash = ? AND expires_at > CURRENT_TIMESTAMP").bind(queryHash).first<{ selected_media_id: string | null }>();
     if (cached?.selected_media_id) {
       const media = await env.DB.prepare("SELECT * FROM media_assets WHERE id = ? AND status = 'active'").bind(cached.selected_media_id).first<any>();

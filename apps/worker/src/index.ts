@@ -5358,8 +5358,8 @@ async function imagesBackfill(context: RouteContext): Promise<Response> {
   // generic /media/photos/* stock photos reused across many articles)
   const articleParams: Array<string | number> = [];
   let articleQuery = replaceGenericStock
-    ? "SELECT * FROM articles WHERE (image_url IS NULL OR image_url = '' OR image_kind IN ('fallback', 'source', 'opengraph', 'stock', 'generated') OR image_url LIKE '/media/photos/%')"
-    : "SELECT * FROM articles WHERE (image_url IS NULL OR image_url = '' OR image_kind IN ('fallback', 'source', 'opengraph', 'stock', 'generated'))";
+    ? "SELECT * FROM articles WHERE COALESCE(image_search_completed, 0) = 0 AND (image_url IS NULL OR image_url = '' OR image_kind IN ('fallback', 'source', 'opengraph', 'stock', 'generated') OR image_url LIKE '/media/photos/%')"
+    : "SELECT * FROM articles WHERE COALESCE(image_search_completed, 0) = 0 AND (image_url IS NULL OR image_url = '' OR image_kind IN ('fallback', 'source', 'opengraph', 'stock', 'generated'))";
   if (statusFilter) {
     articleQuery += " AND status = ?";
     articleParams.push(statusFilter);
@@ -5373,7 +5373,7 @@ async function imagesBackfill(context: RouteContext): Promise<Response> {
     SELECT d.*, c.id AS cluster_id_ref
     FROM article_drafts d
     LEFT JOIN clusters c ON c.id = d.cluster_id
-    WHERE (d.image_url IS NULL OR d.image_url = '' OR d.image_kind IN ('fallback', 'source', 'opengraph', 'stock', 'generated')${replaceGenericStock ? " OR d.image_url LIKE '/media/photos/%'" : ""})
+    WHERE COALESCE(d.image_search_completed, 0) = 0 AND (d.image_url IS NULL OR d.image_url = '' OR d.image_kind IN ('fallback', 'source', 'opengraph', 'stock', 'generated')${replaceGenericStock ? " OR d.image_url LIKE '/media/photos/%'" : ""})
   `;
   if (statusFilter) {
     draftQuery += " AND d.status = ?";
