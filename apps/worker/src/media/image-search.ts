@@ -55,6 +55,8 @@ type SearchProvider = "openverse" | "serper" | "unsplash" | "pexels" | "wikimedi
 const BLOCKED_IMAGE_DOMAINS = [
   "lemonde.fr",
   "france24.com",
+  "franceinfo.fr",
+  "francetvinfo.fr",
   "bfmtv.com",
   "cnews.fr",
   "rfi.fr",
@@ -65,16 +67,25 @@ const BLOCKED_IMAGE_DOMAINS = [
   "dailymotion.com",
   "instagram.com",
   "facebook.com",
+  "fbsbx.com",
   "x.com",
   "twitter.com",
+  "tiktok.com",
+  "linkedin.com",
+  "reddit.com",
   "francetv.info",
   "francetv.fr",
+  "france.tv",
+  "radiofrance.fr",
+  "ici.fr",
   "tf1.fr",
+  "tf1info.fr",
   "lci.fr",
   "lefigaro.fr",
   "liberation.fr",
   "ouest-france.fr",
   "sudouest.fr",
+  "la-croix.com",
   "lacroix.com",
   "mediapart.fr",
   "lexpress.fr",
@@ -82,12 +93,29 @@ const BLOCKED_IMAGE_DOMAINS = [
   "lesechos.fr",
   "latribune.fr",
   "futura-sciences.com",
+  "telerama.fr",
+  "lequipe.fr",
+  "publicsenat.fr",
+  "europe1.fr",
+  "humanite.fr",
+  "lopinion.fr",
+  "rtl.fr",
+  "groupem6.fr",
+  "20minutes.fr",
+  "leparisien.fr",
+  "courrierinternational.com",
+  "challenges.fr",
+  "i24news.tv",
 ];
+
+export function isBlockedDomain(hostname: string): boolean {
+  const host = hostname.toLowerCase();
+  return BLOCKED_IMAGE_DOMAINS.some((domain) => host === domain || host.endsWith("." + domain));
+}
 
 export function isFromBlockedDomain(url: string): boolean {
   try {
-    const hostname = new URL(url).hostname.toLowerCase();
-    return BLOCKED_IMAGE_DOMAINS.some((domain) => hostname === domain || hostname.endsWith("." + domain));
+    return isBlockedDomain(new URL(url).hostname);
   } catch {
     return false;
   }
@@ -543,4 +571,47 @@ export async function searchArticleImage(
   return null;
 
   return null;
+}
+
+// A Serper "images" hit can be a chart, a spreadsheet screenshot, a table of
+// results, a dashboard or a logo just as easily as an editorial photo —
+// Google Images doesn't distinguish. These candidates read fine by
+// keyword/domain/size scoring but are visually wrong as an article's cover,
+// so they're detected from title/URL wording before ever being downloaded.
+const NON_EDITORIAL_PATTERNS = [
+  /tableau/i, /classement/i, /r[ée]sultats?/i, /statistiques?/i, /spreadsheet/i,
+  /excel/i, /dashboard/i, /screenshot/i, /capture[-_]?(d[ée]cran)?/i, /infographi/i,
+  /graphique/i, /\bchart\b/i, /\btable\b/i, /diagramme/i, /courbe/i, /histogramme/i,
+  /calendrier/i, /planning/i, /organigramme/i, /formulaire/i, /questionnaire/i,
+];
+
+export function isLikelyNonEditorialImage(candidate: { title?: string; imageUrl?: string; sourcePageUrl?: string }): boolean {
+  const haystack = `${candidate.title ?? ""} ${candidate.imageUrl ?? ""} ${candidate.sourcePageUrl ?? ""}`;
+  if (NON_EDITORIAL_PATTERNS.some((p) => p.test(haystack))) return true;
+  return isLogoUrl(candidate.imageUrl);
+}
+
+const MIN_CANDIDATE_SCORE = 0;
+
+export function scoreImageCandidate(
+  candidate: { title: string; sourceDomain: string; sourceName: string; imageUrl: string; width: number; height: number },
+  queryTerms: string[],
+): number {
+  let score = 0;
+  const haystack = `${candidate.title} ${candidate.sourceDomain} ${candidate.sourceName}`
+    .normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
+  for (const term of queryTerms) {
+    if (term.length > 2 && haystack.includes(term)) score += 15;
+  }
+  if (candidate.width >= 1000) score += 5;
+  if (candidate.height >= 600) score += 5;
+  const ratio = candidate.width && candidate.height ? candidate.width / candidate.height : 0;
+  if (ratio >= 1.2 && ratio <= 2.2) score += 15; // horizontal, editorial-friendly
+  else if (ratio > 0 && ratio < 0.9) score -= 20; // portrait/vertical, likely a screenshot or unusable crop
+  if (isLikelyNonEditorialImage(candidate)) score -= 100;
+  return score;
+}
+
+export function meetsMinimumScore(score: number): boolean {
+  return score > MIN_CANDIDATE_SCORE;
 }

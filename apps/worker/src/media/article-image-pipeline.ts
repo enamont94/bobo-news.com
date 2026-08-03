@@ -117,7 +117,7 @@ export async function resolveAndPersistArticleImage(env: PipelineEnv, article: {
     try {
       await env.DB.prepare(`UPDATE ${table} SET image_search_status = 'searching', updated_at = CURRENT_TIMESTAMP WHERE id = ?`).bind(article.id).run();
       await env.DB.prepare("UPDATE serper_image_usage SET status = 'called' WHERE article_id = ?").bind(lockId).run();
-      const response = await fetch("https://google.serper.dev/images", { method: "POST", headers: { "X-API-KEY": env.SERPER_API_KEY ?? "", "Content-Type": "application/json" }, body: JSON.stringify({ q: query, gl: env.SERPER_IMAGE_COUNTRY ?? "fr", hl: env.SERPER_IMAGE_LANGUAGE ?? "fr", num: 10 }), signal: AbortSignal.timeout(8000) });
+      const response = await fetch("https://google.serper.dev/images", { method: "POST", headers: { "X-API-KEY": env.SERPER_API_KEY ?? "", "Content-Type": "application/json" }, body: JSON.stringify({ q: query, gl: env.SERPER_IMAGE_COUNTRY ?? "fr", hl: env.SERPER_IMAGE_LANGUAGE ?? "fr", num: 20 }), signal: AbortSignal.timeout(8000) });
       requestStatus = response.status;
       await env.DB.prepare("UPDATE serper_image_usage SET request_status = ? WHERE article_id = ?").bind(response.status, lockId).run();
       if (!response.ok) throw new Error(`SERPER_HTTP_${response.status}`);
@@ -136,16 +136,43 @@ export async function resolveAndPersistArticleImage(env: PipelineEnv, article: {
     }
     await markSearchCompleted(env.DB, table, article.id, "downloading", false);
     let selected: { mediaId: string; url: string } | null = null;
-    for (const candidate of candidates) {
+    const { isFromBlockedDomain, isBlockedDomain, isLikelyNonEditorialImage, scoreImageCandidate, meetsMinimumScore } = await import("./image-search");
+    const queryTerms = normalized.split("-");
+    log("image_query_generated", { articleId: article.id, table, title: article.title, query });
+
+    // The image bytes and the page they were found on can live on different
+    // hosts (a CDN vs. the newsroom's own domain) — both must be checked,
+    // otherwise a banned outlet's photo passes as long as its CDN hostname
+    // isn't itself on the list.
+    const isBlockedCandidate = (candidate: ImageCandidate) =>
+      isFromBlockedDomain(candidate.imageUrl) || (!!candidate.sourceDomain && isBlockedDomain(candidate.sourceDomain));
+
+    const ranked = candidates
+      .filter((candidate) => (!candidate.width || candidate.width >= 800) && (!candidate.height || candidate.height >= 450))
+      .map((candidate) => ({ candidate, score: scoreImageCandidate(candidate, queryTerms) }))
+      .sort((a, b) => b.score - a.score);
+
+    for (const { candidate, score } of ranked) {
       if (selected) break;
-      if ((!candidate.width || candidate.width >= 800) && (!candidate.height || candidate.height >= 450)) {
+      if (isBlockedCandidate(candidate)) {
+        log("image_candidate_rejected", { articleId: article.id, table, position: candidate.providerPosition, reason: "BLOCKED_DOMAIN" });
+        continue;
+      }
+      if (isLikelyNonEditorialImage(candidate)) {
+        log("image_candidate_rejected", { articleId: article.id, table, position: candidate.providerPosition, reason: "LIKELY_TABLE_OR_SCREENSHOT" });
+        continue;
+      }
+      if (!meetsMinimumScore(score)) {
+        log("image_candidate_rejected", { articleId: article.id, table, position: candidate.providerPosition, reason: "SCORE_TOO_LOW", score });
+        continue;
+      }
       try {
         const downloaded = await convertToWebp(env.IMAGES, await downloadImage(candidate.imageUrl));
         const duplicate = await findDuplicateMedia(env.DB, downloaded.sha256, candidate.imageUrl);
         if (duplicate) selected = { mediaId: duplicate.id, url: duplicate.public_url_article };
         else { const media = await createMediaAsset(env.DB, storage, downloaded, candidate, query, article.category ?? "", article.title); selected = { mediaId: media.id, url: media.publicUrl }; }
+        if (selected) log("image_candidate_selected", { articleId: article.id, table, position: candidate.providerPosition, score, source: candidate.sourceDomain, imageUrl: candidate.imageUrl });
       } catch (error) { log("image_candidate_rejected", { articleId: article.id, table, position: candidate.providerPosition, reason: error instanceof Error ? error.message : "unknown" }); }
-      }
     }
     await env.DB.prepare("INSERT INTO image_search_cache (id, query, normalized_query, query_hash, provider, results_json, selected_media_id, expires_at) VALUES (?, ?, ?, ?, 'serper', ?, ?, datetime('now', '+14 days')) ON CONFLICT(query_hash) DO UPDATE SET results_json=excluded.results_json, selected_media_id=excluded.selected_media_id, request_count=image_search_cache.request_count+1, last_requested_at=CURRENT_TIMESTAMP, updated_at=CURRENT_TIMESTAMP").bind(`search_${crypto.randomUUID()}`, query, normalized, queryHash, JSON.stringify(candidates), selected?.mediaId ?? null).run();
     if (!selected) { await env.DB.prepare("UPDATE serper_image_usage SET status = 'failed' WHERE article_id = ?").bind(lockId).run(); await markFallback(env.DB, table, article.id); return { status: "fallback-no-acceptable-image" }; }

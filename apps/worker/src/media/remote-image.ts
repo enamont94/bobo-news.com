@@ -52,9 +52,12 @@ export async function downloadImage(sourceUrl: string): Promise<DownloadedImage>
     if (declaredLength > MAX_BYTES || !response.body) throw new Error("IMAGE_TOO_LARGE");
     const bytes = await response.arrayBuffer();
     if (bytes.byteLength < 64 || bytes.byteLength > MAX_BYTES) throw new Error("IMAGE_SIZE_INVALID");
+    // Trust the sniffed magic-byte signature over the Content-Type header:
+    // several news CDNs serve valid images under "application/octet-stream"
+    // or similarly mismatched types, which used to be rejected outright even
+    // though the bytes were a legitimate image.
     const sniffed = sniffMime(new Uint8Array(bytes));
-    const declared = (response.headers.get("content-type") ?? "").split(";")[0].toLowerCase();
-    if (!sniffed || (declared && declared !== sniffed)) throw new Error("IMAGE_MIME_INVALID");
+    if (!sniffed) throw new Error("IMAGE_MIME_INVALID");
     const extension = ALLOWED_MIME[sniffed];
     if (!extension) throw new Error("IMAGE_FORMAT_UNSUPPORTED");
     return { bytes, mimeType: sniffed, extension, width: 0, height: 0, sha256: await hashBytes(bytes), sizeBytes: bytes.byteLength };

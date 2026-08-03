@@ -42,7 +42,9 @@ export async function assignMediaToArticle(db: D1Database, table: "articles" | "
 export async function findInternalMedia(db: D1Database, category: string, query: string) {
   const terms = query.split(/\s+/).filter((t) => t.length > 2).slice(0, 3);
   if (!terms.length) return null;
+  const { isBlockedDomain } = await import("./image-search");
   const like = terms.map(() => "(LOWER(COALESCE(title,'')) LIKE ? OR LOWER(COALESCE(alt_text,'')) LIKE ?)").join(" OR ");
   const params = terms.flatMap((term) => [`%${term.toLowerCase()}%`, `%${term.toLowerCase()}%`]);
-  return db.prepare(`SELECT * FROM media_assets WHERE status = 'active' AND original_provider != 'legacy' AND (${like}) ORDER BY usage_count ASC, quality_score DESC LIMIT 1`).bind(...params).first<any>();
+  const candidates = await db.prepare(`SELECT * FROM media_assets WHERE status = 'active' AND original_provider != 'legacy' AND (${like}) ORDER BY usage_count ASC, quality_score DESC LIMIT 10`).bind(...params).all<any>();
+  return (candidates.results ?? []).find((row) => !row.original_source_domain || !isBlockedDomain(String(row.original_source_domain))) ?? null;
 }
