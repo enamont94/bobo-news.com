@@ -15,6 +15,7 @@ import { ShareArticleButton } from "@/components/article/share-article-button";
 import { ArticleAssistantPlaceholder } from "@/components/assistant/article-assistant-placeholder";
 import { ArticleImage } from "@/components/media/article-image";
 import { ReadingProgress } from "@/components/article/reading-progress";
+import { ArticleReadingTools } from "@/components/article/article-reading-tools";
 import { Container } from "@/components/ui/container";
 import { getCategoryLabel } from "@/config/categories";
 import { getArticleDisplayIntro } from "@/lib/article-utils";
@@ -85,10 +86,11 @@ export default async function ArticlePage({ params }: { params: Promise<{ slug: 
               <ArticleMeta article={article} mode="article" />
               <span className="text-xs font-medium text-neutral-600">Par la rédaction de Bobo News</span>
             </div>
+            <ArticleReadingTools readingTime={article.readingTime} />
             <ShareArticleButton title={article.title} slug={article.slug} excerpt={article.excerpt} />
           </header>
           <AdSlot slot="article_top" pagePath={`/articles/${article.slug}`} articleSlug={article.slug} className="my-6 sm:my-8" />
-          <div className="article-cover relative overflow-hidden" aria-label={`Image principale : ${article.title}`}>
+          <div className="article-cover article-cover--immersive relative overflow-hidden" aria-label={`Image principale : ${article.title}`}>
             <ArticleImage
               src={article.imageUrl}
               alt={article.imageAlt ?? article.title}
