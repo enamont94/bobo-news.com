@@ -82,7 +82,8 @@ type ApiArticleResponse = ApiArticle | {
 
 export async function getAllArticles() {
   const apiArticles = await fetchApiArticles();
-  const articles = await Promise.all((apiArticles ?? []).map(enrichArticleImage));
+  const sourceArticles = mergeWithLocalArticles(apiArticles);
+  const articles = await Promise.all(sourceArticles.map(enrichArticleImage));
   return getUniqueArticleImages(articles);
 }
 
@@ -106,7 +107,8 @@ export async function getArticleBySlug(slug: string) {
     return enrichArticleImage(apiArticle);
   }
 
-  return undefined;
+  const localArticle = getPublishedMockArticles().find((article) => article.slug === slug);
+  return localArticle ? enrichArticleImage(localArticle) : undefined;
 }
 
 export async function getArticleById(id: string) {
@@ -116,7 +118,7 @@ export async function getArticleById(id: string) {
 
 export async function getPublicArticlesByCategory(category: CategorySlug) {
   const apiArticles = await fetchApiArticles(category);
-  const source = await Promise.all((apiArticles ?? []).map(enrichArticleImage));
+  const source = await Promise.all(mergeWithLocalArticles(apiArticles).map(enrichArticleImage));
 
   return getUniqueArticleImages(source
     .filter((article) => article.category.toLowerCase() === category.toLowerCase())
@@ -346,6 +348,16 @@ async function fetchApiArticleBySlug(slug: string) {
   }
 
   return article;
+}
+
+function mergeWithLocalArticles(apiArticles?: Article[]) {
+  const merged = [...(apiArticles ?? []), ...getPublishedMockArticles()];
+  const seen = new Set<string>();
+  return merged.filter((article) => {
+    if (seen.has(article.slug)) return false;
+    seen.add(article.slug);
+    return true;
+  });
 }
 
 async function fetchAdminApiArticles() {

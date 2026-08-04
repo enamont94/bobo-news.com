@@ -1,6 +1,7 @@
 import type { Article } from "@/lib/types";
 import { calculateReadingTime } from "@/lib/article-utils";
 import { articleLongForm } from "@/data/articles-content";
+import { generatedArticles } from "@/data/articles.generated";
 
 const baseArticles: Article[] = [
   {
@@ -294,7 +295,7 @@ const baseArticles: Article[] = [
  * public, `content` est reconstruit à partir des sections pour que la longueur
  * contrôlée corresponde au texte affiché, et `readingTime` est recalculé.
  */
-export const articlesMock: Article[] = baseArticles.map((article) => {
+const seededArticles: Article[] = baseArticles.map((article) => {
   const longForm = articleLongForm[article.slug];
 
   if (!longForm) {
@@ -310,3 +311,6 @@ export const articlesMock: Article[] = baseArticles.map((article) => {
     readingTime: calculateReadingTime(content),
   };
 });
+
+/** Jeu éditorial local de secours : 12 articles historiques + 100 articles générés. */
+export const articlesMock: Article[] = [...seededArticles, ...generatedArticles];
