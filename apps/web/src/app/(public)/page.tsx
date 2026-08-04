@@ -59,7 +59,7 @@ export default async function HomePage() {
         </section>
 
         <section className="homepage-hero-new" aria-labelledby="hero-story-title">
-          <Link href={routes.article(hero.slug)} className="homepage-hero-new__media"><ArticleImage src={hero.imageUrl} alt={hero.imageAlt ?? hero.title} category={hero.category} imageKind={hero.imageKind} imageCredit={hero.imageCredit} imageSource={hero.imageSource} ratio="hero" priority id={hero.id} slug={hero.slug} title={hero.title} tags={hero.tags} /></Link>
+          <Link href={routes.article(hero.slug)} className="homepage-hero-new__media"><ArticleImage src={hero.imageUrl} alt={hero.imageAlt ?? hero.title} category={hero.category} imageKind={hero.imageKind} imageCredit={hero.imageCredit} imageSource={hero.imageSource} ratio="hero" priority className="homepage-hero-new__image-wrapper" id={hero.id} slug={hero.slug} title={hero.title} tags={hero.tags} /></Link>
           <div className="homepage-hero-new__copy"><CategoryBadge category={hero.category} /><Link href={routes.article(hero.slug)}><h2 id="hero-story-title">{hero.title}</h2></Link><p>{hero.excerpt}</p><div className="homepage-hero-new__meta"><ArticleMeta article={hero} showCategory={false} /><span>Par la rédaction Bobo News</span><Link href={routes.article(hero.slug)} className="homepage-read-link">Lire l’article <ArrowRight aria-hidden="true" /></Link></div></div>
         </section>
 
