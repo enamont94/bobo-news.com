@@ -28,6 +28,10 @@ export default async function AdminArticlesPage({
         }
       />
       <div className="space-y-4 sm:space-y-5">
+        <div className="flex flex-wrap items-center justify-between gap-2 border border-blue-200 bg-blue-50 px-4 py-3 text-sm text-blue-950">
+          <span><strong>{filteredArticles.length}</strong> article(s) affiché(s) dans le catalogue admin.</span>
+          <span className="text-xs text-blue-800">Sources API + bibliothèque éditoriale locale</span>
+        </div>
         <ArticlesBulkActions />
         <ArticleFilters defaults={filters} />
         <ArticlesTable articles={filteredArticles} />

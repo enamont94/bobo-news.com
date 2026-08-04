@@ -1,5 +1,6 @@
 import { MIN_PUBLISHED_ARTICLE_CHARACTERS } from "@/lib/editorial-rules";
 import { logArticleValidation, validateArticleForPublication } from "@/lib/article-validation";
+import { generatedArticles } from "@/data/articles.generated";
 
 const DEFAULT_API_URL = "https://bobonews-automation.nessimrami123.workers.dev";
 export const MIN_PUBLISHABLE_ARTICLE_CHARACTERS = MIN_PUBLISHED_ARTICLE_CHARACTERS;
@@ -94,8 +95,26 @@ export async function getEditorialPipelineData(): Promise<EditorialPipelineData>
   const safeDrafts = drafts ?? [];
   const safeClusters = clusters ?? [];
 
+  const localArticles: WorkerArticle[] = generatedArticles.map((article) => ({
+    id: article.id,
+    title: article.title,
+    slug: article.slug,
+    category: article.category,
+    published_at: article.publishedAt,
+    quality_score: article.score,
+    image_url: article.imageUrl,
+    image_alt: article.imageAlt,
+    image_source: article.imageSource,
+    image_kind: article.imageKind,
+  }));
+  const articleBySlug = new Map<string, WorkerArticle>();
+  for (const article of [...(articles ?? []), ...localArticles]) {
+    const slug = String(article.slug ?? article.id ?? "");
+    if (slug && !articleBySlug.has(slug)) articleBySlug.set(slug, article);
+  }
+
   return {
-    articles: articles ?? [],
+    articles: [...articleBySlug.values()],
     drafts: safeDrafts,
     publishableDrafts: safeDrafts.filter((draft) => draft.status === "draft" && (draft.quality_score ?? 0) >= 70 && getDraftContentLength(draft) >= MIN_PUBLISHABLE_ARTICLE_CHARACTERS && hasUsableDraftImage(draft)),
     fallbackDrafts: safeDrafts.filter((draft) => draft.status === "draft" && draft.quality_score === 45),

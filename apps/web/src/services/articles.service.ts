@@ -263,12 +263,16 @@ export async function getRelatedArticles(articleId: string, limit = 3) {
 
 export async function getAdminArticles() {
   const apiArticles = await fetchAdminApiArticles();
-  return apiArticles ?? [];
+  return mergeWithLocalArticles(apiArticles);
 }
 
 export async function getAdminArticleById(id: string) {
   const apiArticle = await fetchAdminApiArticleById(id);
-  return apiArticle ?? undefined;
+  if (apiArticle) {
+    return apiArticle;
+  }
+
+  return getPublishedMockArticles().find((article) => article.id === id);
 }
 
 export function createArticleMock(data: ArticleWriteInput) {

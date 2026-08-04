@@ -1,5 +1,7 @@
 # Bobo News Worker
 
+La stratégie éditoriale complète (20 articles par thème, workflow de publication et intégration Serper.dev) est documentée dans [`docs/editorial/ARTICLE_STRATEGY_SERPER.md`](../docs/editorial/ARTICLE_STRATEGY_SERPER.md).
+
 Worker Cloudflare versionne pour l'API et les automatisations Bobo News.
 
 ## Worker
