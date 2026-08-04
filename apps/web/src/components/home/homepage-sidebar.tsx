@@ -9,7 +9,7 @@ export function HomepageSidebar({ latest, trending }: { latest: Article[]; trend
     <aside className="homepage-sidebar" aria-label="En complément de l’actualité">
       <section className="homepage-widget">
         <div className="homepage-widget__heading"><TrendingUp aria-hidden="true" /><h2>🔥 Tendances</h2></div>
-        <div className="homepage-trend-list">{trending.slice(0, 5).map((article, index) => <Link key={article.id} href={routes.article(article.slug)}><span className="homepage-trend-list__rank">{String(index + 1).padStart(2, "0")}</span><span><strong>{article.title}</strong><small>{Math.max(1, (article.score ?? 0) * 12).toLocaleString("fr-FR")} lectures</small></span></Link>)}</div>
+        <div className="homepage-trend-list">{trending.slice(0, 5).map((article, index) => <Link key={article.id} href={routes.article(article.slug)}><span className="homepage-trend-list__rank">{String(index + 1).padStart(2, "0")}</span><span><strong>{article.title}</strong><small>Classement éditorial · score {article.score ?? "—"}/100</small></span></Link>)}</div>
       </section>
 
       <section className="homepage-widget">

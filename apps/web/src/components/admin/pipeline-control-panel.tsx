@@ -91,14 +91,15 @@ export function PipelineControlPanel() {
   const [isDryRun, setIsDryRun] = useState(true);
   const [isPublishDryRun, setIsPublishDryRun] = useState(true);
 
-  const [generateLoading, setGenerateLoading] = useState(false);
+  const [generationLoading, setGenerationLoading] = useState(false);
+  const [publishLoading, setPublishLoading] = useState(false);
   const [generateResult, setGenerateResult] = useState<any | null>(null);
   const [generateError, setGenerateError] = useState<string | null>(null);
 
-  const isAnyLoading = Object.values(states).some((s) => s.loading) || diagnosticLoading || generateLoading;
+  const isAnyLoading = Object.values(states).some((s) => s.loading) || diagnosticLoading || generationLoading || publishLoading;
 
   const handleGenerateMissing = async (isLimited = false) => {
-    setGenerateLoading(true);
+    setGenerationLoading(true);
     setGenerateError(null);
     setGenerateResult(null);
 
@@ -130,7 +131,7 @@ export function PipelineControlPanel() {
         body: JSON.stringify(payload),
       });
 
-      const data = await response.json();
+      const data = await response.json().catch(() => ({}));
       if (!response.ok || !data.ok) {
         setGenerateError(data.error || "Une erreur s'est produite lors de la génération.");
       } else {
@@ -142,12 +143,12 @@ export function PipelineControlPanel() {
     } catch (err) {
       setGenerateError(err instanceof Error ? err.message : "Erreur de connexion.");
     } finally {
-      setGenerateLoading(false);
+      setGenerationLoading(false);
     }
   };
 
   const handlePublishReady = async (isLimited = false) => {
-    setGenerateLoading(true);
+    setPublishLoading(true);
     setGenerateError(null);
     setGenerateResult(null);
 
@@ -162,7 +163,7 @@ export function PipelineControlPanel() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
       });
-      const data = await response.json();
+      const data = await response.json().catch(() => ({}));
       if (!response.ok || !data.ok) {
         setGenerateError(data.error || 'Erreur lors de la publication.');
       } else {
@@ -174,7 +175,7 @@ export function PipelineControlPanel() {
     } catch (err) {
       setGenerateError(err instanceof Error ? err.message : 'Erreur de connexion.');
     } finally {
-      setGenerateLoading(false);
+      setPublishLoading(false);
     }
   };
 
@@ -360,9 +361,10 @@ export function PipelineControlPanel() {
             type="button"
             onClick={() => handleGenerateMissing(false)}
             disabled={isAnyLoading}
+            aria-busy={generationLoading}
             className={`touch-target px-5 py-3 text-sm font-bold text-white transition bg-neutral-900 hover:bg-neutral-800 disabled:opacity-50 disabled:cursor-not-allowed`}
           >
-            {generateLoading ? "Génération en cours..." : "Générer les articles manquants"}
+            {generationLoading ? "Génération en cours…" : isDryRun ? "Simuler les articles manquants" : "Générer les articles manquants"}
           </button>
 
           <button
@@ -371,7 +373,7 @@ export function PipelineControlPanel() {
             disabled={isAnyLoading}
             className={`touch-target px-5 py-3 text-sm font-bold text-white transition bg-emerald-700 hover:bg-emerald-800 disabled:opacity-50 disabled:cursor-not-allowed`}
           >
-            {generateLoading ? "Génération en cours..." : "Génération réelle limitée (1/catégorie)"}
+            {generationLoading ? "Génération en cours…" : "Génération réelle limitée (1/catégorie)"}
           </button>
           
           <label className="flex items-center gap-2 text-xs font-semibold text-neutral-700 cursor-pointer">
@@ -380,7 +382,7 @@ export function PipelineControlPanel() {
               checked={isDryRun}
               onChange={(e) => setIsDryRun(e.target.checked)}
               className="h-4 w-4"
-              disabled={generateLoading}
+              disabled={generationLoading || publishLoading}
             />
             Simulation seulement (Dry Run)
           </label>
@@ -390,7 +392,7 @@ export function PipelineControlPanel() {
           disabled={isAnyLoading}
           className={`touch-target px-5 py-3 text-sm font-bold text-white transition bg-indigo-700 hover:bg-indigo-800 disabled:opacity-50 disabled:cursor-not-allowed`}
         >
-          {generateLoading ? "Publication en cours..." : "Publier les articles conformes"}
+          {publishLoading ? "Publication en cours…" : "Publier les articles conformes"}
         </button>
         <label className="flex items-center gap-2 text-xs font-semibold text-neutral-700 cursor-pointer">
           <input
@@ -398,7 +400,7 @@ export function PipelineControlPanel() {
             checked={isPublishDryRun}
             onChange={(e) => setIsPublishDryRun(e.target.checked)}
             className="h-4 w-4"
-            disabled={generateLoading}
+            disabled={generationLoading || publishLoading}
           />
           Publication seulement (Dry Run)
         </label>

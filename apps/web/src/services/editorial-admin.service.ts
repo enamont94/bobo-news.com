@@ -599,7 +599,7 @@ async function safeJson<T>(response: Response) {
 }
 
 function pickBestClusterForCategory(clusters: WorkerCluster[], drafts: WorkerDraft[], category: string) {
-  const normalizedCategory = category.toLowerCase();
+  const normalizedCategory = normalizeEditorialCategory(category);
   const draftedClusterIds = new Set(
     drafts
       .map((draft) => Number(draft.cluster_id))
@@ -607,7 +607,7 @@ function pickBestClusterForCategory(clusters: WorkerCluster[], drafts: WorkerDra
   );
 
   return [...clusters]
-    .filter((cluster) => (cluster.category ?? "").toLowerCase() === normalizedCategory)
+    .filter((cluster) => normalizeEditorialCategory(cluster.category) === normalizedCategory)
     .filter((cluster) => !draftedClusterIds.has(Number(cluster.id)))
     .sort((left, right) => {
       const itemDelta = (right.item_count ?? 0) - (left.item_count ?? 0);
@@ -622,4 +622,12 @@ function pickBestClusterForCategory(clusters: WorkerCluster[], drafts: WorkerDra
 
       return new Date(String(right.created_at ?? 0)).getTime() - new Date(String(left.created_at ?? 0)).getTime();
     })[0];
+}
+
+function normalizeEditorialCategory(value?: string) {
+  return (value ?? "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .trim()
+    .toLowerCase();
 }
