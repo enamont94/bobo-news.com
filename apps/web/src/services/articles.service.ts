@@ -1,6 +1,6 @@
 import { articlesMock } from "@/data/articles.mock";
 import { articleLongForm } from "@/data/articles-content";
-import { getUniqueArticleImages, isValidArticleImageUrl, normalizeArticleImageKind, normalizeArticleImageUrl } from "@/lib/article-image";
+import { getArticleImage, getUniqueArticleImages, isValidArticleImageUrl, normalizeArticleImageKind, normalizeArticleImageUrl } from "@/lib/article-image";
 import { isArticleLongEnough, isArticlePublishable } from "@/lib/editorial-rules";
 import {
   calculateReadingTime,
@@ -584,31 +584,17 @@ async function enrichArticleImage(article: Article): Promise<Article> {
     return article;
   }
 
-  /* public rendering never performs remote image resolution */
-  /*
-
-    if (resolved.imageUrl && ["serper", "specific"].includes(resolved.imageKind)) {
-      return {
-        ...article,
-        imageUrl: resolved.imageUrl,
-        imageAlt: resolved.imageAlt || article.title,
-        imageCredit: resolved.imageCredit,
-        imageSource: resolved.imageSource,
-        imageKind: resolved.imageKind,
-      };
-    }
-  } catch {
-    // Le rendu utilise le placeholder statique si Serper ne répond pas.
-  }
-  */
-
+  // Les anciennes images source/stock et les URL externes retirées doivent
+  // recevoir une photo locale déterministe, sinon l'interface n'affiche
+  // qu'un placeholder alors que l'article est bien publiable.
+  const resolved = getArticleImage(article);
   return {
     ...article,
-    imageUrl: undefined,
-    imageKind: "fallback",
-    imageSource: "fallback",
-    imageCredit: undefined,
-    imageAlt: article.title,
+    imageUrl: resolved.src,
+    imageKind: resolved.isFallback ? "specific" : resolved.imageKind,
+    imageSource: resolved.imageSource ?? (resolved.isFallback ? "local-fallback" : article.imageSource),
+    imageCredit: resolved.imageCredit ?? article.imageCredit,
+    imageAlt: resolved.alt || article.title,
   };
 }
 

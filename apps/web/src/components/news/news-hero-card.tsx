@@ -1,24 +1,31 @@
+"use client";
+
+import { useState } from "react";
 import { ArrowUpRight, ExternalLink } from "lucide-react";
 import type { NewsArticle } from "@/lib/news/types";
 import { formatNewsDate } from "@/lib/news/format";
+import { findFallbackImage } from "@/lib/news/find-image";
 
 type NewsHeroCardProps = {
   article: NewsArticle;
 };
 
 export function NewsHeroCard({ article }: NewsHeroCardProps) {
+  const [imageUrl, setImageUrl] = useState(article.imageUrl);
+
   return (
     <article className="grid gap-6 border border-neutral-200 bg-white lg:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)]">
       <div className="news-image-wrapper aspect-[16/9] w-full overflow-hidden bg-neutral-100 lg:h-full">
-        {article.imageUrl ? (
+        {imageUrl ? (
           /* eslint-disable-next-line @next/next/no-img-element */
           <img
-            src={article.imageUrl}
+            src={imageUrl}
             alt={article.imageAlt || article.title}
             loading="eager"
             fetchPriority="high"
             className="h-full w-full object-cover"
             referrerPolicy="no-referrer"
+            onError={() => setImageUrl(findFallbackImage(article.category))}
           />
         ) : (
           <div className="flex h-full w-full items-center justify-center bg-neutral-200/70 text-base font-semibold uppercase tracking-wide text-neutral-500">
