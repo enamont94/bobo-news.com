@@ -15,6 +15,10 @@ type ArticleImageInput = { id: string; slug?: string; title: string; category?: 
 export type ScrapedCandidate = { url: string; width: number; height: number; alt: string; sourcePage?: string };
 export type GoogleImageResult = { path: string; query: string; selectedUrl?: string; fallback: boolean };
 
+export function isGoogleBlockedPage(pageUrl: string, pageText: string): boolean {
+  return /\/sorry(?:\/|$)/i.test(pageUrl) || /unusual traffic|trafic exceptionnel|nos systèmes ont détecté|captcha/i.test(pageText);
+}
+
 function log(label: string, value: string) { console.info(`${label} ${value}`); }
 function randomItem<T>(items: T[]) { return items[Math.floor(Math.random() * items.length)]; }
 function sleep(ms: number) { return new Promise(resolve => setTimeout(resolve, ms)); }
@@ -49,7 +53,7 @@ export async function scrapeGoogleImages(query: string, maxResults = 12): Promis
     const reject = page.getByRole("button", { name: /tout refuser|reject all/i }).first();
     if (await reject.isVisible().catch(() => false)) await reject.click().catch(() => undefined);
     const body = (await page.locator("body").innerText().catch(() => "")).toLowerCase();
-    if (/captcha|unusual traffic|robot/i.test(body)) throw new Error("GOOGLE_CAPTCHA");
+    if (isGoogleBlockedPage(page.url(), body)) throw new Error("GOOGLE_BLOCKED");
     const thumbnails = page.locator("img");
     const count = Math.min(await thumbnails.count(), 40);
     const candidates: ScrapedCandidate[] = [];
