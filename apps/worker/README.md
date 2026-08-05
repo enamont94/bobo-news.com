@@ -26,15 +26,18 @@ Secrets/variables a configurer dans Cloudflare, hors Git :
 - `ADMIN_SECRET` : secret Cloudflare requis pour les routes internes (`Authorization: Bearer <ADMIN_SECRET>`)
 - `OPENROUTER_API_KEY` : secret Cloudflare utilise par la generation LLM
 - `OPENROUTER_MODEL` : variable Cloudflare indiquant le modele LLM
-- `SERPER_API_KEY` : secret Serper Images, uniquement côté serveur
+- `IMAGE_SCRAPER_URL` : route interne Node/Playwright (`https://bobo-news.com/api/internal/image-search`)
+- `IMAGE_SCRAPER_SECRET` : secret partagé avec la route Playwright
+- `IMAGE_SCRAPER_MAX_QUERIES` : maximum de requêtes Google par article (3)
+- `IMAGE_SCRAPER_MAX_RESULTS` : candidats analysés par requête (12)
 - `IMAGE_SEARCH_ENABLED` : variable `true` pour activer la recherche d'images
 - `IMAGE_SEARCH_TOTAL_LIMIT` : plafond total de crédits Serper pour le compte/article pipeline
 - `SERPER_TOTAL_CREDITS` : plafond global de crédits Serper, par défaut 2500
 
-Le secret Serper doit être configuré avec `npx wrangler secret put SERPER_API_KEY`.
+Le secret scraper doit être configuré avec `npx wrangler secret put IMAGE_SCRAPER_SECRET` et la même valeur dans le runtime Next.js.
 Ne jamais le commiter dans Git ni l'exposer au navigateur.
 
-Le provider actif du worker est exclusivement Serper Images. Les anciens modules
+Le provider actif du worker est Google Images via Playwright. Les anciens modules
 de fournisseurs restent inactifs pour compatibilité, mais ne sont pas sélectionnés.
 
 Le dépôt déclare le bucket `bobonews-media`. Il doit être créé une seule fois avant le déploiement :
@@ -50,7 +53,7 @@ manque, il retourne `storage_not_configured`. Les routes d'administration de la 
 sont authentifiées par `ADMIN_SECRET`.
 
 Chaque article possède `image_search_completed`. Cette valeur est revendiquée avant l'appel
-Serper et devient terminale, y compris en cas d'erreur. Un article ne peut donc consommer
+Google Images et devient terminale, y compris en cas d'erreur. Un article ne peut donc consommer
 qu'un seul crédit automatiquement. Une nouvelle tentative doit être explicitement réinitialisée
 par un outil d'administration.
 

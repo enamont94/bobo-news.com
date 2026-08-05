@@ -11,7 +11,7 @@ export interface ImageCandidate {
   sourceName: string;
   width: number;
   height: number;
-  provider: "serper";
+  provider: "google-playwright";
   providerPosition: number;
   copyrightNotice?: string;
   creator?: string;

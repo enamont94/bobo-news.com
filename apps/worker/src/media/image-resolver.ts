@@ -275,10 +275,10 @@ export type ImageResolution = {
   imageAlt: string;
   imageCredit?: string;
   imageSource?: string;
-  imageKind: "specific" | "source" | "opengraph" | "wikimedia" | "pexels" | "unsplash" | "serper" | "openverse" | "stock" | "generated" | "fallback";
+  imageKind: "specific" | "source" | "opengraph" | "wikimedia" | "pexels" | "unsplash" | "openverse" | "stock" | "generated" | "fallback";
   imageTheme: string;
   confidence: number;
-  provider?: "rss" | "opengraph" | "serper" | "unsplash" | "pexels" | "wikimedia" | "openverse" | "local" | "fallback";
+  provider?: "rss" | "opengraph" | "unsplash" | "pexels" | "wikimedia" | "openverse" | "local" | "fallback";
 };
 
 async function extractOpenGraphImage(sourceUrl: string): Promise<{ url: string; alt?: string } | null> {
@@ -349,7 +349,7 @@ export async function resolveBestArticleImage(
     }
   }
 
-  // Aucun stock local ne doit être présenté comme une image Serper.
+  // Aucun stock local ne doit être présenté comme une image issue d'une recherche.
   // Le frontend affichera alors le placeholder statique de catégorie.
   return {
     imageUrl: null,

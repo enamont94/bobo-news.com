@@ -5,7 +5,7 @@ import { isBlockedImageHost } from "../src/media/remote-image.ts";
 
 test("construit une requête courte et retire les mots vides", async () => {
   const query = buildMediaQuery("Le conseil municipal adopte le budget de la ville", "France");
-  assert.equal(query, "conseil municipal adopte budget ville france");
+  assert.equal(query, "conseil municipal adopte budget ville");
   assert.equal(normalizeMediaQuery("Assemblée générale ONU"), normalizeMediaQuery("ONU assemblee generale"));
   assert.equal((await hashMediaQuery(query)).length, 64);
 });

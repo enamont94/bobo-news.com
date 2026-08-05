@@ -12,7 +12,7 @@ const USER_AGENTS = [
 ];
 
 type ArticleImageInput = { id: string; slug?: string; title: string; category?: string; tags?: string[]; excerpt?: string };
-type ScrapedCandidate = { url: string; width: number; height: number; alt: string };
+export type ScrapedCandidate = { url: string; width: number; height: number; alt: string; sourcePage?: string };
 export type GoogleImageResult = { path: string; query: string; selectedUrl?: string; fallback: boolean };
 
 function log(label: string, value: string) { console.info(`${label} ${value}`); }
@@ -28,7 +28,7 @@ function dedupe(candidates: ScrapedCandidate[]) {
   return [...new Map(candidates.map(candidate => [candidate.url.split("?")[0], candidate])).values()];
 }
 
-async function scrapeQuery(query: string): Promise<ScrapedCandidate[]> {
+export async function scrapeGoogleImages(query: string, maxResults = 12): Promise<ScrapedCandidate[]> {
   // Dynamic import keeps non-image server routes usable when the optional browser is unavailable.
   // eslint-disable-next-line @typescript-eslint/ban-ts-comment
   // @ts-ignore
@@ -41,9 +41,13 @@ async function scrapeQuery(query: string): Promise<ScrapedCandidate[]> {
   });
   const page = await context.newPage();
   try {
-    const url = `https://www.google.com/search?tbm=isch&q=${encodeURIComponent(query)}`;
+    const url = `https://www.google.com/search?tbm=isch&safe=active&q=${encodeURIComponent(query)}`;
     await page.goto(url, { waitUntil: "domcontentloaded", timeout: TIMEOUT_MS });
     await page.waitForTimeout(900 + Math.floor(Math.random() * 900));
+    const consent = page.getByRole("button", { name: /tout accepter|accepter tout|i agree|accept all/i }).first();
+    if (await consent.isVisible().catch(() => false)) await consent.click().catch(() => undefined);
+    const reject = page.getByRole("button", { name: /tout refuser|reject all/i }).first();
+    if (await reject.isVisible().catch(() => false)) await reject.click().catch(() => undefined);
     const body = (await page.locator("body").innerText().catch(() => "")).toLowerCase();
     if (/captcha|unusual traffic|robot/i.test(body)) throw new Error("GOOGLE_CAPTCHA");
     const thumbnails = page.locator("img");
@@ -61,9 +65,9 @@ async function scrapeQuery(query: string): Promise<ScrapedCandidate[]> {
       for (const image of large) {
         if (image.src && isExternalImage(image.src) && image.width >= 800 && image.height >= 450 && !looksLikeNoise(image.src, image.alt)) candidates.push(image);
       }
-      if (candidates.length >= 8) break;
+      if (candidates.length >= maxResults) break;
     }
-    return dedupe(candidates);
+    return dedupe(candidates).slice(0, maxResults);
   } finally { await browser.close(); }
 }
 
@@ -108,7 +112,7 @@ export async function ensureArticleImage(article: ArticleImageInput): Promise<Go
     log("Recherche:", query);
     for (let attempt = 1; attempt <= 3; attempt += 1) {
       try {
-        const candidates = await scrapeQuery(query);
+        const candidates = await scrapeGoogleImages(query, 12);
         for (const candidate of candidates) {
           try {
             const savedPath = await downloadAndOptimize(candidate, article);

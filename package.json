@@ -10,6 +10,7 @@
     "build": "npm --prefix apps/web run build",
     "lint": "npm --prefix apps/web run lint",
     "backfill:article-images": "tsx scripts/backfill-article-images.ts",
+    "images:backfill": "tsx scripts/backfill-google-images.ts",
     "vercel-build": "npm --prefix apps/web run build"
   },
   "devDependencies": {

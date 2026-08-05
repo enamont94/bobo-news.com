@@ -7,7 +7,11 @@ type Env = {
   OPENROUTER_API_KEY?: string;
   OPENROUTER_MODEL?: string;
   OPENROUTER_FALLBACK_MODEL?: string;
-  SERPER_API_KEY?: string;
+  IMAGE_SCRAPER_URL?: string;
+  IMAGE_SCRAPER_SECRET?: string;
+  IMAGE_SCRAPER_ENABLED?: string;
+  IMAGE_SCRAPER_MAX_QUERIES?: string;
+  IMAGE_SCRAPER_MAX_RESULTS?: string;
   IMAGE_SEARCH_ENABLED?: string;
   MEDIA_BUCKET?: R2Bucket;
   IMAGES?: ImagesBinding;
@@ -15,10 +19,6 @@ type Env = {
   PUBLIC_SITE_URL?: string;
   IMAGE_SEARCH_DAILY_LIMIT?: string;
   IMAGE_SEARCH_TOTAL_LIMIT?: string;
-  SERPER_TOTAL_CREDITS?: string;
-  SERPER_IMAGE_SEARCH_ENABLED?: string;
-  SERPER_IMAGE_COUNTRY?: string;
-  SERPER_IMAGE_LANGUAGE?: string;
 };
 
 type RouteContext = {
@@ -285,7 +285,7 @@ type AdminUserRow = {
 
 const allowedCategories = ["France", "International", "Tech", "Sport", "Politique", "Science", "Culture"] as const;
 
-const allowedPublicImageKinds = ["specific", "source", "opengraph", "wikimedia", "pexels", "unsplash", "serper", "openverse", "stock"] as const;
+const allowedPublicImageKinds = ["specific", "source", "opengraph", "wikimedia", "pexels", "unsplash", "openverse", "stock"] as const;
 const PUBLIC_IMAGE_KIND_SQL = allowedPublicImageKinds.map((kind) => `'${kind}'`).join(", ");
 
 /**
@@ -1285,15 +1285,11 @@ async function ensureMediaLibrarySchema(env: Env) {
         UNIQUE(provider, usage_date)
       )`).run();
       await env.DB.prepare(`CREATE TABLE IF NOT EXISTS image_processing_locks (article_id TEXT PRIMARY KEY, locked_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, expires_at TEXT NOT NULL)`).run();
-      await env.DB.prepare(`CREATE TABLE IF NOT EXISTS serper_image_usage (
+      await env.DB.prepare(`CREATE TABLE IF NOT EXISTS image_search_attempts (
         id TEXT PRIMARY KEY, article_id TEXT NOT NULL UNIQUE, search_query TEXT NOT NULL,
         normalized_query TEXT, status TEXT NOT NULL DEFAULT 'reserved', credits_used INTEGER NOT NULL DEFAULT 1, request_status INTEGER, success INTEGER NOT NULL DEFAULT 0,
         created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
       )`).run();
-      const serperColumns = await getTableColumns(env, "serper_image_usage");
-      await ensureColumn(env, "serper_image_usage", serperColumns, "normalized_query", "TEXT");
-      await ensureColumn(env, "serper_image_usage", serperColumns, "status", "TEXT NOT NULL DEFAULT 'reserved'");
-      await env.DB.prepare("CREATE UNIQUE INDEX IF NOT EXISTS unique_serper_image_call_per_article ON serper_image_usage(article_id)").run();
       const articleColumns = await getTableColumns(env, "articles");
       await ensureColumn(env, "articles", articleColumns, "featured_image_media_id", "TEXT");
       await ensureColumn(env, "articles", articleColumns, "featured_image_locked", "INTEGER NOT NULL DEFAULT 0");
@@ -1306,6 +1302,8 @@ async function ensureMediaLibrarySchema(env: Env) {
       await ensureColumn(env, "articles", articleColumns, "image_search_started_at", "TEXT");
       await ensureColumn(env, "articles", articleColumns, "image_search_completed_at", "TEXT");
       await ensureColumn(env, "articles", articleColumns, "image_search_locked", "INTEGER NOT NULL DEFAULT 0");
+      await ensureColumn(env, "articles", articleColumns, "image_source_url", "TEXT");
+      await ensureColumn(env, "articles", articleColumns, "image_source_page", "TEXT");
     })().catch((error) => { mediaLibrarySchemaPromise = null; throw error; });
   }
   await mediaLibrarySchemaPromise;
@@ -5280,10 +5278,10 @@ async function resetArticleImageHandler(context: RouteContext): Promise<Response
   await ensureArticlesSchema(context.env);
   await ensureMediaLibrarySchema(context.env);
   await context.env.DB.batch([
-    context.env.DB.prepare("DELETE FROM serper_image_usage WHERE article_id = ?").bind(context.params.id),
+    context.env.DB.prepare("DELETE FROM image_search_attempts WHERE article_id = ?").bind(context.params.id),
     context.env.DB.prepare("UPDATE articles SET image_search_completed = 0, image_search_status = 'pending', image_search_locked = 0, image_search_started_at = NULL, image_search_completed_at = NULL, updated_at = CURRENT_TIMESTAMP WHERE id = ?").bind(context.params.id),
   ]);
-  return json({ ok: true, articleId: context.params.id, warning: "Cette action autorise une nouvelle consommation Serper.dev." });
+  return json({ ok: true, articleId: context.params.id, warning: "Cette action autorise une nouvelle recherche Google Images." });
 }
 
 async function mediaListHandler(context: RouteContext): Promise<Response> {
@@ -5327,10 +5325,8 @@ async function imageUsageHandler(context: RouteContext): Promise<Response> {
   if (!requireAdmin(context.request, context.env)) return json({ ok: false, error: "Unauthorized" }, 401);
   await ensureMediaLibrarySchema(context.env);
   const usage = await context.env.DB.prepare("SELECT * FROM image_api_usage ORDER BY usage_date DESC LIMIT 90").all();
-  const serper = await context.env.DB.prepare("SELECT COUNT(*) AS requests, COALESCE(SUM(credits_used), 0) AS credits_used, COALESCE(SUM(success), 0) AS successful FROM serper_image_usage").first<{ requests: number; credits_used: number; successful: number }>();
   const totals = await context.env.DB.prepare("SELECT COUNT(*) AS media_count, COALESCE(SUM(size_bytes),0) AS storage_bytes, COALESCE(SUM(usage_count),0) AS assignments FROM media_assets WHERE status = 'active'").first();
-  const creditsUsed = Number(serper?.credits_used ?? 0);
-  return json({ ok: true, usage: usage.results ?? [], serper: { creditsUsed, creditsRemaining: Math.max(0, 2500 - creditsUsed), requests: Number(serper?.requests ?? 0), successful: Number(serper?.successful ?? 0) }, totals });
+  return json({ ok: true, usage: usage.results ?? [], totals });
 }
 
 async function imagesBackfill(context: RouteContext): Promise<Response> {
@@ -5348,6 +5344,8 @@ async function imagesBackfill(context: RouteContext): Promise<Response> {
   const dryRun = body.dryRun !== false;
   const limit = typeof body.limit === "number" ? Math.max(1, Math.min(body.limit, 100)) : 10;
   const statusFilter = body.status?.trim().toLowerCase();
+  const categoryFilter = (body as any).category?.trim();
+  const articleIdFilter = (body as any).articleId?.trim();
   const replaceGenericStock = body.replaceGenericStock === true;
 
   await ensureEditorialMediaSchema(context.env);
@@ -5364,6 +5362,8 @@ async function imagesBackfill(context: RouteContext): Promise<Response> {
     articleQuery += " AND status = ?";
     articleParams.push(statusFilter);
   }
+  if (categoryFilter) { articleQuery += " AND category = ?"; articleParams.push(categoryFilter); }
+  if (articleIdFilter) { articleQuery += " AND id = ?"; articleParams.push(articleIdFilter); }
   articleQuery += " ORDER BY COALESCE(published_at, created_at) DESC";
   const articleRows = (await context.env.DB.prepare(articleQuery).bind(...articleParams).all<ArticleRow>()).results ?? [];
 
@@ -5471,7 +5471,11 @@ async function imagesBackfill(context: RouteContext): Promise<Response> {
     };
 
     try {
-      if (dryRun) { item.skipped = true; item.reason = "DRY_RUN_NO_EXTERNAL_SIDE_EFFECT"; details.push(item); continue; }
+      if (dryRun) {
+        const { generateImageSearchQuery } = await import("./media/image-query-generator");
+        const plan = generateImageSearchQuery({ title: row.title, category: row.category });
+        item.primaryQuery = plan.primaryQuery; item.alternativeQueries = plan.alternativeQueries; item.skipped = true; item.reason = "DRY_RUN_NO_EXTERNAL_SIDE_EFFECT"; details.push(item); continue;
+      }
       const { resolveAndPersistArticleImage } = await import("./media/article-image-pipeline");
       const result = await resolveAndPersistArticleImage(context.env, { ...row, featured_image_media_id: (row as any).featured_image_media_id, featured_image_locked: (row as any).featured_image_locked }, "articles", { forceSearch: replaceGenericStock });
       item.status = result.status;
@@ -5524,11 +5528,11 @@ async function imagesBackfill(context: RouteContext): Promise<Response> {
         continue;
       }
 
-      // Priority 2: Serper.dev search (same atomic pipeline as published articles),
+      // Priority 2: Google Images Playwright search (same atomic pipeline as published articles),
       // stored automatically in R2 + media_assets.
       if (dryRun) { item.skipped = true; item.reason = "DRY_RUN_NO_EXTERNAL_SIDE_EFFECT"; details.push(item); continue; }
       const { resolveAndPersistArticleImage } = await import("./media/article-image-pipeline");
-      const serperResult = await resolveAndPersistArticleImage(context.env, {
+      const imageResult = await resolveAndPersistArticleImage(context.env, {
         id: String(draftId),
         title: (draftRecord.title as string) ?? "",
         category: (draftRecord.category as string) ?? "",
@@ -5539,16 +5543,16 @@ async function imagesBackfill(context: RouteContext): Promise<Response> {
         image_search_completed: (draftRecord as any).image_search_completed ?? null,
       }, "article_drafts", { forceSearch: replaceGenericStock });
 
-      if (["external", "internal", "cache"].includes(String(serperResult.status))) {
-        item.status = serperResult.status;
-        item.mediaId = (serperResult as any).mediaId ?? null;
-        item.provider = "serper";
+      if (["external", "internal", "cache"].includes(String(imageResult.status))) {
+        item.status = imageResult.status;
+        item.mediaId = (imageResult as any).mediaId ?? null;
+        item.provider = "google-playwright";
         backfilledCount++;
         details.push(item);
         continue;
       }
 
-      // Priority 3: resolver fallback (Wikimedia → local stock) when Serper found nothing.
+      // Priority 3: resolver fallback when Google Images found nothing.
       const { resolveBestArticleImage } = await import("./media/image-resolver");
       const resolution = await resolveBestArticleImage({
         title: (draftRecord.title as string) ?? "",
