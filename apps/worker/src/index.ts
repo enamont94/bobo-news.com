@@ -5543,10 +5543,11 @@ async function imagesBackfill(context: RouteContext): Promise<Response> {
         image_search_completed: (draftRecord as any).image_search_completed ?? null,
       }, "article_drafts", { forceSearch: replaceGenericStock });
 
-      if (["external", "internal", "cache"].includes(String(imageResult.status))) {
+      if (["external", "internal", "cache", "fallback", "fallback-no-acceptable-image"].includes(String(imageResult.status))) {
         item.status = imageResult.status;
         item.mediaId = (imageResult as any).mediaId ?? null;
-        item.provider = "google-playwright";
+        item.provider = (imageResult as any).provider ?? "google-playwright";
+        item.imageUrl = (imageResult as any).imageUrl ?? null;
         backfilledCount++;
         details.push(item);
         continue;
