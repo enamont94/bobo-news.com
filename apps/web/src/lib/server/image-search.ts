@@ -6,7 +6,7 @@ export type ImageSearchResult = {
   thumbnailUrl?: string;
   alt: string;
   credit?: string;
-  source: "serper";
+  source: "google-playwright";
   width?: number;
   height?: number;
   query: string;

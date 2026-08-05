@@ -1,7 +1,7 @@
 import { callWorker } from "./worker-api";
-import { resolveBestArticleImage } from "@/lib/article-image-resolver";
+import { getLocalEditorialImage } from "@/lib/article-image-resolver";
 import type { CategorySlug } from "@/lib/types";
-import { downloadArticleImage } from "./article-image-storage";
+import { ensureArticleImage } from "./google-images-scraper";
 
 export type PublishResult = {
   publishedCount: number;
@@ -61,7 +61,6 @@ export async function publishAllConformantDrafts(): Promise<PublishResult> {
     const qualityScore = draft.quality_score ?? 0;
     let imageUrl = (draft.image_url ?? "").trim();
     let imageAlt = (draft.image_alt ?? "").trim();
-    let imageKind = (draft.image_kind ?? "").trim();
 
     const reasons: string[] = [];
 
@@ -85,48 +84,31 @@ export async function publishAllConformantDrafts(): Promise<PublishResult> {
     } else if (content.length < 10000) {
       reasons.push(`Contenu trop court : ${content.length} caractères (minimum 10 000 requis)`);
     }
-    const isRootRelative = imageUrl.startsWith("/") && !imageUrl.startsWith("//");
-    const isValidUrl = isRootRelative || imageUrl.startsWith("https://");
-    if (!isValidUrl || !imageAlt || imageKind === "fallback") {
+    const isStoredImage = imageUrl.startsWith("/media/");
+    if (!isStoredImage || !imageAlt) {
       try {
-        const resolved = await resolveBestArticleImage({
+        const downloaded = await ensureArticleImage({
           id: String(draft.id),
           slug,
           title,
-          category: category.toLowerCase() as CategorySlug,
+          category,
           tags: draft.tags ?? [],
-          sourceName: draft.source_name,
-          sourceUrl: draft.source_url,
           excerpt: draft.excerpt,
-          imageUrl: undefined,
-          imageAlt: undefined,
-          imageCredit: undefined,
-          imageSource: undefined,
-          imageKind: undefined,
-        }, { forceSearch: true });
+        });
+        const fallback = downloaded.path ? undefined : getLocalEditorialImage({ id: String(draft.id), slug, title, category: category as CategorySlug, tags: draft.tags ?? [], sourceName: draft.source_name, excerpt: draft.excerpt });
+        const persisted = downloaded.path
+          ? { imageUrl: downloaded.path, imageAlt: title, imageSource: "google-images-playwright", imageKind: "specific" }
+          : fallback
+            ? { imageUrl: fallback.imageUrl, imageAlt: fallback.alt, imageSource: "local-placeholder", imageKind: "fallback" }
+            : undefined;
 
-        let persisted = resolved;
-        if (resolved.provider === "serper" && resolved.imageUrl) {
-          const downloaded = await downloadArticleImage(String(draft.id), {
-            url: resolved.imageUrl,
-            thumbnailUrl: resolved.candidates?.[resolved.candidates.length - 1],
-            alt: resolved.imageAlt,
-            source: "serper",
-            query: title,
-            httpStatus: 200,
-            candidates: resolved.candidates ?? [resolved.imageUrl],
-            rightsStatus: "pending_review",
-          });
-          if (downloaded.downloaded) persisted = { ...resolved, imageUrl: downloaded.path, imageKind: "specific" };
-        }
-
-        if (persisted.imageUrl && persisted.imageKind === "specific") {
+        if (persisted?.imageUrl) {
           const patchResult = await callWorker(`/articles/${encodeURIComponent(String(draft.id))}`, {
             method: "PATCH",
             body: JSON.stringify({
               imageUrl: persisted.imageUrl,
               imageAlt: persisted.imageAlt,
-              imageCredit: persisted.imageCredit,
+              imageCredit: undefined,
               imageSource: persisted.imageSource,
               imageKind: persisted.imageKind,
             }),
@@ -136,18 +118,14 @@ export async function publishAllConformantDrafts(): Promise<PublishResult> {
           } else {
             imageUrl = persisted.imageUrl;
             imageAlt = persisted.imageAlt;
-            imageKind = persisted.imageKind;
           }
         }
       } catch (error) {
-        reasons.push(`Recherche Serper impossible : ${error instanceof Error ? error.message : "erreur inconnue"}`);
+        console.error("[Google Images] échec non bloquant", error);
       }
     }
 
-    const finalIsValid = (imageUrl.startsWith("/") && !imageUrl.startsWith("//")) || imageUrl.startsWith("https://");
-    if (!finalIsValid || !imageAlt || imageKind === "fallback") {
-      reasons.push("Image absente, non conforme ou de type fallback");
-    }
+    // Une panne de Google ne doit jamais interrompre la publication.
 
     const draftName = title || slug || `Brouillon #${draft.id}`;
 

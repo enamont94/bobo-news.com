@@ -61,12 +61,12 @@ export async function POST(request: NextRequest) {
         const searchQuery = buildImageSearchQuery(articleToResolve);
         const resolution = await resolveBestArticleImage(articleToResolve, { forceSearch: includeStock });
         let persistedResolution = resolution;
-        if (resolution.provider === "serper" && resolution.imageUrl) {
+        if (resolution.provider === "google-playwright" && resolution.imageUrl) {
           const candidates = [resolution.imageUrl];
           const downloaded = await downloadArticleImage(id, {
             url: resolution.imageUrl,
             alt: resolution.imageAlt,
-            source: "serper",
+            source: "google-playwright",
             query: searchQuery,
             httpStatus: 200,
             candidates: resolution.candidates ?? candidates,

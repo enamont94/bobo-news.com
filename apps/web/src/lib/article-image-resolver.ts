@@ -11,7 +11,7 @@ export type ImageResolution = {
   imageTheme: string;
   confidence: number;
   candidates?: string[];
-  provider?: "rss" | "opengraph" | "serper" | "local" | "fallback";
+  provider?: "rss" | "opengraph" | "google-playwright" | "local" | "fallback";
 };
 
 type LocalStockEntry = {
@@ -316,7 +316,7 @@ export async function resolveBestArticleImage(
         imageAlt: article.title || altBase,
         imageCredit: result.credit,
         imageSource: result.source,
-        imageKind: "serper",
+        imageKind: "specific",
         imageTheme: theme,
         confidence: 85,
         provider: result.source,

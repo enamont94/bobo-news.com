@@ -1,0 +1,135 @@
+import { createHash } from "node:crypto";
+import { mkdir, access, readdir } from "node:fs/promises";
+import path from "node:path";
+import { buildImageQuery, buildFallbackQuery } from "./image-search-query";
+
+const TIMEOUT_MS = Number(process.env.GOOGLE_IMAGES_TIMEOUT_MS ?? 20_000);
+const MAX_BYTES = 15 * 1024 * 1024;
+const USER_AGENTS = [
+  "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0 Safari/537.36",
+  "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/130.0 Safari/537.36",
+  "Mozilla/5.0 (Macintosh; Intel Mac OS X 14_5) AppleWebKit/605.1.15 Version/17.5 Safari/605.1.15",
+];
+
+type ArticleImageInput = { id: string; slug?: string; title: string; category?: string; tags?: string[]; excerpt?: string };
+type ScrapedCandidate = { url: string; width: number; height: number; alt: string };
+export type GoogleImageResult = { path: string; query: string; selectedUrl?: string; fallback: boolean };
+
+function log(label: string, value: string) { console.info(`${label} ${value}`); }
+function randomItem<T>(items: T[]) { return items[Math.floor(Math.random() * items.length)]; }
+function sleep(ms: number) { return new Promise(resolve => setTimeout(resolve, ms)); }
+function looksLikeNoise(url: string, alt: string) {
+  return /(logo|icon|favicon|emoji|sprite|avatar|screenshot|capture|pixel|banner|badge|placeholder|\.gif(?:$|\?)|\.svg(?:$|\?))/i.test(`${url} ${alt}`);
+}
+function isExternalImage(url: string) {
+  try { const parsed = new URL(url); return parsed.protocol === "https:" && !/(google|gstatic|googleusercontent)\./i.test(parsed.hostname); } catch { return false; }
+}
+function dedupe(candidates: ScrapedCandidate[]) {
+  return [...new Map(candidates.map(candidate => [candidate.url.split("?")[0], candidate])).values()];
+}
+
+async function scrapeQuery(query: string): Promise<ScrapedCandidate[]> {
+  // Dynamic import keeps non-image server routes usable when the optional browser is unavailable.
+  // eslint-disable-next-line @typescript-eslint/ban-ts-comment
+  // @ts-ignore
+  const { chromium } = await import("playwright");
+  const browser = await chromium.launch({ headless: true });
+  const context = await browser.newContext({
+    userAgent: randomItem(USER_AGENTS),
+    viewport: { width: 1200 + Math.floor(Math.random() * 260), height: 760 + Math.floor(Math.random() * 180) },
+    locale: "fr-FR",
+  });
+  const page = await context.newPage();
+  try {
+    const url = `https://www.google.com/search?tbm=isch&q=${encodeURIComponent(query)}`;
+    await page.goto(url, { waitUntil: "domcontentloaded", timeout: TIMEOUT_MS });
+    await page.waitForTimeout(900 + Math.floor(Math.random() * 900));
+    const body = (await page.locator("body").innerText().catch(() => "")).toLowerCase();
+    if (/captcha|unusual traffic|robot/i.test(body)) throw new Error("GOOGLE_CAPTCHA");
+    const thumbnails = page.locator("img");
+    const count = Math.min(await thumbnails.count(), 40);
+    const candidates: ScrapedCandidate[] = [];
+    for (let index = 0; index < count; index += 1) {
+      const thumbnail = thumbnails.nth(index);
+      const src = await thumbnail.getAttribute("src").catch(() => null);
+      const alt = (await thumbnail.getAttribute("alt").catch(() => null)) ?? "";
+      if (!src || !isExternalImage(src) || looksLikeNoise(src, alt)) continue;
+      await thumbnail.scrollIntoViewIfNeeded().catch(() => undefined);
+      await thumbnail.click({ timeout: 2_000 }).catch(() => undefined);
+      await page.waitForTimeout(250 + Math.floor(Math.random() * 250));
+      const large = await page.locator("img").evaluateAll((images: HTMLImageElement[]) => images.map((image: HTMLImageElement) => ({ src: image.currentSrc || image.src, width: image.naturalWidth, height: image.naturalHeight, alt: image.alt || "" })));
+      for (const image of large) {
+        if (image.src && isExternalImage(image.src) && image.width >= 800 && image.height >= 450 && !looksLikeNoise(image.src, image.alt)) candidates.push(image);
+      }
+      if (candidates.length >= 8) break;
+    }
+    return dedupe(candidates);
+  } finally { await browser.close(); }
+}
+
+async function downloadAndOptimize(candidate: ScrapedCandidate, article: ArticleImageInput): Promise<string | null> {
+  const response = await fetch(candidate.url, { headers: { "user-agent": randomItem(USER_AGENTS), accept: "image/avif,image/webp,image/jpeg,image/png" }, signal: AbortSignal.timeout(TIMEOUT_MS) });
+  if (!response.ok) throw new Error(`IMAGE_HTTP_${response.status}`);
+  const contentType = response.headers.get("content-type") ?? "";
+  if (!contentType.startsWith("image/") || /svg|gif/i.test(contentType)) throw new Error("IMAGE_TYPE_REJECTED");
+  const buffer = Buffer.from(await response.arrayBuffer());
+  if (buffer.length < 10_000 || buffer.length > MAX_BYTES) throw new Error("IMAGE_SIZE_REJECTED");
+  // eslint-disable-next-line @typescript-eslint/ban-ts-comment
+  // @ts-ignore
+  const sharp = (await import("sharp")).default;
+  const metadata = await sharp(buffer).metadata();
+  if (!metadata.width || !metadata.height || metadata.width < 800 || metadata.height < 450) throw new Error("IMAGE_DIMENSIONS_REJECTED");
+  const year = new Date().getUTCFullYear();
+  const month = String(new Date().getUTCMonth() + 1).padStart(2, "0");
+  const relativeDir = `/media/articles/${year}/${month}`;
+  const targetDir = path.join(process.cwd(), "public", relativeDir.replace(/^\//, ""));
+  await mkdir(targetDir, { recursive: true });
+  const filename = `${article.slug || createHash("sha1").update(article.id).digest("hex")}.webp`;
+  const targetPath = path.join(targetDir, filename);
+  await sharp(buffer).rotate().resize({ width: 1600, withoutEnlargement: true }).webp({ quality: 82 }).toFile(targetPath);
+  return `${relativeDir}/${filename}`;
+}
+
+export async function ensureArticleImage(article: ArticleImageInput): Promise<GoogleImageResult> {
+  let existingPath = "";
+  if (article.slug) {
+    const root = path.join(process.cwd(), "public", "media", "articles");
+    try {
+      const files = await readdir(root, { recursive: true });
+      const match = files.find(file => file.toString().endsWith(`${path.sep}${article.slug}.webp`) || file.toString() === `${article.slug}.webp`);
+      if (match) existingPath = `/media/articles/${match.toString().replaceAll(path.sep, "/")}`;
+      if (existingPath) { await access(path.join(process.cwd(), "public", existingPath.slice(1))); log("Image retenue:", existingPath); return { path: existingPath, query: "cache", fallback: false }; }
+    } catch { /* no cache yet */ }
+  }
+  const queries = [buildImageQuery(article.title), buildFallbackQuery(article.title), [article.tags?.slice(0, 2).join(" "), article.category].filter(Boolean).join(" ")].filter(Boolean);
+  const started = Date.now();
+  let lastError = "";
+  for (const query of [...new Set(queries)]) {
+    log("Recherche:", query);
+    for (let attempt = 1; attempt <= 3; attempt += 1) {
+      try {
+        const candidates = await scrapeQuery(query);
+        for (const candidate of candidates) {
+          try {
+            const savedPath = await downloadAndOptimize(candidate, article);
+            if (savedPath) {
+              log("Téléchargement:", "OK");
+              log("Image retenue:", candidate.url);
+              log("Temps:", `${Date.now() - started} ms`);
+              return { path: savedPath, query, selectedUrl: candidate.url, fallback: false };
+            }
+          } catch (error) {
+            lastError = error instanceof Error ? error.message : "IMAGE_DOWNLOAD_FAILED";
+          }
+        }
+        break;
+      } catch (error) {
+        lastError = error instanceof Error ? error.message : "GOOGLE_IMAGES_FAILED";
+        await sleep(400 * attempt + Math.floor(Math.random() * 400));
+      }
+    }
+  }
+  log("Erreur éventuelle:", lastError || "Aucune image Google valide");
+  log("Temps:", `${Date.now() - started} ms`);
+  return { path: "", query: queries[0] ?? "", fallback: true };
+}

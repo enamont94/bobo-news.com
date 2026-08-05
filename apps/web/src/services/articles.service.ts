@@ -595,7 +595,7 @@ async function enrichArticleImage(article: Article): Promise<Article> {
   if (
     article.imageUrl &&
     isValidArticleImageUrl(article.imageUrl) &&
-    (article.imageKind === "serper" || article.imageUrl.startsWith("/media/"))
+    article.imageUrl.startsWith("/media/")
   ) {
     return article;
   }
