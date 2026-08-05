@@ -28,8 +28,38 @@ function looksLikeNoise(url: string, alt: string) {
 function isExternalImage(url: string) {
   try { const parsed = new URL(url); return parsed.protocol === "https:" && !/(google|gstatic|googleusercontent)\./i.test(parsed.hostname); } catch { return false; }
 }
+function isGoogleThumbnail(url: string) {
+  try {
+    const parsed = new URL(url);
+    return parsed.protocol === "https:" && /(google|gstatic|googleusercontent)\./i.test(parsed.hostname);
+  } catch { return false; }
+}
+function isThumbnailSource(url: string) { return isExternalImage(url) || isGoogleThumbnail(url); }
 function dedupe(candidates: ScrapedCandidate[]) {
   return [...new Map(candidates.map(candidate => [candidate.url.split("?")[0], candidate])).values()];
+}
+
+async function searchGoogleCustomImages(query: string, maxResults: number): Promise<ScrapedCandidate[]> {
+  const apiKey = process.env.GOOGLE_CSE_API_KEY;
+  const cx = process.env.GOOGLE_CSE_CX;
+  if (!apiKey || !cx) return [];
+  const endpoint = new URL("https://www.googleapis.com/customsearch/v1");
+  endpoint.searchParams.set("key", apiKey);
+  endpoint.searchParams.set("cx", cx);
+  endpoint.searchParams.set("q", query);
+  endpoint.searchParams.set("searchType", "image");
+  endpoint.searchParams.set("safe", "active");
+  endpoint.searchParams.set("num", String(Math.min(maxResults, 10)));
+  const response = await fetch(endpoint, { signal: AbortSignal.timeout(TIMEOUT_MS) });
+  if (!response.ok) throw new Error(`GOOGLE_CSE_HTTP_${response.status}`);
+  const data = await response.json() as { items?: Array<{ link?: string; title?: string; image?: { contextLink?: string; width?: number; height?: number } }> };
+  return dedupe((data.items ?? []).map((item) => ({
+    url: item.link ?? "",
+    width: Number(item.image?.width ?? 0),
+    height: Number(item.image?.height ?? 0),
+    alt: item.title ?? query,
+    sourcePage: item.image?.contextLink,
+  })).filter((candidate) => isExternalImage(candidate.url) && !looksLikeNoise(candidate.url, candidate.alt)));
 }
 
 export async function scrapeGoogleImages(query: string, maxResults = 12): Promise<ScrapedCandidate[]> {
@@ -59,9 +89,9 @@ export async function scrapeGoogleImages(query: string, maxResults = 12): Promis
     const candidates: ScrapedCandidate[] = [];
     for (let index = 0; index < count; index += 1) {
       const thumbnail = thumbnails.nth(index);
-      const src = await thumbnail.getAttribute("src").catch(() => null);
+      const src = (await thumbnail.getAttribute("src").catch(() => null)) ?? (await thumbnail.getAttribute("data-src").catch(() => null));
       const alt = (await thumbnail.getAttribute("alt").catch(() => null)) ?? "";
-      if (!src || !isExternalImage(src) || looksLikeNoise(src, alt)) continue;
+      if (!src || !isThumbnailSource(src) || looksLikeNoise(src, alt)) continue;
       await thumbnail.scrollIntoViewIfNeeded().catch(() => undefined);
       await thumbnail.click({ timeout: 2_000 }).catch(() => undefined);
       await page.waitForTimeout(250 + Math.floor(Math.random() * 250));
@@ -71,7 +101,13 @@ export async function scrapeGoogleImages(query: string, maxResults = 12): Promis
       }
       if (candidates.length >= maxResults) break;
     }
-    return dedupe(candidates).slice(0, maxResults);
+    const result = dedupe(candidates).slice(0, maxResults);
+    if (result.length) return result;
+    return await searchGoogleCustomImages(query, maxResults);
+  } catch (error) {
+    const apiCandidates = await searchGoogleCustomImages(query, maxResults).catch(() => []);
+    if (apiCandidates.length) return apiCandidates;
+    throw error;
   } finally { await browser.close(); }
 }
 

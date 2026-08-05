@@ -72,16 +72,6 @@ async function searchGoogleImages(env: PipelineEnv, query: string): Promise<Imag
   }));
 }
 
-async function searchOpenverseImages(query: string): Promise<ImageCandidate[]> {
-  const url = new URL("https://api.openverse.org/v1/images/"); url.searchParams.set("q", query); url.searchParams.set("page_size", "12"); url.searchParams.set("mature", "false");
-  const response = await fetch(url, { headers: { "user-agent": "BoboNews/1.0 (image-search)" }, signal: AbortSignal.timeout(15_000) });
-  if (!response.ok) throw new Error(`OPENVERSE_HTTP_${response.status}`);
-  const data = await response.json() as { results?: Array<{ url?: string; title?: string; width?: number; height?: number; creator?: string; foreign_landing_url?: string }> };
-  return (data.results ?? []).filter((item) => item.url).map((item, index): ImageCandidate => ({
-    title: String(item.title ?? query), imageUrl: String(item.url), thumbnailUrl: String(item.url), sourcePageUrl: String(item.foreign_landing_url ?? "https://openverse.org/"), sourceDomain: (() => { try { return new URL(String(item.url)).hostname; } catch { return ""; } })(), sourceName: "Openverse", width: Number(item.width ?? 0), height: Number(item.height ?? 0), provider: "openverse", providerPosition: index + 1, credit: item.creator ? `Photo par ${item.creator} / Openverse` : "Openverse",
-  }));
-}
-
 export async function resolveAndPersistArticleImage(env: PipelineEnv, article: { id: string; title: string; summary?: string | null; excerpt?: string | null; category?: string | null; tags?: string[]; image_url?: string | null; image_alt?: string | null; featured_image_media_id?: string | null; featured_image_locked?: number | null; image_search_completed?: number | null }, table: ArticleTable = "articles", options: { forceSearch?: boolean } = {}) {
   const start = Date.now(); const id = String(article.id); const lockId = lockKey(table, id); const force = options.forceSearch === true;
   if (!force && (article.image_search_completed || article.image_url?.startsWith("/media/"))) return { status: "already-stored", imageUrl: article.image_url };
@@ -91,7 +81,7 @@ export async function resolveAndPersistArticleImage(env: PipelineEnv, article: {
     const current = await env.DB.prepare(`SELECT image_url, image_kind, featured_image_url, featured_image_media_id, featured_image_locked, image_search_completed, image_search_locked FROM ${table} WHERE id = ?`).bind(id).first<any>();
     if (!force && (current?.featured_image_locked || current?.image_search_locked)) return { status: "search_already_completed" };
     if (!force && (current?.featured_image_url || current?.featured_image_media_id || (current?.image_url?.startsWith("/media/") && !["fallback", "stock", "placeholder"].includes(current?.image_kind)))) { await mark(env.DB, table, id, "ready"); return { status: "already-stored", imageUrl: current?.featured_image_url ?? current?.image_url }; }
-    if (env.IMAGE_SCRAPER_ENABLED === "false" || !env.IMAGE_SCRAPER_URL || !env.IMAGE_SCRAPER_SECRET || !env.MEDIA_BUCKET || !env.MEDIA_PUBLIC_URL || !env.IMAGES) { const fallbackUrl = await fallback(env.DB, table, id, env, article.category); log("fallback", { articleId: id, reason: "configuration", url: fallbackUrl }); return { status: "fallback", imageUrl: fallbackUrl }; }
+    if (env.IMAGE_SCRAPER_ENABLED === "false" || !env.IMAGE_SCRAPER_URL || !env.IMAGE_SCRAPER_SECRET || !env.MEDIA_BUCKET || !env.MEDIA_PUBLIC_URL || !env.IMAGES) { await mark(env.DB, table, id, "google-not-configured", true); log("google_not_configured", { articleId: id }); return { status: "google-not-configured", imageUrl: null, provider: "google-playwright" }; }
     const plan = generateImageSearchQuery({ ...article, summary: article.summary ?? undefined, excerpt: article.excerpt ?? undefined, category: article.category ?? undefined }); const queries = [plan.primaryQuery, ...plan.alternativeQueries].slice(0, Number(env.IMAGE_SCRAPER_MAX_QUERIES ?? 3));
     await env.DB.prepare(`UPDATE ${table} SET image_query = ?, image_search_provider = 'google-playwright', image_search_status = 'searching', image_status = 'searching', image_search_locked = 1, image_search_started_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP WHERE id = ?`).bind(appendExcludedTerms(plan.primaryQuery, plan.excludedTerms), id).run();
     log("start", { articleId: id, title: article.title, subjectType: plan.subjectType, entity: plan.entities.people[0] ?? plan.entities.organizations[0] ?? plan.entities.locations[0] ?? plan.entities.mainTopic, primaryQuery: plan.primaryQuery, queries });
@@ -116,16 +106,9 @@ export async function resolveAndPersistArticleImage(env: PipelineEnv, article: {
       } catch (error) { await usage(env.DB, "failure_count"); const reason = error instanceof Error ? error.message : "unknown"; googleBlocked ||= reason === "GOOGLE_BLOCKED"; log("search_failed", { articleId: id, query, provider: "google-playwright", reason }); if (googleBlocked) break; }
     }
     if (!selected) {
-      try {
-        const fallbackQuery = plan.primaryQuery; const candidates = await searchOpenverseImages(fallbackQuery); log("fallback_candidates", { articleId: id, provider: "openverse", query: fallbackQuery, count: candidates.length, reason: googleBlocked ? "GOOGLE_BLOCKED" : "GOOGLE_NO_RESULTS" });
-        for (const candidate of candidates) {
-          const score = scoreImageCandidate(candidate, fallbackQuery.split(/\s+/));
-          if (isFromBlockedDomain(candidate.imageUrl) || isLikelyNonEditorialImage(candidate) || candidate.width < 800 || candidate.height < 450 || !meetsMinimumScore(score)) continue;
-          try { await mark(env.DB, table, id, "downloading", false); const downloaded = await downloadImage(candidate.imageUrl); const optimized = await convertToWebp(env.IMAGES, downloaded); const duplicate = await findDuplicateMedia(env.DB, optimized.sha256, candidate.imageUrl); if (duplicate && await isMediaAssignedToAnotherArticle(env.DB, duplicate.id, lockKey(table, id))) throw new Error("MEDIA_ALREADY_ASSIGNED_TO_ANOTHER_ARTICLE"); const media = duplicate ?? await createMediaAsset(env.DB, storage!, optimized, candidate, fallbackQuery, article.category ?? "", article.title); selected = { mediaId: media.id, url: duplicate?.public_url_article ?? media.publicUrl, query: fallbackQuery, score, sourceUrl: candidate.imageUrl, sourcePage: candidate.sourcePageUrl, provider: candidate.provider, sourceName: candidate.sourceName }; break; } catch (error) { log("fallback_candidate_rejected", { articleId: id, provider: "openverse", reason: error instanceof Error ? error.message : "unknown" }); }
-        }
-      } catch (error) { log("fallback_failed", { articleId: id, provider: "openverse", reason: error instanceof Error ? error.message : "unknown" }); }
+      await mark(env.DB, table, id, googleBlocked ? "google-blocked" : "google-no-result", true);
+      return { status: googleBlocked ? "google-blocked" : "google-no-result", imageUrl: null, provider: "google-playwright" };
     }
-    if (!selected) { const fallbackUrl = await fallback(env.DB, table, id, env, article.category); return { status: "fallback-no-acceptable-image", imageUrl: fallbackUrl }; }
     await usage(env.DB, "success_count"); await assignMediaToArticle(env.DB, table, id, selected.mediaId, selected.url, article.title, selected.sourceName, selected.query); await env.DB.prepare(`UPDATE ${table} SET image_source_url = ?, image_source_page = ?, image_query = ?, image_search_provider = ? WHERE id = ?`).bind(selected.sourceUrl, selected.sourcePage, selected.query, selected.provider, id).run(); await mark(env.DB, table, id, "ready", true);
     log("complete", { articleId: id, query: selected.query, provider: selected.provider, score: selected.score, stored: selected.url, durationMs: Date.now() - start, status: "ready" }); return { status: "external", mediaId: selected.mediaId, imageUrl: selected.url, provider: selected.provider };
   } finally { await releaseLock(env.DB, lockId); }
