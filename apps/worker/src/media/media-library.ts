@@ -8,6 +8,12 @@ export async function findDuplicateMedia(db: D1Database, sha256: string, sourceU
   return db.prepare("SELECT * FROM media_assets WHERE sha256_hash = ? OR original_source_url = ? LIMIT 1").bind(sha256, sourceUrl).first<any>();
 }
 
+/** Returns true when the media is already the featured/inline asset of another article. */
+export async function isMediaAssignedToAnotherArticle(db: D1Database, mediaId: string, associationKey: string) {
+  const usage = await db.prepare("SELECT 1 FROM article_media WHERE media_id = ? AND article_id != ? LIMIT 1").bind(mediaId, associationKey).first();
+  return Boolean(usage);
+}
+
 export async function createMediaAsset(db: D1Database, storage: MediaStorage, image: DownloadedImage, candidate: ImageCandidate, query: string, category: string, altText: string): Promise<StoredMedia> {
   const mediaId = id("media");
   const date = new Date();

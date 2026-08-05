@@ -1,7 +1,7 @@
 import type { D1Database, R2Bucket } from "@cloudflare/workers-types";
 import { convertToWebp, downloadImage } from "./remote-image";
 import { createMediaStorage } from "./media-storage";
-import { assignMediaToArticle, createMediaAsset, findDuplicateMedia } from "./media-library";
+import { assignMediaToArticle, createMediaAsset, findDuplicateMedia, isMediaAssignedToAnotherArticle } from "./media-library";
 import { appendExcludedTerms, generateImageSearchQuery } from "./image-query-generator";
 import { isBlockedDomain, isFromBlockedDomain, isLikelyNonEditorialImage, meetsMinimumScore, scoreImageCandidate } from "./image-search";
 import type { ImageCandidate } from "./media-types";
@@ -29,16 +29,29 @@ async function usage(db: D1Database, field: "request_count" | "success_count" | 
 async function mark(db: D1Database, table: ArticleTable, id: string, status: string, complete = true) {
   await db.prepare(`UPDATE ${table} SET image_search_completed = ?, image_search_status = ?, image_status = ?, image_search_completed_at = CASE WHEN ? = 1 THEN CURRENT_TIMESTAMP ELSE image_search_completed_at END, updated_at = CURRENT_TIMESTAMP WHERE id = ?`).bind(complete ? 1 : 0, status, status, complete ? 1 : 0, id).run();
 }
-function categoryFallbackUrl(env: PipelineEnv, category?: string | null): string {
+const FALLBACK_VARIANTS: Record<string, string[]> = {
+  france: ["paris-skyline", "national-assembly", "french-village", "heatwave-city"],
+  international: ["global-map", "world-flags", "diplomacy-summit", "europe-security"],
+  tech: ["server-room", "ai-network", "data-center", "digital-interface"],
+  sport: ["stadium", "football-match", "athletics-track", "sports-arena"],
+  politique: ["parliament-hemicycle", "government-press", "election-campaign", "social-dialogue-table"],
+  science: ["laboratory", "microscope-analysis", "research-lab", "space-exploration"],
+  culture: ["art-exhibition", "cinema-hall", "concert-stage", "library-books"],
+};
+function categoryFallbackUrl(env: PipelineEnv, category?: string | null, articleId = ""): string {
   const slug = String(category ?? "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
   const file = slug.includes("sport") ? "sport" : slug.includes("tech") ? "tech" : slug.includes("science") ? "science" : slug.includes("culture") ? "culture" : slug.includes("international") ? "international" : slug.includes("polit") ? "politique" : "france";
+  const variants = FALLBACK_VARIANTS[file] ?? FALLBACK_VARIANTS.france;
+  let hash = 0;
+  for (const char of String(articleId)) hash = (hash * 31 + char.charCodeAt(0)) | 0;
+  const variant = variants[Math.abs(hash) % variants.length] ?? variants[0];
   const publicBase = (env.MEDIA_PUBLIC_URL ?? "").replace(/\/$/, "");
-  if (publicBase) return `${publicBase}/fallbacks/${file}.webp`;
-  return `${(env.PUBLIC_SITE_URL ?? "https://bobo-news.com").replace(/\/$/, "")}/media/photos/${file}/${file === "politique" ? "government-press" : file === "international" ? "global-map" : file === "france" ? "paris-skyline" : file}.webp`;
+  if (publicBase) return `${publicBase}/fallbacks/${file}-${variants.indexOf(variant) + 1}.webp`;
+  return `${(env.PUBLIC_SITE_URL ?? "https://bobo-news.com").replace(/\/$/, "")}/media/photos/${file}/${variant}.webp`;
 }
 async function fallback(db: D1Database, table: ArticleTable, id: string, env?: PipelineEnv, category?: string | null) {
   if (env) {
-    const url = categoryFallbackUrl(env, category);
+    const url = categoryFallbackUrl(env, category, id);
     const result = await db.prepare(`UPDATE ${table} SET image_url = ?, featured_image_url = ?, image_source_url = ?, image_source_page = NULL, image_kind = 'fallback', image_source = 'category-fallback', image_status = 'fallback', image_search_provider = 'fallback', image_search_completed = 1, image_search_status = 'fallback', image_search_locked = 1, image_search_completed_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP WHERE id = ?`).bind(url, url, url, id).run();
     if ((result.meta.changes ?? 0) < 1) throw new Error(`D1_FALLBACK_UPDATE_FAILED:${table}:${id}`);
     return url;
@@ -94,6 +107,7 @@ export async function resolveAndPersistArticleImage(env: PipelineEnv, article: {
           if (selected || isFromBlockedDomain(candidate.imageUrl) || (candidate.sourceDomain && isBlockedDomain(candidate.sourceDomain)) || isLikelyNonEditorialImage(candidate) || candidate.width < 800 || candidate.height < 450 || !meetsMinimumScore(score)) continue;
           try {
             await mark(env.DB, table, id, "downloading", false); const downloaded = await downloadImage(candidate.imageUrl); const optimized = await convertToWebp(env.IMAGES, downloaded); const duplicate = await findDuplicateMedia(env.DB, optimized.sha256, candidate.imageUrl);
+            if (duplicate && await isMediaAssignedToAnotherArticle(env.DB, duplicate.id, lockKey(table, id))) throw new Error("MEDIA_ALREADY_ASSIGNED_TO_ANOTHER_ARTICLE");
             const media = duplicate ?? await createMediaAsset(env.DB, storage!, optimized, candidate, query, article.category ?? "", article.title);
             selected = { mediaId: media.id, url: duplicate?.public_url_article ?? media.publicUrl, query, score, sourceUrl: candidate.imageUrl, sourcePage: candidate.sourcePageUrl, provider: candidate.provider, sourceName: candidate.sourceName }; log("selected", { articleId: id, query, provider: candidate.provider, score, sourceUrl: candidate.imageUrl, width: downloaded.width, height: downloaded.height });
           } catch (error) { log("candidate_rejected", { articleId: id, reason: error instanceof Error ? error.message : "unknown" }); }
@@ -107,7 +121,7 @@ export async function resolveAndPersistArticleImage(env: PipelineEnv, article: {
         for (const candidate of candidates) {
           const score = scoreImageCandidate(candidate, fallbackQuery.split(/\s+/));
           if (isFromBlockedDomain(candidate.imageUrl) || isLikelyNonEditorialImage(candidate) || candidate.width < 800 || candidate.height < 450 || !meetsMinimumScore(score)) continue;
-          try { await mark(env.DB, table, id, "downloading", false); const downloaded = await downloadImage(candidate.imageUrl); const optimized = await convertToWebp(env.IMAGES, downloaded); const duplicate = await findDuplicateMedia(env.DB, optimized.sha256, candidate.imageUrl); const media = duplicate ?? await createMediaAsset(env.DB, storage!, optimized, candidate, fallbackQuery, article.category ?? "", article.title); selected = { mediaId: media.id, url: duplicate?.public_url_article ?? media.publicUrl, query: fallbackQuery, score, sourceUrl: candidate.imageUrl, sourcePage: candidate.sourcePageUrl, provider: candidate.provider, sourceName: candidate.sourceName }; break; } catch (error) { log("fallback_candidate_rejected", { articleId: id, provider: "openverse", reason: error instanceof Error ? error.message : "unknown" }); }
+          try { await mark(env.DB, table, id, "downloading", false); const downloaded = await downloadImage(candidate.imageUrl); const optimized = await convertToWebp(env.IMAGES, downloaded); const duplicate = await findDuplicateMedia(env.DB, optimized.sha256, candidate.imageUrl); if (duplicate && await isMediaAssignedToAnotherArticle(env.DB, duplicate.id, lockKey(table, id))) throw new Error("MEDIA_ALREADY_ASSIGNED_TO_ANOTHER_ARTICLE"); const media = duplicate ?? await createMediaAsset(env.DB, storage!, optimized, candidate, fallbackQuery, article.category ?? "", article.title); selected = { mediaId: media.id, url: duplicate?.public_url_article ?? media.publicUrl, query: fallbackQuery, score, sourceUrl: candidate.imageUrl, sourcePage: candidate.sourcePageUrl, provider: candidate.provider, sourceName: candidate.sourceName }; break; } catch (error) { log("fallback_candidate_rejected", { articleId: id, provider: "openverse", reason: error instanceof Error ? error.message : "unknown" }); }
         }
       } catch (error) { log("fallback_failed", { articleId: id, provider: "openverse", reason: error instanceof Error ? error.message : "unknown" }); }
     }
