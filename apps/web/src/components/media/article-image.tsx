@@ -42,7 +42,7 @@ export function ArticleImage({
 }: ArticleImageProps) {
   const normalizedKind = normalizeArticleImageKind(imageKind, Boolean(src));
   const isEditorialPlaceholder = Boolean(src && /^\/media\/photos\/editorial\//i.test(src));
-  const hasArticleSpecificImage = Boolean(src) && ["specific", "generated", "serper", "openverse", "unsplash", "pexels", "wikimedia"].includes(normalizedKind) && !isEditorialPlaceholder;
+  const hasArticleSpecificImage = Boolean(src) && ["specific", "generated", "fallback", "serper", "openverse", "unsplash", "pexels", "wikimedia"].includes(normalizedKind) && !isEditorialPlaceholder;
   const resolvedSrc = hasArticleSpecificImage ? src : undefined;
   const resolvedAlt = decodeHtmlEntities(title || alt);
 

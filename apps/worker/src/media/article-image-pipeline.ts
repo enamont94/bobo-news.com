@@ -31,13 +31,16 @@ async function mark(db: D1Database, table: ArticleTable, id: string, status: str
 }
 function categoryFallbackUrl(env: PipelineEnv, category?: string | null): string {
   const slug = String(category ?? "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
-  const file = slug.includes("sport") ? "sport" : slug.includes("tech") ? "tech" : slug.includes("science") ? "science" : slug.includes("culture") ? "culture" : slug.includes("international") ? "international" : slug.includes("polit") ? "politics" : "france";
-  return `${(env.PUBLIC_SITE_URL ?? "https://bobo-news.com").replace(/\/$/, "")}/media/photos/editorial/${file}.jpg`;
+  const file = slug.includes("sport") ? "sport" : slug.includes("tech") ? "tech" : slug.includes("science") ? "science" : slug.includes("culture") ? "culture" : slug.includes("international") ? "international" : slug.includes("polit") ? "politique" : "france";
+  const publicBase = (env.MEDIA_PUBLIC_URL ?? "").replace(/\/$/, "");
+  if (publicBase) return `${publicBase}/fallbacks/${file}.webp`;
+  return `${(env.PUBLIC_SITE_URL ?? "https://bobo-news.com").replace(/\/$/, "")}/media/photos/${file}/${file === "politique" ? "government-press" : file === "international" ? "global-map" : file === "france" ? "paris-skyline" : file}.webp`;
 }
 async function fallback(db: D1Database, table: ArticleTable, id: string, env?: PipelineEnv, category?: string | null) {
   if (env) {
     const url = categoryFallbackUrl(env, category);
-    await db.prepare(`UPDATE ${table} SET image_url = COALESCE(NULLIF(image_url, ''), ?), featured_image_url = COALESCE(NULLIF(featured_image_url, ''), ?), image_kind = 'fallback', image_source = 'category-fallback', image_status = 'fallback', image_search_completed = 1, image_search_status = 'fallback', image_search_locked = 1, image_search_completed_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP WHERE id = ?`).bind(url, url, id).run();
+    const result = await db.prepare(`UPDATE ${table} SET image_url = ?, featured_image_url = ?, image_source_url = ?, image_source_page = NULL, image_kind = 'fallback', image_source = 'category-fallback', image_status = 'fallback', image_search_provider = 'fallback', image_search_completed = 1, image_search_status = 'fallback', image_search_locked = 1, image_search_completed_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP WHERE id = ?`).bind(url, url, url, id).run();
+    if ((result.meta.changes ?? 0) < 1) throw new Error(`D1_FALLBACK_UPDATE_FAILED:${table}:${id}`);
     return url;
   }
   await mark(db, table, id, "fallback", true); return null;

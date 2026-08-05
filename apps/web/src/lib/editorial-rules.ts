@@ -36,7 +36,7 @@ export function getArticlePublicationIssues(
 ): ArticlePublicationIssue[] {
   const issues: ArticlePublicationIssue[] = [];
   const tooShort = !isArticleLongEnough(article.content);
-  const noImage = !isValidArticleImageUrl(article.imageUrl) || article.imageKind === "fallback";
+  const noImage = !isValidArticleImageUrl(article.imageUrl);
 
   if (tooShort) issues.push("too-short");
   if (noImage) issues.push("missing-image");
@@ -58,7 +58,7 @@ export function hasDisplayableImage(
   return (CATEGORY_SLUGS as readonly string[]).includes(article.category);
 }
 
-const REAL_IMAGE_KINDS: string[] = ["specific", "source", "opengraph", "wikimedia", "pexels", "unsplash", "serper", "openverse", "stock"];
+const REAL_IMAGE_KINDS: string[] = ["specific", "source", "opengraph", "wikimedia", "pexels", "unsplash", "serper", "openverse", "stock", "fallback"];
 
 export type ArticleComplianceIssue =
   | "content_too_short"
@@ -118,7 +118,6 @@ export function getArticleCompliance(
     issues.push("missing_image");
   } else if (imageKind === "fallback") {
     imageStatus = "fallback";
-    issues.push("fallback_image");
   } else if (!imageKind || !REAL_IMAGE_KINDS.includes(imageKind)) {
     imageStatus = "non conforme";
     issues.push("invalid_image_kind");
