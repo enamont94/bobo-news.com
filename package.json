@@ -9,6 +9,8 @@
     "dev": "npm --prefix apps/web run dev",
     "build": "npm --prefix apps/web run build",
     "lint": "npm --prefix apps/web run lint",
+    "test": "npm --prefix apps/worker test",
+    "typecheck": "npm --prefix apps/worker run typecheck && npm --prefix apps/web run typecheck",
     "backfill:article-images": "tsx scripts/backfill-article-images.ts",
     "images:backfill": "tsx scripts/backfill-google-images.ts",
     "vercel-build": "npm --prefix apps/web run build"
