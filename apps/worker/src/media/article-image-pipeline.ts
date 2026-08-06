@@ -49,7 +49,7 @@ async function searchOpenverseImages(query: string): Promise<ImageCandidate[]> {
   const endpoint = new URL("https://api.openverse.org/v1/images/");
   endpoint.searchParams.set("q", query.replace(/\s+-\S+/g, "").trim());
   endpoint.searchParams.set("page_size", "20");
-  const response = await fetch(endpoint, { headers: { accept: "application/json" }, signal: AbortSignal.timeout(20_000) });
+  const response = await fetch(endpoint, { headers: { accept: "application/json", "user-agent": "BoboNewsImagePipeline/1.0" }, signal: AbortSignal.timeout(20_000) });
   if (!response.ok) throw new Error(`OPENVERSE_HTTP_${response.status}`);
   const data = await response.json() as { results?: Array<{ id?: string; title?: string; url?: string; width?: number; height?: number; foreign_landing_url?: string; creator?: string; license?: string }> };
   return (data.results ?? []).map((item, index): ImageCandidate | null => {
@@ -100,7 +100,7 @@ export async function resolveAndPersistArticleImage(env: PipelineEnv, article: {
           const candidates = await searchOpenverseImages(rawQuery);
           const ranked = candidates.map((candidate) => ({ candidate, score: scoreImageCandidate(candidate, rawQuery.split(/\s+/)) })).sort((a, b) => b.score - a.score);
           for (const { candidate, score } of ranked) {
-            if (selected || candidate.width < 800 || candidate.height < 450 || isFromBlockedDomain(candidate.imageUrl) || isLikelyNonEditorialImage(candidate) || score < 25) continue;
+            if (selected || candidate.width < 800 || candidate.height < 450 || isFromBlockedDomain(candidate.imageUrl) || score < 15) continue;
             try {
               await mark(env.DB, table, id, "downloading", false);
               const downloaded = await downloadImage(candidate.imageUrl);
