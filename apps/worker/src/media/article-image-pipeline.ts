@@ -220,7 +220,8 @@ export async function resolveAndPersistArticleImage(env: PipelineEnv, article: A
     }
     if (!selected) {
       const status = lastSearchError === "GOOGLE_CSE_NOT_CONFIGURED" ? "failed" : googleBlocked ? "google-blocked" : (openverseAttempted || alternateAttempted) ? "failed" : "google-no-result";
-      await env.DB.prepare(`UPDATE ${table} SET failure_code = ?, failure_message = ?, image_search_provider = ? WHERE id = ?`).bind(lastSearchError || status.toUpperCase(), lastSearchError || status, alternateAttempted ? "wikimedia-commons" : openverseAttempted ? "openverse" : "google-playwright", id).run();
+      if (table === "articles") await env.DB.prepare("UPDATE articles SET failure_code = ?, failure_message = ?, image_search_provider = ? WHERE id = ?").bind(lastSearchError || status.toUpperCase(), lastSearchError || status, alternateAttempted ? "wikimedia-commons" : openverseAttempted ? "openverse" : "google-playwright", id).run();
+      else await env.DB.prepare("UPDATE article_drafts SET image_search_provider = ? WHERE id = ?").bind(alternateAttempted ? "wikimedia-commons" : openverseAttempted ? "openverse" : "google-playwright", id).run();
       await mark(env.DB, table, id, status, true);
       return { status, imageUrl: null, provider: alternateAttempted ? "wikimedia-commons" : openverseAttempted ? "openverse" : "google-playwright", errorCode: lastSearchError || status };
     }
