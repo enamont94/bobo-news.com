@@ -555,6 +555,7 @@ const routes: Route[] = [
   route("GET", "/admin/image-usage", imageUsageHandler),
   route("GET", "/admin/images/audit", imageAuditHandler),
   route("GET", "/admin/images/provider-test", imageProviderTestHandler),
+  route("GET", "/admin/images/download-test", imageDownloadTestHandler),
   route("POST", "/admin/editorial/images/repair-branded", adminRepairBrandedImages),
   route("GET", "/admin/editorial/status", adminEditorialStatus),
   route("POST", "/admin/editorial/post-today", adminPostToday),
@@ -5371,6 +5372,21 @@ async function imageProviderTestHandler(context: RouteContext): Promise<Response
   const response = await fetch(endpoint, { headers: { accept: "application/json", "user-agent": "BoboNewsImagePipeline/1.0" }, signal: AbortSignal.timeout(20_000) });
   const payload = await response.json().catch(() => ({})) as { results?: Array<{ title?: string; url?: string; width?: number; height?: number }> };
   return json({ ok: response.ok, provider: "openverse", httpStatus: response.status, query, candidates: (payload.results ?? []).map((item) => ({ title: item.title ?? null, url: item.url ?? null, width: item.width ?? 0, height: item.height ?? 0 })).filter((item) => item.url) });
+}
+
+async function imageDownloadTestHandler(context: RouteContext): Promise<Response> {
+  if (!requireAdmin(context.request, context.env)) return json({ ok: false, error: "Unauthorized" }, 401);
+  const sourceUrl = context.url.searchParams.get("url")?.trim();
+  if (!sourceUrl) return json({ ok: false, error: "Missing url" }, 400);
+  try {
+    const { convertToWebp, downloadImage } = await import("./media/remote-image");
+    const downloaded = await downloadImage(sourceUrl);
+    if (!context.env.IMAGES) throw new Error("IMAGES_BINDING_NOT_CONFIGURED");
+    const converted = await convertToWebp(context.env.IMAGES, downloaded);
+    return json({ ok: true, downloaded: { mimeType: downloaded.mimeType, bytes: downloaded.sizeBytes }, converted: { mimeType: converted.mimeType, bytes: converted.sizeBytes, hash: converted.sha256 } });
+  } catch (error) {
+    return json({ ok: false, error: error instanceof Error ? error.message : String(error) }, 502);
+  }
 }
 
 async function imagesBackfill(context: RouteContext): Promise<Response> {

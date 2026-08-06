@@ -34,7 +34,7 @@ export async function assignMediaToArticle(db: D1Database, table: "articles" | "
   const results = await db.batch([
     db.prepare("INSERT INTO article_media (id, article_id, media_id, role, assigned_by, assignment_reason) VALUES (?, ?, ?, 'featured', 'automatic', ? ) ON CONFLICT(article_id, role) DO UPDATE SET media_id=excluded.media_id, assignment_reason=excluded.assignment_reason").bind(associationId, associationKey, mediaId, "internal-media-library"),
     db.prepare("UPDATE media_assets SET usage_count = usage_count + 1, last_used_at = CURRENT_TIMESTAMP WHERE id = ?").bind(mediaId),
-    db.prepare(`UPDATE ${table} SET image_url = ?, featured_image_url = ?, image_alt = ?, image_credit = ?, image_source = ?, image_kind = 'specific', featured_image_media_id = ?, image_status = 'ready', image_search_status = 'ready', image_search_locked = 1, image_query = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?`).bind(publicUrl, publicUrl, altText, sourceName, "Google Images", mediaId, query, articleId),
+    db.prepare(`UPDATE ${table} SET image_url = ?, featured_image_url = ?, image_alt = ?, image_credit = ?, image_source = ?, image_kind = 'specific', featured_image_media_id = ?, image_status = 'ready', image_search_status = 'ready', image_search_locked = 1, image_query = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?`).bind(publicUrl, publicUrl, altText, sourceName, sourceName, mediaId, query, articleId),
   ]);
   if ((results[2]?.meta.changes ?? 0) < 1) throw new Error("D1_ARTICLE_IMAGE_UPDATE_FAILED");
   return { changed: true, mediaId };
