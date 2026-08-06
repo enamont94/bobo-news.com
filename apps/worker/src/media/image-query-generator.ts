@@ -71,7 +71,19 @@ export function generateImageSearchQuery(article: { title?: string; summary?: st
   const contextWords = words(`${title} ${summary}`).filter((word) => !entity?.toLowerCase().includes(word.toLowerCase())).filter((word) => VISUAL_TERMS.has(word.toLowerCase()));
   const category = article.category && !/^actualité|information$/i.test(article.category) ? article.category : "";
   const year = entities.dates[0] ?? "";
-  const primary = (abstract ?? ([entity, ...contextWords.slice(0, 2), entities.locations.find((location) => location !== entity), year].filter(Boolean).join(" ") || [entities.mainTopic, category].filter(Boolean).join(" "))).trim();
+  const categoryVisuals: Record<string, string> = {
+    tech: "technology data center servers innovation",
+    sport: "sports stadium competition match",
+    france: "France city public life",
+    international: "international diplomacy summit flags",
+    politique: "government parliament politics",
+    science: "science research laboratory",
+    culture: "culture exhibition concert cinema",
+  };
+  const genericTitle = /^(article|test|crud|bobo|news|actualite|actualité)(?:\s+(de|du|la|le|test|crud|news|article))*$/i.test(title) || words(title).length < 2;
+  const primary = (genericTitle
+    ? categoryVisuals[String(article.category ?? "").toLowerCase()] ?? "news editorial photography"
+    : abstract ?? ([entity, ...contextWords.slice(0, 2), entities.locations.find((location) => location !== entity), year].filter(Boolean).join(" ") || [entities.mainTopic, category].filter(Boolean).join(" "))).trim();
   const fallbackBase = [entity, entities.locations.find((location) => location !== entity), category].filter(Boolean).join(" ") || entities.mainTopic;
   const alternatives = unique([
     [entity, contextWords[0], entities.locations[0], year].filter(Boolean).join(" "),
