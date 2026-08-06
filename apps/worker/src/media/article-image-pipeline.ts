@@ -100,7 +100,7 @@ export async function resolveAndPersistArticleImage(env: PipelineEnv, article: {
           const candidates = await searchOpenverseImages(rawQuery);
           const ranked = candidates.map((candidate) => ({ candidate, score: scoreImageCandidate(candidate, rawQuery.split(/\s+/)) })).sort((a, b) => b.score - a.score);
           for (const { candidate, score } of ranked) {
-            if (selected || candidate.width < 800 || candidate.height < 450 || isFromBlockedDomain(candidate.imageUrl) || isLikelyNonEditorialImage(candidate) || !meetsMinimumScore(score)) continue;
+            if (selected || candidate.width < 800 || candidate.height < 450 || isFromBlockedDomain(candidate.imageUrl) || isLikelyNonEditorialImage(candidate) || score < 25) continue;
             try {
               await mark(env.DB, table, id, "downloading", false);
               const downloaded = await downloadImage(candidate.imageUrl);
