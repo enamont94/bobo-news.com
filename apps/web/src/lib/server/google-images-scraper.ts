@@ -106,9 +106,10 @@ export async function scrapeGoogleImages(query: string, maxResults = 12): Promis
     if (result.length) return result;
     return await searchGoogleCustomImages(query, maxResults);
   } catch (error) {
-    const apiCandidates = await searchGoogleCustomImages(query, maxResults).catch(() => []);
-    if (apiCandidates.length) return apiCandidates;
-    throw error;
+    // Playwright failures must be replaced by the official Google API result.
+    // Preserve API configuration/auth/quota errors so the Worker can report the
+    // real cause instead of incorrectly calling the run "no result".
+    return await searchGoogleCustomImages(query, maxResults).catch((apiError) => { throw apiError instanceof Error ? apiError : error; });
   } finally { await browser.close(); }
 }
 
