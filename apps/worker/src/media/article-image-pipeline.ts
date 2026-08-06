@@ -10,6 +10,7 @@ type PipelineEnv = {
   DB: D1Database; MEDIA_BUCKET?: R2Bucket; IMAGES?: ImagesBinding; MEDIA_PUBLIC_URL?: string;
   IMAGE_SCRAPER_URL?: string; IMAGE_SCRAPER_SECRET?: string; IMAGE_SCRAPER_ENABLED?: string;
   IMAGE_SCRAPER_MAX_QUERIES?: string; IMAGE_SCRAPER_MAX_RESULTS?: string; IMAGE_SEARCH_DAILY_LIMIT?: string;
+  BRIGHT_DATA_API_KEY?: string; BRIGHT_DATA_ZONE?: string; BRIGHT_DATA_ENDPOINT?: string;
   PUBLIC_SITE_URL?: string;
 };
 type ArticleTable = "articles" | "article_drafts";
@@ -44,6 +45,29 @@ async function searchGoogleImages(env: PipelineEnv, query: string): Promise<Imag
   return (data.candidates ?? []).map((candidate, index): ImageCandidate => ({
     title: candidate.alt ?? query, imageUrl: candidate.url, thumbnailUrl: candidate.url, sourcePageUrl: candidate.sourcePage ?? "https://www.google.com/", sourceDomain: (() => { try { return new URL(candidate.url).hostname; } catch { return ""; } })(), sourceName: "Google Images", width: Number(candidate.width ?? 0), height: Number(candidate.height ?? 0), provider: candidate.provider ?? "google-playwright", providerPosition: index + 1,
   }));
+}
+
+function collectBrightDataCandidates(value: unknown, query: string, output: ImageCandidate[] = []): ImageCandidate[] {
+  if (Array.isArray(value)) { for (const item of value) collectBrightDataCandidates(item, query, output); return output; }
+  if (!value || typeof value !== "object") return output;
+  const item = value as Record<string, unknown>;
+  const imageUrl = [item.imageUrl, item.image_url, item.original, item.originalUrl, item.image, item.url].find((entry) => typeof entry === "string" && /^https:\/\//i.test(entry) && !/(google|gstatic|googleusercontent)\./i.test(entry)) as string | undefined;
+  if (imageUrl) {
+    let sourceDomain = ""; try { sourceDomain = new URL(imageUrl).hostname; } catch { sourceDomain = ""; }
+    const sourcePageUrl = typeof item.sourcePageUrl === "string" ? item.sourcePageUrl : typeof item.contextLink === "string" ? item.contextLink : typeof item.pageUrl === "string" ? item.pageUrl : imageUrl;
+    output.push({ title: typeof item.title === "string" ? item.title : query, imageUrl, thumbnailUrl: typeof item.thumbnail === "string" ? item.thumbnail : imageUrl, sourcePageUrl, sourceDomain, sourceName: "Bright Data", width: Number(item.width ?? item.image_width ?? 0), height: Number(item.height ?? item.image_height ?? 0), provider: "bright-data", providerPosition: output.length + 1 });
+  }
+  for (const child of Object.values(item)) collectBrightDataCandidates(child, query, output);
+  return output;
+}
+
+async function searchBrightDataImages(env: PipelineEnv, query: string): Promise<ImageCandidate[]> {
+  if (!env.BRIGHT_DATA_API_KEY) throw new Error("BRIGHT_DATA_NOT_CONFIGURED");
+  const endpoint = env.BRIGHT_DATA_ENDPOINT ?? "https://api.brightdata.com/request";
+  const response = await fetch(endpoint, { method: "POST", headers: { authorization: `Bearer ${env.BRIGHT_DATA_API_KEY}`, "content-type": "application/json" }, body: JSON.stringify({ zone: env.BRIGHT_DATA_ZONE ?? "bobo_news_images", url: `https://www.google.com/search?tbm=isch&safe=active&q=${encodeURIComponent(query)}`, format: "json", data_format: "parsed" }), signal: AbortSignal.timeout(30_000) });
+  if (!response.ok) throw new Error(`BRIGHT_DATA_HTTP_${response.status}`);
+  const data = await response.json();
+  return collectBrightDataCandidates(data, query).filter((candidate, index, all) => all.findIndex((item) => item.imageUrl === candidate.imageUrl) === index);
 }
 
 async function searchOpenverseImages(query: string): Promise<ImageCandidate[]> {
@@ -126,37 +150,20 @@ export async function resolveAndPersistArticleImage(env: PipelineEnv, article: A
     const current = await env.DB.prepare(`SELECT image_url, image_kind, featured_image_url, featured_image_media_id, featured_image_locked, image_search_completed, image_search_locked FROM ${table} WHERE id = ?`).bind(id).first<any>();
     if (!force && (current?.featured_image_locked || current?.image_search_locked)) return { status: "search_already_completed" };
     if (!force && (current?.featured_image_url || current?.featured_image_media_id || (current?.image_url?.startsWith("/media/") && !["fallback", "stock", "placeholder"].includes(current?.image_kind)))) { await mark(env.DB, table, id, "ready"); return { status: "already-stored", imageUrl: current?.featured_image_url ?? current?.image_url }; }
-    if (env.IMAGE_SCRAPER_ENABLED === "false" || !env.IMAGE_SCRAPER_URL || !env.IMAGE_SCRAPER_SECRET || !env.MEDIA_BUCKET || !env.MEDIA_PUBLIC_URL || !env.IMAGES) { await mark(env.DB, table, id, "google-not-configured", true); log("google_not_configured", { articleId: id }); return { status: "google-not-configured", imageUrl: null, provider: "google-playwright" }; }
-    const plan = generateImageSearchQuery({ ...article, summary: article.summary ?? undefined, excerpt: article.excerpt ?? undefined, category: article.category ?? undefined }); const queries = [...new Set([plan.exactEntityQuery, plan.contextualQuery, plan.broadVisualQuery, ...plan.englishQueries, ...plan.alternativeQueries].map((query) => query.trim()).filter(Boolean))].slice(0, Number(env.IMAGE_SCRAPER_MAX_QUERIES ?? 4));
-    await env.DB.prepare(`UPDATE ${table} SET image_query = ?, image_search_provider = 'google-playwright', image_search_status = 'searching', image_status = 'searching', image_search_locked = 1, image_search_started_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP WHERE id = ?`).bind(appendExcludedTerms(plan.primaryQuery, plan.excludedTerms), id).run();
-    log("start", { articleId: id, title: article.title, subjectType: plan.subjectType, entity: plan.entities.people[0] ?? plan.entities.organizations[0] ?? plan.entities.locations[0] ?? plan.entities.mainTopic, primaryQuery: plan.primaryQuery, queries });
+    if (!env.BRIGHT_DATA_API_KEY || !env.MEDIA_BUCKET || !env.MEDIA_PUBLIC_URL || !env.IMAGES) { await mark(env.DB, table, id, "bright-data-not-configured", true); log("bright_data_not_configured", { articleId: id }); return { status: "bright-data-not-configured", imageUrl: null, provider: "bright-data" }; }
+    const plan = generateImageSearchQuery({ ...article, summary: article.summary ?? undefined, excerpt: article.excerpt ?? undefined, category: article.category ?? undefined }); const query = appendExcludedTerms(plan.primaryQuery, plan.excludedTerms); const queries = [query];
+    await env.DB.prepare(`UPDATE ${table} SET image_query = ?, image_search_provider = 'bright-data', image_search_status = 'searching', image_status = 'searching', image_search_locked = 1, image_search_started_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP WHERE id = ?`).bind(query, id).run();
+    log("start", { articleId: id, title: article.title, provider: "bright-data", query, requestCount: 1 });
     const storage = createMediaStorage(env.MEDIA_BUCKET, env.MEDIA_PUBLIC_URL);
     let selected: { mediaId: string; url: string; query: string; score: number; sourceUrl: string; sourcePage: string; provider: ImageCandidate["provider"]; sourceName: string } | null = null;
-    let googleBlocked = false;
     let lastSearchError = "";
     let openverseAttempted = false;
     let alternateAttempted = false;
-    const sourceUrl = article.source_url ?? article.sourceUrl;
-    if (sourceUrl) {
-      const sourceCandidate = await extractSourceArticleImage(sourceUrl, article.title);
-      if (sourceCandidate) {
-        try {
-          await mark(env.DB, table, id, "downloading", false);
-          const optimized = await downloadAndConvertCandidate(env.IMAGES!, sourceCandidate);
-          const duplicate = await findDuplicateMedia(env.DB, optimized.sha256, sourceCandidate.imageUrl);
-          if (!duplicate || !(await isMediaAssignedToAnotherArticle(env.DB, duplicate.id, lockKey(table, id)))) {
-            const media = duplicate ?? await createMediaAsset(env.DB, storage!, optimized, sourceCandidate, "article-source", article.category ?? "", article.title, id);
-            selected = { mediaId: media.id, url: duplicate?.public_url_article ?? media.publicUrl, query: "article-source", score: 100, sourceUrl: sourceCandidate.imageUrl, sourcePage: sourceCandidate.sourcePageUrl, provider: sourceCandidate.provider, sourceName: sourceCandidate.sourceName };
-            log("selected_source", { articleId: id, sourceUrl: sourceCandidate.imageUrl, provider: sourceCandidate.provider });
-          }
-        } catch (error) { log("source_rejected", { articleId: id, reason: error instanceof Error ? error.message : "unknown" }); }
-      }
-    }
     for (const rawQuery of queries) {
       if (selected) break;
       const query = appendExcludedTerms(rawQuery, plan.excludedTerms);
       try {
-        await usage(env.DB, "request_count"); const candidates = await searchGoogleImages(env, query); log("candidates", { articleId: id, query, count: candidates.length });
+        await usage(env.DB, "request_count"); const candidates = await searchBrightDataImages(env, query); log("candidates", { articleId: id, query, count: candidates.length, provider: "bright-data", requestCount: 1 });
         const ranked = candidates.map((candidate) => ({ candidate, score: scoreImageCandidate(candidate, query.split(/\s+/)) })).sort((a, b) => b.score - a.score);
         for (const { candidate, score } of ranked) {
           if (selected || isFromBlockedDomain(candidate.imageUrl) || (candidate.sourceDomain && isBlockedDomain(candidate.sourceDomain)) || isLikelyNonEditorialImage(candidate) || (candidate.width > 0 && candidate.width < 500) || (candidate.height > 0 && candidate.height < 280) || !meetsMinimumScore(score)) continue;
@@ -168,9 +175,9 @@ export async function resolveAndPersistArticleImage(env: PipelineEnv, article: A
           } catch (error) { log("candidate_rejected", { articleId: id, reason: error instanceof Error ? error.message : "unknown" }); }
         }
         if (selected) break;
-      } catch (error) { await usage(env.DB, "failure_count"); const reason = error instanceof Error ? error.message : "unknown"; lastSearchError = reason; googleBlocked ||= reason === "GOOGLE_BLOCKED"; log("search_failed", { articleId: id, query, provider: "google-playwright", reason }); if (googleBlocked && reason !== "GOOGLE_CSE_NOT_CONFIGURED") break; }
+      } catch (error) { await usage(env.DB, "failure_count"); const reason = error instanceof Error ? error.message : "unknown"; lastSearchError = reason; log("search_failed", { articleId: id, query, provider: "bright-data", reason, requestCount: 1 }); }
     }
-    if (!selected) {
+    if (!selected && false) {
       openverseAttempted = true;
       await env.DB.prepare(`UPDATE ${table} SET image_search_provider = 'openverse' WHERE id = ?`).bind(id).run();
       // Openverse is a bounded relay: the Worker has a strict subrequest
@@ -191,13 +198,13 @@ export async function resolveAndPersistArticleImage(env: PipelineEnv, article: A
               const media = duplicate ?? await createMediaAsset(env.DB, storage!, optimized, candidate, rawQuery, article.category ?? "", article.title, id);
               selected = { mediaId: media.id, url: duplicate?.public_url_article ?? media.publicUrl, query: rawQuery, score, sourceUrl: candidate.imageUrl, sourcePage: candidate.sourcePageUrl, provider: candidate.provider, sourceName: candidate.sourceName };
               log("selected", { articleId: id, query: rawQuery, provider: candidate.provider, score, sourceUrl: candidate.imageUrl });
-            } catch (error) { lastSearchError = error instanceof Error ? error.message : "OPENVERSE_CANDIDATE_REJECTED"; log("candidate_rejected", { articleId: id, provider: "openverse", reason: lastSearchError }); }
+            } catch (error) { lastSearchError = String(error) || "OPENVERSE_CANDIDATE_REJECTED"; log("candidate_rejected", { articleId: id, provider: "openverse", reason: lastSearchError }); }
           }
           if (selected) break;
-        } catch (error) { lastSearchError = error instanceof Error ? error.message : "OPENVERSE_SEARCH_FAILED"; log("search_failed", { articleId: id, query: rawQuery, provider: "openverse", reason: lastSearchError }); }
+        } catch (error) { lastSearchError = String(error) || "OPENVERSE_SEARCH_FAILED"; log("search_failed", { articleId: id, query: rawQuery, provider: "openverse", reason: lastSearchError }); }
       }
     }
-    if (!selected) {
+    if (!selected && false) {
       alternateAttempted = true;
       for (const rawQuery of queries.slice(0, 1)) {
         try {
@@ -212,18 +219,18 @@ export async function resolveAndPersistArticleImage(env: PipelineEnv, article: A
               if (duplicate && await isMediaAssignedToAnotherArticle(env.DB, duplicate.id, lockKey(table, id))) throw new Error("MEDIA_ALREADY_ASSIGNED_TO_ANOTHER_ARTICLE");
               const media = duplicate ?? await createMediaAsset(env.DB, storage!, optimized, candidate, rawQuery, article.category ?? "", article.title, id);
               selected = { mediaId: media.id, url: duplicate?.public_url_article ?? media.publicUrl, query: rawQuery, score, sourceUrl: candidate.imageUrl, sourcePage: candidate.sourcePageUrl, provider: candidate.provider, sourceName: candidate.sourceName };
-            } catch (error) { lastSearchError = error instanceof Error ? error.message : "WIKIMEDIA_CANDIDATE_REJECTED"; log("candidate_rejected", { articleId: id, provider: "wikimedia-commons", reason: lastSearchError }); }
+            } catch (error) { lastSearchError = String(error) || "WIKIMEDIA_CANDIDATE_REJECTED"; log("candidate_rejected", { articleId: id, provider: "wikimedia-commons", reason: lastSearchError }); }
           }
           if (selected) break;
-        } catch (error) { lastSearchError = error instanceof Error ? error.message : "WIKIMEDIA_SEARCH_FAILED"; log("search_failed", { articleId: id, query: rawQuery, provider: "wikimedia-commons", reason: lastSearchError }); }
+        } catch (error) { lastSearchError = String(error) || "WIKIMEDIA_SEARCH_FAILED"; log("search_failed", { articleId: id, query: rawQuery, provider: "wikimedia-commons", reason: lastSearchError }); }
       }
     }
     if (!selected) {
-      const status = lastSearchError === "GOOGLE_CSE_NOT_CONFIGURED" ? "failed" : googleBlocked ? "google-blocked" : (openverseAttempted || alternateAttempted) ? "failed" : "google-no-result";
-      if (table === "articles") await env.DB.prepare("UPDATE articles SET failure_code = ?, failure_message = ?, image_search_provider = ? WHERE id = ?").bind(lastSearchError || status.toUpperCase(), lastSearchError || status, alternateAttempted ? "wikimedia-commons" : openverseAttempted ? "openverse" : "google-playwright", id).run();
-      else await env.DB.prepare("UPDATE article_drafts SET image_search_provider = ? WHERE id = ?").bind(alternateAttempted ? "wikimedia-commons" : openverseAttempted ? "openverse" : "google-playwright", id).run();
+      const status = "failed";
+      if (table === "articles") await env.DB.prepare("UPDATE articles SET failure_code = ?, failure_message = ?, image_search_provider = 'bright-data' WHERE id = ?").bind(lastSearchError || status.toUpperCase(), lastSearchError || status, id).run();
+      else await env.DB.prepare("UPDATE article_drafts SET image_search_provider = 'bright-data' WHERE id = ?").bind(id).run();
       await mark(env.DB, table, id, status, true);
-      return { status, imageUrl: null, provider: alternateAttempted ? "wikimedia-commons" : openverseAttempted ? "openverse" : "google-playwright", errorCode: lastSearchError || status };
+      return { status, imageUrl: null, provider: "bright-data", errorCode: lastSearchError || status };
     }
     await usage(env.DB, "success_count"); await assignMediaToArticle(env.DB, table, id, selected.mediaId, selected.url, article.title, selected.sourceName, selected.query); await env.DB.prepare(`UPDATE ${table} SET image_source_url = ?, image_source_page = ?, image_query = ?, image_search_provider = ? WHERE id = ?`).bind(selected.sourceUrl, selected.sourcePage, selected.query, selected.provider, id).run(); await mark(env.DB, table, id, "ready", true);
     log("complete", { articleId: id, query: selected.query, provider: selected.provider, score: selected.score, stored: selected.url, durationMs: Date.now() - start, status: "ready" }); return { status: "external", mediaId: selected.mediaId, imageUrl: selected.url, provider: selected.provider };

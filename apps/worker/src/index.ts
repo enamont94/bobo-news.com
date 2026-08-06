@@ -19,6 +19,9 @@ type Env = {
   PUBLIC_SITE_URL?: string;
   IMAGE_SEARCH_DAILY_LIMIT?: string;
   IMAGE_SEARCH_TOTAL_LIMIT?: string;
+  BRIGHT_DATA_API_KEY?: string;
+  BRIGHT_DATA_ZONE?: string;
+  BRIGHT_DATA_ENDPOINT?: string;
 };
 
 type RouteContext = {

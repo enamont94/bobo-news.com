@@ -37,7 +37,8 @@ Secrets/variables a configurer dans Cloudflare, hors Git :
 Le secret scraper doit être configuré avec `npx wrangler secret put IMAGE_SCRAPER_SECRET` et la même valeur dans le runtime Next.js.
 Ne jamais le commiter dans Git ni l'exposer au navigateur.
 
-Le provider actif du worker est Google Images via Playwright. Les anciens modules
+Le provider actif du worker est Bright Data Web Access API. Une seule requête de
+recherche est effectuée par article (`1 article = 1 photo = 1 requête`). Les anciens modules
 de fournisseurs restent inactifs pour compatibilité, mais ne sont pas sélectionnés.
 
 Le dépôt déclare le bucket `bobonews-media`. Il doit être créé une seule fois avant le déploiement :
