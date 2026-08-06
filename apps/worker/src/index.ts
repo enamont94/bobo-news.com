@@ -554,6 +554,7 @@ const routes: Route[] = [
   route("POST", "/media/:id/archive", archiveMediaHandler),
   route("GET", "/admin/image-usage", imageUsageHandler),
   route("GET", "/admin/images/audit", imageAuditHandler),
+  route("GET", "/admin/images/provider-test", imageProviderTestHandler),
   route("POST", "/admin/editorial/images/repair-branded", adminRepairBrandedImages),
   route("GET", "/admin/editorial/status", adminEditorialStatus),
   route("POST", "/admin/editorial/post-today", adminPostToday),
@@ -5359,6 +5360,17 @@ async function imageAuditHandler(context: RouteContext): Promise<Response> {
     stuckProcessing: await count("SELECT COUNT(*) AS count FROM articles WHERE image_status IN ('searching','downloading','processing') AND updated_at < datetime('now','-30 minutes')"),
     googleNoResult: await count("SELECT COUNT(*) AS count FROM articles WHERE image_status = 'google-no-result'"),
     failed: await count("SELECT COUNT(*) AS count FROM articles WHERE image_status = 'failed'") });
+}
+
+async function imageProviderTestHandler(context: RouteContext): Promise<Response> {
+  if (!requireAdmin(context.request, context.env)) return json({ ok: false, error: "Unauthorized" }, 401);
+  const query = context.url.searchParams.get("q")?.trim() || "technology data center servers";
+  const endpoint = new URL("https://api.openverse.org/v1/images/");
+  endpoint.searchParams.set("q", query);
+  endpoint.searchParams.set("page_size", "10");
+  const response = await fetch(endpoint, { headers: { accept: "application/json", "user-agent": "BoboNewsImagePipeline/1.0" }, signal: AbortSignal.timeout(20_000) });
+  const payload = await response.json().catch(() => ({})) as { results?: Array<{ title?: string; url?: string; width?: number; height?: number }> };
+  return json({ ok: response.ok, provider: "openverse", httpStatus: response.status, query, candidates: (payload.results ?? []).map((item) => ({ title: item.title ?? null, url: item.url ?? null, width: item.width ?? 0, height: item.height ?? 0 })).filter((item) => item.url) });
 }
 
 async function imagesBackfill(context: RouteContext): Promise<Response> {
