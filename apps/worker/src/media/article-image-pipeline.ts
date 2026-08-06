@@ -77,6 +77,7 @@ export async function resolveAndPersistArticleImage(env: PipelineEnv, article: {
     let selected: { mediaId: string; url: string; query: string; score: number; sourceUrl: string; sourcePage: string; provider: ImageCandidate["provider"]; sourceName: string } | null = null;
     let googleBlocked = false;
     let lastSearchError = "";
+    let openverseAttempted = false;
     for (const rawQuery of queries) {
       const query = appendExcludedTerms(rawQuery, plan.excludedTerms);
       try {
@@ -95,6 +96,8 @@ export async function resolveAndPersistArticleImage(env: PipelineEnv, article: {
       } catch (error) { await usage(env.DB, "failure_count"); const reason = error instanceof Error ? error.message : "unknown"; lastSearchError = reason; googleBlocked ||= reason === "GOOGLE_BLOCKED"; log("search_failed", { articleId: id, query, provider: "google-playwright", reason }); if (googleBlocked && reason !== "GOOGLE_CSE_NOT_CONFIGURED") break; }
     }
     if (!selected) {
+      openverseAttempted = true;
+      await env.DB.prepare(`UPDATE ${table} SET image_search_provider = 'openverse' WHERE id = ?`).bind(id).run();
       for (const rawQuery of queries) {
         try {
           const candidates = await searchOpenverseImages(rawQuery);
@@ -110,16 +113,17 @@ export async function resolveAndPersistArticleImage(env: PipelineEnv, article: {
               const media = duplicate ?? await createMediaAsset(env.DB, storage!, optimized, candidate, rawQuery, article.category ?? "", article.title, id);
               selected = { mediaId: media.id, url: duplicate?.public_url_article ?? media.publicUrl, query: rawQuery, score, sourceUrl: candidate.imageUrl, sourcePage: candidate.sourcePageUrl, provider: candidate.provider, sourceName: candidate.sourceName };
               log("selected", { articleId: id, query: rawQuery, provider: candidate.provider, score, sourceUrl: candidate.imageUrl, width: downloaded.width, height: downloaded.height });
-            } catch (error) { log("candidate_rejected", { articleId: id, provider: "openverse", reason: error instanceof Error ? error.message : "unknown" }); }
+            } catch (error) { lastSearchError = error instanceof Error ? error.message : "OPENVERSE_CANDIDATE_REJECTED"; log("candidate_rejected", { articleId: id, provider: "openverse", reason: lastSearchError }); }
           }
           if (selected) break;
-        } catch (error) { log("search_failed", { articleId: id, query: rawQuery, provider: "openverse", reason: error instanceof Error ? error.message : "unknown" }); }
+        } catch (error) { lastSearchError = error instanceof Error ? error.message : "OPENVERSE_SEARCH_FAILED"; log("search_failed", { articleId: id, query: rawQuery, provider: "openverse", reason: lastSearchError }); }
       }
     }
     if (!selected) {
-      const status = lastSearchError === "GOOGLE_CSE_NOT_CONFIGURED" ? "failed" : googleBlocked ? "google-blocked" : "google-no-result";
+      const status = lastSearchError === "GOOGLE_CSE_NOT_CONFIGURED" ? "failed" : googleBlocked ? "google-blocked" : openverseAttempted ? "failed" : "google-no-result";
+      await env.DB.prepare(`UPDATE ${table} SET failure_code = ?, failure_message = ?, image_search_provider = ? WHERE id = ?`).bind(lastSearchError || status.toUpperCase(), lastSearchError || status, openverseAttempted ? "openverse" : "google-playwright", id).run();
       await mark(env.DB, table, id, status, true);
-      return { status, imageUrl: null, provider: "google-playwright", errorCode: lastSearchError || status };
+      return { status, imageUrl: null, provider: openverseAttempted ? "openverse" : "google-playwright", errorCode: lastSearchError || status };
     }
     await usage(env.DB, "success_count"); await assignMediaToArticle(env.DB, table, id, selected.mediaId, selected.url, article.title, selected.sourceName, selected.query); await env.DB.prepare(`UPDATE ${table} SET image_source_url = ?, image_source_page = ?, image_query = ?, image_search_provider = ? WHERE id = ?`).bind(selected.sourceUrl, selected.sourcePage, selected.query, selected.provider, id).run(); await mark(env.DB, table, id, "ready", true);
     log("complete", { articleId: id, query: selected.query, provider: selected.provider, score: selected.score, stored: selected.url, durationMs: Date.now() - start, status: "ready" }); return { status: "external", mediaId: selected.mediaId, imageUrl: selected.url, provider: selected.provider };
