@@ -48,7 +48,7 @@ async function searchGoogleImages(env: PipelineEnv, query: string): Promise<Imag
 async function searchOpenverseImages(query: string): Promise<ImageCandidate[]> {
   const endpoint = new URL("https://api.openverse.org/v1/images/");
   endpoint.searchParams.set("q", query.replace(/\s+-\S+/g, "").trim());
-  endpoint.searchParams.set("page_size", "20");
+  endpoint.searchParams.set("page_size", "6");
   const response = await fetch(endpoint, { headers: { accept: "application/json", "user-agent": "BoboNewsImagePipeline/1.0" }, signal: AbortSignal.timeout(20_000) });
   if (!response.ok) throw new Error(`OPENVERSE_HTTP_${response.status}`);
   const data = await response.json() as { results?: Array<{ id?: string; title?: string; url?: string; width?: number; height?: number; foreign_landing_url?: string; creator?: string; license?: string }> };
@@ -98,10 +98,14 @@ export async function resolveAndPersistArticleImage(env: PipelineEnv, article: {
     if (!selected) {
       openverseAttempted = true;
       await env.DB.prepare(`UPDATE ${table} SET image_search_provider = 'openverse' WHERE id = ?`).bind(id).run();
-      for (const rawQuery of queries) {
+      // Openverse is a bounded relay: the Worker has a strict subrequest
+      // budget, and each candidate may require download, image processing,
+      // R2 verification and D1 checks. One query and three candidates are
+      // enough to obtain a distinct editorial image without exhausting it.
+      for (const rawQuery of queries.slice(0, 1)) {
         try {
           const candidates = await searchOpenverseImages(rawQuery);
-          const ranked = candidates.map((candidate) => ({ candidate, score: scoreImageCandidate(candidate, rawQuery.split(/\s+/)) })).sort((a, b) => b.score - a.score);
+          const ranked = candidates.map((candidate) => ({ candidate, score: scoreImageCandidate(candidate, rawQuery.split(/\s+/)) })).sort((a, b) => b.score - a.score).slice(0, 3);
           for (const { candidate, score } of ranked) {
             if (selected || candidate.width < 800 || candidate.height < 450 || isFromBlockedDomain(candidate.imageUrl) || score < 15) continue;
             try {
