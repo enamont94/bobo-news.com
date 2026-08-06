@@ -11,6 +11,10 @@ export interface ArticleEntities {
 export interface ImageSearchPlan {
   primaryQuery: string;
   alternativeQueries: string[];
+  exactEntityQuery: string;
+  contextualQuery: string;
+  broadVisualQuery: string;
+  englishQueries: string[];
   excludedTerms: string[];
   subjectType: string;
   entities: ArticleEntities;
@@ -72,26 +76,28 @@ export function generateImageSearchQuery(article: { title?: string; summary?: st
   const category = article.category && !/^actualité|information$/i.test(article.category) ? article.category : "";
   const year = entities.dates[0] ?? "";
   const categoryVisuals: Record<string, string> = {
-    tech: "technology data center servers innovation",
-    sport: "sports stadium competition match",
-    france: "France city public life",
-    international: "international diplomacy summit flags",
-    politique: "government parliament politics",
-    science: "science research laboratory",
-    culture: "culture exhibition concert cinema",
+    tech: "technology",
+    sport: "football sports",
+    france: "France",
+    international: "international news",
+    politique: "politics",
+    science: "science research",
+    culture: "culture",
   };
   const genericTitle = /^(article|test|crud|bobo|news|actualite|actualité)(?:\s+(de|du|la|le|test|crud|news|article))*$/i.test(title) || words(title).length < 2;
-  const primary = (genericTitle
-    ? categoryVisuals[String(article.category ?? "").toLowerCase()] ?? "news editorial photography"
-    : abstract ?? ([entity, ...contextWords.slice(0, 2), entities.locations.find((location) => location !== entity), year].filter(Boolean).join(" ") || [entities.mainTopic, category].filter(Boolean).join(" "))).trim();
+  const exactEntityQuery = (entity || entities.mainTopic.split(/\s+/).slice(0, 2).join(" ") || categoryVisuals[String(article.category ?? "").toLowerCase()] || "news").trim();
+  const contextualQuery = [exactEntityQuery, entities.locations.find((location) => location !== entity), contextWords[0], year].filter(Boolean).join(" ").split(/\s+/).slice(0, 5).join(" ");
+  const broadVisualQuery = [entities.locations[0], categoryVisuals[String(article.category ?? "").toLowerCase()] || category, contextWords[0]].filter(Boolean).join(" ").split(/\s+/).slice(0, 5).join(" ") || "news";
+  const primary = (genericTitle ? broadVisualQuery : exactEntityQuery).trim();
   const fallbackBase = [entity, entities.locations.find((location) => location !== entity), category].filter(Boolean).join(" ") || entities.mainTopic;
-  const alternatives = unique([
-    [entity, contextWords[0], entities.locations[0], year].filter(Boolean).join(" "),
-    abstract ?? [fallbackBase, type === "person" ? "discours officiel" : "photo actualité"].filter(Boolean).join(" "),
-    [entities.products[0] ?? entity, entities.organizations[0], "présentation"].filter(Boolean).join(" "),
-  ]).filter((query) => query !== primary).map((query) => words(query).slice(0, 7).join(" ")).slice(0, 2);
+  const englishMap: Record<string, string> = { international: "international news", politique: "politics", sport: "sports", tech: "technology", science: "science", france: "France", culture: "culture" };
+  const englishQueries = unique([
+    [exactEntityQuery, entities.locations.find((location) => location !== entity)].filter(Boolean).join(" "),
+    [exactEntityQuery, englishMap[String(article.category ?? "").toLowerCase()] || "news"].filter(Boolean).join(" "),
+  ]).filter((query) => query !== primary).map((query) => query.split(/\s+/).slice(0, 5).join(" ")).slice(0, 2);
+  const alternatives = unique([contextualQuery, broadVisualQuery, abstract ?? fallbackBase]).filter((query) => query && query !== primary).map((query) => words(query).slice(0, 6).join(" ")).slice(0, 3);
   const excludedTerms = type === "crisis" ? ["logo", "dessin", "caricature", "meme", "victime", "cadavre", "sang", "gore"] : ["logo", "dessin", "caricature", "meme"];
-  return { primaryQuery: words(primary).slice(0, 7).join(" "), alternativeQueries: alternatives, excludedTerms, subjectType: type, entities };
+  return { primaryQuery: words(primary).slice(0, 5).join(" "), alternativeQueries: [...alternatives, ...englishQueries].slice(0, 4), exactEntityQuery, contextualQuery, broadVisualQuery, englishQueries, excludedTerms, subjectType: type, entities };
 }
 
 export function appendExcludedTerms(query: string, excludedTerms: string[]): string {

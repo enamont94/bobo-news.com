@@ -1,5 +1,5 @@
 const BLOCKED_IMAGE_DOMAINS = ["lemonde.fr", "france24.com", "franceinfo.fr", "francetvinfo.fr", "bfmtv.com", "cnews.fr", "rfi.fr", "youtube.com", "ytimg.com", "instagram.com", "facebook.com", "x.com", "twitter.com", "tiktok.com", "linkedin.com", "reddit.com", "lefigaro.fr", "liberation.fr", "ouest-france.fr", "leparisien.fr", "20minutes.fr"];
-const BLOCKED_PATTERNS = [/logo/i, /favicon/i, /icon/i, /pixel/i, /tracking/i, /spacer/i, /blank/i, /placeholder/i, /banner/i, /badge/i, /avatar/i, /profile/i, /author/i, /button/i, /sprite/i, /thumbnail/i, /loading/i, /screenshot/i, /capture/i, /watermark/i, /illustration/i, /graphic/i, /\.svg(?:$|\?)/i, /\.gif(?:$|\?)/i];
+const BLOCKED_PATTERNS = [/logo/i, /favicon/i, /icon/i, /pixel/i, /tracking/i, /spacer/i, /blank/i, /placeholder/i, /badge/i, /avatar/i, /profile/i, /author/i, /button/i, /sprite/i, /thumbnail/i, /loading/i, /\.svg(?:$|\?)/i, /\.gif(?:$|\?)/i];
 
 export function isLogoUrl(url?: string): boolean { return Boolean(url && /logo|favicon|icon|avatar|sprite|badge/i.test(url)); }
 export function isBlockedDomain(hostname: string): boolean { const host = hostname.toLowerCase(); return BLOCKED_IMAGE_DOMAINS.some((domain) => host === domain || host.endsWith(`.${domain}`)); }
@@ -12,8 +12,8 @@ export function scoreImageCandidate(candidate: { title: string; sourceDomain: st
   if (candidate.width >= 1200) score += 15; else if (candidate.width >= 800) score += 5;
   if (candidate.height >= 675) score += 10; else if (candidate.height >= 450) score += 5;
   const ratio = candidate.width && candidate.height ? candidate.width / candidate.height : 0;
-  if (ratio >= 1.3 && ratio <= 2.1) score += 15; else if (ratio > 0 && ratio < 0.9) score -= 25;
+  if (ratio >= 0.8 && ratio <= 2.5) score += 10;
   if (isLikelyNonEditorialImage(candidate)) score -= 100;
   return score;
 }
-export function meetsMinimumScore(score: number): boolean { return score >= 45; }
+export function meetsMinimumScore(score: number): boolean { return score >= 25; }

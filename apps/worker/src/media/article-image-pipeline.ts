@@ -13,6 +13,7 @@ type PipelineEnv = {
   PUBLIC_SITE_URL?: string;
 };
 type ArticleTable = "articles" | "article_drafts";
+type ArticleInput = { id: string; title: string; summary?: string | null; excerpt?: string | null; category?: string | null; tags?: string[]; source_url?: string | null; sourceUrl?: string | null; image_url?: string | null; image_alt?: string | null; featured_image_media_id?: string | null; featured_image_locked?: number | null; image_search_completed?: number | null };
 function today() { return new Date().toISOString().slice(0, 10); }
 function log(event: string, fields: Record<string, unknown>) { console.log(JSON.stringify({ event: "IMAGE_PIPELINE", action: event, timestamp: new Date().toISOString(), ...fields })); }
 function lockKey(table: ArticleTable, id: string) { return table === "articles" ? id : `draft:${id}`; }
@@ -48,7 +49,7 @@ async function searchGoogleImages(env: PipelineEnv, query: string): Promise<Imag
 async function searchOpenverseImages(query: string): Promise<ImageCandidate[]> {
   const endpoint = new URL("https://api.openverse.org/v1/images/");
   endpoint.searchParams.set("q", query.replace(/\s+-\S+/g, "").trim());
-  endpoint.searchParams.set("page_size", "6");
+  endpoint.searchParams.set("page_size", "20");
   const response = await fetch(endpoint, { headers: { accept: "application/json", "user-agent": "BoboNewsImagePipeline/1.0" }, signal: AbortSignal.timeout(20_000) });
   if (!response.ok) throw new Error(`OPENVERSE_HTTP_${response.status}`);
   const data = await response.json() as { results?: Array<{ id?: string; title?: string; url?: string; width?: number; height?: number; foreign_landing_url?: string; creator?: string; license?: string }> };
@@ -73,7 +74,40 @@ async function searchWikimediaImages(query: string): Promise<ImageCandidate[]> {
   }).filter((candidate): candidate is ImageCandidate => Boolean(candidate));
 }
 
-export async function resolveAndPersistArticleImage(env: PipelineEnv, article: { id: string; title: string; summary?: string | null; excerpt?: string | null; category?: string | null; tags?: string[]; image_url?: string | null; image_alt?: string | null; featured_image_media_id?: string | null; featured_image_locked?: number | null; image_search_completed?: number | null }, table: ArticleTable = "articles", options: { forceSearch?: boolean } = {}) {
+async function extractSourceArticleImage(sourceUrl: string, title: string): Promise<ImageCandidate | null> {
+  try {
+    const response = await fetch(sourceUrl, { redirect: "follow", headers: { accept: "text/html", "user-agent": "BoboNews/1.0 (https://bobo-news.com)" }, signal: AbortSignal.timeout(8_000) });
+    if (!response.ok) return null;
+    const html = await response.text();
+    const values: string[] = [];
+    const metaPattern = /<meta[^>]+(?:property|name)=["'](?:og:image|og:image:secure_url|twitter:image|twitter:image:src)["'][^>]+content=["']([^"']+)["']/gi;
+    for (const match of html.matchAll(metaPattern)) values.push(match[1]);
+    const reverseMetaPattern = /<meta[^>]+content=["']([^"']+)["'][^>]+(?:property|name)=["'](?:og:image|og:image:secure_url|twitter:image|twitter:image:src)["']/gi;
+    for (const match of html.matchAll(reverseMetaPattern)) values.push(match[1]);
+    for (const script of html.matchAll(/<script[^>]*type=["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi)) {
+      try {
+        const value = JSON.parse(script[1]) as any;
+        const items = Array.isArray(value) ? value : [value, ...(Array.isArray(value?.["@graph"]) ? value["@graph"] : [])];
+        for (const item of items) {
+          const image = item?.image;
+          if (typeof image === "string") values.push(image);
+          else if (Array.isArray(image)) values.push(...image.filter((entry) => typeof entry === "string"));
+          else if (image?.url) values.push(image.url);
+        }
+      } catch { /* invalid JSON-LD */ }
+    }
+    for (const value of values) {
+      try {
+        const imageUrl = new URL(value.replace(/&amp;/g, "&"), response.url).toString();
+        if (!/^https:\/\//i.test(imageUrl) || isFromBlockedDomain(imageUrl)) continue;
+        return { title, imageUrl, thumbnailUrl: imageUrl, sourcePageUrl: response.url, sourceDomain: new URL(imageUrl).hostname, sourceName: "Article source", width: 0, height: 0, provider: "article-source", providerPosition: 1 };
+      } catch { continue; }
+    }
+  } catch { return null; }
+  return null;
+}
+
+export async function resolveAndPersistArticleImage(env: PipelineEnv, article: ArticleInput, table: ArticleTable = "articles", options: { forceSearch?: boolean } = {}) {
   const start = Date.now(); const id = String(article.id); const lockId = lockKey(table, id); const force = options.forceSearch === true;
   if (!force && (article.image_search_completed || article.image_url?.startsWith("/media/"))) return { status: "already-stored", imageUrl: article.image_url };
   if (article.featured_image_locked && article.featured_image_media_id) return { status: "locked", mediaId: article.featured_image_media_id };
@@ -83,7 +117,7 @@ export async function resolveAndPersistArticleImage(env: PipelineEnv, article: {
     if (!force && (current?.featured_image_locked || current?.image_search_locked)) return { status: "search_already_completed" };
     if (!force && (current?.featured_image_url || current?.featured_image_media_id || (current?.image_url?.startsWith("/media/") && !["fallback", "stock", "placeholder"].includes(current?.image_kind)))) { await mark(env.DB, table, id, "ready"); return { status: "already-stored", imageUrl: current?.featured_image_url ?? current?.image_url }; }
     if (env.IMAGE_SCRAPER_ENABLED === "false" || !env.IMAGE_SCRAPER_URL || !env.IMAGE_SCRAPER_SECRET || !env.MEDIA_BUCKET || !env.MEDIA_PUBLIC_URL || !env.IMAGES) { await mark(env.DB, table, id, "google-not-configured", true); log("google_not_configured", { articleId: id }); return { status: "google-not-configured", imageUrl: null, provider: "google-playwright" }; }
-    const plan = generateImageSearchQuery({ ...article, summary: article.summary ?? undefined, excerpt: article.excerpt ?? undefined, category: article.category ?? undefined }); const queries = [plan.primaryQuery, ...plan.alternativeQueries].slice(0, Number(env.IMAGE_SCRAPER_MAX_QUERIES ?? 3));
+    const plan = generateImageSearchQuery({ ...article, summary: article.summary ?? undefined, excerpt: article.excerpt ?? undefined, category: article.category ?? undefined }); const queries = [...new Set([plan.exactEntityQuery, plan.contextualQuery, plan.broadVisualQuery, ...plan.englishQueries, ...plan.alternativeQueries].map((query) => query.trim()).filter(Boolean))].slice(0, Number(env.IMAGE_SCRAPER_MAX_QUERIES ?? 4));
     await env.DB.prepare(`UPDATE ${table} SET image_query = ?, image_search_provider = 'google-playwright', image_search_status = 'searching', image_status = 'searching', image_search_locked = 1, image_search_started_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP WHERE id = ?`).bind(appendExcludedTerms(plan.primaryQuery, plan.excludedTerms), id).run();
     log("start", { articleId: id, title: article.title, subjectType: plan.subjectType, entity: plan.entities.people[0] ?? plan.entities.organizations[0] ?? plan.entities.locations[0] ?? plan.entities.mainTopic, primaryQuery: plan.primaryQuery, queries });
     const storage = createMediaStorage(env.MEDIA_BUCKET, env.MEDIA_PUBLIC_URL);
@@ -92,13 +126,31 @@ export async function resolveAndPersistArticleImage(env: PipelineEnv, article: {
     let lastSearchError = "";
     let openverseAttempted = false;
     let alternateAttempted = false;
+    const sourceUrl = article.source_url ?? article.sourceUrl;
+    if (sourceUrl) {
+      const sourceCandidate = await extractSourceArticleImage(sourceUrl, article.title);
+      if (sourceCandidate) {
+        try {
+          await mark(env.DB, table, id, "downloading", false);
+          const downloaded = await downloadImage(sourceCandidate.imageUrl);
+          const optimized = await convertToWebp(env.IMAGES!, downloaded);
+          const duplicate = await findDuplicateMedia(env.DB, optimized.sha256, sourceCandidate.imageUrl);
+          if (!duplicate || !(await isMediaAssignedToAnotherArticle(env.DB, duplicate.id, lockKey(table, id)))) {
+            const media = duplicate ?? await createMediaAsset(env.DB, storage!, optimized, sourceCandidate, "article-source", article.category ?? "", article.title, id);
+            selected = { mediaId: media.id, url: duplicate?.public_url_article ?? media.publicUrl, query: "article-source", score: 100, sourceUrl: sourceCandidate.imageUrl, sourcePage: sourceCandidate.sourcePageUrl, provider: sourceCandidate.provider, sourceName: sourceCandidate.sourceName };
+            log("selected_source", { articleId: id, sourceUrl: sourceCandidate.imageUrl, provider: sourceCandidate.provider });
+          }
+        } catch (error) { log("source_rejected", { articleId: id, reason: error instanceof Error ? error.message : "unknown" }); }
+      }
+    }
     for (const rawQuery of queries) {
+      if (selected) break;
       const query = appendExcludedTerms(rawQuery, plan.excludedTerms);
       try {
         await usage(env.DB, "request_count"); const candidates = await searchGoogleImages(env, query); log("candidates", { articleId: id, query, count: candidates.length });
         const ranked = candidates.map((candidate) => ({ candidate, score: scoreImageCandidate(candidate, query.split(/\s+/)) })).sort((a, b) => b.score - a.score);
         for (const { candidate, score } of ranked) {
-          if (selected || isFromBlockedDomain(candidate.imageUrl) || (candidate.sourceDomain && isBlockedDomain(candidate.sourceDomain)) || isLikelyNonEditorialImage(candidate) || candidate.width < 800 || candidate.height < 450 || !meetsMinimumScore(score)) continue;
+          if (selected || isFromBlockedDomain(candidate.imageUrl) || (candidate.sourceDomain && isBlockedDomain(candidate.sourceDomain)) || isLikelyNonEditorialImage(candidate) || (candidate.width > 0 && candidate.width < 500) || (candidate.height > 0 && candidate.height < 280) || !meetsMinimumScore(score)) continue;
           try {
             await mark(env.DB, table, id, "downloading", false); const downloaded = await downloadImage(candidate.imageUrl); const optimized = await convertToWebp(env.IMAGES, downloaded); const duplicate = await findDuplicateMedia(env.DB, optimized.sha256, candidate.imageUrl);
             if (duplicate && await isMediaAssignedToAnotherArticle(env.DB, duplicate.id, lockKey(table, id))) throw new Error("MEDIA_ALREADY_ASSIGNED_TO_ANOTHER_ARTICLE");
@@ -119,9 +171,9 @@ export async function resolveAndPersistArticleImage(env: PipelineEnv, article: {
       for (const rawQuery of queries.slice(0, 1)) {
         try {
           const candidates = await searchOpenverseImages(rawQuery);
-          const ranked = candidates.map((candidate) => ({ candidate, score: scoreImageCandidate(candidate, rawQuery.split(/\s+/)) })).sort((a, b) => b.score - a.score).slice(0, 3);
+          const ranked = candidates.map((candidate) => ({ candidate, score: scoreImageCandidate(candidate, rawQuery.split(/\s+/)) })).sort((a, b) => b.score - a.score).slice(0, 5);
           for (const { candidate, score } of ranked) {
-            if (selected || candidate.width < 800 || candidate.height < 450 || isFromBlockedDomain(candidate.imageUrl) || score < 15) continue;
+            if (selected || (candidate.width > 0 && candidate.width < 500) || (candidate.height > 0 && candidate.height < 280) || isFromBlockedDomain(candidate.imageUrl) || score < 25) continue;
             try {
               await mark(env.DB, table, id, "downloading", false);
               const downloaded = await downloadImage(candidate.imageUrl);
@@ -144,7 +196,7 @@ export async function resolveAndPersistArticleImage(env: PipelineEnv, article: {
           const candidates = await searchWikimediaImages(rawQuery);
           const ranked = candidates.map((candidate) => ({ candidate, score: scoreImageCandidate(candidate, rawQuery.split(/\s+/)) })).sort((a, b) => b.score - a.score).slice(0, 3);
           for (const { candidate, score } of ranked) {
-            if (selected || candidate.width < 800 || candidate.height < 450 || isFromBlockedDomain(candidate.imageUrl) || score < 15) continue;
+            if (selected || (candidate.width > 0 && candidate.width < 500) || (candidate.height > 0 && candidate.height < 280) || isFromBlockedDomain(candidate.imageUrl) || score < 25) continue;
             try {
               await mark(env.DB, table, id, "downloading", false);
               const downloaded = await downloadImage(candidate.imageUrl);
