@@ -6,7 +6,7 @@ function id(prefix: string) { return `${prefix}_${crypto.randomUUID().replace(/-
 
 export async function findDuplicateMedia(db: D1Database, sha256: string, sourceUrl: string) {
   const normalized = sourceUrl.split("?")[0].toLowerCase();
-  return db.prepare("SELECT * FROM media_assets WHERE sha256_hash = ? OR LOWER(original_source_url) = ? OR LOWER(original_source_url) LIKE ? LIMIT 1").bind(sha256, normalized, `${normalized}?%`).first<any>();
+  return db.prepare("SELECT * FROM media_assets WHERE sha256_hash = ? OR LOWER(original_source_url) = ? LIMIT 1").bind(sha256, normalized).first<any>();
 }
 
 /** Returns true when the media is already the featured/inline asset of another article. */
