@@ -39,7 +39,7 @@ export async function downloadImage(sourceUrl: string): Promise<DownloadedImage>
     const timeout = setTimeout(() => controller.abort(), 10_000);
     let response: Response;
     try {
-      response = await fetch(url, { redirect: "manual", headers: { "User-Agent": "BoboNewsMedia/1.0" }, signal: controller.signal });
+      response = await fetch(url, { redirect: "manual", headers: { "User-Agent": "BoboNews/1.0 (https://bobo-news.com)" }, signal: controller.signal });
     } finally { clearTimeout(timeout); }
     if (response.status >= 300 && response.status < 400) {
       const location = response.headers.get("location");
