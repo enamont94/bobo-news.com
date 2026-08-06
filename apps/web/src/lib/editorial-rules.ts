@@ -141,6 +141,14 @@ export function isArticlePublishable(
   return getArticleCompliance(article).isConform;
 }
 
+/** A published row with a validated image is renderable even when editorial
+ * length validation is handled separately by the publication workflow. */
+export function isArticleVisible(
+  article: Pick<Article, "status" | "imageUrl" | "imageKind">,
+): boolean {
+  return article.status === "published" && isValidArticleImageUrl(article.imageUrl) && Boolean(article.imageKind) && article.imageKind !== "fallback";
+}
+
 export function getUnpublishableReason(
   article: Pick<Article, "status" | "content" | "imageUrl" | "imageKind" | "category" | "title" | "excerpt" | "slug" | "score">,
 ): string | undefined {

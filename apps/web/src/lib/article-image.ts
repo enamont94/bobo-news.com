@@ -98,7 +98,7 @@ export function getArticleImage(article: ArticleImageInput): ResolvedArticleImag
 
   // Une image stock/générée déjà résolue par la recherche est propre à l'article.
   // Une image marquée source/RSS est ignorée et bascule vers le fallback local.
-  const isArticleSpecificImage = Boolean(imageUrl) && ["specific", "google-cse", "google-playwright", "generated", "stock"].includes(normalizedKind);
+  const isArticleSpecificImage = Boolean(imageUrl) && ["specific", "source", "opengraph", "wikimedia", "openverse", "pexels", "unsplash", "google-cse", "google-playwright", "generated", "stock"].includes(normalizedKind);
   if (isArticleSpecificImage && imageUrl) {
     return {
       src: imageUrl,

@@ -2403,7 +2403,7 @@ async function listPublishedArticles({ env, url }: RouteContext) {
   }
 
   const articleParams: Array<string | number> = [];
-    let articleQuery = `SELECT * FROM articles WHERE status = 'published' AND image_url IS NOT NULL AND image_url != '' AND image_kind IN (${PUBLIC_IMAGE_KIND_SQL}) AND LENGTH(content) >= ?`;  articleParams.push(Number(MIN_PUBLISHED_ARTICLE_CHARACTERS));
+    let articleQuery = `SELECT * FROM articles WHERE status = 'published' AND image_url IS NOT NULL AND image_url != '' AND image_kind IN (${PUBLIC_IMAGE_KIND_SQL})`;
 
   if (normalizedCategory) {
     articleQuery += " AND LOWER(category) = LOWER(?)";
@@ -2419,8 +2419,7 @@ async function listPublishedArticles({ env, url }: RouteContext) {
   let draftQuery = `
     SELECT id, title, slug, excerpt, content, tags, category, quality_score, created_at, published_at, image_url, image_alt, image_credit, image_source, image_query, image_prompt, image_kind, content_length, publication_blocked_reason
     FROM article_drafts
-  WHERE status = 'published' AND image_url IS NOT NULL AND image_url != '' AND image_kind IN (${PUBLIC_IMAGE_KIND_SQL}) AND LENGTH(content) >= ?  `;
-draftParams.push(Number(MIN_PUBLISHED_ARTICLE_CHARACTERS));
+  WHERE status = 'published' AND image_url IS NOT NULL AND image_url != '' AND image_kind IN (${PUBLIC_IMAGE_KIND_SQL})  `;
 
   if (normalizedCategory) {
     draftQuery += " AND LOWER(category) = LOWER(?)";
@@ -2456,8 +2455,8 @@ async function getPublishedArticleBySlug({ env, params }: RouteContext) {
   await ensureEditorialMediaSchema(env);
   await ensureArticlesSchema(env);
 
-      const row = await env.DB.prepare(`SELECT * FROM articles WHERE status = 'published' AND slug = ? AND LENGTH(content) >= ? AND image_url IS NOT NULL AND image_url != '' AND image_kind IN (${PUBLIC_IMAGE_KIND_SQL})`)
-    .bind(params.slug, Number(MIN_PUBLISHED_ARTICLE_CHARACTERS))
+      const row = await env.DB.prepare(`SELECT * FROM articles WHERE status = 'published' AND slug = ? AND image_url IS NOT NULL AND image_url != '' AND image_kind IN (${PUBLIC_IMAGE_KIND_SQL})`)
+    .bind(params.slug)
     .first<ArticleRow>();
 
   if (row) {
@@ -2467,8 +2466,8 @@ async function getPublishedArticleBySlug({ env, params }: RouteContext) {
   const article = await env.DB.prepare(`
     SELECT id, title, slug, excerpt, content, tags, category, quality_score, created_at, published_at, image_url, image_alt, image_credit, image_source, image_query, image_prompt, image_kind, content_length, publication_blocked_reason
     FROM article_drafts
-        WHERE status = 'published' AND slug = ? AND LENGTH(content) >= ? AND image_url IS NOT NULL AND image_url != '' AND image_kind IN (${PUBLIC_IMAGE_KIND_SQL})
-  `).bind(params.slug, Number(MIN_PUBLISHED_ARTICLE_CHARACTERS)).first<ClusterDraftRow>();
+        WHERE status = 'published' AND slug = ? AND image_url IS NOT NULL AND image_url != '' AND image_kind IN (${PUBLIC_IMAGE_KIND_SQL})
+  `).bind(params.slug).first<ClusterDraftRow>();
 
   if (article) {
     return json(mapDraftRowToPublicArticle(article));

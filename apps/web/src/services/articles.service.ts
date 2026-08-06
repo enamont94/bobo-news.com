@@ -1,7 +1,7 @@
 import { articlesMock } from "@/data/articles.mock";
 import { articleLongForm } from "@/data/articles-content";
 import { getArticleImage, getUniqueArticleImages, isValidArticleImageUrl, normalizeArticleImageKind, normalizeArticleImageUrl } from "@/lib/article-image";
-import { isArticleLongEnough, isArticlePublishable } from "@/lib/editorial-rules";
+import { isArticleLongEnough, isArticlePublishable, isArticleVisible } from "@/lib/editorial-rules";
 import {
   calculateReadingTime,
   generateSlug,
@@ -88,7 +88,7 @@ export async function getAllArticles() {
 }
 
 export async function getPublicArticles() {
-  return (await getAllArticles()).filter(isArticlePublishable);
+  return (await getAllArticles()).filter(isArticleVisible);
 }
 
 export async function getPublishedArticles() {
@@ -322,7 +322,7 @@ async function fetchApiArticles(category?: CategorySlug) {
 
   // Filtrage public : on n'expose jamais un article non conforme (trop court, etc.),
   // même s'il est marqué `published` côté base.
-  return items.map(mapApiArticle).filter(isArticlePublishable);
+  return items.map(mapApiArticle).filter(isArticleVisible);
 }
 
 async function fetchApiArticleBySlug(slug: string) {
@@ -347,7 +347,7 @@ async function fetchApiArticleBySlug(slug: string) {
 
   // Un article non conforme (trop court, etc.) ne doit pas être exposé publiquement :
   // on le traite comme introuvable pour déclencher une 404 propre sur la page article.
-  if (!isArticlePublishable(article)) {
+  if (!isArticleVisible(article)) {
     return null;
   }
 
