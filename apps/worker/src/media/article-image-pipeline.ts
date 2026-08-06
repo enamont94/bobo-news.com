@@ -60,6 +60,19 @@ async function searchOpenverseImages(query: string): Promise<ImageCandidate[]> {
   }).filter((candidate): candidate is ImageCandidate => Boolean(candidate));
 }
 
+async function searchWikimediaImages(query: string): Promise<ImageCandidate[]> {
+  const endpoint = new URL("https://commons.wikimedia.org/w/api.php");
+  endpoint.search = new URLSearchParams({ action: "query", generator: "search", gsrsearch: query.replace(/\s+-\S+/g, "").trim(), gsrnamespace: "6", gsrlimit: "6", prop: "imageinfo", iiprop: "url|size", iiurlwidth: "1600", format: "json", origin: "*" }).toString();
+  const response = await fetch(endpoint, { headers: { accept: "application/json", "user-agent": "BoboNewsImagePipeline/1.0" }, signal: AbortSignal.timeout(10_000) });
+  if (!response.ok) throw new Error(`WIKIMEDIA_HTTP_${response.status}`);
+  const data = await response.json() as { query?: { pages?: Record<string, { title?: string; imageinfo?: Array<{ thumburl?: string; url?: string; width?: number; height?: number }> }> } };
+  return Object.values(data.query?.pages ?? {}).map((item, index): ImageCandidate | null => {
+    const info = item.imageinfo?.[0]; const imageUrl = info?.thumburl ?? info?.url;
+    if (!imageUrl || !/^https:\/\//i.test(imageUrl) || !info?.width || !info?.height) return null;
+    return { title: item.title?.replace(/^File:/i, "") ?? query, imageUrl, thumbnailUrl: imageUrl, sourcePageUrl: `https://commons.wikimedia.org/wiki/${encodeURIComponent((item.title ?? "").replace(/ /g, "_"))}`, sourceDomain: "commons.wikimedia.org", sourceName: "Wikimedia Commons", width: Number(info.width), height: Number(info.height), provider: "wikimedia-commons", providerPosition: index + 1 };
+  }).filter((candidate): candidate is ImageCandidate => Boolean(candidate));
+}
+
 export async function resolveAndPersistArticleImage(env: PipelineEnv, article: { id: string; title: string; summary?: string | null; excerpt?: string | null; category?: string | null; tags?: string[]; image_url?: string | null; image_alt?: string | null; featured_image_media_id?: string | null; featured_image_locked?: number | null; image_search_completed?: number | null }, table: ArticleTable = "articles", options: { forceSearch?: boolean } = {}) {
   const start = Date.now(); const id = String(article.id); const lockId = lockKey(table, id); const force = options.forceSearch === true;
   if (!force && (article.image_search_completed || article.image_url?.startsWith("/media/"))) return { status: "already-stored", imageUrl: article.image_url };
@@ -78,6 +91,7 @@ export async function resolveAndPersistArticleImage(env: PipelineEnv, article: {
     let googleBlocked = false;
     let lastSearchError = "";
     let openverseAttempted = false;
+    let alternateAttempted = false;
     for (const rawQuery of queries) {
       const query = appendExcludedTerms(rawQuery, plan.excludedTerms);
       try {
@@ -124,10 +138,32 @@ export async function resolveAndPersistArticleImage(env: PipelineEnv, article: {
       }
     }
     if (!selected) {
-      const status = lastSearchError === "GOOGLE_CSE_NOT_CONFIGURED" ? "failed" : googleBlocked ? "google-blocked" : openverseAttempted ? "failed" : "google-no-result";
-      await env.DB.prepare(`UPDATE ${table} SET failure_code = ?, failure_message = ?, image_search_provider = ? WHERE id = ?`).bind(lastSearchError || status.toUpperCase(), lastSearchError || status, openverseAttempted ? "openverse" : "google-playwright", id).run();
+      alternateAttempted = true;
+      for (const rawQuery of queries.slice(0, 1)) {
+        try {
+          const candidates = await searchWikimediaImages(rawQuery);
+          const ranked = candidates.map((candidate) => ({ candidate, score: scoreImageCandidate(candidate, rawQuery.split(/\s+/)) })).sort((a, b) => b.score - a.score).slice(0, 3);
+          for (const { candidate, score } of ranked) {
+            if (selected || candidate.width < 800 || candidate.height < 450 || isFromBlockedDomain(candidate.imageUrl) || score < 15) continue;
+            try {
+              await mark(env.DB, table, id, "downloading", false);
+              const downloaded = await downloadImage(candidate.imageUrl);
+              const optimized = await convertToWebp(env.IMAGES, downloaded);
+              const duplicate = await findDuplicateMedia(env.DB, optimized.sha256, candidate.imageUrl);
+              if (duplicate && await isMediaAssignedToAnotherArticle(env.DB, duplicate.id, lockKey(table, id))) throw new Error("MEDIA_ALREADY_ASSIGNED_TO_ANOTHER_ARTICLE");
+              const media = duplicate ?? await createMediaAsset(env.DB, storage!, optimized, candidate, rawQuery, article.category ?? "", article.title, id);
+              selected = { mediaId: media.id, url: duplicate?.public_url_article ?? media.publicUrl, query: rawQuery, score, sourceUrl: candidate.imageUrl, sourcePage: candidate.sourcePageUrl, provider: candidate.provider, sourceName: candidate.sourceName };
+            } catch (error) { lastSearchError = error instanceof Error ? error.message : "WIKIMEDIA_CANDIDATE_REJECTED"; log("candidate_rejected", { articleId: id, provider: "wikimedia-commons", reason: lastSearchError }); }
+          }
+          if (selected) break;
+        } catch (error) { lastSearchError = error instanceof Error ? error.message : "WIKIMEDIA_SEARCH_FAILED"; log("search_failed", { articleId: id, query: rawQuery, provider: "wikimedia-commons", reason: lastSearchError }); }
+      }
+    }
+    if (!selected) {
+      const status = lastSearchError === "GOOGLE_CSE_NOT_CONFIGURED" ? "failed" : googleBlocked ? "google-blocked" : (openverseAttempted || alternateAttempted) ? "failed" : "google-no-result";
+      await env.DB.prepare(`UPDATE ${table} SET failure_code = ?, failure_message = ?, image_search_provider = ? WHERE id = ?`).bind(lastSearchError || status.toUpperCase(), lastSearchError || status, alternateAttempted ? "wikimedia-commons" : openverseAttempted ? "openverse" : "google-playwright", id).run();
       await mark(env.DB, table, id, status, true);
-      return { status, imageUrl: null, provider: openverseAttempted ? "openverse" : "google-playwright", errorCode: lastSearchError || status };
+      return { status, imageUrl: null, provider: alternateAttempted ? "wikimedia-commons" : openverseAttempted ? "openverse" : "google-playwright", errorCode: lastSearchError || status };
     }
     await usage(env.DB, "success_count"); await assignMediaToArticle(env.DB, table, id, selected.mediaId, selected.url, article.title, selected.sourceName, selected.query); await env.DB.prepare(`UPDATE ${table} SET image_source_url = ?, image_source_page = ?, image_query = ?, image_search_provider = ? WHERE id = ?`).bind(selected.sourceUrl, selected.sourcePage, selected.query, selected.provider, id).run(); await mark(env.DB, table, id, "ready", true);
     log("complete", { articleId: id, query: selected.query, provider: selected.provider, score: selected.score, stored: selected.url, durationMs: Date.now() - start, status: "ready" }); return { status: "external", mediaId: selected.mediaId, imageUrl: selected.url, provider: selected.provider };
