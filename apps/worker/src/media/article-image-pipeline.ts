@@ -45,6 +45,21 @@ async function searchGoogleImages(env: PipelineEnv, query: string): Promise<Imag
   }));
 }
 
+async function searchOpenverseImages(query: string): Promise<ImageCandidate[]> {
+  const endpoint = new URL("https://api.openverse.org/v1/images/");
+  endpoint.searchParams.set("q", query.replace(/\s+-\S+/g, "").trim());
+  endpoint.searchParams.set("page_size", "20");
+  const response = await fetch(endpoint, { headers: { accept: "application/json" }, signal: AbortSignal.timeout(20_000) });
+  if (!response.ok) throw new Error(`OPENVERSE_HTTP_${response.status}`);
+  const data = await response.json() as { results?: Array<{ id?: string; title?: string; url?: string; width?: number; height?: number; foreign_landing_url?: string; creator?: string; license?: string }> };
+  return (data.results ?? []).map((item, index): ImageCandidate | null => {
+    if (!item.url || !/^https:\/\//i.test(item.url)) return null;
+    let sourceDomain = "";
+    try { sourceDomain = new URL(item.url).hostname; } catch { return null; }
+    return { title: item.title ?? query, imageUrl: item.url, thumbnailUrl: item.url, sourcePageUrl: item.foreign_landing_url ?? item.url, sourceDomain, sourceName: "Openverse", width: Number(item.width ?? 0), height: Number(item.height ?? 0), provider: "openverse", providerPosition: index + 1, creator: item.creator, credit: item.creator ? `${item.creator} (${item.license ?? "Openverse"})` : item.license };
+  }).filter((candidate): candidate is ImageCandidate => Boolean(candidate));
+}
+
 export async function resolveAndPersistArticleImage(env: PipelineEnv, article: { id: string; title: string; summary?: string | null; excerpt?: string | null; category?: string | null; tags?: string[]; image_url?: string | null; image_alt?: string | null; featured_image_media_id?: string | null; featured_image_locked?: number | null; image_search_completed?: number | null }, table: ArticleTable = "articles", options: { forceSearch?: boolean } = {}) {
   const start = Date.now(); const id = String(article.id); const lockId = lockKey(table, id); const force = options.forceSearch === true;
   if (!force && (article.image_search_completed || article.image_url?.startsWith("/media/"))) return { status: "already-stored", imageUrl: article.image_url };
@@ -78,6 +93,28 @@ export async function resolveAndPersistArticleImage(env: PipelineEnv, article: {
         }
         if (selected) break;
       } catch (error) { await usage(env.DB, "failure_count"); const reason = error instanceof Error ? error.message : "unknown"; lastSearchError = reason; googleBlocked ||= reason === "GOOGLE_BLOCKED"; log("search_failed", { articleId: id, query, provider: "google-playwright", reason }); if (googleBlocked && reason !== "GOOGLE_CSE_NOT_CONFIGURED") break; }
+    }
+    if (!selected) {
+      for (const rawQuery of queries) {
+        try {
+          const candidates = await searchOpenverseImages(rawQuery);
+          const ranked = candidates.map((candidate) => ({ candidate, score: scoreImageCandidate(candidate, rawQuery.split(/\s+/)) })).sort((a, b) => b.score - a.score);
+          for (const { candidate, score } of ranked) {
+            if (selected || candidate.width < 800 || candidate.height < 450 || isFromBlockedDomain(candidate.imageUrl) || isLikelyNonEditorialImage(candidate) || !meetsMinimumScore(score)) continue;
+            try {
+              await mark(env.DB, table, id, "downloading", false);
+              const downloaded = await downloadImage(candidate.imageUrl);
+              const optimized = await convertToWebp(env.IMAGES, downloaded);
+              const duplicate = await findDuplicateMedia(env.DB, optimized.sha256, candidate.imageUrl);
+              if (duplicate && await isMediaAssignedToAnotherArticle(env.DB, duplicate.id, lockKey(table, id))) throw new Error("MEDIA_ALREADY_ASSIGNED_TO_ANOTHER_ARTICLE");
+              const media = duplicate ?? await createMediaAsset(env.DB, storage!, optimized, candidate, rawQuery, article.category ?? "", article.title, id);
+              selected = { mediaId: media.id, url: duplicate?.public_url_article ?? media.publicUrl, query: rawQuery, score, sourceUrl: candidate.imageUrl, sourcePage: candidate.sourcePageUrl, provider: candidate.provider, sourceName: candidate.sourceName };
+              log("selected", { articleId: id, query: rawQuery, provider: candidate.provider, score, sourceUrl: candidate.imageUrl, width: downloaded.width, height: downloaded.height });
+            } catch (error) { log("candidate_rejected", { articleId: id, provider: "openverse", reason: error instanceof Error ? error.message : "unknown" }); }
+          }
+          if (selected) break;
+        } catch (error) { log("search_failed", { articleId: id, query: rawQuery, provider: "openverse", reason: error instanceof Error ? error.message : "unknown" }); }
+      }
     }
     if (!selected) {
       const status = lastSearchError === "GOOGLE_CSE_NOT_CONFIGURED" ? "failed" : googleBlocked ? "google-blocked" : "google-no-result";
