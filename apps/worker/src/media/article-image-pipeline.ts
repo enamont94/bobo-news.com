@@ -52,12 +52,12 @@ async function searchOpenverseImages(query: string): Promise<ImageCandidate[]> {
   endpoint.searchParams.set("page_size", "20");
   const response = await fetch(endpoint, { headers: { accept: "application/json", "user-agent": "BoboNewsImagePipeline/1.0" }, signal: AbortSignal.timeout(20_000) });
   if (!response.ok) throw new Error(`OPENVERSE_HTTP_${response.status}`);
-  const data = await response.json() as { results?: Array<{ id?: string; title?: string; url?: string; width?: number; height?: number; foreign_landing_url?: string; creator?: string; license?: string }> };
+  const data = await response.json() as { results?: Array<{ id?: string; title?: string; url?: string; thumbnail?: string; width?: number; height?: number; foreign_landing_url?: string; creator?: string; license?: string }> };
   return (data.results ?? []).map((item, index): ImageCandidate | null => {
     if (!item.url || !/^https:\/\//i.test(item.url)) return null;
     let sourceDomain = "";
     try { sourceDomain = new URL(item.url).hostname; } catch { return null; }
-    return { title: item.title ?? query, imageUrl: item.url, thumbnailUrl: item.url, sourcePageUrl: item.foreign_landing_url ?? item.url, sourceDomain, sourceName: "Openverse", width: Number(item.width ?? 0), height: Number(item.height ?? 0), provider: "openverse", providerPosition: index + 1, creator: item.creator, credit: item.creator ? `${item.creator} (${item.license ?? "Openverse"})` : item.license };
+    return { title: item.title ?? query, imageUrl: item.url, thumbnailUrl: item.thumbnail ?? item.url, sourcePageUrl: item.foreign_landing_url ?? item.url, sourceDomain, sourceName: "Openverse", width: Number(item.width ?? 0), height: Number(item.height ?? 0), provider: "openverse", providerPosition: index + 1, creator: item.creator, credit: item.creator ? `${item.creator} (${item.license ?? "Openverse"})` : item.license };
   }).filter((candidate): candidate is ImageCandidate => Boolean(candidate));
 }
 
@@ -70,7 +70,8 @@ async function searchWikimediaImages(query: string): Promise<ImageCandidate[]> {
   return Object.values(data.query?.pages ?? {}).map((item, index): ImageCandidate | null => {
     const info = item.imageinfo?.[0]; const imageUrl = info?.thumburl ?? info?.url;
     if (!imageUrl || !/^https:\/\//i.test(imageUrl) || !info?.width || !info?.height) return null;
-    return { title: item.title?.replace(/^File:/i, "") ?? query, imageUrl, thumbnailUrl: imageUrl, sourcePageUrl: `https://commons.wikimedia.org/wiki/${encodeURIComponent((item.title ?? "").replace(/ /g, "_"))}`, sourceDomain: "commons.wikimedia.org", sourceName: "Wikimedia Commons", width: Number(info.width), height: Number(info.height), provider: "wikimedia-commons", providerPosition: index + 1 };
+    const fileName = (item.title ?? "").replace(/^File:/i, "");
+    return { title: fileName || query, imageUrl, thumbnailUrl: `https://commons.wikimedia.org/wiki/Special:Redirect/file/${encodeURIComponent(fileName)}`, sourcePageUrl: `https://commons.wikimedia.org/wiki/${encodeURIComponent((item.title ?? "").replace(/ /g, "_"))}`, sourceDomain: "commons.wikimedia.org", sourceName: "Wikimedia Commons", width: Number(info.width), height: Number(info.height), provider: "wikimedia-commons", providerPosition: index + 1 };
   }).filter((candidate): candidate is ImageCandidate => Boolean(candidate));
 }
 
@@ -107,6 +108,15 @@ async function extractSourceArticleImage(sourceUrl: string, title: string): Prom
   return null;
 }
 
+async function downloadAndConvertCandidate(images: ImagesBinding, candidate: ImageCandidate) {
+  let lastError: unknown;
+  for (const url of [...new Set([candidate.imageUrl, candidate.thumbnailUrl].filter(Boolean))]) {
+    try { return await convertToWebp(images, await downloadImage(url)); }
+    catch (error) { lastError = error; }
+  }
+  throw lastError instanceof Error ? lastError : new Error("IMAGE_DOWNLOAD_FAILED");
+}
+
 export async function resolveAndPersistArticleImage(env: PipelineEnv, article: ArticleInput, table: ArticleTable = "articles", options: { forceSearch?: boolean } = {}) {
   const start = Date.now(); const id = String(article.id); const lockId = lockKey(table, id); const force = options.forceSearch === true;
   if (!force && (article.image_search_completed || article.image_url?.startsWith("/media/"))) return { status: "already-stored", imageUrl: article.image_url };
@@ -132,8 +142,7 @@ export async function resolveAndPersistArticleImage(env: PipelineEnv, article: A
       if (sourceCandidate) {
         try {
           await mark(env.DB, table, id, "downloading", false);
-          const downloaded = await downloadImage(sourceCandidate.imageUrl);
-          const optimized = await convertToWebp(env.IMAGES!, downloaded);
+          const optimized = await downloadAndConvertCandidate(env.IMAGES!, sourceCandidate);
           const duplicate = await findDuplicateMedia(env.DB, optimized.sha256, sourceCandidate.imageUrl);
           if (!duplicate || !(await isMediaAssignedToAnotherArticle(env.DB, duplicate.id, lockKey(table, id)))) {
             const media = duplicate ?? await createMediaAsset(env.DB, storage!, optimized, sourceCandidate, "article-source", article.category ?? "", article.title, id);
@@ -152,10 +161,10 @@ export async function resolveAndPersistArticleImage(env: PipelineEnv, article: A
         for (const { candidate, score } of ranked) {
           if (selected || isFromBlockedDomain(candidate.imageUrl) || (candidate.sourceDomain && isBlockedDomain(candidate.sourceDomain)) || isLikelyNonEditorialImage(candidate) || (candidate.width > 0 && candidate.width < 500) || (candidate.height > 0 && candidate.height < 280) || !meetsMinimumScore(score)) continue;
           try {
-            await mark(env.DB, table, id, "downloading", false); const downloaded = await downloadImage(candidate.imageUrl); const optimized = await convertToWebp(env.IMAGES, downloaded); const duplicate = await findDuplicateMedia(env.DB, optimized.sha256, candidate.imageUrl);
+            await mark(env.DB, table, id, "downloading", false); const optimized = await downloadAndConvertCandidate(env.IMAGES!, candidate); const duplicate = await findDuplicateMedia(env.DB, optimized.sha256, candidate.imageUrl);
             if (duplicate && await isMediaAssignedToAnotherArticle(env.DB, duplicate.id, lockKey(table, id))) throw new Error("MEDIA_ALREADY_ASSIGNED_TO_ANOTHER_ARTICLE");
             const media = duplicate ?? await createMediaAsset(env.DB, storage!, optimized, candidate, query, article.category ?? "", article.title, id);
-            selected = { mediaId: media.id, url: duplicate?.public_url_article ?? media.publicUrl, query, score, sourceUrl: candidate.imageUrl, sourcePage: candidate.sourcePageUrl, provider: candidate.provider, sourceName: candidate.sourceName }; log("selected", { articleId: id, query, provider: candidate.provider, score, sourceUrl: candidate.imageUrl, width: downloaded.width, height: downloaded.height });
+            selected = { mediaId: media.id, url: duplicate?.public_url_article ?? media.publicUrl, query, score, sourceUrl: candidate.imageUrl, sourcePage: candidate.sourcePageUrl, provider: candidate.provider, sourceName: candidate.sourceName }; log("selected", { articleId: id, query, provider: candidate.provider, score, sourceUrl: candidate.imageUrl });
           } catch (error) { log("candidate_rejected", { articleId: id, reason: error instanceof Error ? error.message : "unknown" }); }
         }
         if (selected) break;
@@ -176,13 +185,12 @@ export async function resolveAndPersistArticleImage(env: PipelineEnv, article: A
             if (selected || (candidate.width > 0 && candidate.width < 500) || (candidate.height > 0 && candidate.height < 280) || isFromBlockedDomain(candidate.imageUrl) || score < 25) continue;
             try {
               await mark(env.DB, table, id, "downloading", false);
-              const downloaded = await downloadImage(candidate.imageUrl);
-              const optimized = await convertToWebp(env.IMAGES, downloaded);
+              const optimized = await downloadAndConvertCandidate(env.IMAGES!, candidate);
               const duplicate = await findDuplicateMedia(env.DB, optimized.sha256, candidate.imageUrl);
               if (duplicate && await isMediaAssignedToAnotherArticle(env.DB, duplicate.id, lockKey(table, id))) throw new Error("MEDIA_ALREADY_ASSIGNED_TO_ANOTHER_ARTICLE");
               const media = duplicate ?? await createMediaAsset(env.DB, storage!, optimized, candidate, rawQuery, article.category ?? "", article.title, id);
               selected = { mediaId: media.id, url: duplicate?.public_url_article ?? media.publicUrl, query: rawQuery, score, sourceUrl: candidate.imageUrl, sourcePage: candidate.sourcePageUrl, provider: candidate.provider, sourceName: candidate.sourceName };
-              log("selected", { articleId: id, query: rawQuery, provider: candidate.provider, score, sourceUrl: candidate.imageUrl, width: downloaded.width, height: downloaded.height });
+              log("selected", { articleId: id, query: rawQuery, provider: candidate.provider, score, sourceUrl: candidate.imageUrl });
             } catch (error) { lastSearchError = error instanceof Error ? error.message : "OPENVERSE_CANDIDATE_REJECTED"; log("candidate_rejected", { articleId: id, provider: "openverse", reason: lastSearchError }); }
           }
           if (selected) break;
@@ -199,8 +207,7 @@ export async function resolveAndPersistArticleImage(env: PipelineEnv, article: A
             if (selected || (candidate.width > 0 && candidate.width < 500) || (candidate.height > 0 && candidate.height < 280) || isFromBlockedDomain(candidate.imageUrl) || score < 25) continue;
             try {
               await mark(env.DB, table, id, "downloading", false);
-              const downloaded = await downloadImage(candidate.imageUrl);
-              const optimized = await convertToWebp(env.IMAGES, downloaded);
+              const optimized = await downloadAndConvertCandidate(env.IMAGES!, candidate);
               const duplicate = await findDuplicateMedia(env.DB, optimized.sha256, candidate.imageUrl);
               if (duplicate && await isMediaAssignedToAnotherArticle(env.DB, duplicate.id, lockKey(table, id))) throw new Error("MEDIA_ALREADY_ASSIGNED_TO_ANOTHER_ARTICLE");
               const media = duplicate ?? await createMediaAsset(env.DB, storage!, optimized, candidate, rawQuery, article.category ?? "", article.title, id);
