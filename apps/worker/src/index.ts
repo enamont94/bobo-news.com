@@ -5336,7 +5336,7 @@ async function imageAuditHandler(context: RouteContext): Promise<Response> {
   const count = async (sql: string) => Number((await context.env.DB.prepare(sql).first<any>())?.count ?? 0);
   let missingR2Object = 0;
   if (context.env.MEDIA_BUCKET) {
-    const assets = (await context.env.DB.prepare("SELECT storage_key_article FROM media_assets WHERE status = 'active' LIMIT 2000").all<any>()).results ?? [];
+    const assets = (await context.env.DB.prepare("SELECT storage_key_article FROM media_assets WHERE status = 'active' LIMIT 50").all<any>()).results ?? [];
     for (const asset of assets) if (asset.storage_key_article && !(await context.env.MEDIA_BUCKET.head(String(asset.storage_key_article)))) missingR2Object++;
   }
   return json({ ok: true,
@@ -5346,7 +5346,8 @@ async function imageAuditHandler(context: RouteContext): Promise<Response> {
     duplicateImages: await count("SELECT COUNT(*) AS count FROM (SELECT image_url FROM articles WHERE image_url IS NOT NULL AND TRIM(image_url) != '' GROUP BY image_url HAVING COUNT(*) > 1)"),
     duplicateHashes: await count("SELECT COUNT(*) AS count FROM (SELECT sha256_hash FROM media_assets WHERE sha256_hash IS NOT NULL GROUP BY sha256_hash HAVING COUNT(*) > 1)"),
     remoteGoogleUrls: await count("SELECT COUNT(*) AS count FROM articles WHERE LOWER(COALESCE(image_url,'')) LIKE '%google%' OR LOWER(COALESCE(image_url,'')) LIKE '%gstatic%'"),
-    missingR2Object,
+    missingR2ObjectSample: missingR2Object,
+    r2ObjectsChecked: 50,
     stuckProcessing: await count("SELECT COUNT(*) AS count FROM articles WHERE image_status IN ('searching','downloading','processing') AND updated_at < datetime('now','-30 minutes')"),
     googleNoResult: await count("SELECT COUNT(*) AS count FROM articles WHERE image_status = 'google-no-result'"),
     failed: await count("SELECT COUNT(*) AS count FROM articles WHERE image_status = 'failed'") });
