@@ -12,8 +12,35 @@ const USER_AGENTS = [
 ];
 
 type ArticleImageInput = { id: string; slug?: string; title: string; category?: string; tags?: string[]; excerpt?: string };
-export type ScrapedCandidate = { url: string; width: number; height: number; alt: string; sourcePage?: string; provider?: "google-playwright" | "google-cse" };
+export type ScrapedCandidate = { url: string; width: number; height: number; alt: string; sourcePage?: string; provider?: "bright-data" | "google-playwright" | "google-cse" };
 export type GoogleImageResult = { path: string; query: string; selectedUrl?: string; fallback: boolean };
+
+function brightDataCandidates(value: unknown, query: string, output: ScrapedCandidate[] = []): ScrapedCandidate[] {
+  if (typeof value === "string") {
+    const urls = value.replaceAll("\\/", "/").match(/https?:\/\/[^\s"'<>\\]+/gi) ?? [];
+    for (const url of urls.map((item) => item.replace(/[),.;]+$/, ""))) {
+      if (!/\.(?:jpe?g|png|webp|avif)(?:[?#]|$)/i.test(url) || /(google|gstatic|googleusercontent)\./i.test(url)) continue;
+      output.push({ url, width: 0, height: 0, alt: query, sourcePage: url, provider: "bright-data" });
+    }
+    return output;
+  }
+  if (Array.isArray(value)) { value.forEach((item) => brightDataCandidates(item, query, output)); return output; }
+  if (!value || typeof value !== "object") return output;
+  const item = value as Record<string, unknown>;
+  const url = [item.imageUrl, item.image_url, item.original, item.originalUrl, item.image].find((entry) => typeof entry === "string" && /^https:\/\//i.test(entry)) as string | undefined;
+  if (url && !/(google|gstatic|googleusercontent)\./i.test(url)) output.push({ url, width: Number(item.width ?? item.image_width ?? 0), height: Number(item.height ?? item.image_height ?? 0), alt: typeof item.title === "string" ? item.title : query, sourcePage: typeof item.contextLink === "string" ? item.contextLink : url, provider: "bright-data" });
+  Object.values(item).forEach((child) => brightDataCandidates(child, query, output));
+  return output;
+}
+
+async function scrapeBrightDataImages(query: string): Promise<ScrapedCandidate[]> {
+  const apiKey = process.env.BRIGHT_DATA_API_KEY;
+  if (!apiKey) throw new Error("BRIGHT_DATA_NOT_CONFIGURED");
+  const response = await fetch(process.env.BRIGHT_DATA_ENDPOINT ?? "https://api.brightdata.com/request", { method: "POST", headers: { authorization: `Bearer ${apiKey}`, "content-type": "application/json" }, body: JSON.stringify({ zone: process.env.BRIGHT_DATA_ZONE ?? "bobo_news_images", url: `https://www.google.com/search?tbm=isch&safe=active&q=${encodeURIComponent(query)}`, format: "json", data_format: "parsed" }), signal: AbortSignal.timeout(TIMEOUT_MS) });
+  if (!response.ok) throw new Error(`BRIGHT_DATA_HTTP_${response.status}`);
+  const data = await response.json().catch(async () => ({ body: await response.text() }));
+  return dedupe(brightDataCandidates(data, query)).slice(0, 12);
+}
 
 export function isGoogleBlockedPage(pageUrl: string, pageText: string): boolean {
   return /\/sorry(?:\/|$)/i.test(pageUrl) || /unusual traffic|trafic exceptionnel|nos systèmes ont détecté|captcha/i.test(pageText);
@@ -147,15 +174,15 @@ export async function ensureArticleImage(article: ArticleImageInput): Promise<Go
       if (existingPath) { await access(path.join(process.cwd(), "public", existingPath.slice(1))); log("Image retenue:", existingPath); return { path: existingPath, query: "cache", fallback: false }; }
     } catch { /* no cache yet */ }
   }
-  const queries = [buildImageQuery(article.title), buildFallbackQuery(article.title), [article.tags?.slice(0, 2).join(" "), article.category].filter(Boolean).join(" ")].filter(Boolean);
+  const queries = [buildImageQuery(article.title)].filter(Boolean);
   const started = Date.now();
   let lastError = "";
   for (const query of [...new Set(queries)]) {
     log("Recherche:", query);
-    for (let attempt = 1; attempt <= 3; attempt += 1) {
+    for (let attempt = 1; attempt <= 1; attempt += 1) {
       try {
-        const candidates = await scrapeGoogleImages(query, 12);
-        for (const candidate of candidates) {
+        const candidates = await scrapeBrightDataImages(query);
+        for (const candidate of candidates.slice(0, 1)) {
           try {
             const savedPath = await downloadAndOptimize(candidate, article);
             if (savedPath) {

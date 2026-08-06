@@ -7,11 +7,6 @@ type Env = {
   OPENROUTER_API_KEY?: string;
   OPENROUTER_MODEL?: string;
   OPENROUTER_FALLBACK_MODEL?: string;
-  IMAGE_SCRAPER_URL?: string;
-  IMAGE_SCRAPER_SECRET?: string;
-  IMAGE_SCRAPER_ENABLED?: string;
-  IMAGE_SCRAPER_MAX_QUERIES?: string;
-  IMAGE_SCRAPER_MAX_RESULTS?: string;
   IMAGE_SEARCH_ENABLED?: string;
   MEDIA_BUCKET?: R2Bucket;
   IMAGES?: ImagesBinding;
@@ -5614,7 +5609,7 @@ async function imagesBackfill(context: RouteContext): Promise<Response> {
       if (["external", "internal", "cache", "already-stored"].includes(String(imageResult.status))) {
         item.status = imageResult.status;
         item.mediaId = (imageResult as any).mediaId ?? null;
-        item.provider = (imageResult as any).provider ?? "google-playwright";
+        item.provider = (imageResult as any).provider ?? "bright-data";
         item.imageUrl = (imageResult as any).imageUrl ?? null;
         backfilledCount++;
         readyCount++;

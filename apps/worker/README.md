@@ -26,15 +26,14 @@ Secrets/variables a configurer dans Cloudflare, hors Git :
 - `ADMIN_SECRET` : secret Cloudflare requis pour les routes internes (`Authorization: Bearer <ADMIN_SECRET>`)
 - `OPENROUTER_API_KEY` : secret Cloudflare utilise par la generation LLM
 - `OPENROUTER_MODEL` : variable Cloudflare indiquant le modele LLM
-- `IMAGE_SCRAPER_URL` : route interne Node/Playwright (`https://bobo-news.com/api/internal/image-search`)
-- `IMAGE_SCRAPER_SECRET` : secret partagé avec la route Playwright
-- `IMAGE_SCRAPER_MAX_QUERIES` : maximum de requêtes Google par article (3)
-- `IMAGE_SCRAPER_MAX_RESULTS` : candidats analysés par requête (12)
+- `BRIGHT_DATA_API_KEY` : clé secrète Bright Data, à configurer avec Wrangler
+- `BRIGHT_DATA_ZONE` : zone Bright Data utilisée pour la recherche (`bobo_news_images`)
+- `BRIGHT_DATA_ENDPOINT` : endpoint Web Access API Bright Data
 - `IMAGE_SEARCH_ENABLED` : variable `true` pour activer la recherche d'images
 - `IMAGE_SEARCH_TOTAL_LIMIT` : plafond total de crédits Serper pour le compte/article pipeline
 - `SERPER_TOTAL_CREDITS` : plafond global de crédits Serper, par défaut 2500
 
-Le secret scraper doit être configuré avec `npx wrangler secret put IMAGE_SCRAPER_SECRET` et la même valeur dans le runtime Next.js.
+Le secret Bright Data doit être configuré avec `npx wrangler secret put BRIGHT_DATA_API_KEY`.
 Ne jamais le commiter dans Git ni l'exposer au navigateur.
 
 Le provider actif du worker est Bright Data Web Access API. Une seule requête de

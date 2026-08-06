@@ -8,8 +8,7 @@ import type { ImageCandidate } from "./media-types";
 
 type PipelineEnv = {
   DB: D1Database; MEDIA_BUCKET?: R2Bucket; IMAGES?: ImagesBinding; MEDIA_PUBLIC_URL?: string;
-  IMAGE_SCRAPER_URL?: string; IMAGE_SCRAPER_SECRET?: string; IMAGE_SCRAPER_ENABLED?: string;
-  IMAGE_SCRAPER_MAX_QUERIES?: string; IMAGE_SCRAPER_MAX_RESULTS?: string; IMAGE_SEARCH_DAILY_LIMIT?: string;
+  IMAGE_SEARCH_DAILY_LIMIT?: string;
   BRIGHT_DATA_API_KEY?: string; BRIGHT_DATA_ZONE?: string; BRIGHT_DATA_ENDPOINT?: string;
   PUBLIC_SITE_URL?: string;
 };
@@ -26,32 +25,28 @@ async function acquireLock(db: D1Database, articleId: string) {
 }
 async function releaseLock(db: D1Database, articleId: string) { await db.prepare("DELETE FROM image_processing_locks WHERE article_id = ?").bind(articleId).run(); }
 async function usage(db: D1Database, field: "request_count" | "success_count" | "failure_count" | "cache_hit_count") {
-  await db.prepare(`INSERT INTO image_api_usage (id, provider, usage_date, ${field}) VALUES (?, 'google-playwright', ?, 1) ON CONFLICT(provider, usage_date) DO UPDATE SET ${field} = ${field} + 1, updated_at = CURRENT_TIMESTAMP`).bind(`google_${today()}`, today()).run();
+  await db.prepare(`INSERT INTO image_api_usage (id, provider, usage_date, ${field}) VALUES (?, 'bright-data', ?, 1) ON CONFLICT(provider, usage_date) DO UPDATE SET ${field} = ${field} + 1, updated_at = CURRENT_TIMESTAMP`).bind(`bright_data_${today()}`, today()).run();
 }
 async function mark(db: D1Database, table: ArticleTable, id: string, status: string, complete = true) {
   await db.prepare(`UPDATE ${table} SET image_search_completed = ?, image_search_status = ?, image_status = ?, image_search_completed_at = CASE WHEN ? = 1 THEN CURRENT_TIMESTAMP ELSE image_search_completed_at END, updated_at = CURRENT_TIMESTAMP WHERE id = ?`).bind(complete ? 1 : 0, status, status, complete ? 1 : 0, id).run();
 }
-async function searchGoogleImages(env: PipelineEnv, query: string): Promise<ImageCandidate[]> {
-  if (!env.IMAGE_SCRAPER_URL || !env.IMAGE_SCRAPER_SECRET) throw new Error("IMAGE_SCRAPER_NOT_CONFIGURED");
-  const response = await fetch(env.IMAGE_SCRAPER_URL.replace(/\/$/, ""), {
-    method: "POST", headers: { authorization: `Bearer ${env.IMAGE_SCRAPER_SECRET}`, "content-type": "application/json" },
-    body: JSON.stringify({ query, maxResults: Number(env.IMAGE_SCRAPER_MAX_RESULTS ?? 12) }), signal: AbortSignal.timeout(30_000),
-  });
-  if (!response.ok) {
-    const errorBody = await response.json().catch(() => ({})) as { error?: string };
-    throw new Error(errorBody.error || `GOOGLE_IMAGES_HTTP_${response.status}`);
-  }
-  const data = await response.json() as { candidates?: Array<{ url: string; width?: number; height?: number; alt?: string; sourcePage?: string; provider?: "google-playwright" | "google-cse" }> };
-  return (data.candidates ?? []).map((candidate, index): ImageCandidate => ({
-    title: candidate.alt ?? query, imageUrl: candidate.url, thumbnailUrl: candidate.url, sourcePageUrl: candidate.sourcePage ?? "https://www.google.com/", sourceDomain: (() => { try { return new URL(candidate.url).hostname; } catch { return ""; } })(), sourceName: "Google Images", width: Number(candidate.width ?? 0), height: Number(candidate.height ?? 0), provider: candidate.provider ?? "google-playwright", providerPosition: index + 1,
-  }));
-}
-
 function collectBrightDataCandidates(value: unknown, query: string, output: ImageCandidate[] = []): ImageCandidate[] {
+  if (typeof value === "string") {
+    let text = value.replaceAll("\\/", "/");
+    try { const parsed = JSON.parse(text); if (parsed !== value) return collectBrightDataCandidates(parsed, query, output); } catch { /* Bright Data may return HTML in a string field. */ }
+    const urls = text.match(/https?:\/\/[^\s"'<>\\]+/gi) ?? [];
+    for (const rawUrl of urls) {
+      const imageUrl = rawUrl.replace(/[),.;]+$/, "");
+      if (!/\.(?:jpe?g|png|webp|avif)(?:[?#]|$)/i.test(imageUrl) || /(google|gstatic|googleusercontent)\./i.test(imageUrl)) continue;
+      let sourceDomain = ""; try { sourceDomain = new URL(imageUrl).hostname; } catch { continue; }
+      output.push({ title: query, imageUrl, thumbnailUrl: imageUrl, sourcePageUrl: imageUrl, sourceDomain, sourceName: "Bright Data", width: 0, height: 0, provider: "bright-data", providerPosition: output.length + 1 });
+    }
+    return output;
+  }
   if (Array.isArray(value)) { for (const item of value) collectBrightDataCandidates(item, query, output); return output; }
   if (!value || typeof value !== "object") return output;
   const item = value as Record<string, unknown>;
-  const imageUrl = [item.imageUrl, item.image_url, item.original, item.originalUrl, item.image, item.url].find((entry) => typeof entry === "string" && /^https:\/\//i.test(entry) && !/(google|gstatic|googleusercontent)\./i.test(entry)) as string | undefined;
+  const imageUrl = [item.imageUrl, item.image_url, item.original, item.originalUrl, item.image].find((entry) => typeof entry === "string" && /^https:\/\//i.test(entry) && !/(google|gstatic|googleusercontent)\./i.test(entry)) as string | undefined;
   if (imageUrl) {
     let sourceDomain = ""; try { sourceDomain = new URL(imageUrl).hostname; } catch { sourceDomain = ""; }
     const sourcePageUrl = typeof item.sourcePageUrl === "string" ? item.sourcePageUrl : typeof item.contextLink === "string" ? item.contextLink : typeof item.pageUrl === "string" ? item.pageUrl : imageUrl;
@@ -65,8 +60,11 @@ async function searchBrightDataImages(env: PipelineEnv, query: string): Promise<
   if (!env.BRIGHT_DATA_API_KEY) throw new Error("BRIGHT_DATA_NOT_CONFIGURED");
   const endpoint = env.BRIGHT_DATA_ENDPOINT ?? "https://api.brightdata.com/request";
   const response = await fetch(endpoint, { method: "POST", headers: { authorization: `Bearer ${env.BRIGHT_DATA_API_KEY}`, "content-type": "application/json" }, body: JSON.stringify({ zone: env.BRIGHT_DATA_ZONE ?? "bobo_news_images", url: `https://www.google.com/search?tbm=isch&safe=active&q=${encodeURIComponent(query)}`, format: "json", data_format: "parsed" }), signal: AbortSignal.timeout(30_000) });
-  if (!response.ok) throw new Error(`BRIGHT_DATA_HTTP_${response.status}`);
-  const data = await response.json();
+  if (!response.ok) {
+    const body = await response.text().catch(() => "");
+    throw new Error(`BRIGHT_DATA_HTTP_${response.status}${body ? `: ${body.slice(0, 180)}` : ""}`);
+  }
+  const data = await response.json().catch(async () => ({ body: await response.text() }));
   return collectBrightDataCandidates(data, query).filter((candidate, index, all) => all.findIndex((item) => item.imageUrl === candidate.imageUrl) === index);
 }
 
@@ -179,7 +177,7 @@ export async function resolveAndPersistArticleImage(env: PipelineEnv, article: A
     }
     if (!selected && false) {
       openverseAttempted = true;
-      await env.DB.prepare(`UPDATE ${table} SET image_search_provider = 'openverse' WHERE id = ?`).bind(id).run();
+      await env.DB.prepare(`UPDATE ${table} SET image_search_provider = 'bright-data' WHERE id = ?`).bind(id).run();
       // Openverse is a bounded relay: the Worker has a strict subrequest
       // budget, and each candidate may require download, image processing,
       // R2 verification and D1 checks. One query and three candidates are
