@@ -4224,6 +4224,7 @@ function normalizeArticleBadgeValue(value?: string): string | null {
 }
 
 function mapArticleRowToPublicArticle(row: ArticleRow) {
+  const hasImage = Boolean(row.image_url?.trim());
   return {
     id: row.id,
     title: row.title,
@@ -4241,8 +4242,8 @@ function mapArticleRowToPublicArticle(row: ArticleRow) {
     imageUrl: row.image_url ?? null,
     imageStatus: row.image_url ? ((row as any).image_status ?? "ready") : "missing",
     imageProvider: (row as any).image_search_provider ?? null,
-    image_alt: row.image_alt ?? undefined,
-    image_credit: row.image_credit ?? undefined,
+    image_alt: hasImage ? row.image_alt ?? undefined : undefined,
+    image_credit: hasImage ? row.image_credit ?? undefined : undefined,
     image_source: row.image_source ?? undefined,
     image_kind: normalizeImageKindValue(row.image_kind, Boolean(row.image_url)),
     source_name: row.source_name ?? undefined,
@@ -4284,6 +4285,7 @@ function mapArticleRowToPublicArticle(row: ArticleRow) {
 }
 
 function mapDraftRowToPublicArticle(row: ClusterDraftRow) {
+  const hasImage = Boolean(row.image_url?.trim());
   return {
     id: row.id ? String(row.id) : row.slug ?? "",
     title: row.title ?? "Article sans titre",
@@ -4303,12 +4305,12 @@ function mapDraftRowToPublicArticle(row: ClusterDraftRow) {
     updated_at: row.updated_at ?? undefined,
     image_url: row.image_url ?? undefined,
     imageUrl: row.image_url ?? null,
-    imageStatus: row.image_url ? ((row as any).image_status ?? "ready") : "missing",
+    imageStatus: (row as any).image_status ?? (hasImage ? "ready" : "missing"),
     imageProvider: (row as any).image_search_provider ?? null,
-    image_alt: row.image_alt ?? undefined,
-    image_credit: row.image_credit ?? undefined,
+    image_alt: hasImage ? row.image_alt ?? undefined : undefined,
+    image_credit: hasImage ? row.image_credit ?? undefined : undefined,
     image_source: row.image_source ?? undefined,
-    image_kind: normalizeImageKindValue(row.image_kind, Boolean(row.image_url)),
+    image_kind: hasImage ? normalizeImageKindValue(row.image_kind, true) : "missing",
     image_query: row.image_query ?? undefined,
     image_prompt: row.image_prompt ?? undefined,
     // Priorite au contenu reel : content_length peut etre obsolete apres une
