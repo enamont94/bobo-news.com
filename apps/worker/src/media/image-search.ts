@@ -16,4 +16,4 @@ export function scoreImageCandidate(candidate: { title: string; sourceDomain: st
   if (isLikelyNonEditorialImage(candidate)) score -= 100;
   return score;
 }
-export function meetsMinimumScore(score: number): boolean { return score >= 15; }
+export function meetsMinimumScore(score: number): boolean { return score >= 45; }

@@ -553,6 +553,7 @@ const routes: Route[] = [
   route("GET", "/media/(.*)", serveMediaHandler),
   route("POST", "/media/:id/archive", archiveMediaHandler),
   route("GET", "/admin/image-usage", imageUsageHandler),
+  route("GET", "/admin/images/audit", imageAuditHandler),
   route("POST", "/admin/editorial/images/repair-branded", adminRepairBrandedImages),
   route("GET", "/admin/editorial/status", adminEditorialStatus),
   route("POST", "/admin/editorial/post-today", adminPostToday),
@@ -5329,6 +5330,28 @@ async function imageUsageHandler(context: RouteContext): Promise<Response> {
   return json({ ok: true, usage: usage.results ?? [], totals });
 }
 
+async function imageAuditHandler(context: RouteContext): Promise<Response> {
+  if (!requireAdmin(context.request, context.env)) return json({ ok: false, error: "Unauthorized" }, 401);
+  await ensureEditorialMediaSchema(context.env);
+  const count = async (sql: string) => Number((await context.env.DB.prepare(sql).first<any>())?.count ?? 0);
+  let missingR2Object = 0;
+  if (context.env.MEDIA_BUCKET) {
+    const assets = (await context.env.DB.prepare("SELECT storage_key_article FROM media_assets WHERE status = 'active' LIMIT 2000").all<any>()).results ?? [];
+    for (const asset of assets) if (asset.storage_key_article && !(await context.env.MEDIA_BUCKET.head(String(asset.storage_key_article)))) missingR2Object++;
+  }
+  return json({ ok: true,
+    totalArticles: await count("SELECT COUNT(*) AS count FROM articles"),
+    missingImage: await count("SELECT COUNT(*) AS count FROM articles WHERE image_url IS NULL OR TRIM(image_url) = ''"),
+    invalidReadyState: await count("SELECT COUNT(*) AS count FROM articles WHERE image_status = 'ready' AND (image_url IS NULL OR TRIM(image_url) = '')"),
+    duplicateImages: await count("SELECT COUNT(*) AS count FROM (SELECT image_url FROM articles WHERE image_url IS NOT NULL AND TRIM(image_url) != '' GROUP BY image_url HAVING COUNT(*) > 1)"),
+    duplicateHashes: await count("SELECT COUNT(*) AS count FROM (SELECT sha256_hash FROM media_assets WHERE sha256_hash IS NOT NULL GROUP BY sha256_hash HAVING COUNT(*) > 1)"),
+    remoteGoogleUrls: await count("SELECT COUNT(*) AS count FROM articles WHERE LOWER(COALESCE(image_url,'')) LIKE '%google%' OR LOWER(COALESCE(image_url,'')) LIKE '%gstatic%'"),
+    missingR2Object,
+    stuckProcessing: await count("SELECT COUNT(*) AS count FROM articles WHERE image_status IN ('searching','downloading','processing') AND updated_at < datetime('now','-30 minutes')"),
+    googleNoResult: await count("SELECT COUNT(*) AS count FROM articles WHERE image_status = 'google-no-result'"),
+    failed: await count("SELECT COUNT(*) AS count FROM articles WHERE image_status = 'failed'") });
+}
+
 async function imagesBackfill(context: RouteContext): Promise<Response> {
   if (!requireAdmin(context.request, context.env)) {
     return json({ ok: false, error: "Unauthorized" }, 401);
@@ -5384,6 +5407,10 @@ async function imagesBackfill(context: RouteContext): Promise<Response> {
 
   let processedCount = 0;
   let backfilledCount = 0;
+  let readyCount = 0;
+  let failedCount = 0;
+  let googleBlockedCount = 0;
+  let googleNoResultCount = 0;
   const details: Array<Record<string, unknown>> = [];
 
   // Helper: try raw_items chain for a draft
@@ -5480,9 +5507,12 @@ async function imagesBackfill(context: RouteContext): Promise<Response> {
       const result = await resolveAndPersistArticleImage(context.env, { ...row, featured_image_media_id: (row as any).featured_image_media_id, featured_image_locked: (row as any).featured_image_locked }, "articles", { forceSearch: replaceGenericStock });
       item.status = result.status;
       item.mediaId = (result as any).mediaId ?? null;
-      if (["external", "internal", "cache"].includes(String(result.status))) backfilledCount++;
+      if (["external", "internal", "cache", "already-stored"].includes(String(result.status))) { backfilledCount++; readyCount++; }
+      else { failedCount++; item.failed = true; if (result.status === "google-blocked") googleBlockedCount++; if (result.status === "google-no-result") googleNoResultCount++; }
     } catch (error) {
       item.skipped = true;
+      item.failed = true;
+      failedCount++;
       item.reason = error instanceof Error ? error.message : "Erreur inconnue";
     }
 
@@ -5543,69 +5573,26 @@ async function imagesBackfill(context: RouteContext): Promise<Response> {
         image_search_completed: (draftRecord as any).image_search_completed ?? null,
       }, "article_drafts", { forceSearch: replaceGenericStock });
 
-      if (["external", "internal", "cache", "fallback", "fallback-no-acceptable-image"].includes(String(imageResult.status))) {
+      if (["external", "internal", "cache", "already-stored"].includes(String(imageResult.status))) {
         item.status = imageResult.status;
         item.mediaId = (imageResult as any).mediaId ?? null;
         item.provider = (imageResult as any).provider ?? "google-playwright";
         item.imageUrl = (imageResult as any).imageUrl ?? null;
         backfilledCount++;
+        readyCount++;
         details.push(item);
         continue;
       }
 
-      // Priority 3: resolver fallback when Google Images found nothing.
-      const { resolveBestArticleImage } = await import("./media/image-resolver");
-      const resolution = await resolveBestArticleImage({
-        title: (draftRecord.title as string) ?? "",
-        category: (draftRecord.category as string) ?? "",
-        tags: parseJsonField<string[]>((draftRecord as any).tags, []),
-        slug: (draftRecord.slug as string) ?? "",
-        sourceName: (draftRecord as any).source_name as string | undefined,
-        sourceUrl: (draftRecord as any).source_url as string | undefined,
-        excerpt: (draftRecord as any).excerpt as string | undefined,
-      }, context.env);
-
-      if (resolution.imageUrl) {
-        const storedImageUrl = !dryRun
-          ? await (await import("./media/image-storage")).persistArticleImage(context.env.MEDIA_BUCKET, String(draftId), resolution.imageUrl)
-          : null;
-        const persistedImageUrl = storedImageUrl;
-        if (!persistedImageUrl) {
-          item.skipped = true;
-          item.reason = "MEDIA_STORAGE_NOT_CONFIGURED_OR_DOWNLOAD_FAILED";
-          details.push(item);
-          continue;
-        }
-        item.imageUrl = persistedImageUrl;
-        item.imageAlt = resolution.imageAlt;
-        item.imageCredit = resolution.imageCredit ?? null;
-        item.imageSource = resolution.imageSource ?? null;
-        item.imageKind = resolution.imageKind;
-        item.provider = resolution.provider;
-        item.confidence = resolution.confidence;
-
-        if (!dryRun) {
-          const now = new Date().toISOString();
-          await context.env.DB.prepare(`
-            UPDATE article_drafts SET
-              image_url = ?, image_alt = ?, image_credit = ?, image_source = ?, image_kind = ?
-            WHERE id = ?
-          `).bind(
-            persistedImageUrl,
-            resolution.imageAlt,
-            resolution.imageCredit ?? null,
-            resolution.imageSource ?? null,
-            resolution.imageKind,
-            draftId,
-          ).run();
-        }
-        if (!dryRun) backfilledCount++;
-      } else {
-        item.skipped = true;
-        item.reason = "Aucune image trouvée";
-      }
+      item.failed = true;
+      item.reason = String(imageResult.status ?? "IMAGE_NOT_READY");
+      failedCount++;
+      if (imageResult.status === "google-blocked") googleBlockedCount++;
+      if (imageResult.status === "google-no-result") googleNoResultCount++;
     } catch (error) {
       item.skipped = true;
+      item.failed = true;
+      failedCount++;
       item.reason = error instanceof Error ? error.message : "Erreur inconnue";
     }
 
@@ -5617,6 +5604,10 @@ async function imagesBackfill(context: RouteContext): Promise<Response> {
     dryRun,
     processedCount,
     backfilledCount,
+    readyCount,
+    failedCount,
+    googleBlockedCount,
+    googleNoResultCount,
     skippedCount: details.filter((d) => d.skipped).length,
     limit: limit > 0 ? limit : null,
     statusFilter: statusFilter ?? null,

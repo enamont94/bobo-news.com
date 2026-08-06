@@ -1,6 +1,4 @@
 import { callWorker } from "./worker-api";
-import { getLocalEditorialImage } from "@/lib/article-image-resolver";
-import type { CategorySlug } from "@/lib/types";
 import { ensureArticleImage } from "./google-images-scraper";
 
 export type PublishResult = {
@@ -95,12 +93,9 @@ export async function publishAllConformantDrafts(): Promise<PublishResult> {
           tags: draft.tags ?? [],
           excerpt: draft.excerpt,
         });
-        const fallback = downloaded.path ? undefined : getLocalEditorialImage({ id: String(draft.id), slug, title, category: category as CategorySlug, tags: draft.tags ?? [], sourceName: draft.source_name, excerpt: draft.excerpt });
         const persisted = downloaded.path
           ? { imageUrl: downloaded.path, imageAlt: title, imageSource: "google-images-playwright", imageKind: "specific" }
-          : fallback
-            ? { imageUrl: fallback.imageUrl, imageAlt: fallback.alt, imageSource: "local-placeholder", imageKind: "fallback" }
-            : undefined;
+          : undefined;
 
         if (persisted?.imageUrl) {
           const patchResult = await callWorker(`/articles/${encodeURIComponent(String(draft.id))}`, {
@@ -125,7 +120,7 @@ export async function publishAllConformantDrafts(): Promise<PublishResult> {
       }
     }
 
-    // Une panne de Google ne doit jamais interrompre la publication.
+    if (!imageUrl || !imageAlt) reasons.push("Image Google absente ou non stockée");
 
     const draftName = title || slug || `Brouillon #${draft.id}`;
 

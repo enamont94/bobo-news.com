@@ -5,7 +5,8 @@ import type { MediaStorage } from "./media-storage";
 function id(prefix: string) { return `${prefix}_${crypto.randomUUID().replace(/-/g, "")}`; }
 
 export async function findDuplicateMedia(db: D1Database, sha256: string, sourceUrl: string) {
-  return db.prepare("SELECT * FROM media_assets WHERE sha256_hash = ? OR original_source_url = ? LIMIT 1").bind(sha256, sourceUrl).first<any>();
+  const normalized = sourceUrl.split("?")[0].toLowerCase();
+  return db.prepare("SELECT * FROM media_assets WHERE sha256_hash = ? OR LOWER(original_source_url) = ? OR LOWER(original_source_url) LIKE ? LIMIT 1").bind(sha256, normalized, `${normalized}?%`).first<any>();
 }
 
 /** Returns true when the media is already the featured/inline asset of another article. */
@@ -14,13 +15,14 @@ export async function isMediaAssignedToAnotherArticle(db: D1Database, mediaId: s
   return Boolean(usage);
 }
 
-export async function createMediaAsset(db: D1Database, storage: MediaStorage, image: DownloadedImage, candidate: ImageCandidate, query: string, category: string, altText: string): Promise<StoredMedia> {
+export async function createMediaAsset(db: D1Database, storage: MediaStorage, image: DownloadedImage, candidate: ImageCandidate, query: string, category: string, altText: string, articleId: string): Promise<StoredMedia> {
   const mediaId = id("media");
-  const date = new Date();
-  const key = `articles/${date.getUTCFullYear()}/${String(date.getUTCMonth() + 1).padStart(2, "0")}/${mediaId}/article.${image.extension}`;
+  const key = `articles/${articleId}/cover-${image.sha256.slice(0, 16)}.webp`;
   await storage.upload(key, image, { sourceUrl: candidate.imageUrl, sourcePageUrl: candidate.sourcePageUrl, provider: candidate.provider, rightsStatus: "pending_review" });
+  if (!(await storage.exists(key))) { await storage.delete(key); throw new Error("R2_WRITE_VERIFICATION_FAILED"); }
   const publicUrl = storage.getPublicUrl(key);
-  await db.prepare(`INSERT INTO media_assets (id, original_source_url, original_source_domain, original_provider, original_result_id, storage_provider, storage_key_article, public_url_article, mime_type, extension, width, height, aspect_ratio, size_bytes, sha256_hash, title, alt_text, credit, copyright_notice, search_query, normalized_search_query, category, quality_score, relevance_score, rights_status, validation_status) VALUES (?, ?, ?, ?, ?, 'r2', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending_review', 'validated')`).bind(mediaId, candidate.imageUrl, candidate.sourceDomain, candidate.provider, String(candidate.providerPosition), key, publicUrl, image.mimeType, image.extension, image.width, image.height, image.width && image.height ? image.width / image.height : 0, image.sizeBytes, image.sha256, candidate.title || altText, altText, candidate.credit ?? candidate.sourceName, candidate.copyrightNotice ?? null, query, query.toLowerCase(), category || null, null, null).run();
+  const result = await db.prepare(`INSERT INTO media_assets (id, original_source_url, original_source_domain, original_provider, original_result_id, storage_provider, storage_key_article, public_url_article, mime_type, extension, width, height, aspect_ratio, size_bytes, sha256_hash, title, alt_text, credit, copyright_notice, search_query, normalized_search_query, category, quality_score, relevance_score, rights_status, validation_status) VALUES (?, ?, ?, ?, ?, 'r2', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending_review', 'validated')`).bind(mediaId, candidate.imageUrl, candidate.sourceDomain, candidate.provider, String(candidate.providerPosition), key, publicUrl, image.mimeType, image.extension, image.width, image.height, image.width && image.height ? image.width / image.height : 0, image.sizeBytes, image.sha256, candidate.title || altText, altText, candidate.credit ?? candidate.sourceName, candidate.copyrightNotice ?? null, query, query.toLowerCase(), category || null, null, null).run();
+  if ((result.meta.changes ?? 0) < 1) { await storage.delete(key); throw new Error("D1_MEDIA_INSERT_FAILED"); }
   return { id: mediaId, publicUrl, sha256: image.sha256, width: image.width, height: image.height, mimeType: image.mimeType };
 }
 
@@ -29,11 +31,12 @@ export async function assignMediaToArticle(db: D1Database, table: "articles" | "
   if (existing?.featured_image_locked && existing.featured_image_media_id) return { changed: false, reason: "IMAGE_LOCKED" };
   const associationKey = table === "articles" ? articleId : `draft:${articleId}`;
   const associationId = id("article_media");
-  await db.batch([
+  const results = await db.batch([
     db.prepare("INSERT INTO article_media (id, article_id, media_id, role, assigned_by, assignment_reason) VALUES (?, ?, ?, 'featured', 'automatic', ? ) ON CONFLICT(article_id, role) DO UPDATE SET media_id=excluded.media_id, assignment_reason=excluded.assignment_reason").bind(associationId, associationKey, mediaId, "internal-media-library"),
     db.prepare("UPDATE media_assets SET usage_count = usage_count + 1, last_used_at = CURRENT_TIMESTAMP WHERE id = ?").bind(mediaId),
     db.prepare(`UPDATE ${table} SET image_url = ?, featured_image_url = ?, image_alt = ?, image_credit = ?, image_source = ?, image_kind = 'specific', featured_image_media_id = ?, image_status = 'ready', image_search_status = 'ready', image_search_locked = 1, image_query = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?`).bind(publicUrl, publicUrl, altText, sourceName, "Google Images", mediaId, query, articleId),
   ]);
+  if ((results[2]?.meta.changes ?? 0) < 1) throw new Error("D1_ARTICLE_IMAGE_UPDATE_FAILED");
   return { changed: true, mediaId };
 }
 

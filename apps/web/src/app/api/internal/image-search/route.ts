@@ -16,7 +16,8 @@ export async function POST(request: Request) {
     const candidates = await scrapeGoogleImages(query, Math.min(Math.max(Number(body.maxResults ?? 12), 5), 15));
     return NextResponse.json({ ok: true, query, candidates });
   } catch (error) {
-    console.error(JSON.stringify({ event: "google_images_scraper_failed", reason: error instanceof Error ? error.message : "unknown" }));
-    return NextResponse.json({ ok: false, error: "SCRAPER_FAILED" }, { status: 502 });
+    const errorCode = error instanceof Error ? error.message : "SCRAPER_FAILED";
+    console.error(JSON.stringify({ event: "google_images_scraper_failed", errorCode }));
+    return NextResponse.json({ ok: false, error: errorCode }, { status: 502 });
   }
 }

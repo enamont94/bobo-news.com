@@ -12,7 +12,7 @@ const USER_AGENTS = [
 ];
 
 type ArticleImageInput = { id: string; slug?: string; title: string; category?: string; tags?: string[]; excerpt?: string };
-export type ScrapedCandidate = { url: string; width: number; height: number; alt: string; sourcePage?: string };
+export type ScrapedCandidate = { url: string; width: number; height: number; alt: string; sourcePage?: string; provider?: "google-playwright" | "google-cse" };
 export type GoogleImageResult = { path: string; query: string; selectedUrl?: string; fallback: boolean };
 
 export function isGoogleBlockedPage(pageUrl: string, pageText: string): boolean {
@@ -42,7 +42,7 @@ function dedupe(candidates: ScrapedCandidate[]) {
 async function searchGoogleCustomImages(query: string, maxResults: number): Promise<ScrapedCandidate[]> {
   const apiKey = process.env.GOOGLE_CSE_API_KEY;
   const cx = process.env.GOOGLE_CSE_CX;
-  if (!apiKey || !cx) return [];
+  if (!apiKey || !cx) throw new Error("GOOGLE_CSE_NOT_CONFIGURED");
   const endpoint = new URL("https://www.googleapis.com/customsearch/v1");
   endpoint.searchParams.set("key", apiKey);
   endpoint.searchParams.set("cx", cx);
@@ -59,6 +59,7 @@ async function searchGoogleCustomImages(query: string, maxResults: number): Prom
     height: Number(item.image?.height ?? 0),
     alt: item.title ?? query,
     sourcePage: item.image?.contextLink,
+    provider: "google-cse" as const,
   })).filter((candidate) => isExternalImage(candidate.url) && !looksLikeNoise(candidate.url, candidate.alt)));
 }
 
@@ -97,7 +98,7 @@ export async function scrapeGoogleImages(query: string, maxResults = 12): Promis
       await page.waitForTimeout(250 + Math.floor(Math.random() * 250));
       const large = await page.locator("img").evaluateAll((images: HTMLImageElement[]) => images.map((image: HTMLImageElement) => ({ src: image.currentSrc || image.src, width: image.naturalWidth, height: image.naturalHeight, alt: image.alt || "" })));
       for (const image of large) {
-        if (image.src && isExternalImage(image.src) && image.width >= 800 && image.height >= 450 && !looksLikeNoise(image.src, image.alt)) candidates.push(image);
+        if (image.src && isExternalImage(image.src) && image.width >= 800 && image.height >= 450 && !looksLikeNoise(image.src, image.alt)) candidates.push({ ...image, provider: "google-playwright" });
       }
       if (candidates.length >= maxResults) break;
     }

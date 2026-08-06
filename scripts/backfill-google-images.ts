@@ -8,9 +8,11 @@ async function main() {
   const limit = Number(option("limit") ?? 10);
   const category = option("category");
   const articleId = option("article-id");
+  const status = option("status");
+  const retryFailed = args.includes("--retry-failed") || process.env.npm_config_retry_failed === "true";
   const response = await fetch(`${apiUrl}/images/backfill`, {
     method: "POST", headers: { Authorization: `Bearer ${adminSecret}`, "Content-Type": "application/json" },
-    body: JSON.stringify({ dryRun, limit, category, articleId, replaceGenericStock: true }),
+    body: JSON.stringify({ dryRun, limit, category, articleId, status: status ?? (retryFailed ? "failed" : undefined), replaceGenericStock: true }),
   });
   const payload = await response.json().catch(() => ({ error: `HTTP_${response.status}` }));
   if (!response.ok) throw new Error(JSON.stringify(payload));

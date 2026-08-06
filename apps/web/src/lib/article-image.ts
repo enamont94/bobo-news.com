@@ -21,39 +21,12 @@ export type ResolvedArticleImage = {
  * category illustration is selected deterministically.
  */
 export function getUniqueArticleImages(articles: Article[]): Article[] {
-  const used = new Set<string>();
-
-  return articles.map((article) => {
-    const resolved = getArticleImage(article);
-    const candidates = [
-      { src: resolved.src, alt: resolved.alt, credit: resolved.imageCredit },
-      ...getFallbacksForCategory(article.category).map((fallback) => ({
-        src: fallback.imageUrl,
-        alt: fallback.alt,
-        credit: fallback.credit,
-      })),
-    ];
-    const selected = candidates.find((candidate) => !used.has(normalizeImageKey(candidate.src))) ?? candidates[0];
-    used.add(normalizeImageKey(selected.src));
-
-    if (selected.src === article.imageUrl && selected.alt === article.imageAlt) {
-      return article;
-    }
-
-    return {
-      ...article,
-      imageUrl: selected.src,
-      imageAlt: selected.alt,
-      imageCredit: selected.credit ?? article.imageCredit,
-      imageSource: article.imageSource,
-      imageKind: "specific",
-    };
-  });
+  return articles;
 }
 
 type ArticleImageInput = Pick<Article, "id" | "slug" | "title" | "category" | "tags" | "imageUrl" | "imageAlt" | "imageCredit" | "imageSource" | "imageKind">;
 
-const allowedImageKinds: ArticleImageKind[] = ["specific", "source", "stock", "generated", "fallback", "serper", "openverse", "unsplash", "pexels", "wikimedia"];
+const allowedImageKinds: ArticleImageKind[] = ["specific", "source", "stock", "generated", "fallback", "serper", "openverse", "google-playwright", "google-cse", "unsplash", "pexels", "wikimedia"];
 
 /**
  * Domaines médias tiers INTERDITS pour le hotlinking côté frontend.
@@ -125,7 +98,7 @@ export function getArticleImage(article: ArticleImageInput): ResolvedArticleImag
 
   // Une image stock/générée déjà résolue par la recherche est propre à l'article.
   // Une image marquée source/RSS est ignorée et bascule vers le fallback local.
-  const isArticleSpecificImage = Boolean(imageUrl) && ["specific", "serper", "fallback"].includes(normalizedKind);
+  const isArticleSpecificImage = Boolean(imageUrl) && ["specific", "google-cse", "google-playwright", "generated", "stock"].includes(normalizedKind);
   if (isArticleSpecificImage && imageUrl) {
     return {
       src: imageUrl,
@@ -138,17 +111,14 @@ export function getArticleImage(article: ArticleImageInput): ResolvedArticleImag
     };
   }
 
-  const fallback = getFallbackImageForArticle(article);
-
   return {
-    src: fallback.imageUrl,
-    alt: article.imageAlt?.trim() || fallback.alt || `Illustration editoriale pour ${category}`,
+    src: "",
+    alt: article.imageAlt?.trim() || `Image manquante pour ${article.title}`,
     category,
     imageKind: "fallback",
     imageCredit: undefined,
-    imageSource: "fallback",
+    imageSource: undefined,
     isFallback: true,
-    fallback,
   };
 }
 
@@ -310,12 +280,4 @@ function getImageCredit(imageKind: ArticleImageKind, imageCredit?: string) {
   }
 
   return undefined;
-}
-
-function normalizeImageKey(value: string) {
-  try {
-    return new URL(value, "https://bobo-news.com").toString().replace(/[?&](?:w|width|h|height)=\d+/gi, "").toLowerCase();
-  } catch {
-    return value.trim().toLowerCase();
-  }
 }

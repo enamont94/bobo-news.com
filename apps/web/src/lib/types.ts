@@ -21,6 +21,8 @@ export type ArticleImageKind =
   | "unsplash"
   | "serper"
   | "openverse"
+  | "google-playwright"
+  | "google-cse"
   | "search";
 
 export type EditorialBadge =
