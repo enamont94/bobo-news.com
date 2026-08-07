@@ -5437,30 +5437,46 @@ async function imagesBackfill(context: RouteContext): Promise<Response> {
   // generic /media/photos/* stock photos reused across many articles)
   const articleParams: Array<string | number> = [];
   let articleQuery = statusFilter
-    ? "SELECT * FROM articles WHERE image_status = ?"
+    ? statusFilter === "missing"
+      ? "SELECT * FROM articles WHERE (image_url IS NULL OR TRIM(image_url) = '')"
+      : "SELECT * FROM articles WHERE image_status = ?"
     : replaceGenericStock
-    ? "SELECT * FROM articles WHERE COALESCE(image_search_completed, 0) = 0 AND (image_url IS NULL OR image_url = '' OR image_kind IN ('fallback', 'source', 'opengraph', 'stock', 'generated') OR image_url LIKE '/media/photos/%')"
-    : "SELECT * FROM articles WHERE COALESCE(image_search_completed, 0) = 0 AND (image_url IS NULL OR image_url = '' OR image_kind IN ('fallback', 'source', 'opengraph', 'stock', 'generated'))";
+    ? "SELECT * FROM articles WHERE COALESCE(image_search_completed, 0) = 0 AND (image_url IS NULL OR image_url = '' OR image_kind IN ('missing', 'fallback', 'source', 'opengraph', 'stock', 'generated') OR image_url LIKE '/media/photos/%')"
+    : "SELECT * FROM articles WHERE COALESCE(image_search_completed, 0) = 0 AND (image_url IS NULL OR image_url = '' OR image_kind IN ('missing', 'fallback', 'source', 'opengraph', 'stock', 'generated'))";
   if (statusFilter) {
-    articleParams.push(statusFilter);
+    if (statusFilter !== "missing") articleParams.push(statusFilter);
     articleQuery += " AND status != 'archived'";
   }
   if (categoryFilter) { articleQuery += " AND category = ?"; articleParams.push(categoryFilter); }
   if (articleIdFilter) { articleQuery += " AND id = ?"; articleParams.push(articleIdFilter); }
-  articleQuery += " ORDER BY COALESCE(published_at, created_at) DESC";
-  const articleRows = (await context.env.DB.prepare(articleQuery).bind(...articleParams).all<ArticleRow>()).results ?? [];
+  articleQuery += " ORDER BY COALESCE(published_at, created_at) DESC LIMIT ?";
+  articleParams.push(limit);
+  const articleStatement = context.env.DB.prepare(articleQuery);
+  const articleRows = (await (articleParams.length
+    ? articleStatement.bind(...articleParams)
+    : articleStatement
+  ).all<ArticleRow>()).results ?? [];
 
   // --- Fetch drafts whose image has not yet been resolved by search ---
   const draftParams: Array<string | number> = [];
-  let draftQuery = statusFilter ? "SELECT d.*, c.id AS cluster_id_ref FROM article_drafts d LEFT JOIN clusters c ON c.id = d.cluster_id WHERE d.image_status = ?" : `
+  let draftQuery = statusFilter
+    ? statusFilter === "missing"
+      ? "SELECT d.*, c.id AS cluster_id_ref FROM article_drafts d LEFT JOIN clusters c ON c.id = d.cluster_id WHERE (d.image_url IS NULL OR TRIM(d.image_url) = '')"
+      : "SELECT d.*, c.id AS cluster_id_ref FROM article_drafts d LEFT JOIN clusters c ON c.id = d.cluster_id WHERE d.image_status = ?"
+    : `
     SELECT d.*, c.id AS cluster_id_ref
     FROM article_drafts d
     LEFT JOIN clusters c ON c.id = d.cluster_id
-    WHERE COALESCE(d.image_search_completed, 0) = 0 AND (d.image_url IS NULL OR d.image_url = '' OR d.image_kind IN ('fallback', 'source', 'opengraph', 'stock', 'generated')${replaceGenericStock ? " OR d.image_url LIKE '/media/photos/%'" : ""})
+    WHERE COALESCE(d.image_search_completed, 0) = 0 AND (d.image_url IS NULL OR d.image_url = '' OR d.image_kind IN ('missing', 'fallback', 'source', 'opengraph', 'stock', 'generated')${replaceGenericStock ? " OR d.image_url LIKE '/media/photos/%'" : ""})
   `;
-  if (statusFilter) draftParams.push(statusFilter);
-  draftQuery += " ORDER BY COALESCE(d.published_at, d.created_at) DESC";
-  const draftRows = (await context.env.DB.prepare(draftQuery).bind(...draftParams).all()).results ?? [];
+  if (statusFilter && statusFilter !== "missing") draftParams.push(statusFilter);
+  draftQuery += " ORDER BY COALESCE(d.published_at, d.created_at) DESC LIMIT ?";
+  draftParams.push(limit);
+  const draftStatement = context.env.DB.prepare(draftQuery);
+  const draftRows = (await (draftParams.length
+    ? draftStatement.bind(...draftParams)
+    : draftStatement
+  ).all()).results ?? [];
 
   let processedCount = 0;
   let backfilledCount = 0;

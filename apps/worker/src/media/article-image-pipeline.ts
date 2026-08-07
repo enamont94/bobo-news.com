@@ -229,8 +229,8 @@ export async function resolveAndPersistArticleImage(env: PipelineEnv, article: A
     const hasGoogleCse = Boolean(env.GOOGLE_IMAGE_SEARCH_API_KEY && env.GOOGLE_IMAGE_SEARCH_CX);
     const hasSerper = Boolean(env.SERPER_API_KEY);
     const hasScraper = Boolean(env.IMAGE_SCRAPER_SECRET);
-    const provider = hasScraper ? "google-playwright" : hasSerper || hasGoogleCse ? "google-cse" : "bright-data";
-    if ((!hasScraper && !hasGoogleCse && !hasSerper && !env.BRIGHT_DATA_API_KEY) || !env.MEDIA_BUCKET || !env.MEDIA_PUBLIC_URL || !env.IMAGES) { await mark(env.DB, table, id, "image-provider-not-configured", true); log("image_provider_not_configured", { articleId: id, provider }); return { status: "image-provider-not-configured", imageUrl: null, provider }; }
+    const provider = hasScraper ? "google-playwright" : hasSerper || hasGoogleCse ? "google-cse" : env.BRIGHT_DATA_API_KEY ? "bright-data" : "openverse";
+    if (!env.MEDIA_BUCKET || !env.MEDIA_PUBLIC_URL || !env.IMAGES) { await mark(env.DB, table, id, "image-provider-not-configured", true); log("image_provider_not_configured", { articleId: id, provider }); return { status: "image-provider-not-configured", imageUrl: null, provider }; }
     const plan = generateImageSearchQuery({ ...article, summary: article.summary ?? undefined, excerpt: article.excerpt ?? undefined, category: article.category ?? undefined }); const query = appendExcludedTerms(plan.primaryQuery, plan.excludedTerms); const queries = [query];
     await env.DB.prepare(`UPDATE ${table} SET image_query = ?, image_search_provider = ?, image_search_status = 'searching', image_status = 'searching', image_search_locked = 1, image_search_started_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP WHERE id = ?`).bind(query, provider, id).run();
     log("start", { articleId: id, title: article.title, provider, query, requestCount: 1 });
@@ -257,19 +257,34 @@ export async function resolveAndPersistArticleImage(env: PipelineEnv, article: A
         if (selected) break;
       } catch (error) { await usage(env.DB, "failure_count"); const reason = error instanceof Error ? error.message : "unknown"; lastSearchError = reason; log("search_failed", { articleId: id, query, provider, reason, requestCount: 1 }); }
     }
-    if (!selected && false) {
+    if (!selected) {
       openverseAttempted = true;
-      await env.DB.prepare(`UPDATE ${table} SET image_search_provider = 'bright-data' WHERE id = ?`).bind(id).run();
+      await env.DB.prepare(`UPDATE ${table} SET image_search_provider = 'openverse' WHERE id = ?`).bind(id).run();
       // Openverse is a bounded relay: the Worker has a strict subrequest
       // budget, and each candidate may require download, image processing,
       // R2 verification and D1 checks. One query and three candidates are
       // enough to obtain a distinct editorial image without exhausting it.
-      for (const rawQuery of queries.slice(0, 1)) {
+      const openverseCategoryQueries: Record<string, string> = {
+        france: "France",
+        international: "international",
+        tech: "technology",
+        sport: "sports",
+        politique: "politics",
+        science: "science",
+        culture: "culture",
+      };
+      const openverseCategory = openverseCategoryQueries[String(article.category ?? "news").trim().toLowerCase()] ?? "news";
+      const openverseQueries = [...new Set([
+        plan.entities.mainTopic,
+        plan.broadVisualQuery,
+        openverseCategory,
+      ].map((value) => value.trim()).filter(Boolean))].slice(0, 3);
+      for (const rawQuery of openverseQueries) {
         try {
           const candidates = await searchOpenverseImages(rawQuery);
           const ranked = candidates.map((candidate) => ({ candidate, score: scoreImageCandidate(candidate, rawQuery.split(/\s+/)) })).sort((a, b) => b.score - a.score).slice(0, 5);
           for (const { candidate, score } of ranked) {
-            if (selected || (candidate.width > 0 && candidate.width < 500) || (candidate.height > 0 && candidate.height < 280) || isFromBlockedDomain(candidate.imageUrl) || score < 25) continue;
+            if (selected || (candidate.width > 0 && candidate.width < 500) || (candidate.height > 0 && candidate.height < 280) || isFromBlockedDomain(candidate.imageUrl) || score < 15) continue;
             try {
               await mark(env.DB, table, id, "downloading", false);
               const optimized = await downloadAndConvertCandidate(env.IMAGES!, candidate);
