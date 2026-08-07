@@ -10,6 +10,9 @@ type PipelineEnv = {
   DB: D1Database; MEDIA_BUCKET?: R2Bucket; IMAGES?: ImagesBinding; MEDIA_PUBLIC_URL?: string;
   IMAGE_SEARCH_DAILY_LIMIT?: string;
   BRIGHT_DATA_API_KEY?: string; BRIGHT_DATA_ZONE?: string; BRIGHT_DATA_ENDPOINT?: string;
+  GOOGLE_IMAGE_SEARCH_API_KEY?: string; GOOGLE_IMAGE_SEARCH_CX?: string;
+  SERPER_API_KEY?: string;
+  IMAGE_SCRAPER_SECRET?: string; IMAGE_SCRAPER_URL?: string;
   PUBLIC_SITE_URL?: string;
 };
 type ArticleTable = "articles" | "article_drafts";
@@ -66,6 +69,81 @@ async function searchBrightDataImages(env: PipelineEnv, query: string): Promise<
   }
   const data = await response.json().catch(async () => ({ body: await response.text() }));
   return collectBrightDataCandidates(data, query).filter((candidate, index, all) => all.findIndex((item) => item.imageUrl === candidate.imageUrl) === index);
+}
+
+async function searchGoogleCseImages(env: PipelineEnv, query: string): Promise<ImageCandidate[]> {
+  if (!env.GOOGLE_IMAGE_SEARCH_API_KEY || !env.GOOGLE_IMAGE_SEARCH_CX) throw new Error("GOOGLE_CSE_NOT_CONFIGURED");
+  const endpoint = new URL("https://www.googleapis.com/customsearch/v1");
+  endpoint.search = new URLSearchParams({
+    key: env.GOOGLE_IMAGE_SEARCH_API_KEY,
+    cx: env.GOOGLE_IMAGE_SEARCH_CX,
+    q: query,
+    searchType: "image",
+    num: "10",
+    gl: "fr",
+    hl: "fr",
+    safe: "active",
+    imgSize: "large",
+  }).toString();
+  const response = await fetch(endpoint, { headers: { accept: "application/json" }, signal: AbortSignal.timeout(20_000) });
+  const payload = await response.json().catch(() => ({})) as {
+    error?: { code?: number; message?: string };
+    items?: Array<{ title?: string; link?: string; image?: { contextLink?: string; width?: number; height?: number }; displayLink?: string }>;
+  };
+  if (!response.ok) throw new Error(`GOOGLE_CSE_HTTP_${response.status}: ${payload.error?.message ?? "request failed"}`);
+  return (payload.items ?? []).flatMap((item, index) => {
+    if (!item.link || !/^https:\/\//i.test(item.link)) return [];
+    let sourceDomain = "";
+    try { sourceDomain = new URL(item.link).hostname; } catch { return []; }
+    return [{
+      title: item.title ?? query,
+      imageUrl: item.link,
+      thumbnailUrl: item.link,
+      sourcePageUrl: item.image?.contextLink ?? item.link,
+      sourceDomain,
+      sourceName: item.displayLink ?? sourceDomain,
+      width: Number(item.image?.width ?? 0),
+      height: Number(item.image?.height ?? 0),
+      provider: "google-cse" as const,
+      providerPosition: index + 1,
+    }];
+  });
+}
+
+async function searchSerperImages(env: PipelineEnv, query: string): Promise<ImageCandidate[]> {
+  if (!env.SERPER_API_KEY) throw new Error("SERPER_NOT_CONFIGURED");
+  const response = await fetch("https://google.serper.dev/images", {
+    method: "POST",
+    headers: { "X-API-KEY": env.SERPER_API_KEY, "Content-Type": "application/json", accept: "application/json" },
+    body: JSON.stringify({ q: query, gl: "fr", hl: "fr", num: 10 }),
+    signal: AbortSignal.timeout(20_000),
+  });
+  const payload = await response.json().catch(() => ({})) as { message?: string; images?: Array<{ title?: string; imageUrl?: string; thumbnailUrl?: string; link?: string; source?: string; imageWidth?: number; imageHeight?: number }> };
+  if (!response.ok) throw new Error(`SERPER_HTTP_${response.status}: ${payload.message ?? "request failed"}`);
+  return (payload.images ?? []).flatMap((item, index) => {
+    if (!item.imageUrl || !/^https:\/\//i.test(item.imageUrl)) return [];
+    let sourceDomain = "";
+    try { sourceDomain = new URL(item.imageUrl).hostname; } catch { return []; }
+    return [{ title: item.title ?? query, imageUrl: item.imageUrl, thumbnailUrl: item.thumbnailUrl ?? item.imageUrl, sourcePageUrl: item.link ?? item.imageUrl, sourceDomain, sourceName: item.source ?? sourceDomain, width: Number(item.imageWidth ?? 0), height: Number(item.imageHeight ?? 0), provider: "google-cse" as const, providerPosition: index + 1 }];
+  });
+}
+
+async function searchGooglePlaywrightImages(env: PipelineEnv, query: string): Promise<ImageCandidate[]> {
+  if (!env.IMAGE_SCRAPER_SECRET) throw new Error("IMAGE_SCRAPER_NOT_CONFIGURED");
+  const response = await fetch(env.IMAGE_SCRAPER_URL ?? "https://bobo-news.com/api/internal/image-search", {
+    method: "POST",
+    headers: { Authorization: `Bearer ${env.IMAGE_SCRAPER_SECRET}`, "Content-Type": "application/json", accept: "application/json" },
+    body: JSON.stringify({ query, maxResults: 12 }),
+    signal: AbortSignal.timeout(45_000),
+  });
+  const payload = await response.json().catch(() => ({})) as { error?: string; candidates?: Array<{ url?: string; width?: number; height?: number; alt?: string; sourcePage?: string; provider?: "google-playwright" | "google-cse" }> };
+  if (!response.ok) throw new Error(`GOOGLE_SCRAPER_HTTP_${response.status}: ${payload.error ?? "request failed"}`);
+  return (payload.candidates ?? []).flatMap((item, index) => {
+    if (!item.url || !/^https:\/\//i.test(item.url)) return [];
+    let sourceDomain = "";
+    try { sourceDomain = new URL(item.url).hostname; } catch { return []; }
+    return [{ title: item.alt ?? query, imageUrl: item.url, thumbnailUrl: item.url, sourcePageUrl: item.sourcePage ?? item.url, sourceDomain, sourceName: sourceDomain, width: Number(item.width ?? 0), height: Number(item.height ?? 0), provider: item.provider === "google-cse" ? "google-cse" as const : "google-playwright" as const, providerPosition: index + 1 }];
+  });
 }
 
 async function searchOpenverseImages(query: string): Promise<ImageCandidate[]> {
@@ -148,10 +226,14 @@ export async function resolveAndPersistArticleImage(env: PipelineEnv, article: A
     const current = await env.DB.prepare(`SELECT image_url, image_kind, featured_image_url, featured_image_media_id, featured_image_locked, image_search_completed, image_search_locked FROM ${table} WHERE id = ?`).bind(id).first<any>();
     if (!force && (current?.featured_image_locked || current?.image_search_locked)) return { status: "search_already_completed" };
     if (!force && (current?.featured_image_url || current?.featured_image_media_id || (current?.image_url?.startsWith("/media/") && !["fallback", "stock", "placeholder"].includes(current?.image_kind)))) { await mark(env.DB, table, id, "ready"); return { status: "already-stored", imageUrl: current?.featured_image_url ?? current?.image_url }; }
-    if (!env.BRIGHT_DATA_API_KEY || !env.MEDIA_BUCKET || !env.MEDIA_PUBLIC_URL || !env.IMAGES) { await mark(env.DB, table, id, "bright-data-not-configured", true); log("bright_data_not_configured", { articleId: id }); return { status: "bright-data-not-configured", imageUrl: null, provider: "bright-data" }; }
+    const hasGoogleCse = Boolean(env.GOOGLE_IMAGE_SEARCH_API_KEY && env.GOOGLE_IMAGE_SEARCH_CX);
+    const hasSerper = Boolean(env.SERPER_API_KEY);
+    const hasScraper = Boolean(env.IMAGE_SCRAPER_SECRET);
+    const provider = hasScraper ? "google-playwright" : hasSerper || hasGoogleCse ? "google-cse" : "bright-data";
+    if ((!hasScraper && !hasGoogleCse && !hasSerper && !env.BRIGHT_DATA_API_KEY) || !env.MEDIA_BUCKET || !env.MEDIA_PUBLIC_URL || !env.IMAGES) { await mark(env.DB, table, id, "image-provider-not-configured", true); log("image_provider_not_configured", { articleId: id, provider }); return { status: "image-provider-not-configured", imageUrl: null, provider }; }
     const plan = generateImageSearchQuery({ ...article, summary: article.summary ?? undefined, excerpt: article.excerpt ?? undefined, category: article.category ?? undefined }); const query = appendExcludedTerms(plan.primaryQuery, plan.excludedTerms); const queries = [query];
-    await env.DB.prepare(`UPDATE ${table} SET image_query = ?, image_search_provider = 'bright-data', image_search_status = 'searching', image_status = 'searching', image_search_locked = 1, image_search_started_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP WHERE id = ?`).bind(query, id).run();
-    log("start", { articleId: id, title: article.title, provider: "bright-data", query, requestCount: 1 });
+    await env.DB.prepare(`UPDATE ${table} SET image_query = ?, image_search_provider = ?, image_search_status = 'searching', image_status = 'searching', image_search_locked = 1, image_search_started_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP WHERE id = ?`).bind(query, provider, id).run();
+    log("start", { articleId: id, title: article.title, provider, query, requestCount: 1 });
     const storage = createMediaStorage(env.MEDIA_BUCKET, env.MEDIA_PUBLIC_URL);
     let selected: { mediaId: string; url: string; query: string; score: number; sourceUrl: string; sourcePage: string; provider: ImageCandidate["provider"]; sourceName: string } | null = null;
     let lastSearchError = "";
@@ -161,7 +243,7 @@ export async function resolveAndPersistArticleImage(env: PipelineEnv, article: A
       if (selected) break;
       const query = appendExcludedTerms(rawQuery, plan.excludedTerms);
       try {
-        await usage(env.DB, "request_count"); const candidates = await searchBrightDataImages(env, query); log("candidates", { articleId: id, query, count: candidates.length, provider: "bright-data", requestCount: 1 });
+        await usage(env.DB, "request_count"); const candidates = hasScraper ? await searchGooglePlaywrightImages(env, query) : hasSerper ? await searchSerperImages(env, query) : hasGoogleCse ? await searchGoogleCseImages(env, query) : await searchBrightDataImages(env, query); log("candidates", { articleId: id, query, count: candidates.length, provider, requestCount: 1 });
         const ranked = candidates.map((candidate) => ({ candidate, score: scoreImageCandidate(candidate, query.split(/\s+/)) })).sort((a, b) => b.score - a.score);
         for (const { candidate, score } of ranked) {
           if (selected || isFromBlockedDomain(candidate.imageUrl) || (candidate.sourceDomain && isBlockedDomain(candidate.sourceDomain)) || isLikelyNonEditorialImage(candidate) || (candidate.width > 0 && candidate.width < 500) || (candidate.height > 0 && candidate.height < 280) || !meetsMinimumScore(score)) continue;
@@ -173,7 +255,7 @@ export async function resolveAndPersistArticleImage(env: PipelineEnv, article: A
           } catch (error) { log("candidate_rejected", { articleId: id, reason: error instanceof Error ? error.message : "unknown" }); }
         }
         if (selected) break;
-      } catch (error) { await usage(env.DB, "failure_count"); const reason = error instanceof Error ? error.message : "unknown"; lastSearchError = reason; log("search_failed", { articleId: id, query, provider: "bright-data", reason, requestCount: 1 }); }
+      } catch (error) { await usage(env.DB, "failure_count"); const reason = error instanceof Error ? error.message : "unknown"; lastSearchError = reason; log("search_failed", { articleId: id, query, provider, reason, requestCount: 1 }); }
     }
     if (!selected && false) {
       openverseAttempted = true;
@@ -225,10 +307,10 @@ export async function resolveAndPersistArticleImage(env: PipelineEnv, article: A
     }
     if (!selected) {
       const status = "failed";
-      if (table === "articles") await env.DB.prepare("UPDATE articles SET failure_code = ?, failure_message = ?, image_search_provider = 'bright-data' WHERE id = ?").bind(lastSearchError || status.toUpperCase(), lastSearchError || status, id).run();
-      else await env.DB.prepare("UPDATE article_drafts SET image_search_provider = 'bright-data' WHERE id = ?").bind(id).run();
+      if (table === "articles") await env.DB.prepare("UPDATE articles SET failure_code = ?, failure_message = ?, image_search_provider = ? WHERE id = ?").bind(lastSearchError || status.toUpperCase(), lastSearchError || status, provider, id).run();
+      else await env.DB.prepare("UPDATE article_drafts SET image_search_provider = ? WHERE id = ?").bind(provider, id).run();
       await mark(env.DB, table, id, status, true);
-      return { status, imageUrl: null, provider: "bright-data", errorCode: lastSearchError || status };
+      return { status, imageUrl: null, provider, errorCode: lastSearchError || status };
     }
     await usage(env.DB, "success_count"); await assignMediaToArticle(env.DB, table, id, selected.mediaId, selected.url, article.title, selected.sourceName, selected.query); await env.DB.prepare(`UPDATE ${table} SET image_source_url = ?, image_source_page = ?, image_query = ?, image_search_provider = ? WHERE id = ?`).bind(selected.sourceUrl, selected.sourcePage, selected.query, selected.provider, id).run(); await mark(env.DB, table, id, "ready", true);
     log("complete", { articleId: id, query: selected.query, provider: selected.provider, score: selected.score, stored: selected.url, durationMs: Date.now() - start, status: "ready" }); return { status: "external", mediaId: selected.mediaId, imageUrl: selected.url, provider: selected.provider };
