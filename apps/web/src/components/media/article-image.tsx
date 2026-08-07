@@ -2,7 +2,7 @@
 
 import { useState, useCallback } from "react";
 import {
-  normalizeArticleImageKind,
+  getFallbackImageForArticle,
   isValidArticleImageUrl,
   type ArticleImageRatio,
 } from "@/lib/article-image";
@@ -33,29 +33,44 @@ export function ArticleImage({
   alt,
   category,
   title,
-  imageKind,
   imageCredit,
   ratio = "card",
   priority = false,
   className,
+  id,
+  slug,
+  tags,
   showCredit = false,
 }: ArticleImageProps) {
-  const normalizedKind = normalizeArticleImageKind(imageKind, Boolean(src));
   const isEditorialPlaceholder = Boolean(src && /^\/media\/photos\/editorial\//i.test(src));
-  const hasArticleSpecificImage = Boolean(src) && ["specific", "source", "opengraph", "wikimedia", "openverse", "pexels", "unsplash", "generated", "stock", "google-cse", "google-playwright"].includes(normalizedKind) && !isEditorialPlaceholder;
-  const resolvedSrc = hasArticleSpecificImage ? src : undefined;
+  const resolvedSrc = src && isValidArticleImageUrl(src) && !isEditorialPlaceholder ? src : undefined;
   const resolvedAlt = decodeHtmlEntities(title || alt);
+  const fallbackSrc = getFallbackImageForArticle({
+    id: id ?? "article-image",
+    slug: slug ?? title ?? "article-image",
+    title: title ?? alt,
+    category,
+    tags,
+  }).imageUrl;
 
   // Track errored URLs to prevent infinite loops
   const [errored, setErrored] = useState(false);
   const [loaded, setLoaded] = useState(false);
-  const [activeSrc] = useState(resolvedSrc);
+  const [activeSrc, setActiveSrc] = useState(resolvedSrc ?? fallbackSrc);
+  const [usingFallback, setUsingFallback] = useState(!resolvedSrc);
 
   const needsImg = Boolean(activeSrc && isValidArticleImageUrl(activeSrc) && !errored);
 
   const handleImageError = useCallback(() => {
+    if (!usingFallback && fallbackSrc !== activeSrc) {
+      setActiveSrc(fallbackSrc);
+      setUsingFallback(true);
+      setLoaded(false);
+      return;
+    }
+
     setErrored(true);
-  }, []);
+  }, [activeSrc, fallbackSrc, usingFallback]);
 
   return (
     <figure className="m-0 select-none">

@@ -111,14 +111,17 @@ export function getArticleImage(article: ArticleImageInput): ResolvedArticleImag
     };
   }
 
+  const fallback = getFallbackImageForArticle(article);
+
   return {
-    src: "",
-    alt: article.imageAlt?.trim() || `Image manquante pour ${article.title}`,
+    src: fallback.imageUrl,
+    alt: article.imageAlt?.trim() || fallback.alt,
     category,
     imageKind: "fallback",
-    imageCredit: undefined,
-    imageSource: undefined,
+    imageCredit: fallback.credit,
+    imageSource: "local-fallback",
     isFallback: true,
+    fallback,
   };
 }
 

@@ -607,7 +607,7 @@ async function enrichArticleImage(article: Article): Promise<Article> {
   return {
     ...article,
     imageUrl: resolved.src,
-    imageKind: resolved.isFallback ? "specific" : resolved.imageKind,
+    imageKind: resolved.imageKind,
     imageSource: resolved.imageSource ?? (resolved.isFallback ? "local-fallback" : article.imageSource),
     imageCredit: resolved.imageCredit ?? article.imageCredit,
     imageAlt: resolved.alt || article.title,
