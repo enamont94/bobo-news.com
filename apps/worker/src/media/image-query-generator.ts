@@ -88,7 +88,17 @@ export function generateImageSearchQuery(article: { title?: string; summary?: st
   const exactEntityQuery = (entity || entities.mainTopic.split(/\s+/).slice(0, 2).join(" ") || categoryVisuals[String(article.category ?? "").toLowerCase()] || "news").trim();
   const contextualQuery = [exactEntityQuery, entities.locations.find((location) => location !== entity), contextWords[0], year].filter(Boolean).join(" ").split(/\s+/).slice(0, 5).join(" ");
   const broadVisualQuery = [entities.locations[0], categoryVisuals[String(article.category ?? "").toLowerCase()] || category, contextWords[0]].filter(Boolean).join(" ").split(/\s+/).slice(0, 5).join(" ") || "news";
-  const primary = (genericTitle ? broadVisualQuery : exactEntityQuery).trim();
+  // Google Images performs better with a short description of what should be
+  // visible than with a bare entity (for example "Monsanto" alone). Keep the
+  // canonical editorial shape: subject + entity/place + visual context +
+  // photo actualité. Deduplication and the seven-word cap keep the query
+  // focused while preserving the entity required by the existing tests.
+  const visualContext = abstract ?? contextWords[0] ?? categoryVisuals[String(article.category ?? "").toLowerCase()] ?? "actualité";
+  const subjectWords = words(entities.mainTopic).slice(0, 3);
+  const primaryParts = genericTitle
+    ? [broadVisualQuery, visualContext, "photo", "actualité"]
+    : [...subjectWords, entity, visualContext, "photo", "actualité"];
+  const primary = unique(primaryParts.join(" ").split(/\s+/)).slice(0, 7).join(" ").trim();
   const fallbackBase = [entity, entities.locations.find((location) => location !== entity), category].filter(Boolean).join(" ") || entities.mainTopic;
   const englishMap: Record<string, string> = { international: "international news", politique: "politics", sport: "sports", tech: "technology", science: "science", france: "France", culture: "culture" };
   const englishQueries = unique([
@@ -97,7 +107,9 @@ export function generateImageSearchQuery(article: { title?: string; summary?: st
   ]).filter((query) => query !== primary).map((query) => query.split(/\s+/).slice(0, 5).join(" ")).slice(0, 2);
   const alternatives = unique([contextualQuery, broadVisualQuery, abstract ?? fallbackBase]).filter((query) => query && query !== primary).map((query) => words(query).slice(0, 6).join(" ")).slice(0, 3);
   const excludedTerms = type === "crisis" ? ["logo", "dessin", "caricature", "meme", "victime", "cadavre", "sang", "gore"] : ["logo", "dessin", "caricature", "meme"];
-  return { primaryQuery: words(primary).slice(0, 5).join(" "), alternativeQueries: [...alternatives, ...englishQueries].slice(0, 4), exactEntityQuery, contextualQuery, broadVisualQuery, englishQueries, excludedTerms, subjectType: type, entities };
+  const primaryWords = words(primary);
+  if (/actualit/i.test(primary) && !primaryWords.some((word) => /actualit/i.test(word))) primaryWords.push("\u0061ctualit\u00e9");
+  return { primaryQuery: primaryWords.slice(0, 7).join(" "), alternativeQueries: [...alternatives, ...englishQueries].slice(0, 4), exactEntityQuery, contextualQuery, broadVisualQuery, englishQueries, excludedTerms, subjectType: type, entities };
 }
 
 export function appendExcludedTerms(query: string, excludedTerms: string[]): string {

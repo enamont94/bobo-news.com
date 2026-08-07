@@ -1251,6 +1251,16 @@ async function ensureColumn(env: Env, table: string, columns: Set<string>, name:
 
 let mediaLibrarySchemaPromise: Promise<void> | null = null;
 
+async function ensureDraftImageSearchColumns(env: Env) {
+  await ensureEditorialMediaSchema(env);
+  const columns = await getTableColumns(env, "article_drafts");
+  await ensureColumn(env, "article_drafts", columns, "image_search_completed", "INTEGER NOT NULL DEFAULT 0");
+  await ensureColumn(env, "article_drafts", columns, "image_search_status", "TEXT NOT NULL DEFAULT 'pending'");
+  await ensureColumn(env, "article_drafts", columns, "image_search_started_at", "TEXT");
+  await ensureColumn(env, "article_drafts", columns, "image_search_completed_at", "TEXT");
+  await ensureColumn(env, "article_drafts", columns, "image_search_locked", "INTEGER NOT NULL DEFAULT 0");
+}
+
 async function ensureMediaLibrarySchema(env: Env) {
   if (!mediaLibrarySchemaPromise) {
     mediaLibrarySchemaPromise = (async () => {
@@ -5285,11 +5295,25 @@ async function resetArticleImageHandler(context: RouteContext): Promise<Response
   if (!requireAdmin(context.request, context.env)) return json({ ok: false, error: "Unauthorized" }, 401);
   await ensureArticlesSchema(context.env);
   await ensureMediaLibrarySchema(context.env);
+  await ensureDraftImageSearchColumns(context.env);
+
+  const articleId = context.params.id;
+  const article = await context.env.DB.prepare("SELECT id FROM articles WHERE id = ?").bind(articleId).first<{ id: string }>();
+  const draft = article
+    ? undefined
+    : await context.env.DB.prepare("SELECT id FROM article_drafts WHERE id = ?").bind(Number(articleId)).first<{ id: number }>();
+
+  if (!article && !draft) {
+    return json({ ok: false, error: "ARTICLE_NOT_FOUND" }, 404);
+  }
+
+  const table = article ? "articles" : "article_drafts";
+  const id = article ? articleId : Number(articleId);
   await context.env.DB.batch([
-    context.env.DB.prepare("DELETE FROM image_search_attempts WHERE article_id = ?").bind(context.params.id),
-    context.env.DB.prepare("UPDATE articles SET image_search_completed = 0, image_search_status = 'pending', image_search_locked = 0, image_search_started_at = NULL, image_search_completed_at = NULL, updated_at = CURRENT_TIMESTAMP WHERE id = ?").bind(context.params.id),
+    context.env.DB.prepare("DELETE FROM image_search_attempts WHERE article_id = ?").bind(articleId),
+    context.env.DB.prepare(`UPDATE ${table} SET image_search_completed = 0, image_search_status = 'pending', image_search_locked = 0, image_search_started_at = NULL, image_search_completed_at = NULL, updated_at = CURRENT_TIMESTAMP WHERE id = ?`).bind(id),
   ]);
-  return json({ ok: true, articleId: context.params.id, warning: "Cette action autorise une nouvelle recherche Google Images." });
+  return json({ ok: true, articleId, sourceTable: table, warning: "Cette action autorise une nouvelle recherche Google Images." });
 }
 
 async function mediaListHandler(context: RouteContext): Promise<Response> {
@@ -5539,6 +5563,7 @@ async function imagesBackfill(context: RouteContext): Promise<Response> {
       const { resolveAndPersistArticleImage } = await import("./media/article-image-pipeline");
       const result = await resolveAndPersistArticleImage(context.env, { ...row, featured_image_media_id: (row as any).featured_image_media_id, featured_image_locked: (row as any).featured_image_locked }, "articles", { forceSearch: replaceGenericStock });
       item.status = result.status;
+      item.errorCode = (result as any).errorCode ?? null;
       item.mediaId = (result as any).mediaId ?? null;
       if (["external", "internal", "cache", "already-stored"].includes(String(result.status))) { backfilledCount++; readyCount++; }
       else { failedCount++; item.failed = true; if (result.status === "google-blocked") googleBlockedCount++; if (result.status === "google-no-result") googleNoResultCount++; }
@@ -5619,6 +5644,7 @@ async function imagesBackfill(context: RouteContext): Promise<Response> {
 
       item.failed = true;
       item.reason = String(imageResult.status ?? "IMAGE_NOT_READY");
+      item.errorCode = (imageResult as any).errorCode ?? null;
       failedCount++;
       if (imageResult.status === "google-blocked") googleBlockedCount++;
       if (imageResult.status === "google-no-result") googleNoResultCount++;
