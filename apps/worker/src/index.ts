@@ -5450,6 +5450,7 @@ async function imagesBackfill(context: RouteContext): Promise<Response> {
     status?: string;
     replaceGenericStock?: boolean;
     forceAll?: boolean;
+    retryUnresolved?: boolean;
     async?: boolean;
   }>(context.request);
 
@@ -5460,15 +5461,29 @@ async function imagesBackfill(context: RouteContext): Promise<Response> {
   const articleIdFilter = (body as any).articleId?.trim();
   const replaceGenericStock = body.replaceGenericStock === true;
   const forceAll = body.forceAll === true;
+  const retryUnresolved = body.retryUnresolved === true;
 
   await ensureEditorialMediaSchema(context.env);
   await ensureArticlesSchema(context.env);
 
+  if (retryUnresolved) {
+    // Les jobs interrompus peuvent laisser un verrou expiré. On ne touche
+    // jamais aux verrous encore valides ni aux médias déjà prêts.
+    await context.env.DB.prepare("DELETE FROM image_processing_locks WHERE expires_at < CURRENT_TIMESTAMP").run();
+    await context.env.DB.batch([
+      context.env.DB.prepare("UPDATE articles SET image_search_completed = 0, image_search_status = 'pending', image_search_locked = 0 WHERE status != 'archived' AND (image_search_status = 'failed' OR image_url IS NULL OR image_url = '' OR (image_search_status IN ('searching', 'downloading') AND image_search_started_at < datetime('now', '-10 minutes')))"),
+      context.env.DB.prepare("UPDATE article_drafts SET image_search_completed = 0, image_search_status = 'pending', image_search_locked = 0 WHERE status != 'archived' AND (image_search_status = 'failed' OR image_url IS NULL OR image_url = '' OR (image_search_status IN ('searching', 'downloading') AND image_search_started_at < datetime('now', '-10 minutes')))"),
+    ]);
+  }
+
   // Le catalogue complet est traité en arrière-plan : une requête Apify par
   // article, sans dépasser le temps maximal d'une requête HTTP Worker.
-  if (forceAll && !dryRun && body.async !== false) {
-    const articles = (await context.env.DB.prepare("SELECT id FROM articles WHERE status != 'archived'").all<{ id: string }>()).results ?? [];
-    const drafts = (await context.env.DB.prepare("SELECT id FROM article_drafts WHERE status != 'archived'").all<{ id: number }>()).results ?? [];
+  if ((forceAll || retryUnresolved) && !dryRun && body.async !== false) {
+    const unresolvedWhere = retryUnresolved
+      ? " AND ((COALESCE(image_search_completed, 0) = 0 AND image_search_status NOT IN ('searching', 'downloading')) OR image_search_status = 'failed' OR image_url IS NULL OR image_url = '')"
+      : "";
+    const articles = (await context.env.DB.prepare(`SELECT id FROM articles WHERE status != 'archived'${unresolvedWhere}`).all<{ id: string }>()).results ?? [];
+    const drafts = (await context.env.DB.prepare(`SELECT id FROM article_drafts WHERE status != 'archived'${unresolvedWhere}`).all<{ id: number }>()).results ?? [];
     const jobs = [
       ...articles.map((row) => ({ type: "image_backfill", article_id: row.id, source_table: "articles" as const, created_at: new Date().toISOString() })),
       ...drafts.map((row) => ({ type: "image_backfill", article_id: row.id, source_table: "article_drafts" as const, created_at: new Date().toISOString() })),
@@ -5628,7 +5643,7 @@ async function imagesBackfill(context: RouteContext): Promise<Response> {
         item.primaryQuery = plan.primaryQuery; item.alternativeQueries = plan.alternativeQueries; item.skipped = true; item.reason = "DRY_RUN_NO_EXTERNAL_SIDE_EFFECT"; details.push(item); continue;
       }
       const { resolveAndPersistArticleImage } = await import("./media/article-image-pipeline");
-      const result = await resolveAndPersistArticleImage(context.env, { ...row, featured_image_media_id: (row as any).featured_image_media_id, featured_image_locked: (row as any).featured_image_locked }, "articles", { forceSearch: forceAll || replaceGenericStock });
+      const result = await resolveAndPersistArticleImage(context.env, { ...row, featured_image_media_id: (row as any).featured_image_media_id, featured_image_locked: (row as any).featured_image_locked }, "articles", { forceSearch: forceAll || retryUnresolved || replaceGenericStock });
       item.status = result.status;
       item.errorCode = (result as any).errorCode ?? null;
       item.mediaId = (result as any).mediaId ?? null;
@@ -5696,7 +5711,7 @@ async function imagesBackfill(context: RouteContext): Promise<Response> {
         featured_image_locked: (draftRecord as any).featured_image_locked ?? null,
         image_alt: (draftRecord.image_alt as string) ?? null,
         image_search_completed: (draftRecord as any).image_search_completed ?? null,
-      }, "article_drafts", { forceSearch: forceAll || replaceGenericStock });
+      }, "article_drafts", { forceSearch: forceAll || retryUnresolved || replaceGenericStock });
 
       if (["external", "internal", "cache", "already-stored"].includes(String(imageResult.status))) {
         item.status = imageResult.status;
