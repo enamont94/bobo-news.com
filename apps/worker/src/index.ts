@@ -5513,7 +5513,9 @@ async function imagesBackfill(context: RouteContext): Promise<Response> {
   }
   if (categoryFilter) { articleQuery += " AND category = ?"; articleParams.push(categoryFilter); }
   if (articleIdFilter) { articleQuery += " AND id = ?"; articleParams.push(articleIdFilter); }
-  articleQuery += " ORDER BY COALESCE(published_at, created_at) DESC LIMIT ?";
+  articleQuery += retryUnresolved
+    ? " ORDER BY COALESCE(updated_at, created_at) ASC LIMIT ?"
+    : " ORDER BY COALESCE(published_at, created_at) DESC LIMIT ?";
   articleParams.push(limit);
   const articleStatement = context.env.DB.prepare(articleQuery);
   const articleRows = (await (articleParams.length
@@ -5536,7 +5538,9 @@ async function imagesBackfill(context: RouteContext): Promise<Response> {
     WHERE COALESCE(d.image_search_completed, 0) = 0 AND (d.image_url IS NULL OR d.image_url = '' OR d.image_kind IN ('missing', 'fallback', 'source', 'opengraph', 'stock', 'generated')${replaceGenericStock ? " OR d.image_url LIKE '/media/photos/%'" : ""})
   `;
   if (statusFilter && statusFilter !== "missing" && !forceAll) draftParams.push(statusFilter);
-  draftQuery += " ORDER BY COALESCE(d.published_at, d.created_at) DESC LIMIT ?";
+  draftQuery += retryUnresolved
+    ? " ORDER BY COALESCE(d.updated_at, d.created_at) ASC LIMIT ?"
+    : " ORDER BY COALESCE(d.published_at, d.created_at) DESC LIMIT ?";
   draftParams.push(limit);
   const draftStatement = context.env.DB.prepare(draftQuery);
   const draftRows = (await (draftParams.length
