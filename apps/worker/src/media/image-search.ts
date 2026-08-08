@@ -1,5 +1,5 @@
 const BLOCKED_IMAGE_DOMAINS = ["lemonde.fr", "france24.com", "franceinfo.fr", "francetvinfo.fr", "bfmtv.com", "cnews.fr", "rfi.fr", "youtube.com", "ytimg.com", "instagram.com", "facebook.com", "x.com", "twitter.com", "tiktok.com", "linkedin.com", "reddit.com", "lefigaro.fr", "liberation.fr", "ouest-france.fr", "leparisien.fr", "20minutes.fr"];
-const BLOCKED_PATTERNS = [/logo/i, /favicon/i, /icon/i, /pixel/i, /tracking/i, /spacer/i, /blank/i, /placeholder/i, /badge/i, /avatar/i, /profile/i, /author/i, /button/i, /sprite/i, /thumbnail/i, /loading/i, /\.svg(?:$|\?)/i, /\.gif(?:$|\?)/i];
+const BLOCKED_PATTERNS = [/logo/i, /favicon/i, /icon/i, /pixel/i, /tracking/i, /spacer/i, /blank/i, /placeholder/i, /badge/i, /avatar/i, /profile/i, /author/i, /button/i, /sprite/i, /thumbnail/i, /loading/i, /watermark/i, /banner/i, /poster/i, /infographic/i, /screenshot/i, /caption/i, /\.svg(?:$|\?)/i, /\.gif(?:$|\?)/i];
 
 export function isLogoUrl(url?: string): boolean { return Boolean(url && /logo|favicon|icon|avatar|sprite|badge/i.test(url)); }
 export function isBlockedDomain(hostname: string): boolean { const host = hostname.toLowerCase(); return BLOCKED_IMAGE_DOMAINS.some((domain) => host === domain || host.endsWith(`.${domain}`)); }

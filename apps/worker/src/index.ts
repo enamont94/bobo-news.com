@@ -17,6 +17,9 @@ type Env = {
   BRIGHT_DATA_API_KEY?: string;
   BRIGHT_DATA_ZONE?: string;
   BRIGHT_DATA_ENDPOINT?: string;
+  APIFY_API?: string;
+  APIFY_API_2?: string;
+  APIFY_ACTOR_ID?: string;
 };
 
 type RouteContext = {

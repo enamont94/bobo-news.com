@@ -10,7 +10,7 @@ type PipelineEnv = {
   DB: D1Database; MEDIA_BUCKET?: R2Bucket; IMAGES?: ImagesBinding; MEDIA_PUBLIC_URL?: string;
   IMAGE_SEARCH_DAILY_LIMIT?: string;
   BRIGHT_DATA_API_KEY?: string; BRIGHT_DATA_ZONE?: string; BRIGHT_DATA_ENDPOINT?: string;
-  APIFY_API?: string; APIFY_ACTOR_ID?: string;
+  APIFY_API?: string; APIFY_API_2?: string; APIFY_ACTOR_ID?: string;
   GOOGLE_IMAGE_SEARCH_API_KEY?: string; GOOGLE_IMAGE_SEARCH_CX?: string;
   SERPER_API_KEY?: string;
   IMAGE_SCRAPER_SECRET?: string; IMAGE_SCRAPER_URL?: string;
@@ -147,29 +147,32 @@ async function searchGooglePlaywrightImages(env: PipelineEnv, query: string): Pr
   });
 }
 
-async function searchApifyImages(env: PipelineEnv, query: string): Promise<ImageCandidate[]> {
-  if (!env.APIFY_API) throw new Error("APIFY_NOT_CONFIGURED");
+async function searchApifyImages(env: PipelineEnv, query: string, articleKey: string): Promise<ImageCandidate[]> {
+  const tokens = [env.APIFY_API, env.APIFY_API_2].filter((token): token is string => Boolean(token));
+  if (!tokens.length) throw new Error("APIFY_NOT_CONFIGURED");
   const actorId = env.APIFY_ACTOR_ID ?? "data_api/google-images-scraper-cheap";
-  const runResponse = await fetch(
-    `https://api.apify.com/v2/acts/${encodeURIComponent(actorId)}/runs?token=${encodeURIComponent(env.APIFY_API)}&waitForFinish=120`,
-    {
-      method: "POST",
-      headers: { accept: "application/json", "content-type": "application/json" },
-      body: JSON.stringify({ searchTerms: [query], maxImages: 20 }),
-      signal: AbortSignal.timeout(125_000),
-    },
-  );
-  const runPayload = await runResponse.json().catch(() => ({})) as { data?: { defaultDatasetId?: string; status?: string }; error?: { message?: string } };
-  if (!runResponse.ok || !runPayload.data?.defaultDatasetId) {
-    throw new Error(`APIFY_RUN_HTTP_${runResponse.status}: ${runPayload.error?.message ?? "dataset absent"}`);
+  const start = Number(articleKey.replace(/\D/g, "").slice(-6) || 0) % tokens.length;
+  let payload: unknown = [];
+  let lastError = "APIFY_REQUEST_FAILED";
+  let succeeded = false;
+  for (let offset = 0; offset < tokens.length; offset += 1) {
+    const token = tokens[(start + offset) % tokens.length];
+    const runResponse = await fetch(`https://api.apify.com/v2/acts/${encodeURIComponent(actorId)}/runs?token=${encodeURIComponent(token)}&waitForFinish=120`, {
+      method: "POST", headers: { accept: "application/json", "content-type": "application/json" },
+      body: JSON.stringify({ searchTerms: [query], maxImages: 20 }), signal: AbortSignal.timeout(125_000),
+    });
+    const runPayload = await runResponse.json().catch(() => ({})) as { data?: { defaultDatasetId?: string }; error?: { message?: string } };
+    if (!runResponse.ok || !runPayload.data?.defaultDatasetId) {
+      lastError = `APIFY_RUN_HTTP_${runResponse.status}: ${runPayload.error?.message ?? "dataset absent"}`;
+      continue;
+    }
+    const datasetResponse = await fetch(`https://api.apify.com/v2/datasets/${encodeURIComponent(runPayload.data.defaultDatasetId)}/items?token=${encodeURIComponent(token)}&clean=true`, { headers: { accept: "application/json" }, signal: AbortSignal.timeout(20_000) });
+    payload = await datasetResponse.json().catch(() => ([]));
+    if (!datasetResponse.ok) { lastError = `APIFY_DATASET_HTTP_${datasetResponse.status}`; continue; }
+    succeeded = true;
+    break;
   }
-
-  const datasetResponse = await fetch(
-    `https://api.apify.com/v2/datasets/${encodeURIComponent(runPayload.data.defaultDatasetId)}/items?token=${encodeURIComponent(env.APIFY_API)}&clean=true`,
-    { headers: { accept: "application/json" }, signal: AbortSignal.timeout(20_000) },
-  );
-  const payload = await datasetResponse.json().catch(() => ([])) as unknown;
-  if (!datasetResponse.ok) throw new Error(`APIFY_DATASET_HTTP_${datasetResponse.status}`);
+  if (!succeeded) throw new Error(lastError);
 
   const candidates: ImageCandidate[] = [];
   const visit = (value: unknown) => {
@@ -282,11 +285,14 @@ export async function resolveAndPersistArticleImage(env: PipelineEnv, article: A
   try {
     const current = await env.DB.prepare(`SELECT image_url, image_kind, featured_image_url, featured_image_media_id, featured_image_locked, image_search_completed, image_search_locked FROM ${table} WHERE id = ?`).bind(id).first<any>();
     if (!force && (current?.featured_image_locked || current?.image_search_locked)) return { status: "search_already_completed" };
+    if (force && (current?.image_url || current?.featured_image_url || current?.featured_image_media_id)) {
+      await env.DB.prepare(`UPDATE ${table} SET image_url = NULL, featured_image_url = NULL, featured_image_media_id = NULL, image_alt = NULL, image_credit = NULL, image_source = NULL, image_kind = 'fallback', image_search_completed = 0, image_search_status = 'searching', image_status = 'searching', image_search_locked = 1, updated_at = CURRENT_TIMESTAMP WHERE id = ?`).bind(id).run();
+    }
     if (!force && (current?.featured_image_url || current?.featured_image_media_id || (current?.image_url?.startsWith("/media/") && !["fallback", "stock", "placeholder"].includes(current?.image_kind)))) { await mark(env.DB, table, id, "ready"); return { status: "already-stored", imageUrl: current?.featured_image_url ?? current?.image_url }; }
     const hasGoogleCse = Boolean(env.GOOGLE_IMAGE_SEARCH_API_KEY && env.GOOGLE_IMAGE_SEARCH_CX);
     const hasSerper = Boolean(env.SERPER_API_KEY);
     const hasScraper = Boolean(env.IMAGE_SCRAPER_SECRET);
-    const hasApify = Boolean(env.APIFY_API);
+    const hasApify = Boolean(env.APIFY_API || env.APIFY_API_2);
     const provider = hasApify ? "apify" : hasScraper ? "google-playwright" : hasSerper || hasGoogleCse ? "google-cse" : env.BRIGHT_DATA_API_KEY ? "bright-data" : "openverse";
     if (!env.MEDIA_BUCKET || !env.MEDIA_PUBLIC_URL || !env.IMAGES) { await mark(env.DB, table, id, "image-provider-not-configured", true); log("image_provider_not_configured", { articleId: id, provider }); return { status: "image-provider-not-configured", imageUrl: null, provider }; }
     const plan = generateImageSearchQuery({ ...article, summary: article.summary ?? undefined, excerpt: article.excerpt ?? undefined, category: article.category ?? undefined }); const query = appendExcludedTerms(plan.primaryQuery, plan.excludedTerms); const queries = [query];
@@ -301,7 +307,7 @@ export async function resolveAndPersistArticleImage(env: PipelineEnv, article: A
       if (selected) break;
       const query = appendExcludedTerms(rawQuery, plan.excludedTerms);
       try {
-        await usage(env.DB, "request_count"); const candidates = hasApify ? await searchApifyImages(env, query) : hasScraper ? await searchGooglePlaywrightImages(env, query) : hasSerper ? await searchSerperImages(env, query) : hasGoogleCse ? await searchGoogleCseImages(env, query) : await searchBrightDataImages(env, query); log("candidates", { articleId: id, query, count: candidates.length, provider, requestCount: 1 });
+        await usage(env.DB, "request_count"); const candidates = hasApify ? await searchApifyImages(env, query, id) : hasScraper ? await searchGooglePlaywrightImages(env, query) : hasSerper ? await searchSerperImages(env, query) : hasGoogleCse ? await searchGoogleCseImages(env, query) : await searchBrightDataImages(env, query); log("candidates", { articleId: id, query, count: candidates.length, provider, requestCount: 1 });
         const ranked = candidates.map((candidate) => ({ candidate, score: scoreImageCandidate(candidate, query.split(/\s+/)) })).sort((a, b) => b.score - a.score);
         for (const { candidate, score } of ranked) {
           if (selected || isFromBlockedDomain(candidate.imageUrl) || (candidate.sourceDomain && isBlockedDomain(candidate.sourceDomain)) || isLikelyNonEditorialImage(candidate) || (candidate.width > 0 && candidate.width < 500) || (candidate.height > 0 && candidate.height < 280) || !meetsMinimumScore(score)) continue;
@@ -315,7 +321,7 @@ export async function resolveAndPersistArticleImage(env: PipelineEnv, article: A
         if (selected) break;
       } catch (error) { await usage(env.DB, "failure_count"); const reason = error instanceof Error ? error.message : "unknown"; lastSearchError = reason; log("search_failed", { articleId: id, query, provider, reason, requestCount: 1 }); }
     }
-    if (!selected) {
+    if (!selected && !hasApify) {
       openverseAttempted = true;
       await env.DB.prepare(`UPDATE ${table} SET image_search_provider = 'openverse' WHERE id = ?`).bind(id).run();
       // Openverse is a bounded relay: the Worker has a strict subrequest
@@ -360,7 +366,7 @@ export async function resolveAndPersistArticleImage(env: PipelineEnv, article: A
         } catch (error) { lastSearchError = String(error) || "OPENVERSE_SEARCH_FAILED"; log("search_failed", { articleId: id, query: rawQuery, provider: "openverse", reason: lastSearchError }); }
       }
     }
-    if (!selected) {
+    if (!selected && !hasApify) {
       alternateAttempted = true;
       for (const rawQuery of queries.slice(0, 1)) {
         try {

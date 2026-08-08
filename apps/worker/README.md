@@ -28,6 +28,7 @@ Secrets/variables a configurer dans Cloudflare, hors Git :
 - `OPENROUTER_MODEL` : variable Cloudflare indiquant le modele LLM
 - `BRIGHT_DATA_API_KEY` : clé secrète Bright Data, à configurer avec Wrangler
 - `APIFY_API` : clé secrète Apify, à configurer avec Wrangler
+- `APIFY_API_2` : seconde clé Apify d'un compte autorisé distinct, utilisée en secours
 - `APIFY_ACTOR_ID` : Actor Google Images utilisé (`data_api/google-images-scraper-cheap`)
 - `BRIGHT_DATA_ZONE` : zone Bright Data utilisée pour la recherche (`bobo_news_images`)
 - `BRIGHT_DATA_ENDPOINT` : endpoint Web Access API Bright Data
@@ -38,10 +39,11 @@ Secrets/variables a configurer dans Cloudflare, hors Git :
 Le secret Bright Data doit être configuré avec `npx wrangler secret put BRIGHT_DATA_API_KEY`.
 Ne jamais le commiter dans Git ni l'exposer au navigateur.
 
-Le provider actif du worker est Apify lorsque `APIFY_API` est configuré. Il utilise une
+Le provider actif du worker est Apify lorsque `APIFY_API` ou `APIFY_API_2` est configuré. Il utilise une
 requête visuelle courte, récupère jusqu'à 20 candidats, puis le Worker vérifie, télécharge,
 convertit en WebP et stocke l'image dans R2. Une seule recherche est revendiquée par article
-(`1 article = 1 photo = 1 requête`) ; Bright Data et Openverse restent des replis.
+(`1 article = 1 photo = 1 requête`) ; le second compte est un failover explicite entre comptes autorisés,
+et ne sert pas à contourner les limites ou conditions du fournisseur.
 
 Le dépôt déclare le bucket `bobonews-media`. Il doit être créé une seule fois avant le déploiement :
 
@@ -66,6 +68,7 @@ Ne jamais commiter les valeurs de secrets dans le repo. Configurer le token avec
 
 ```bash
 npx wrangler secret put APIFY_API
+npx wrangler secret put APIFY_API_2
 ```
 
 ## Routes disponibles
