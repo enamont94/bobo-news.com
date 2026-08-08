@@ -27,6 +27,8 @@ Secrets/variables a configurer dans Cloudflare, hors Git :
 - `OPENROUTER_API_KEY` : secret Cloudflare utilise par la generation LLM
 - `OPENROUTER_MODEL` : variable Cloudflare indiquant le modele LLM
 - `BRIGHT_DATA_API_KEY` : clé secrète Bright Data, à configurer avec Wrangler
+- `APIFY_API` : clé secrète Apify, à configurer avec Wrangler
+- `APIFY_ACTOR_ID` : Actor Google Images utilisé (`data_api/google-images-scraper-cheap`)
 - `BRIGHT_DATA_ZONE` : zone Bright Data utilisée pour la recherche (`bobo_news_images`)
 - `BRIGHT_DATA_ENDPOINT` : endpoint Web Access API Bright Data
 - `IMAGE_SEARCH_ENABLED` : variable `true` pour activer la recherche d'images
@@ -36,9 +38,10 @@ Secrets/variables a configurer dans Cloudflare, hors Git :
 Le secret Bright Data doit être configuré avec `npx wrangler secret put BRIGHT_DATA_API_KEY`.
 Ne jamais le commiter dans Git ni l'exposer au navigateur.
 
-Le provider actif du worker est Bright Data Web Access API. Une seule requête de
-recherche est effectuée par article (`1 article = 1 photo = 1 requête`). Les anciens modules
-de fournisseurs restent inactifs pour compatibilité, mais ne sont pas sélectionnés.
+Le provider actif du worker est Apify lorsque `APIFY_API` est configuré. Il utilise une
+requête visuelle courte, récupère jusqu'à 20 candidats, puis le Worker vérifie, télécharge,
+convertit en WebP et stocke l'image dans R2. Une seule recherche est revendiquée par article
+(`1 article = 1 photo = 1 requête`) ; Bright Data et Openverse restent des replis.
 
 Le dépôt déclare le bucket `bobonews-media`. Il doit être créé une seule fois avant le déploiement :
 
@@ -59,7 +62,11 @@ par un outil d'administration.
 
 Migration D1 : `npx wrangler d1 migrations apply bobonews-db --remote`.
 
-Ne jamais commiter les valeurs de secrets dans le repo.
+Ne jamais commiter les valeurs de secrets dans le repo. Configurer le token avec :
+
+```bash
+npx wrangler secret put APIFY_API
+```
 
 ## Routes disponibles
 

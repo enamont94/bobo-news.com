@@ -5947,9 +5947,40 @@ async function repairImageForArticle(env: Env, candidate: {
   sourceUrl?: string;
   clusterId?: number;
 }): Promise<{ imageUrl: string; imageAlt: string; imageCredit?: string; imageSource?: string; imageKind: string } | null> {
-  // L'ancien réparateur ne contacte plus de fournisseur. Le pipeline atomique
-  // est l'unique point d'entrée pour une recherche externe.
-  return null;
+  // Réutilise le pipeline atomique pour les brouillons comme pour les articles.
+  // Il revendique l'article, interroge le fournisseur disponible, stocke l'image
+  // dans R2 puis rattache le média à la ligne D1.
+  const { resolveAndPersistArticleImage } = await import("./media/article-image-pipeline");
+  const result = await resolveAndPersistArticleImage(env, {
+    id: String(candidate.id),
+    title: candidate.title,
+    category: candidate.category,
+    tags: candidate.tags,
+    source_url: candidate.sourceUrl ?? null,
+    image_url: null,
+    image_alt: null,
+  }, "article_drafts", { forceSearch: true });
+
+  if (!result.imageUrl) return null;
+
+  const stored = await env.DB.prepare(
+    "SELECT image_url, image_alt, image_credit, image_source, image_kind FROM article_drafts WHERE id = ?",
+  ).bind(Number(candidate.id)).first<{
+    image_url?: string | null;
+    image_alt?: string | null;
+    image_credit?: string | null;
+    image_source?: string | null;
+    image_kind?: string | null;
+  }>();
+
+  if (!stored?.image_url) return null;
+  return {
+    imageUrl: stored.image_url,
+    imageAlt: stored.image_alt ?? candidate.title,
+    imageCredit: stored.image_credit ?? undefined,
+    imageSource: stored.image_source ?? undefined,
+    imageKind: stored.image_kind ?? "openverse",
+  };
 }
 
 // Une image "source" (RSS) peut etre techniquement valide (URL correcte, kind autorise)
