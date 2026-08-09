@@ -5,9 +5,9 @@ import { CategoryBadge } from "@/components/article/category-badge";
 import { routes } from "@/lib/routes";
 import type { Article } from "@/lib/types";
 
-export function HomepageArticleRow({ article, priority = false }: { article: Article; priority?: boolean }) {
+export function HomepageArticleRow({ article, priority = false, variant = "default" }: { article: Article; priority?: boolean; variant?: "default" | "compact" }) {
   return (
-    <article className="homepage-article-row group">
+    <article className={`homepage-article-row homepage-article-row--${variant} group`}>
       <Link href={routes.article(article.slug)} className="homepage-article-row__media" aria-label={`Lire : ${article.title}`}>
         <ArticleImage
           src={article.imageUrl}

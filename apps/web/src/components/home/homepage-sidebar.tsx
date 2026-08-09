@@ -1,30 +1,19 @@
 import Link from "next/link";
-import { ArrowUpRight, Tag, TrendingUp } from "lucide-react";
+import { ArrowUpRight, TrendingUp } from "lucide-react";
 import type { Article } from "@/lib/types";
-import { getCategoryLabel } from "@/config/categories";
 import { routes } from "@/lib/routes";
 
 export function HomepageSidebar({ latest, trending }: { latest: Article[]; trending: Article[] }) {
   return (
     <aside className="homepage-sidebar" aria-label="En complément de l’actualité">
       <section className="homepage-widget">
-        <div className="homepage-widget__heading"><TrendingUp aria-hidden="true" /><h2>🔥 Tendances</h2></div>
-        <div className="homepage-trend-list">{trending.slice(0, 5).map((article, index) => <Link key={article.id} href={routes.article(article.slug)}><span className="homepage-trend-list__rank">{String(index + 1).padStart(2, "0")}</span><span><strong>{article.title}</strong><small>Classement éditorial · score {article.score ?? "—"}/100</small></span></Link>)}</div>
+        <div className="homepage-widget__heading"><TrendingUp aria-hidden="true" /><h2>Les plus lus</h2></div>
+        <div className="homepage-trend-list">{trending.slice(0, 5).map((article, index) => <Link key={article.id} href={routes.article(article.slug)}><span className="homepage-trend-list__rank">{String(index + 1).padStart(2, "0")}</span><span><strong>{article.title}</strong><small>{formatDate(article.publishedAt)}</small></span><ArrowUpRight aria-hidden="true" /></Link>)}</div>
       </section>
 
-      <section className="homepage-widget">
-        <div className="homepage-widget__heading"><span aria-hidden="true">📈</span><h2>Les plus lus</h2></div>
-        <div className="homepage-widget__links">{trending.slice(0, 3).map((article) => <Link key={article.id} href={routes.article(article.slug)}>{article.title}<ArrowUpRight aria-hidden="true" /></Link>)}</div>
-      </section>
-
-      <section className="homepage-widget">
-        <div className="homepage-widget__heading"><span aria-hidden="true">📰</span><h2>Dernières actualités</h2></div>
+      <section className="homepage-widget homepage-widget--latest">
+        <div className="homepage-widget__heading"><h2>À lire maintenant</h2></div>
         <div className="homepage-widget__links">{latest.slice(0, 4).map((article) => <Link key={article.id} href={routes.article(article.slug)}><span><strong>{article.title}</strong><small>{formatDate(article.publishedAt)}</small></span><ArrowUpRight aria-hidden="true" /></Link>)}</div>
-      </section>
-
-      <section className="homepage-widget">
-        <div className="homepage-widget__heading"><Tag aria-hidden="true" /><h2>📂 Catégories</h2></div>
-        <div className="homepage-category-links">{["france", "international", "politique", "tech", "science", "culture", "sport"].map((category) => <Link key={category} href={routes.category(category as Article["category"])}>{getCategoryLabel(category as Article["category"])}</Link>)}</div>
       </section>
     </aside>
   );
