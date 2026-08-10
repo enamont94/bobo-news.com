@@ -1,7 +1,7 @@
 import type { D1Database, R2Bucket } from "@cloudflare/workers-types";
 import { convertToWebp, downloadImage } from "./remote-image";
 import { createMediaStorage } from "./media-storage";
-import { assignMediaToArticle, createMediaAsset, findDuplicateMedia, isMediaAssignedToAnotherArticle } from "./media-library";
+import { assignMediaToArticle, createMediaAsset, findApifyMedia, findDuplicateMedia, isMediaAssignedToAnotherArticle } from "./media-library";
 import { appendExcludedTerms, generateImageSearchQuery } from "./image-query-generator";
 import { isBlockedDomain, isFromBlockedDomain, isLikelyNonEditorialImage, meetsMinimumScore, scoreImageCandidate } from "./image-search";
 import type { ImageCandidate } from "./media-types";
@@ -394,6 +394,22 @@ export async function resolveAndPersistArticleImage(env: PipelineEnv, article: A
           }
           if (selected) break;
         } catch (error) { lastSearchError = String(error) || "OPENVERSE_SEARCH_FAILED"; log("search_failed", { articleId: id, query: rawQuery, provider: "openverse", reason: lastSearchError }); }
+      }
+    }
+    if (!selected && options.requireApify) {
+      const cachedApifyMedia = await findApifyMedia(env.DB, article.category ?? "", plan.entities.mainTopic || query);
+      if (cachedApifyMedia?.public_url_article) {
+        selected = {
+          mediaId: cachedApifyMedia.id,
+          url: cachedApifyMedia.public_url_article,
+          query,
+          score: 1,
+          sourceUrl: cachedApifyMedia.original_source_url ?? cachedApifyMedia.public_url_article,
+          sourcePage: cachedApifyMedia.source_page_url ?? cachedApifyMedia.original_source_url ?? cachedApifyMedia.public_url_article,
+          provider: "apify",
+          sourceName: cachedApifyMedia.credit ?? "Apify",
+        };
+        log("cached_apify_selected", { articleId: id, mediaId: cachedApifyMedia.id, query });
       }
     }
     if (!selected && !hasApify) {
