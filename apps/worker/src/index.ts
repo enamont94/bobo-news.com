@@ -5052,7 +5052,34 @@ async function adminPostToday(context: RouteContext): Promise<Response> {
     return json({ ok: false, error: "Unauthorized" }, 401);
   }
 
-  const body = await readJson<{ dryRun?: boolean; forceGenerate?: boolean; forceImageResolve?: boolean }>(context.request);
+  const body = await readJson<{
+    date?: string;
+    targetPerCategory?: number;
+    dryRun?: boolean;
+    forceGenerate?: boolean;
+    forceImageResolve?: boolean;
+    publishIfValid?: boolean;
+  }>(context.request);
+
+  // La génération en file était suivie d'une lecture immédiate des drafts :
+  // le consumer n'avait pas encore eu le temps de les créer, ce qui laissait
+  // le rapport et la publication incomplets. Le parcours central génère,
+  // répare, valide et publie dans le même appel.
+  const result = await runGenerateMissing(context.env, {
+    date: body.date,
+    targetPerCategory: body.targetPerCategory ?? 5,
+    dryRun: body.dryRun !== false,
+    forceGenerate: body.forceGenerate !== false,
+    forceImageResolve: body.forceImageResolve !== false,
+    publishIfValid: body.publishIfValid !== false,
+  });
+
+  return json({ ...result, workflow: "synchronous" });
+
+  /* Legacy queue-based implementation kept below temporarily for reference.
+   * It is unreachable because it could publish before queued drafts existed.
+   */
+  /*
   const dryRun = body.dryRun !== false;
   const forceGenerate = body.forceGenerate === true;
   const forceImageResolve = body.forceImageResolve === true;
@@ -5175,7 +5202,7 @@ async function adminPostToday(context: RouteContext): Promise<Response> {
                 bestKind = "opengraph";
               }
             }
-          } catch { /* continue */ }
+          } catch { // continue
         }
 
         // Priority 3: resolver from scratch (without existing image_url)
@@ -5294,6 +5321,7 @@ async function adminPostToday(context: RouteContext): Promise<Response> {
     },
     details,
   });
+  */
 }
 
 async function resolveArticleImageHandler(context: RouteContext): Promise<Response> {
