@@ -37,6 +37,19 @@ export function cleanArticleTitleForImageSearch(title: string): string {
     .replace(/\s+/g, " ").trim();
 }
 
+/** Apify must search for the concrete article subject, not a generic category. */
+export function buildApifyArticleQuery(title: string): string {
+  const normalized = title
+    .normalize("NFKC")
+    .replace(/[!?;:,()[\]{}|/\\*_+=<>#@€$%]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 180)
+    .trim();
+
+  return normalized ? `${normalized} photo actualité` : "actualité photo";
+}
+
 function words(value: string): string[] {
   return value.split(/\s+/).map((word) => word.trim()).filter((word) => word.length > 2 && !STOP_WORDS.has(word.toLowerCase()));
 }

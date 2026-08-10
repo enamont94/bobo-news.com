@@ -2,7 +2,7 @@ import type { D1Database, R2Bucket } from "@cloudflare/workers-types";
 import { convertToWebp, downloadImage } from "./remote-image";
 import { createMediaStorage } from "./media-storage";
 import { assignMediaToArticle, createMediaAsset, findApifyMedia, findDuplicateMedia, isMediaAssignedToAnotherArticle } from "./media-library";
-import { appendExcludedTerms, generateImageSearchQuery } from "./image-query-generator";
+import { appendExcludedTerms, buildApifyArticleQuery, generateImageSearchQuery } from "./image-query-generator";
 import { isBlockedDomain, isFromBlockedDomain, isLikelyNonEditorialImage, meetsMinimumScore, scoreImageCandidate } from "./image-search";
 import type { ImageCandidate } from "./media-types";
 
@@ -320,9 +320,16 @@ export async function resolveAndPersistArticleImage(env: PipelineEnv, article: A
     }
     const provider = hasApify ? "apify" : hasScraper ? "google-playwright" : hasSerper || hasGoogleCse ? "google-cse" : env.BRIGHT_DATA_API_KEY ? "bright-data" : "openverse";
     if (!env.MEDIA_BUCKET || !env.MEDIA_PUBLIC_URL || !env.IMAGES) { await mark(env.DB, table, id, "image-provider-not-configured", true); log("image_provider_not_configured", { articleId: id, provider }); return { status: "image-provider-not-configured", imageUrl: null, provider }; }
-    const plan = generateImageSearchQuery({ ...article, summary: article.summary ?? undefined, excerpt: article.excerpt ?? undefined, category: article.category ?? undefined }); const query = appendExcludedTerms(plan.primaryQuery, plan.excludedTerms); const queries = [query];
-    await env.DB.prepare(`UPDATE ${table} SET image_query = ?, image_search_provider = ?, image_search_status = 'searching', image_status = 'searching', image_search_locked = 1, image_search_started_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP WHERE id = ?`).bind(query, provider, id).run();
-    log("start", { articleId: id, title: article.title, provider, query, requestCount: 1 });
+    const plan = generateImageSearchQuery({ ...article, summary: article.summary ?? undefined, excerpt: article.excerpt ?? undefined, category: article.category ?? undefined });
+    const query = appendExcludedTerms(plan.primaryQuery, plan.excludedTerms);
+    // Apify receives the article title itself so its first image result is tied
+    // to the named subject, never to a broad category such as "France" or
+    // "technology". Other providers keep the existing visual query strategy.
+    const apifyQuery = appendExcludedTerms(buildApifyArticleQuery(article.title), plan.excludedTerms);
+    const queries = [hasApify ? apifyQuery : query];
+    const selectedQuery = queries[0];
+    await env.DB.prepare(`UPDATE ${table} SET image_query = ?, image_search_provider = ?, image_search_status = 'searching', image_status = 'searching', image_search_locked = 1, image_search_started_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP WHERE id = ?`).bind(selectedQuery, provider, id).run();
+    log("start", { articleId: id, title: article.title, provider, query: selectedQuery, requestCount: 1 });
     const storage = createMediaStorage(env.MEDIA_BUCKET, env.MEDIA_PUBLIC_URL);
     let selected: { mediaId: string; url: string; query: string; score: number; sourceUrl: string; sourcePage: string; provider: ImageCandidate["provider"]; sourceName: string } | null = null;
     let lastSearchError = "";
