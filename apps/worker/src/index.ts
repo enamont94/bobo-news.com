@@ -44,6 +44,7 @@ type QueueJob = {
   article_id?: number | string;
   source_table?: "articles" | "article_drafts";
   force?: boolean | number | string;
+  require_apify?: boolean;
   created_at?: string;
 };
 
@@ -974,7 +975,7 @@ async function processQueueJob(env: Env, job: QueueJob) {
         featured_image_media_id: typeof row.featured_image_media_id === "string" ? row.featured_image_media_id : null,
         featured_image_locked: Number(row.featured_image_locked ?? 0),
         image_search_completed: Number(row.image_search_completed ?? 0),
-      }, table, { forceSearch: true });
+      }, table, { forceSearch: true, requireApify: job.require_apify === true });
       console.log("[queue] image backfill completed", { table, articleId, status: result.status, provider: result.provider ?? null });
       return;
     }
@@ -3443,6 +3444,7 @@ function normalizeQueueJob(body: unknown): QueueJob {
     article_id: numberFromUnknown(candidate.article_id ?? candidate.articleId ?? getNestedValue(candidate.payload, "article_id") ?? getNestedValue(candidate.payload, "articleId")),
     source_table: candidate.source_table === "articles" || candidate.source_table === "article_drafts" ? candidate.source_table : undefined,
     force: booleanFromUnknown(candidate.force ?? getNestedValue(candidate.payload, "force")),
+    require_apify: booleanFromUnknown(candidate.require_apify ?? getNestedValue(candidate.payload, "require_apify")),
     created_at: typeof candidate.created_at === "string" ? candidate.created_at : undefined,
   };
 }
@@ -5483,6 +5485,7 @@ async function imagesBackfill(context: RouteContext): Promise<Response> {
     forceAll?: boolean;
     retryUnresolved?: boolean;
     async?: boolean;
+    provider?: "apify";
   }>(context.request);
 
   const dryRun = body.dryRun !== false;
@@ -5491,8 +5494,10 @@ async function imagesBackfill(context: RouteContext): Promise<Response> {
   const categoryFilter = (body as any).category?.trim();
   const articleIdFilter = (body as any).articleId?.trim();
   const replaceGenericStock = body.replaceGenericStock === true;
-  const forceAll = body.forceAll === true;
+  const forceApify = body.provider === "apify";
+  const forceAll = body.forceAll === true || forceApify;
   const retryUnresolved = body.retryUnresolved === true;
+  const requireApify = forceApify || forceAll;
 
   await ensureEditorialMediaSchema(context.env);
   await ensureArticlesSchema(context.env);
@@ -5516,8 +5521,8 @@ async function imagesBackfill(context: RouteContext): Promise<Response> {
     const articles = (await context.env.DB.prepare(`SELECT id FROM articles WHERE status != 'archived'${unresolvedWhere}`).all<{ id: string }>()).results ?? [];
     const drafts = (await context.env.DB.prepare(`SELECT id FROM article_drafts WHERE status != 'archived'${unresolvedWhere}`).all<{ id: number }>()).results ?? [];
     const jobs = [
-      ...articles.map((row) => ({ type: "image_backfill", article_id: row.id, source_table: "articles" as const, created_at: new Date().toISOString() })),
-      ...drafts.map((row) => ({ type: "image_backfill", article_id: row.id, source_table: "article_drafts" as const, created_at: new Date().toISOString() })),
+      ...articles.map((row) => ({ type: "image_backfill", article_id: row.id, source_table: "articles" as const, require_apify: requireApify, created_at: new Date().toISOString() })),
+      ...drafts.map((row) => ({ type: "image_backfill", article_id: row.id, source_table: "article_drafts" as const, require_apify: requireApify, created_at: new Date().toISOString() })),
     ];
     for (let index = 0; index < jobs.length; index += 100) {
       await context.env.NEWS_QUEUE.sendBatch(jobs.slice(index, index + 100).map((body) => ({ body })));
@@ -5678,7 +5683,7 @@ async function imagesBackfill(context: RouteContext): Promise<Response> {
         item.primaryQuery = plan.primaryQuery; item.alternativeQueries = plan.alternativeQueries; item.skipped = true; item.reason = "DRY_RUN_NO_EXTERNAL_SIDE_EFFECT"; details.push(item); continue;
       }
       const { resolveAndPersistArticleImage } = await import("./media/article-image-pipeline");
-      const result = await resolveAndPersistArticleImage(context.env, { ...row, featured_image_media_id: (row as any).featured_image_media_id, featured_image_locked: (row as any).featured_image_locked }, "articles", { forceSearch: forceAll || retryUnresolved || replaceGenericStock });
+      const result = await resolveAndPersistArticleImage(context.env, { ...row, featured_image_media_id: (row as any).featured_image_media_id, featured_image_locked: (row as any).featured_image_locked }, "articles", { forceSearch: forceAll || retryUnresolved || replaceGenericStock, requireApify });
       item.status = result.status;
       item.errorCode = (result as any).errorCode ?? null;
       item.mediaId = (result as any).mediaId ?? null;
@@ -5746,7 +5751,7 @@ async function imagesBackfill(context: RouteContext): Promise<Response> {
         featured_image_locked: (draftRecord as any).featured_image_locked ?? null,
         image_alt: (draftRecord.image_alt as string) ?? null,
         image_search_completed: (draftRecord as any).image_search_completed ?? null,
-      }, "article_drafts", { forceSearch: forceAll || retryUnresolved || replaceGenericStock });
+      }, "article_drafts", { forceSearch: forceAll || retryUnresolved || replaceGenericStock, requireApify });
 
       if (["external", "internal", "cache", "already-stored"].includes(String(imageResult.status))) {
         item.status = imageResult.status;

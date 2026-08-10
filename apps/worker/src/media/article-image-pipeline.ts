@@ -277,7 +277,7 @@ async function downloadAndConvertCandidate(images: ImagesBinding, candidate: Ima
   throw lastError instanceof Error ? lastError : new Error("IMAGE_DOWNLOAD_FAILED");
 }
 
-export async function resolveAndPersistArticleImage(env: PipelineEnv, article: ArticleInput, table: ArticleTable = "articles", options: { forceSearch?: boolean } = {}) {
+export async function resolveAndPersistArticleImage(env: PipelineEnv, article: ArticleInput, table: ArticleTable = "articles", options: { forceSearch?: boolean; requireApify?: boolean } = {}) {
   const start = Date.now(); const id = String(article.id); const lockId = lockKey(table, id); const force = options.forceSearch === true;
   if (!force && (article.image_search_completed || article.image_url?.startsWith("/media/"))) return { status: "already-stored", imageUrl: article.image_url };
   if (article.featured_image_locked && article.featured_image_media_id) return { status: "locked", mediaId: article.featured_image_media_id };
@@ -293,6 +293,12 @@ export async function resolveAndPersistArticleImage(env: PipelineEnv, article: A
     const hasSerper = Boolean(env.SERPER_API_KEY);
     const hasScraper = Boolean(env.IMAGE_SCRAPER_SECRET);
     const hasApify = Boolean(env.APIFY_API || env.APIFY_API_2);
+    if (options.requireApify && !hasApify) {
+      const errorCode = "APIFY_NOT_CONFIGURED";
+      await mark(env.DB, table, id, errorCode, true);
+      log("image_provider_not_configured", { articleId: id, provider: "apify", required: true });
+      return { status: "image-provider-not-configured", imageUrl: null, provider: "apify", errorCode };
+    }
     const provider = hasApify ? "apify" : hasScraper ? "google-playwright" : hasSerper || hasGoogleCse ? "google-cse" : env.BRIGHT_DATA_API_KEY ? "bright-data" : "openverse";
     if (!env.MEDIA_BUCKET || !env.MEDIA_PUBLIC_URL || !env.IMAGES) { await mark(env.DB, table, id, "image-provider-not-configured", true); log("image_provider_not_configured", { articleId: id, provider }); return { status: "image-provider-not-configured", imageUrl: null, provider }; }
     const plan = generateImageSearchQuery({ ...article, summary: article.summary ?? undefined, excerpt: article.excerpt ?? undefined, category: article.category ?? undefined }); const query = appendExcludedTerms(plan.primaryQuery, plan.excludedTerms); const queries = [query];
