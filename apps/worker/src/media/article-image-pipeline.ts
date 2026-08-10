@@ -285,8 +285,27 @@ export async function resolveAndPersistArticleImage(env: PipelineEnv, article: A
   try {
     const current = await env.DB.prepare(`SELECT image_url, image_kind, featured_image_url, featured_image_media_id, featured_image_locked, image_search_completed, image_search_locked FROM ${table} WHERE id = ?`).bind(id).first<any>();
     if (!force && (current?.featured_image_locked || current?.image_search_locked)) return { status: "search_already_completed" };
-    if (force && (current?.image_url || current?.featured_image_url || current?.featured_image_media_id)) {
-      await env.DB.prepare(`UPDATE ${table} SET image_url = NULL, featured_image_url = NULL, featured_image_media_id = NULL, image_alt = NULL, image_credit = NULL, image_source = NULL, image_kind = 'fallback', image_search_completed = 0, image_search_status = 'searching', image_status = 'searching', image_search_locked = 1, updated_at = CURRENT_TIMESTAMP WHERE id = ?`).bind(id).run();
+    // En mode force, on conserve l'image actuelle jusqu'à la sélection et au
+    // stockage réussis d'une nouvelle image. Une panne Apify ou une limite de
+    // quota ne doit jamais rendre un article public sans visuel.
+    if (force && !current?.image_url && !current?.featured_image_url) {
+      const associationKey = lockKey(table, id);
+      const previous = await env.DB.prepare(`
+        SELECT am.media_id, ma.public_url_article, ma.original_provider, ma.credit
+        FROM article_media am
+        JOIN media_assets ma ON ma.id = am.media_id
+        WHERE am.article_id = ? AND am.role = 'featured'
+        LIMIT 1
+      `).bind(associationKey).first<any>();
+      if (previous?.public_url_article) {
+        await env.DB.prepare(`
+          UPDATE ${table}
+          SET image_url = ?, featured_image_url = ?, featured_image_media_id = ?,
+              image_credit = ?, image_source = ?, image_kind = 'specific',
+              image_status = 'ready', updated_at = CURRENT_TIMESTAMP
+          WHERE id = ?
+        `).bind(previous.public_url_article, previous.public_url_article, previous.media_id, previous.credit ?? null, previous.original_provider ?? null, id).run();
+      }
     }
     if (!force && (current?.featured_image_url || current?.featured_image_media_id || (current?.image_url?.startsWith("/media/") && !["fallback", "stock", "placeholder"].includes(current?.image_kind)))) { await mark(env.DB, table, id, "ready"); return { status: "already-stored", imageUrl: current?.featured_image_url ?? current?.image_url }; }
     const hasGoogleCse = Boolean(env.GOOGLE_IMAGE_SEARCH_API_KEY && env.GOOGLE_IMAGE_SEARCH_CX);
@@ -319,7 +338,12 @@ export async function resolveAndPersistArticleImage(env: PipelineEnv, article: A
           if (selected || isFromBlockedDomain(candidate.imageUrl) || (candidate.sourceDomain && isBlockedDomain(candidate.sourceDomain)) || isLikelyNonEditorialImage(candidate) || (candidate.width > 0 && candidate.width < 500) || (candidate.height > 0 && candidate.height < 280) || !meetsMinimumScore(score)) continue;
           try {
             await mark(env.DB, table, id, "downloading", false); const optimized = await downloadAndConvertCandidate(env.IMAGES!, candidate); const duplicate = await findDuplicateMedia(env.DB, optimized.sha256, candidate.imageUrl);
-            if (duplicate && await isMediaAssignedToAnotherArticle(env.DB, duplicate.id, lockKey(table, id))) throw new Error("MEDIA_ALREADY_ASSIGNED_TO_ANOTHER_ARTICLE");
+            // Pendant le rattrapage Apify, une même source peut légitimement
+            // être le meilleur résultat pour plusieurs articles. La contrainte
+            // d'unicité reste utile aux providers normaux, mais ne doit pas
+            // transformer les anciennes publications en échecs quand Apify
+            // renvoie un média déjà stocké.
+            if (duplicate && !options.requireApify && await isMediaAssignedToAnotherArticle(env.DB, duplicate.id, lockKey(table, id))) throw new Error("MEDIA_ALREADY_ASSIGNED_TO_ANOTHER_ARTICLE");
             const media = duplicate ?? await createMediaAsset(env.DB, storage!, optimized, candidate, query, article.category ?? "", article.title, id);
             selected = { mediaId: media.id, url: duplicate?.public_url_article ?? media.publicUrl, query, score, sourceUrl: candidate.imageUrl, sourcePage: candidate.sourcePageUrl, provider: candidate.provider, sourceName: candidate.sourceName }; log("selected", { articleId: id, query, provider: candidate.provider, score, sourceUrl: candidate.imageUrl });
           } catch (error) { log("candidate_rejected", { articleId: id, reason: error instanceof Error ? error.message : "unknown" }); }
