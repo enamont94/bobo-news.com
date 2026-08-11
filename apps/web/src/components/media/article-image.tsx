@@ -1,4 +1,8 @@
+"use client";
+
+import { useState } from "react";
 import type { ArticleImageRatio } from "@/lib/article-image";
+import { isValidArticleImageUrl } from "@/lib/article-image";
 import type { ArticleImageKind, CategorySlug } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { getCategoryLabel } from "@/config/categories";
@@ -22,14 +26,17 @@ type ArticleImageProps = {
 };
 
 export function ArticleImage({
+  src,
   alt,
   category,
   imageCredit,
   ratio = "card",
+  priority = false,
   className,
   showCredit = false,
 }: ArticleImageProps) {
   const resolvedAlt = decodeHtmlEntities(alt);
+  const [activeSrc, setActiveSrc] = useState(() => normalizeDisplayImage(src));
 
   return (
     <figure className="m-0 select-none">
@@ -40,11 +47,25 @@ export function ArticleImage({
           className,
         )}
       >
-        <div className="flex h-full w-full flex-col justify-between border-y border-neutral-200 bg-neutral-50 p-5 text-neutral-950 sm:p-7" aria-label={`Article de la rubrique ${getCategoryLabel(category)}`}>
-          <span className="text-xs font-semibold uppercase tracking-[0.18em] text-neutral-500">{getCategoryLabel(category)}</span>
-          <span className="max-w-xs text-lg font-semibold leading-tight sm:text-2xl">{resolvedAlt}</span>
-          <span className="text-xs uppercase tracking-[0.14em] text-neutral-500">Lecture éditoriale — sans photo</span>
-        </div>
+        {activeSrc ? (
+          <img
+            src={activeSrc}
+            alt={resolvedAlt}
+            width={1200}
+            height={675}
+            decoding="async"
+            className="absolute inset-0 h-full w-full object-cover"
+            loading={priority ? "eager" : "lazy"}
+            fetchPriority={priority ? "high" : "auto"}
+            onError={() => setActiveSrc(null)}
+          />
+        ) : (
+          <div className="flex h-full w-full flex-col justify-between border-y border-neutral-200 bg-neutral-50 p-5 text-neutral-950 sm:p-7" aria-label={`Article de la rubrique ${getCategoryLabel(category)}`}>
+            <span className="text-xs font-semibold uppercase tracking-[0.18em] text-neutral-500">{getCategoryLabel(category)}</span>
+            <span className="max-w-xs text-lg font-semibold leading-tight sm:text-2xl">{resolvedAlt}</span>
+            <span className="text-xs uppercase tracking-[0.14em] text-neutral-500">Image en cours de récupération via Apify</span>
+          </div>
+        )}
       </div>
 
       {showCredit && (
@@ -54,6 +75,11 @@ export function ArticleImage({
       )}
     </figure>
   );
+}
+
+function normalizeDisplayImage(value?: string) {
+  if (!value || !isValidArticleImageUrl(value) || /\/media\/photos\//i.test(value)) return null;
+  return value;
 }
 
 function decodeHtmlEntities(value: string): string {
