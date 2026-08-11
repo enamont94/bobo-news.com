@@ -1,7 +1,7 @@
 import type { D1Database, R2Bucket } from "@cloudflare/workers-types";
 import { convertToWebp, downloadImage } from "./remote-image";
 import { createMediaStorage } from "./media-storage";
-import { assignMediaToArticle, createMediaAsset, findApifyMedia, findDuplicateMedia, isMediaAssignedToAnotherArticle } from "./media-library";
+import { assignMediaToArticle, createMediaAsset, findDuplicateMedia, isMediaAssignedToAnotherArticle } from "./media-library";
 import { appendExcludedTerms, buildApifyArticleQuery, generateImageSearchQuery } from "./image-query-generator";
 import { isBlockedDomain, isFromBlockedDomain, isLikelyNonEditorialImage, meetsMinimumScore, scoreImageCandidate } from "./image-search";
 import type { ImageCandidate } from "./media-types";
@@ -153,26 +153,16 @@ async function searchApifyImages(env: PipelineEnv, query: string, articleKey: st
   const actorId = env.APIFY_ACTOR_ID ?? "data_api/google-images-scraper-cheap";
   const start = Number(articleKey.replace(/\D/g, "").slice(-6) || 0) % tokens.length;
   let payload: unknown = [];
-  let lastError = "APIFY_REQUEST_FAILED";
-  let succeeded = false;
-  for (let offset = 0; offset < tokens.length; offset += 1) {
-    const token = tokens[(start + offset) % tokens.length];
-    const runResponse = await fetch(`https://api.apify.com/v2/acts/${encodeURIComponent(actorId)}/runs?token=${encodeURIComponent(token)}&waitForFinish=120`, {
+  const token = tokens[start];
+  const runResponse = await fetch(`https://api.apify.com/v2/acts/${encodeURIComponent(actorId)}/runs?token=${encodeURIComponent(token)}&waitForFinish=120`, {
       method: "POST", headers: { accept: "application/json", "content-type": "application/json" },
       body: JSON.stringify({ searchTerms: [query], maxImages: 20 }), signal: AbortSignal.timeout(125_000),
-    });
-    const runPayload = await runResponse.json().catch(() => ({})) as { data?: { defaultDatasetId?: string }; error?: { message?: string } };
-    if (!runResponse.ok || !runPayload.data?.defaultDatasetId) {
-      lastError = `APIFY_RUN_HTTP_${runResponse.status}: ${runPayload.error?.message ?? "dataset absent"}`;
-      continue;
-    }
-    const datasetResponse = await fetch(`https://api.apify.com/v2/datasets/${encodeURIComponent(runPayload.data.defaultDatasetId)}/items?token=${encodeURIComponent(token)}&clean=true`, { headers: { accept: "application/json" }, signal: AbortSignal.timeout(20_000) });
-    payload = await datasetResponse.json().catch(() => ([]));
-    if (!datasetResponse.ok) { lastError = `APIFY_DATASET_HTTP_${datasetResponse.status}`; continue; }
-    succeeded = true;
-    break;
-  }
-  if (!succeeded) throw new Error(lastError);
+  });
+  const runPayload = await runResponse.json().catch(() => ({})) as { data?: { defaultDatasetId?: string }; error?: { message?: string } };
+  if (!runResponse.ok || !runPayload.data?.defaultDatasetId) throw new Error(`APIFY_RUN_HTTP_${runResponse.status}: ${runPayload.error?.message ?? "dataset absent"}`);
+  const datasetResponse = await fetch(`https://api.apify.com/v2/datasets/${encodeURIComponent(runPayload.data.defaultDatasetId)}/items?token=${encodeURIComponent(token)}&clean=true`, { headers: { accept: "application/json" }, signal: AbortSignal.timeout(20_000) });
+  payload = await datasetResponse.json().catch(() => ([]));
+  if (!datasetResponse.ok) throw new Error(`APIFY_DATASET_HTTP_${datasetResponse.status}`);
 
   const candidates: ImageCandidate[] = [];
   const visit = (value: unknown) => {
@@ -350,7 +340,7 @@ export async function resolveAndPersistArticleImage(env: PipelineEnv, article: A
             // d'unicité reste utile aux providers normaux, mais ne doit pas
             // transformer les anciennes publications en échecs quand Apify
             // renvoie un média déjà stocké.
-            if (duplicate && !options.requireApify && await isMediaAssignedToAnotherArticle(env.DB, duplicate.id, lockKey(table, id))) throw new Error("MEDIA_ALREADY_ASSIGNED_TO_ANOTHER_ARTICLE");
+            if (duplicate && await isMediaAssignedToAnotherArticle(env.DB, duplicate.id, lockKey(table, id))) throw new Error("MEDIA_ALREADY_ASSIGNED_TO_ANOTHER_ARTICLE");
             const media = duplicate ?? await createMediaAsset(env.DB, storage!, optimized, candidate, query, article.category ?? "", article.title, id);
             selected = { mediaId: media.id, url: duplicate?.public_url_article ?? media.publicUrl, query, score, sourceUrl: candidate.imageUrl, sourcePage: candidate.sourcePageUrl, provider: candidate.provider, sourceName: candidate.sourceName }; log("selected", { articleId: id, query, provider: candidate.provider, score, sourceUrl: candidate.imageUrl });
           } catch (error) { log("candidate_rejected", { articleId: id, reason: error instanceof Error ? error.message : "unknown" }); }
@@ -401,22 +391,6 @@ export async function resolveAndPersistArticleImage(env: PipelineEnv, article: A
           }
           if (selected) break;
         } catch (error) { lastSearchError = String(error) || "OPENVERSE_SEARCH_FAILED"; log("search_failed", { articleId: id, query: rawQuery, provider: "openverse", reason: lastSearchError }); }
-      }
-    }
-    if (!selected && options.requireApify) {
-      const cachedApifyMedia = await findApifyMedia(env.DB, article.category ?? "", plan.entities.mainTopic || query);
-      if (cachedApifyMedia?.public_url_article) {
-        selected = {
-          mediaId: cachedApifyMedia.id,
-          url: cachedApifyMedia.public_url_article,
-          query,
-          score: 1,
-          sourceUrl: cachedApifyMedia.original_source_url ?? cachedApifyMedia.public_url_article,
-          sourcePage: cachedApifyMedia.source_page_url ?? cachedApifyMedia.original_source_url ?? cachedApifyMedia.public_url_article,
-          provider: "apify",
-          sourceName: cachedApifyMedia.credit ?? "Apify",
-        };
-        log("cached_apify_selected", { articleId: id, mediaId: cachedApifyMedia.id, query });
       }
     }
     if (!selected && !hasApify) {

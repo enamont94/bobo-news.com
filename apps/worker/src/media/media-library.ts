@@ -57,19 +57,3 @@ export async function findInternalMedia(db: D1Database, category: string, query:
   const candidates = await db.prepare(`SELECT * FROM media_assets WHERE status = 'active' AND original_provider != 'legacy' AND (${like}) ORDER BY usage_count ASC, quality_score DESC LIMIT 10`).bind(...params).all<any>();
   return (candidates.results ?? []).find((row) => !row.original_source_domain || !isBlockedDomain(String(row.original_source_domain))) ?? null;
 }
-
-/** Reuse only media that was originally obtained from Apify during a quota outage. */
-export async function findApifyMedia(db: D1Database, category: string, query: string) {
-  const terms = query.split(/\s+/).map((term) => term.trim().toLowerCase()).filter((term) => term.length > 3).slice(0, 5);
-  if (!terms.length) return null;
-  const like = terms.map(() => "(LOWER(COALESCE(title,'')) LIKE ? OR LOWER(COALESCE(alt_text,'')) LIKE ?)").join(" OR ");
-  const params = terms.flatMap((term) => [`%${term}%`, `%${term}%`]);
-  const result = await db.prepare(`
-    SELECT * FROM media_assets
-    WHERE status = 'active' AND LOWER(COALESCE(original_provider, '')) = 'apify'
-      AND (${like})
-    ORDER BY usage_count ASC, quality_score DESC
-    LIMIT 10
-  `).bind(...params).all<any>();
-  return (result.results ?? []).find((row) => !category || !row.category || String(row.category).toLowerCase() === category.toLowerCase()) ?? result.results?.[0] ?? null;
-}
