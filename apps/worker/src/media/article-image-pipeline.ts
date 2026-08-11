@@ -153,16 +153,37 @@ async function searchApifyImages(env: PipelineEnv, query: string, articleKey: st
   const actorId = env.APIFY_ACTOR_ID ?? "data_api/google-images-scraper-cheap";
   const start = Number(articleKey.replace(/\D/g, "").slice(-6) || 0) % tokens.length;
   let payload: unknown = [];
-  const token = tokens[start];
-  const runResponse = await fetch(`https://api.apify.com/v2/acts/${encodeURIComponent(actorId)}/runs?token=${encodeURIComponent(token)}&waitForFinish=120`, {
-      method: "POST", headers: { accept: "application/json", "content-type": "application/json" },
-      body: JSON.stringify({ searchTerms: [query], maxImages: 20 }), signal: AbortSignal.timeout(125_000),
-  });
-  const runPayload = await runResponse.json().catch(() => ({})) as { data?: { defaultDatasetId?: string }; error?: { message?: string } };
-  if (!runResponse.ok || !runPayload.data?.defaultDatasetId) throw new Error(`APIFY_RUN_HTTP_${runResponse.status}: ${runPayload.error?.message ?? "dataset absent"}`);
-  const datasetResponse = await fetch(`https://api.apify.com/v2/datasets/${encodeURIComponent(runPayload.data.defaultDatasetId)}/items?token=${encodeURIComponent(token)}&clean=true`, { headers: { accept: "application/json" }, signal: AbortSignal.timeout(20_000) });
-  payload = await datasetResponse.json().catch(() => ([]));
-  if (!datasetResponse.ok) throw new Error(`APIFY_DATASET_HTTP_${datasetResponse.status}`);
+  let lastError = "APIFY_NO_RESULT";
+  let requestSucceeded = false;
+
+  for (let offset = 0; offset < tokens.length; offset += 1) {
+    const token = tokens[(start + offset) % tokens.length];
+    try {
+      const runResponse = await fetch(`https://api.apify.com/v2/acts/${encodeURIComponent(actorId)}/runs?token=${encodeURIComponent(token)}&waitForFinish=120`, {
+        method: "POST", headers: { accept: "application/json", "content-type": "application/json" },
+        body: JSON.stringify({ searchTerms: [query], maxImages: 20 }), signal: AbortSignal.timeout(125_000),
+      });
+      const runPayload = await runResponse.json().catch(() => ({})) as { data?: { defaultDatasetId?: string }; error?: { message?: string } };
+      if (!runResponse.ok || !runPayload.data?.defaultDatasetId) {
+        lastError = `APIFY_RUN_HTTP_${runResponse.status}: ${runPayload.error?.message ?? "dataset absent"}`;
+        continue;
+      }
+      const datasetResponse = await fetch(`https://api.apify.com/v2/datasets/${encodeURIComponent(runPayload.data.defaultDatasetId)}/items?token=${encodeURIComponent(token)}&clean=true`, { headers: { accept: "application/json" }, signal: AbortSignal.timeout(20_000) });
+      payload = await datasetResponse.json().catch(() => ([]));
+      if (!datasetResponse.ok) {
+        lastError = `APIFY_DATASET_HTTP_${datasetResponse.status}`;
+        continue;
+      }
+      requestSucceeded = true;
+      break;
+    } catch (error) {
+      lastError = error instanceof Error ? error.message : "APIFY_REQUEST_FAILED";
+    }
+  }
+
+  if (!requestSucceeded) {
+    throw new Error(lastError);
+  }
 
   const candidates: ImageCandidate[] = [];
   const visit = (value: unknown) => {
