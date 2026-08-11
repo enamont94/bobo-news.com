@@ -22,11 +22,7 @@ const components: Components = {
 
 function MarkdownImage({ src, alt, title }: { src?: string | Blob; alt?: string; title?: string }) {
   if (typeof src !== "string" || !isSafeUrl(src)) return null;
-  return <figure className="article-markdown-image">
-    {/* eslint-disable-next-line @next/next/no-img-element */}
-    <img src={src} alt={alt || "Illustration de l’article"} width={1200} height={675} loading="lazy" decoding="async" />
-    <figcaption>{title || alt}</figcaption>
-  </figure>;
+  return <p className="article-markdown-image-note">Illustration retirée — {title || alt || "contenu textuel conservé"}.</p>;
 }
 
 function headingId(children: React.ReactNode) {

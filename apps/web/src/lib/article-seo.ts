@@ -1,6 +1,5 @@
 import type { Metadata } from "next";
 import { getCategoryLabel } from "@/config/categories";
-import { getArticleImage, type ResolvedArticleImage } from "@/lib/article-image";
 import type { Article } from "@/lib/types";
 
 export const SITE_URL = "https://bobo-news.com";
@@ -15,25 +14,7 @@ export function getArticleSeoDescription(article: Pick<Article, "excerpt" | "seo
   return value.length > 160 ? `${value.slice(0, 157).trimEnd()}…` : value;
 }
 
-export function getArticleSocialImage(article: Article): ResolvedArticleImage {
-  // This deliberately uses the same resolver as the visible article cover.
-  // Social previews must never point at a different, low-quality thumbnail.
-  return getArticleImage({
-    id: article.id,
-    slug: article.slug,
-    title: article.title,
-    category: article.category,
-    tags: article.tags,
-    imageUrl: article.imageUrl,
-    imageAlt: article.imageAlt,
-    imageCredit: article.imageCredit,
-    imageSource: article.imageSource,
-    imageKind: article.imageKind,
-  });
-}
-
 export function buildArticleMetadata(article: Article): Metadata {
-  const image = getArticleSocialImage(article);
   const canonical = getArticleCanonical(article);
   const description = getArticleSeoDescription(article);
   const category = getCategoryLabel(article.category);
@@ -55,20 +36,17 @@ export function buildArticleMetadata(article: Article): Metadata {
       siteName: PUBLISHER_NAME,
       ...(publishedAt ? { publishedTime: publishedAt } : {}),
       ...(modifiedAt ? { modifiedTime: modifiedAt } : {}),
-      images: [{ url: image.src, alt: image.alt, width: 1200, height: 675 }],
       tags: article.tags?.filter(Boolean),
     },
     twitter: {
-      card: "summary_large_image",
+      card: "summary",
       title: article.seoTitle?.trim() || article.title,
       description,
-      images: [image.src],
     },
   };
 }
 
 export function buildArticleJsonLd(article: Article) {
-  const image = getArticleSocialImage(article);
   const publishedAt = isValidDate(article.publishedAt) ? article.publishedAt : undefined;
   const modifiedAt = isValidDate(article.updatedAt) ? article.updatedAt : publishedAt;
 
@@ -77,13 +55,6 @@ export function buildArticleJsonLd(article: Article) {
     "@type": "NewsArticle",
     headline: article.title,
     description: getArticleSeoDescription(article),
-    image: [{
-      "@type": "ImageObject",
-      url: image.src,
-      width: 1200,
-      height: 675,
-      caption: image.alt,
-    }],
     ...(publishedAt ? { datePublished: publishedAt } : {}),
     ...(modifiedAt ? { dateModified: modifiedAt } : {}),
     author: { "@type": "Organization", name: PUBLISHER_NAME, url: SITE_URL },

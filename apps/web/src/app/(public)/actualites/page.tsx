@@ -1,7 +1,6 @@
 import type { Metadata } from "next";
 import { NewsFeed } from "@/components/news/news-feed";
 import { Container } from "@/components/ui/container";
-import { findFallbackImage } from "@/lib/news/find-image";
 
 export const dynamic = "force-dynamic";
 
@@ -14,7 +13,6 @@ export const metadata: Metadata = {
     title: "Actualités - Bobo News",
     description:
       "Flux d'actualités récentes : à la une, France, international, politique, économie, technologie, sport, culture, santé.",
-    images: [{ url: findFallbackImage("a-la-une") }],
   },
 };
 

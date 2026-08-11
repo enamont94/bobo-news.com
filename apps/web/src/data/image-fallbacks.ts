@@ -483,13 +483,13 @@ const variants: Record<CategorySlug, VariantDef[]> = {
 /* ------------------------------- Assembly --------------------------------- */
 
 const fallbackPaths: Record<CategorySlug, string[]> = {
-  france: ["/media/photos/france/paris-skyline.webp", "/media/photos/france/national-assembly.webp", "/media/photos/france/french-village.webp", "/media/photos/france/heatwave-city.webp", "/media/photos/generic/newsroom.webp", "/media/photos/generic/paris-skyline.webp"],
-  international: ["/media/photos/international/global-map.webp", "/media/photos/international/world-flags.webp", "/media/photos/international/diplomacy-summit.webp", "/media/photos/international/europe-security.webp"],
-  tech: ["/media/photos/tech/server-room.webp", "/media/photos/tech/ai-network.webp", "/media/photos/tech/data-center.webp", "/media/photos/tech/digital-interface.webp"],
-  sport: ["/media/photos/sport/stadium.webp", "/media/photos/sport/football-match.webp", "/media/photos/sport/athletics-track.webp", "/media/photos/sport/sports-arena.webp"],
-  politique: ["/media/photos/politique/parliament-hemicycle.webp", "/media/photos/politique/government-press.webp", "/media/photos/politique/election-campaign.webp", "/media/photos/politique/social-dialogue-table.webp"],
-  science: ["/media/photos/science/laboratory.webp", "/media/photos/science/microscope-analysis.webp", "/media/photos/science/research-lab.webp", "/media/photos/science/space-exploration.webp"],
-  culture: ["/media/photos/culture/art-exhibition.webp", "/media/photos/culture/cinema-hall.webp", "/media/photos/culture/concert-stage.webp", "/media/photos/culture/library-books.webp"],
+  france: ["/media/placeholders/france.svg"],
+  international: ["/media/placeholders/international.svg"],
+  tech: ["/media/placeholders/tech.svg"],
+  sport: ["/media/placeholders/sport.svg"],
+  politique: ["/media/placeholders/politique.svg"],
+  science: ["/media/placeholders/science.svg"],
+  culture: ["/media/placeholders/culture.svg"],
 };
 
 function build(): Record<CategorySlug, ArticleFallbackImage[]> {

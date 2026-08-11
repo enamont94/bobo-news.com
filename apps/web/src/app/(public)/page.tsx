@@ -12,7 +12,6 @@ import { MobileBottomNav } from "@/components/home/mobile-bottom-nav";
 import { SearchBox } from "@/components/layout/search-box";
 import { Container } from "@/components/ui/container";
 import { OFFICIAL_CATEGORIES } from "@/config/categories";
-import { getArticleImage } from "@/lib/article-image";
 import { routes } from "@/lib/routes";
 import { getArticlesByCategory, getFeaturedArticles, getHomeHeroArticle, getLatestArticles, getTrendingArticles } from "@/services/articles.service";
 
@@ -21,12 +20,11 @@ const SITE_NAME = "Bobo News";
 export const dynamic = "force-dynamic";
 
 export async function generateMetadata(): Promise<Metadata> {
-  const hero = await getHomeHeroArticle();
   return {
     title: `${SITE_NAME} — L’actualité en clair`,
     description: "L’actualité essentielle, fiable et indépendante. France, international, politique, tech, sport, science et culture.",
-    openGraph: { title: SITE_NAME, description: "L’actualité essentielle, fiable et indépendante.", images: hero ? [{ url: getArticleImage(hero).src, alt: hero.title, width: 1200, height: 720 }] : undefined },
-    twitter: { card: "summary_large_image", images: hero ? [getArticleImage(hero).src] : undefined },
+    openGraph: { title: SITE_NAME, description: "L’actualité essentielle, fiable et indépendante." },
+    twitter: { card: "summary" },
   };
 }
 

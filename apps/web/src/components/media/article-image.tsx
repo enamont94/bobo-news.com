@@ -1,11 +1,4 @@
-"use client";
-
-import { useState, useCallback } from "react";
-import {
-  getFallbackImageForArticle,
-  isValidArticleImageUrl,
-  type ArticleImageRatio,
-} from "@/lib/article-image";
+import type { ArticleImageRatio } from "@/lib/article-image";
 import type { ArticleImageKind, CategorySlug } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { getCategoryLabel } from "@/config/categories";
@@ -29,48 +22,14 @@ type ArticleImageProps = {
 };
 
 export function ArticleImage({
-  src,
   alt,
   category,
-  title,
   imageCredit,
   ratio = "card",
-  priority = false,
   className,
-  id,
-  slug,
-  tags,
   showCredit = false,
 }: ArticleImageProps) {
-  const isEditorialPlaceholder = Boolean(src && /^\/media\/photos\/editorial\//i.test(src));
-  const resolvedSrc = src && isValidArticleImageUrl(src) && !isEditorialPlaceholder ? src : undefined;
-  const resolvedAlt = decodeHtmlEntities(title || alt);
-  const fallbackSrc = getFallbackImageForArticle({
-    id: id ?? "article-image",
-    slug: slug ?? title ?? "article-image",
-    title: title ?? alt,
-    category,
-    tags,
-  }).imageUrl;
-
-  // Track errored URLs to prevent infinite loops
-  const [errored, setErrored] = useState(false);
-  const [loaded, setLoaded] = useState(false);
-  const [activeSrc, setActiveSrc] = useState(resolvedSrc ?? fallbackSrc);
-  const [usingFallback, setUsingFallback] = useState(!resolvedSrc);
-
-  const needsImg = Boolean(activeSrc && isValidArticleImageUrl(activeSrc) && !errored);
-
-  const handleImageError = useCallback(() => {
-    if (!usingFallback && fallbackSrc !== activeSrc) {
-      setActiveSrc(fallbackSrc);
-      setUsingFallback(true);
-      setLoaded(false);
-      return;
-    }
-
-    setErrored(true);
-  }, [activeSrc, fallbackSrc, usingFallback]);
+  const resolvedAlt = decodeHtmlEntities(alt);
 
   return (
     <figure className="m-0 select-none">
@@ -81,23 +40,11 @@ export function ArticleImage({
           className,
         )}
       >
-        {needsImg && !loaded ? <div className="absolute inset-0 animate-pulse bg-neutral-200" aria-hidden="true" /> : null}
-        {needsImg ? (
-          /* eslint-disable-next-line @next/next/no-img-element */
-          <img
-            src={activeSrc!}
-            alt={resolvedAlt}
-            width={1200}
-            height={675}
-            decoding="async"
-            className="absolute inset-0 h-full w-full object-cover transition-opacity duration-500 ease-out"
-            loading={priority ? "eager" : "lazy"}
-            fetchPriority={priority ? "high" : "auto"}
-            onError={handleImageError}
-            onLoad={() => setLoaded(true)}
-            style={{ opacity: loaded ? 1 : 0 }}
-          />
-        ) : <EditorialImagePlaceholder category={category} />}
+        <div className="flex h-full w-full flex-col justify-between border-y border-neutral-200 bg-neutral-50 p-5 text-neutral-950 sm:p-7" aria-label={`Article de la rubrique ${getCategoryLabel(category)}`}>
+          <span className="text-xs font-semibold uppercase tracking-[0.18em] text-neutral-500">{getCategoryLabel(category)}</span>
+          <span className="max-w-xs text-lg font-semibold leading-tight sm:text-2xl">{resolvedAlt}</span>
+          <span className="text-xs uppercase tracking-[0.14em] text-neutral-500">Lecture éditoriale — sans photo</span>
+        </div>
       </div>
 
       {showCredit && (
@@ -107,10 +54,6 @@ export function ArticleImage({
       )}
     </figure>
   );
-}
-
-function EditorialImagePlaceholder({ category }: { category: CategorySlug }) {
-  return <div className={`editorial-image-placeholder editorial-image-placeholder--${category}`} role="img" aria-label={`Illustration éditoriale ${getCategoryLabel(category)}`}><img src={`/media/placeholders/${category}.svg`} alt="" aria-hidden="true" /><span>{getCategoryLabel(category)}</span><small>Illustration éditoriale</small></div>;
 }
 
 function decodeHtmlEntities(value: string): string {

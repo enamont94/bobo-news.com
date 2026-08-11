@@ -1,40 +1,15 @@
-"use client";
-
-import { useState } from "react";
 import { ExternalLink } from "lucide-react";
 import type { NewsArticle } from "@/lib/news/types";
 import { formatNewsDate } from "@/lib/news/format";
-import { findFallbackImage } from "@/lib/news/find-image";
 
 type NewsCardProps = {
   article: NewsArticle;
   priority?: boolean;
 };
 
-export function NewsCard({ article, priority = false }: NewsCardProps) {
-  const [imageUrl, setImageUrl] = useState(article.imageUrl);
-
+export function NewsCard({ article }: NewsCardProps) {
   return (
     <article className="flex h-full flex-col border border-neutral-200 bg-white">
-      <div className="news-image-wrapper aspect-[16/9] w-full overflow-hidden bg-neutral-100">
-        {imageUrl ? (
-          /* eslint-disable-next-line @next/next/no-img-element */
-          <img
-            src={imageUrl}
-            alt={article.imageAlt || article.title}
-            loading={priority ? "eager" : "lazy"}
-            fetchPriority={priority ? "high" : "auto"}
-            className="h-full w-full object-cover"
-            referrerPolicy="no-referrer"
-            onError={() => setImageUrl(findFallbackImage(article.category))}
-          />
-        ) : (
-          <div className="flex h-full w-full items-center justify-center bg-neutral-200/70 text-sm font-semibold uppercase tracking-wide text-neutral-500">
-            {article.categoryLabel}
-          </div>
-        )}
-      </div>
-
       <div className="flex flex-1 flex-col p-4">
         <div className="mb-2 flex flex-wrap items-center gap-2 text-[var(--text-xs)] font-medium text-neutral-500">
           <span className="border border-neutral-950 px-2 py-1 font-semibold uppercase leading-none text-neutral-950">
