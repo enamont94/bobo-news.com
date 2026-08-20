@@ -369,7 +369,9 @@ export async function resolveAndPersistArticleImage(env: PipelineEnv, article: A
         if (selected) break;
       } catch (error) { await usage(env.DB, "failure_count"); const reason = error instanceof Error ? error.message : "unknown"; lastSearchError = reason; log("search_failed", { articleId: id, query, provider, reason, requestCount: 1 }); }
     }
-    if (!selected && !hasApify) {
+    // Apify reste prioritaire, mais son quota ne doit pas laisser les articles
+    // sans image : Openverse devient le relais lorsque l'appel Apify échoue.
+    if (!selected) {
       openverseAttempted = true;
       await env.DB.prepare(`UPDATE ${table} SET image_search_provider = 'openverse' WHERE id = ?`).bind(id).run();
       // Openverse is a bounded relay: the Worker has a strict subrequest
@@ -414,7 +416,7 @@ export async function resolveAndPersistArticleImage(env: PipelineEnv, article: A
         } catch (error) { lastSearchError = String(error) || "OPENVERSE_SEARCH_FAILED"; log("search_failed", { articleId: id, query: rawQuery, provider: "openverse", reason: lastSearchError }); }
       }
     }
-    if (!selected && !hasApify) {
+    if (!selected) {
       alternateAttempted = true;
       for (const rawQuery of queries.slice(0, 1)) {
         try {
