@@ -21,7 +21,6 @@ export function NewsHeroCard({ article }: NewsHeroCardProps) {
           <span className="border border-neutral-950 px-2 py-1 text-[var(--text-xs)] font-semibold uppercase leading-none text-neutral-950">
             {article.categoryLabel}
           </span>
-          <span className="text-sm font-medium text-neutral-500">{article.sourceName}</span>
         </div>
 
         <a href={article.url} target="_blank" rel="noopener noreferrer nofollow" className="group">

@@ -24,7 +24,6 @@ export function NewsCard({ article }: NewsCardProps) {
           <span className="border border-neutral-950 px-2 py-1 font-semibold uppercase leading-none text-neutral-950">
             {article.categoryLabel}
           </span>
-          <span>{article.sourceName}</span>
         </div>
 
         <a
@@ -56,7 +55,6 @@ export function NewsCard({ article }: NewsCardProps) {
           >
             Lire l&apos;article
             <ExternalLink aria-hidden="true" className="h-4 w-4" />
-            <span className="sr-only">sur {article.sourceName}</span>
           </a>
         </div>
       </div>
