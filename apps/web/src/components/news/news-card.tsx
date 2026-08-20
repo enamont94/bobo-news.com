@@ -1,6 +1,7 @@
 import { ExternalLink } from "lucide-react";
 import type { NewsArticle } from "@/lib/news/types";
 import { formatNewsDate } from "@/lib/news/format";
+import { findFallbackImage } from "@/lib/news/find-image";
 
 type NewsCardProps = {
   article: NewsArticle;
@@ -10,6 +11,14 @@ type NewsCardProps = {
 export function NewsCard({ article }: NewsCardProps) {
   return (
     <article className="flex h-full flex-col border border-neutral-200 bg-white">
+      <a href={article.url} target="_blank" rel="noopener noreferrer nofollow" aria-label={`Lire ${article.title}`}>
+        <img
+          src={article.imageUrl ?? findFallbackImage(article.category)}
+          alt={article.imageAlt}
+          className="aspect-[16/9] w-full object-cover"
+          loading="lazy"
+        />
+      </a>
       <div className="flex flex-1 flex-col p-4">
         <div className="mb-2 flex flex-wrap items-center gap-2 text-[var(--text-xs)] font-medium text-neutral-500">
           <span className="border border-neutral-950 px-2 py-1 font-semibold uppercase leading-none text-neutral-950">

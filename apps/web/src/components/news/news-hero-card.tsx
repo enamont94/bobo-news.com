@@ -1,6 +1,7 @@
 import { ArrowUpRight, ExternalLink } from "lucide-react";
 import type { NewsArticle } from "@/lib/news/types";
 import { formatNewsDate } from "@/lib/news/format";
+import { findFallbackImage } from "@/lib/news/find-image";
 
 type NewsHeroCardProps = {
   article: NewsArticle;
@@ -9,7 +10,13 @@ type NewsHeroCardProps = {
 export function NewsHeroCard({ article }: NewsHeroCardProps) {
   return (
     <article className="border border-neutral-200 bg-white">
-      <div className="flex flex-col justify-center p-6 lg:p-8">
+      <div className="grid lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+        <img
+          src={article.imageUrl ?? findFallbackImage(article.category)}
+          alt={article.imageAlt}
+          className="aspect-[16/9] h-full w-full object-cover"
+        />
+        <div className="flex flex-col justify-center p-6 lg:p-8">
         <div className="mb-3 flex flex-wrap items-center gap-2">
           <span className="border border-neutral-950 px-2 py-1 text-[var(--text-xs)] font-semibold uppercase leading-none text-neutral-950">
             {article.categoryLabel}
@@ -41,6 +48,7 @@ export function NewsHeroCard({ article }: NewsHeroCardProps) {
             <ArrowUpRight aria-hidden="true" className="h-4 w-4" />
             <ExternalLink aria-hidden="true" className="sr-only" />
           </a>
+        </div>
         </div>
       </div>
     </article>

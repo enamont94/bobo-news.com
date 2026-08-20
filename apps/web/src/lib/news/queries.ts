@@ -5,9 +5,11 @@ export const NEWS_CATEGORIES: Array<{ slug: NewsCategorySlug; label: string; que
   { slug: "france", label: "France", query: "actualités France aujourd'hui" },
   { slug: "international", label: "International", query: "actualités internationales aujourd'hui" },
   { slug: "politique", label: "Politique", query: "actualités politiques France aujourd'hui" },
-  { slug: "tech", label: "Tech", query: "actualités technologie intelligence artificielle cybersécurité" },
+  { slug: "economie", label: "Économie", query: "actualités économie entreprises marchés aujourd'hui" },
+  { slug: "tech", label: "Technologie", query: "actualités technologie intelligence artificielle cybersécurité" },
   { slug: "sport", label: "Sport", query: "actualités sport aujourd'hui" },
   { slug: "culture", label: "Culture", query: "actualités culture cinéma musique aujourd'hui" },
+  { slug: "sante", label: "Santé", query: "actualités santé médecine aujourd'hui" },
 ];
 
 const DEFAULT_CATEGORY_QUERY = "dernières actualités France international";

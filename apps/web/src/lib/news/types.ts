@@ -3,9 +3,11 @@ export type NewsCategorySlug =
   | "france"
   | "international"
   | "politique"
+  | "economie"
   | "tech"
   | "sport"
-  | "culture";
+  | "culture"
+  | "sante";
 
 export type NewsArticle = {
   id: string;

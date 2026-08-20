@@ -5,9 +5,11 @@ const FALLBACK_BY_CATEGORY: Record<NewsCategorySlug, string> = {
   france: "/media/placeholders/france.svg",
   international: "/media/placeholders/international.svg",
   politique: "/media/placeholders/politique.svg",
+  economie: "/media/placeholders/france.svg",
   tech: "/media/placeholders/tech.svg",
   sport: "/media/placeholders/sport.svg",
   culture: "/media/placeholders/culture.svg",
+  sante: "/media/placeholders/science.svg",
 };
 
 const DEFAULT_FALLBACK = "/media/placeholders/france.svg";
