@@ -9,6 +9,7 @@ import { CategoryBadge } from "@/components/article/category-badge";
 import { HomepageArticleRow } from "@/components/home/homepage-article-row";
 import { HomepageSidebar } from "@/components/home/homepage-sidebar";
 import { MobileBottomNav } from "@/components/home/mobile-bottom-nav";
+import { NewsFeed } from "@/components/news/news-feed";
 import { SearchBox } from "@/components/layout/search-box";
 import { Container } from "@/components/ui/container";
 import { OFFICIAL_CATEGORIES } from "@/config/categories";
@@ -38,7 +39,15 @@ export default async function HomePage() {
   ]);
 
   if (!hero) {
-    return <Container className="homepage-empty"><AnalyticsBeacon eventType="page_view" pagePath="/" /><h1>Aucun article complet disponible pour le moment.</h1><Link href="/actualites">Explorer les rubriques <ArrowRight aria-hidden="true" /></Link></Container>;
+    return <>
+      <main id="main-content" className="homepage-shell">
+        <AnalyticsBeacon eventType="page_view" pagePath="/" />
+        <Container className="homepage-container py-10 sm:py-14">
+          <NewsFeed />
+        </Container>
+      </main>
+      <MobileBottomNav />
+    </>;
   }
 
   const all = [hero, ...featured, ...latest, ...trending, ...categoryResults.flatMap(([, items]) => items)];
