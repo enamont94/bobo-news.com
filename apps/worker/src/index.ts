@@ -141,6 +141,19 @@ type ParsedFeedItem = {
   imageAlt?: string;
 };
 
+// Sources de secours stables : les anciennes URLs Google News configurées en
+// base peuvent parfois renvoyer des archives au lieu du flux courant.
+const FALLBACK_RSS_SOURCES: SourceRow[] = [
+  { id: -1, name: "Google News France (7 jours)", url: "https://news.google.com/rss/search?q=actualites+France+when%3A7d&hl=fr&gl=FR&ceid=FR%3Afr", category: "France", active: 1 },
+  { id: -2, name: "Google News International (7 jours)", url: "https://news.google.com/rss/search?q=actualites+internationales+when%3A7d&hl=fr&gl=FR&ceid=FR%3Afr", category: "International", active: 1 },
+  { id: -3, name: "Google News Politique (7 jours)", url: "https://news.google.com/rss/search?q=actualites+politiques+France+when%3A7d&hl=fr&gl=FR&ceid=FR%3Afr", category: "Politique", active: 1 },
+  { id: -4, name: "Google News Économie (7 jours)", url: "https://news.google.com/rss/search?q=actualites+economie+entreprises+when%3A7d&hl=fr&gl=FR&ceid=FR%3Afr", category: "France", active: 1 },
+  { id: -5, name: "Google News Technologie (7 jours)", url: "https://news.google.com/rss/search?q=actualites+technologie+IA+when%3A7d&hl=fr&gl=FR&ceid=FR%3Afr", category: "Tech", active: 1 },
+  { id: -6, name: "Google News Sport (7 jours)", url: "https://news.google.com/rss/search?q=actualites+sport+when%3A7d&hl=fr&gl=FR&ceid=FR%3Afr", category: "Sport", active: 1 },
+  { id: -7, name: "Google News Culture (7 jours)", url: "https://news.google.com/rss/search?q=actualites+culture+cinema+musique+when%3A7d&hl=fr&gl=FR&ceid=FR%3Afr", category: "Culture", active: 1 },
+  { id: -8, name: "Google News Santé (7 jours)", url: "https://news.google.com/rss/search?q=actualites+sante+medecine+when%3A7d&hl=fr&gl=FR&ceid=FR%3Afr", category: "Science", active: 1 },
+];
+
 type RawItemRow = {
   id: number;
   title?: string;
@@ -1655,7 +1668,12 @@ async function ingestActiveSources(env: Env) {
     ORDER BY id ASC
   `).all<SourceRow>();
 
-  const sources = sourcesResult.results ?? [];
+  const configuredSources = sourcesResult.results ?? [];
+  const configuredUrls = new Set(configuredSources.map((source) => source.url).filter(Boolean));
+  const sources = [
+    ...configuredSources,
+    ...FALLBACK_RSS_SOURCES.filter((source) => !configuredUrls.has(source.url)),
+  ];
   let inserted = 0;
   const failedSourceIds: number[] = [];
 
@@ -1681,6 +1699,12 @@ async function ingestActiveSources(env: Env) {
       const items = parseFeedItems(xml).slice(0, 25);
 
       for (const item of items) {
+        // Certains flux Google/Reuters contiennent des archives dans leur flux courant.
+        // Une actualité sans date fiable ou vieille de plus de 7 jours ne doit pas
+        // entrer dans le pipeline quotidien.
+        if (!isFreshFeedItem(item.publishedAt)) {
+          continue;
+        }
         const result = await env.DB.prepare(`
         INSERT OR IGNORE INTO raw_items (
           source_id,
@@ -2442,7 +2466,7 @@ async function listPublishedArticles({ env, url }: RouteContext) {
   }
 
   const articleParams: Array<string | number> = [];
-    let articleQuery = `SELECT * FROM articles WHERE status = 'published' AND image_url IS NOT NULL AND image_url != '' AND image_kind IN (${PUBLIC_IMAGE_KIND_SQL})`;
+  let articleQuery = `SELECT * FROM articles WHERE status = 'published' AND image_url IS NOT NULL AND image_url != '' AND image_kind IN (${PUBLIC_IMAGE_KIND_SQL}) AND COALESCE(published_at, created_at) >= datetime('now', '-7 days')`;
 
   if (normalizedCategory) {
     articleQuery += " AND LOWER(category) = LOWER(?)";
@@ -2458,7 +2482,7 @@ async function listPublishedArticles({ env, url }: RouteContext) {
   let draftQuery = `
     SELECT id, title, slug, excerpt, content, tags, category, quality_score, created_at, published_at, image_url, image_alt, image_credit, image_source, image_query, image_prompt, image_kind, content_length, publication_blocked_reason
     FROM article_drafts
-  WHERE status = 'published' AND image_url IS NOT NULL AND image_url != '' AND image_kind IN (${PUBLIC_IMAGE_KIND_SQL})  `;
+  WHERE status = 'published' AND image_url IS NOT NULL AND image_url != '' AND image_kind IN (${PUBLIC_IMAGE_KIND_SQL}) AND COALESCE(published_at, created_at) >= datetime('now', '-7 days')  `;
 
   if (normalizedCategory) {
     draftQuery += " AND LOWER(category) = LOWER(?)";
@@ -5324,6 +5348,15 @@ async function adminPostToday(context: RouteContext): Promise<Response> {
     details,
   });
   */
+}
+
+function isFreshFeedItem(publishedAt?: string | null) {
+  if (!publishedAt) return false;
+  const timestamp = Date.parse(publishedAt);
+  if (!Number.isFinite(timestamp)) return false;
+  const now = Date.now();
+  const maxAge = 7 * 24 * 60 * 60 * 1000;
+  return timestamp >= now - maxAge && timestamp <= now + 24 * 60 * 60 * 1000;
 }
 
 async function resolveArticleImageHandler(context: RouteContext): Promise<Response> {
