@@ -2466,7 +2466,7 @@ async function listPublishedArticles({ env, url }: RouteContext) {
   }
 
   const articleParams: Array<string | number> = [];
-  let articleQuery = `SELECT * FROM articles WHERE status = 'published' AND image_url IS NOT NULL AND image_url != '' AND image_kind IN (${PUBLIC_IMAGE_KIND_SQL}) AND COALESCE(published_at, created_at) >= datetime('now', '-7 days')`;
+  let articleQuery = `SELECT * FROM articles WHERE status = 'published' AND image_url IS NOT NULL AND image_url != '' AND image_kind IN (${PUBLIC_IMAGE_KIND_SQL})`;
 
   if (normalizedCategory) {
     articleQuery += " AND LOWER(category) = LOWER(?)";
@@ -2482,7 +2482,7 @@ async function listPublishedArticles({ env, url }: RouteContext) {
   let draftQuery = `
     SELECT id, title, slug, excerpt, content, tags, category, quality_score, created_at, published_at, image_url, image_alt, image_credit, image_source, image_query, image_prompt, image_kind, content_length, publication_blocked_reason
     FROM article_drafts
-  WHERE status = 'published' AND image_url IS NOT NULL AND image_url != '' AND image_kind IN (${PUBLIC_IMAGE_KIND_SQL}) AND COALESCE(published_at, created_at) >= datetime('now', '-7 days')  `;
+  WHERE status = 'published' AND image_url IS NOT NULL AND image_url != '' AND image_kind IN (${PUBLIC_IMAGE_KIND_SQL})  `;
 
   if (normalizedCategory) {
     draftQuery += " AND LOWER(category) = LOWER(?)";
