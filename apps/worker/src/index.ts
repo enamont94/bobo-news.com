@@ -322,6 +322,7 @@ const ALLOWED_IMAGE_DOMAINS = new Set([
   // CDNs publics autorisés
   "cdn.pixabay.com",
   "pixabay.com",
+  "bobonews-automation.nessimrami123.workers.dev",
   // Worker lui-même
   // Note: les images Google Custom Search sont filtrées par kind
 ]);
@@ -581,6 +582,7 @@ const routes: Route[] = [
   route("POST", "/admin/editorial/images/repair-branded", adminRepairBrandedImages),
   route("GET", "/admin/editorial/status", adminEditorialStatus),
   route("POST", "/admin/editorial/post-today", adminPostToday),
+  route("POST", "/admin/editorial/publish-conformant", adminPublishConformant),
   route("POST", "/admin/editorial/repair-existing", adminEditorialRepairExisting),
   route("POST", "/admin/editorial/articles/:id/repair", adminEditorialRepairArticle),
   route("POST", "/admin/editorial/articles/:id/recalculate", adminEditorialRecalculateArticle),
@@ -899,10 +901,10 @@ async function runAutoDraft(env: Env) {
   console.log("[autoDraft] termine", { processed: clusterIds.length, generated, failed });
 }
 
-async function autoPublishConformantDrafts(env: Env) {
+async function autoPublishConformantDrafts(env: Env, limit = 100) {
   const drafts = await env.DB.prepare(
-    "SELECT * FROM article_drafts WHERE status = 'draft' ORDER BY created_at DESC LIMIT 100"
-  ).all<ClusterDraftRow>();
+    "SELECT * FROM article_drafts WHERE status = 'draft' ORDER BY created_at DESC LIMIT ?"
+  ).bind(Math.min(Math.max(limit, 1), 2000)).all<ClusterDraftRow>();
 
   let published = 0;
   let ignored = 0;
@@ -5371,6 +5373,15 @@ async function adminPostToday(context: RouteContext): Promise<Response> {
     details,
   });
   */
+}
+
+async function adminPublishConformant(context: RouteContext): Promise<Response> {
+  if (!requireAdmin(context.request, context.env)) {
+    return json({ ok: false, error: "Unauthorized" }, 401);
+  }
+
+  const result = await autoPublishConformantDrafts(context.env, 2000);
+  return json({ ok: true, ...result, workflow: "synchronous" });
 }
 
 function isFreshFeedItem(publishedAt?: string | null) {
