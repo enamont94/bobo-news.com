@@ -512,6 +512,8 @@ const protectedPaths = new Set([
   "/queue-ingest",
   "/queue-cluster",
   "/queue-draft",
+  "/admin/pipeline/ingest",
+  "/admin/pipeline/cluster",
 ]);
 
 const routes: Route[] = [
@@ -523,6 +525,7 @@ const routes: Route[] = [
   route("POST", "/ingest", ingest),
   route("GET", "/raw-items", listRawItems),
   route("POST", "/queue-ingest", queueIngest),
+  route("POST", "/admin/pipeline/ingest", adminPipelineIngest),
   route("GET", "/ingest/status", ingestStatus),
   route("GET", "/clusters/schema", clustersSchema),
   route("GET", "/cluster-items/schema", clusterItemsSchema),
@@ -532,6 +535,7 @@ const routes: Route[] = [
   route("GET", "/clusters/:id", getCluster),
   route("GET", "/cluster/status", clusterStatus),
   route("POST", "/queue-cluster", queueCluster),
+  route("POST", "/admin/pipeline/cluster", adminPipelineCluster),
   route("GET", "/draft", draft),
   route("POST", "/draft", draft),
   route("POST", "/draft/all", draftAll),
@@ -746,11 +750,16 @@ async function runScheduledAutomation(env: Env, cron: string) {
       runId,
     }));
 
-    await runIngest(env, "cron");
+    // Le cron doit rester autonome : la Queue gratuite peut être saturée par
+    // d'anciens jobs de rattrapage d'images. L'ingestion éditoriale ne doit
+    // donc pas dépendre d'une nouvelle écriture dans cette Queue.
+    const ingestResult = await ingestActiveSources(env);
     console.log(JSON.stringify({
       stage: "scheduled",
       event: "ingestion_complete",
       runId,
+      inserted: ingestResult.inserted,
+      failedSources: ingestResult.failed_source_ids.length,
     }));
 
     console.log(JSON.stringify({
@@ -759,11 +768,12 @@ async function runScheduledAutomation(env: Env, cron: string) {
       runId,
     }));
 
-    await runCluster(env, "cron");
+    const clusterResult = await clusterPendingRawItems(env);
     console.log(JSON.stringify({
       stage: "scheduled",
       event: "clustering_complete",
       runId,
+      clustered: clusterResult.clustered_items,
     }));
 
     console.log(JSON.stringify({
@@ -1934,6 +1944,12 @@ async function queueIngest({ env }: RouteContext) {
   return json({ ok: true, queued: true });
 }
 
+async function adminPipelineIngest({ request, env }: RouteContext) {
+  if (!requireAdmin(request, env)) return json({ ok: false, error: "Unauthorized" }, 401);
+  const result = await ingestActiveSources(env);
+  return json({ ok: true, mode: "direct", ...result });
+}
+
 async function ingestStatus({ env }: RouteContext) {
   const rawItems = await countRows(env, "raw_items");
   return json({ ok: true, raw_items: rawItems });
@@ -2321,6 +2337,12 @@ async function clusterStatus({ env }: RouteContext) {
 async function queueCluster({ env }: RouteContext) {
   await runCluster(env, "http");
   return json({ ok: true, queued: true });
+}
+
+async function adminPipelineCluster({ request, env }: RouteContext) {
+  if (!requireAdmin(request, env)) return json({ ok: false, error: "Unauthorized" }, 401);
+  const result = await clusterPendingRawItems(env);
+  return json({ ok: true, mode: "direct", ...result });
 }
 
 async function draft({ request, env }: RouteContext) {
@@ -2830,10 +2852,11 @@ async function generateLlmDraft(
       systemPrompt: `${STRICT_DRAFT_SYSTEM_PROMPT}\n\n${STRUCTURED_CONTENT_SYSTEM_PROMPT}`,
       userPrompt: buildDraftPrompt(input),
       temperature: 0.5,
-      // 14 000 caracteres francais ~ 5 500 tokens : 6 000 suffit et empeche le
-      // modele de depasser la cible (ce qui faisait exploser le temps de reponse).
-      // Cela reduit aussi le montant pre-autorise par OpenRouter (limite les 402).
-      maxTokens: 6_000,
+      // Le credit OpenRouter restant peut refuser une pre-autorisation de
+      // 6 000 tokens avant meme l'appel. 1 400 tokens permettent encore de
+      // depasser le seuil editorial de 5 000 caracteres sans bloquer toute
+      // generation quand le compte est proche de sa limite.
+      maxTokens: 1_400,
       // La generation d'un article complet prend regulierement 50-90 s.
       timeoutMs: 150_000,
       stage: "openrouter_generation",
@@ -3453,7 +3476,7 @@ function isAllowedCategory(category: string): boolean {
 
 function limitFromUrl(url: URL, fallback = 100) {
   const rawLimit = Number(url.searchParams.get("limit") ?? fallback);
-  return Math.min(Math.max(Number.isFinite(rawLimit) ? rawLimit : fallback, 1), 500);
+  return Math.min(Math.max(Number.isFinite(rawLimit) ? rawLimit : fallback, 1), 2000);
 }
 
 function normalizeQueueJob(body: unknown): QueueJob {
