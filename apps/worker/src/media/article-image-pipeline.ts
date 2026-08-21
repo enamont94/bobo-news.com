@@ -288,7 +288,7 @@ async function downloadAndConvertCandidate(images: ImagesBinding, candidate: Ima
   throw lastError instanceof Error ? lastError : new Error("IMAGE_DOWNLOAD_FAILED");
 }
 
-export async function resolveAndPersistArticleImage(env: PipelineEnv, article: ArticleInput, table: ArticleTable = "articles", options: { forceSearch?: boolean; requireApify?: boolean } = {}) {
+export async function resolveAndPersistArticleImage(env: PipelineEnv, article: ArticleInput, table: ArticleTable = "articles", options: { forceSearch?: boolean; requireApify?: boolean; provider?: "apify" | "openverse" } = {}) {
   const start = Date.now(); const id = String(article.id); const lockId = lockKey(table, id); const force = options.forceSearch === true;
   if (!force && (article.image_search_completed || article.image_url?.startsWith("/media/"))) return { status: "already-stored", imageUrl: article.image_url };
   if (article.featured_image_locked && article.featured_image_media_id) return { status: "locked", mediaId: article.featured_image_media_id };
@@ -322,7 +322,8 @@ export async function resolveAndPersistArticleImage(env: PipelineEnv, article: A
     const hasGoogleCse = Boolean(env.GOOGLE_IMAGE_SEARCH_API_KEY && env.GOOGLE_IMAGE_SEARCH_CX);
     const hasSerper = Boolean(env.SERPER_API_KEY);
     const hasScraper = Boolean(env.IMAGE_SCRAPER_SECRET);
-    const hasApify = Boolean(env.APIFY_API || env.APIFY_API_2);
+    const forceOpenverse = options.provider === "openverse";
+    const hasApify = !forceOpenverse && Boolean(env.APIFY_API || env.APIFY_API_2);
     if (options.requireApify && !hasApify) {
       const errorCode = "APIFY_NOT_CONFIGURED";
       await mark(env.DB, table, id, errorCode, true);
@@ -337,8 +338,8 @@ export async function resolveAndPersistArticleImage(env: PipelineEnv, article: A
     // to the named subject, never to a broad category such as "France" or
     // "technology". Other providers keep the existing visual query strategy.
     const apifyQuery = appendExcludedTerms(buildApifyArticleQuery(article.title), plan.excludedTerms);
-    const queries = [hasApify ? apifyQuery : query];
-    const selectedQuery = queries[0];
+    const queries = forceOpenverse ? [] : [hasApify ? apifyQuery : query];
+    const selectedQuery = queries[0] ?? query;
     await env.DB.prepare(`UPDATE ${table} SET image_query = ?, image_search_provider = ?, image_search_status = 'searching', image_status = 'searching', image_search_locked = 1, image_search_started_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP WHERE id = ?`).bind(selectedQuery, provider, id).run();
     log("start", { articleId: id, title: article.title, provider, query: selectedQuery, requestCount: 1 });
     const storage = createMediaStorage(env.MEDIA_BUCKET, env.MEDIA_PUBLIC_URL);
@@ -361,7 +362,7 @@ export async function resolveAndPersistArticleImage(env: PipelineEnv, article: A
             // d'unicité reste utile aux providers normaux, mais ne doit pas
             // transformer les anciennes publications en échecs quand Apify
             // renvoie un média déjà stocké.
-            if (duplicate && await isMediaAssignedToAnotherArticle(env.DB, duplicate.id, lockKey(table, id))) throw new Error("MEDIA_ALREADY_ASSIGNED_TO_ANOTHER_ARTICLE");
+            if (duplicate && candidate.provider !== "openverse" && await isMediaAssignedToAnotherArticle(env.DB, duplicate.id, lockKey(table, id))) throw new Error("MEDIA_ALREADY_ASSIGNED_TO_ANOTHER_ARTICLE");
             const media = duplicate ?? await createMediaAsset(env.DB, storage!, optimized, candidate, query, article.category ?? "", article.title, id);
             selected = { mediaId: media.id, url: duplicate?.public_url_article ?? media.publicUrl, query, score, sourceUrl: candidate.imageUrl, sourcePage: candidate.sourcePageUrl, provider: candidate.provider, sourceName: candidate.sourceName }; log("selected", { articleId: id, query, provider: candidate.provider, score, sourceUrl: candidate.imageUrl });
           } catch (error) { log("candidate_rejected", { articleId: id, reason: error instanceof Error ? error.message : "unknown" }); }
@@ -406,7 +407,7 @@ export async function resolveAndPersistArticleImage(env: PipelineEnv, article: A
               await mark(env.DB, table, id, "downloading", false);
               const optimized = await downloadAndConvertCandidate(env.IMAGES!, candidate);
               const duplicate = await findDuplicateMedia(env.DB, optimized.sha256, candidate.imageUrl);
-              if (duplicate && await isMediaAssignedToAnotherArticle(env.DB, duplicate.id, lockKey(table, id))) throw new Error("MEDIA_ALREADY_ASSIGNED_TO_ANOTHER_ARTICLE");
+              if (duplicate && candidate.provider !== "openverse" && await isMediaAssignedToAnotherArticle(env.DB, duplicate.id, lockKey(table, id))) throw new Error("MEDIA_ALREADY_ASSIGNED_TO_ANOTHER_ARTICLE");
               const media = duplicate ?? await createMediaAsset(env.DB, storage!, optimized, candidate, rawQuery, article.category ?? "", article.title, id);
               selected = { mediaId: media.id, url: duplicate?.public_url_article ?? media.publicUrl, query: rawQuery, score, sourceUrl: candidate.imageUrl, sourcePage: candidate.sourcePageUrl, provider: candidate.provider, sourceName: candidate.sourceName };
               log("selected", { articleId: id, query: rawQuery, provider: candidate.provider, score, sourceUrl: candidate.imageUrl });

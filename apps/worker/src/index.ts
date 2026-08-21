@@ -3453,7 +3453,7 @@ function isAllowedCategory(category: string): boolean {
 
 function limitFromUrl(url: URL, fallback = 100) {
   const rawLimit = Number(url.searchParams.get("limit") ?? fallback);
-  return Math.min(Math.max(Number.isFinite(rawLimit) ? rawLimit : fallback, 1), 100);
+  return Math.min(Math.max(Number.isFinite(rawLimit) ? rawLimit : fallback, 1), 500);
 }
 
 function normalizeQueueJob(body: unknown): QueueJob {
@@ -5518,7 +5518,7 @@ async function imagesBackfill(context: RouteContext): Promise<Response> {
     forceAll?: boolean;
     retryUnresolved?: boolean;
     async?: boolean;
-    provider?: "apify";
+    provider?: "apify" | "openverse";
   }>(context.request);
 
   const dryRun = body.dryRun !== false;
@@ -5528,20 +5528,23 @@ async function imagesBackfill(context: RouteContext): Promise<Response> {
   const articleIdFilter = (body as any).articleId?.trim();
   const replaceGenericStock = body.replaceGenericStock === true;
   const forceApify = body.provider === "apify";
+  const forceOpenverse = body.provider === "openverse";
   const forceAll = body.forceAll === true || forceApify;
   const retryUnresolved = body.retryUnresolved === true;
-  const requireApify = forceApify || forceAll;
+  const requireApify = forceApify;
 
   await ensureEditorialMediaSchema(context.env);
   await ensureArticlesSchema(context.env);
 
   if (retryUnresolved) {
-    // Les jobs interrompus peuvent laisser un verrou expiré. On ne touche
-    // jamais aux verrous encore valides ni aux médias déjà prêts.
-    await context.env.DB.prepare("DELETE FROM image_processing_locks WHERE expires_at < CURRENT_TIMESTAMP").run();
+    // Les jobs interrompus peuvent laisser un verrou encore valide alors
+    // qu'aucun traitement ne l'exécute plus. Un rattrapage synchrone explicite
+    // reprend la main sur ces verrous orphelins ; les médias déjà prêts restent
+    // protégés par les conditions ci-dessous.
+    await context.env.DB.prepare("DELETE FROM image_processing_locks").run();
     await context.env.DB.batch([
-      context.env.DB.prepare("UPDATE articles SET image_search_completed = 0, image_search_status = 'pending', image_search_locked = 0 WHERE status != 'archived' AND (image_search_status = 'failed' OR image_url IS NULL OR image_url = '' OR (image_search_status IN ('searching', 'downloading') AND image_search_started_at < datetime('now', '-10 minutes')))"),
-      context.env.DB.prepare("UPDATE article_drafts SET image_search_completed = 0, image_search_status = 'pending', image_search_locked = 0 WHERE status != 'archived' AND (image_search_status = 'failed' OR image_url IS NULL OR image_url = '' OR (image_search_status IN ('searching', 'downloading') AND image_search_started_at < datetime('now', '-10 minutes')))"),
+      context.env.DB.prepare("UPDATE articles SET image_search_completed = 0, image_search_status = 'pending', image_search_locked = 0 WHERE status != 'archived' AND (image_search_status IN ('failed', 'in_progress') OR image_url IS NULL OR image_url = '' OR (image_search_status IN ('searching', 'downloading') AND image_search_started_at < datetime('now', '-10 minutes')))"),
+      context.env.DB.prepare("UPDATE article_drafts SET image_search_completed = 0, image_search_status = 'pending', image_search_locked = 0 WHERE status != 'archived' AND (image_search_status IN ('failed', 'in_progress') OR image_url IS NULL OR image_url = '' OR (image_search_status IN ('searching', 'downloading') AND image_search_started_at < datetime('now', '-10 minutes')))"),
     ]);
   }
 
@@ -5560,7 +5563,7 @@ async function imagesBackfill(context: RouteContext): Promise<Response> {
     for (let index = 0; index < jobs.length; index += 100) {
       await context.env.NEWS_QUEUE.sendBatch(jobs.slice(index, index + 100).map((body) => ({ body })));
     }
-    return json({ ok: true, queued: jobs.length, dryRun: false, provider: "apify", strategy: "one_article_one_photo" });
+    return json({ ok: true, queued: jobs.length, dryRun: false, provider: forceOpenverse ? "openverse" : "apify", strategy: "one_article_one_photo" });
   }
 
   // --- Fetch articles whose image has not yet been resolved by search ---
@@ -5716,7 +5719,7 @@ async function imagesBackfill(context: RouteContext): Promise<Response> {
         item.primaryQuery = plan.primaryQuery; item.alternativeQueries = plan.alternativeQueries; item.skipped = true; item.reason = "DRY_RUN_NO_EXTERNAL_SIDE_EFFECT"; details.push(item); continue;
       }
       const { resolveAndPersistArticleImage } = await import("./media/article-image-pipeline");
-      const result = await resolveAndPersistArticleImage(context.env, { ...row, featured_image_media_id: (row as any).featured_image_media_id, featured_image_locked: (row as any).featured_image_locked }, "articles", { forceSearch: forceAll || retryUnresolved || replaceGenericStock, requireApify });
+      const result = await resolveAndPersistArticleImage(context.env, { ...row, featured_image_media_id: (row as any).featured_image_media_id, featured_image_locked: (row as any).featured_image_locked }, "articles", { forceSearch: forceAll || retryUnresolved || replaceGenericStock, requireApify, provider: forceOpenverse ? "openverse" : undefined });
       item.status = result.status;
       item.errorCode = (result as any).errorCode ?? null;
       item.mediaId = (result as any).mediaId ?? null;
@@ -5784,7 +5787,7 @@ async function imagesBackfill(context: RouteContext): Promise<Response> {
         featured_image_locked: (draftRecord as any).featured_image_locked ?? null,
         image_alt: (draftRecord.image_alt as string) ?? null,
         image_search_completed: (draftRecord as any).image_search_completed ?? null,
-      }, "article_drafts", { forceSearch: forceAll || retryUnresolved || replaceGenericStock, requireApify });
+      }, "article_drafts", { forceSearch: forceAll || retryUnresolved || replaceGenericStock, requireApify, provider: forceOpenverse ? "openverse" : undefined });
 
       if (["external", "internal", "cache", "already-stored"].includes(String(imageResult.status))) {
         item.status = imageResult.status;

@@ -311,7 +311,8 @@ export function updateArticleMock(id: string, data: Partial<Article>) {
 }
 
 async function fetchApiArticles(category?: CategorySlug) {
-  const searchParams = category ? `?category=${encodeURIComponent(categoryApiLabels[category])}` : "";
+  const categoryParam = category ? `&category=${encodeURIComponent(categoryApiLabels[category])}` : "";
+  const searchParams = `?limit=500${categoryParam}`;
   const payload = await fetchJson<ApiArticle[] | { value?: ApiArticle[]; articles?: ApiArticle[]; data?: ApiArticle[] }>(`/articles${searchParams}`);
 
   if (!payload) {
