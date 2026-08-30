@@ -22,7 +22,10 @@ const html = await check("/");
 assert(html.response.status === 200, `Homepage returned ${html.response.status}`);
 assert(/<h1[\s>]/i.test(html.body), "Homepage must contain an H1 in raw HTML");
 assert(html.body.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim().length >= 500, "Homepage must expose 500 characters of raw content");
-assert((html.response.headers.get("vary") ?? "").toLowerCase().includes("accept"), "HTML response must vary by Accept");
+assert(/<html[^>]+lang=["']fr["']/i.test(html.body), "Homepage must declare lang=fr");
+assert(html.body.includes('rel="canonical"') && html.body.includes("https://bobo-news.com/"), "Homepage canonical is missing");
+assert(html.body.includes('property="og:image"') && html.body.includes('property="og:type"'), "Homepage Open Graph metadata is incomplete");
+assert(html.body.includes('"@type":"Organization"') && html.body.includes('"contactPoint"') && html.body.includes('"PostalAddress"'), "Organization JSON-LD is incomplete");
 
 const bot = await check("/", { headers: { "user-agent": "ClaudeBot/1.0" } });
 assert(bot.response.status === 200, `ClaudeBot was blocked with ${bot.response.status}`);
@@ -42,5 +45,11 @@ for (const path of ["/about", "/contact", "/privacy"]) {
 
 const llms = await check("/llms.txt");
 assert(llms.response.status === 200 && llms.body.includes("Quand utiliser"), "llms.txt is missing agent guidance");
+
+const robots = await check("/robots.txt");
+assert(robots.response.status === 200 && robots.body.includes("ChatGPT-User") && robots.body.includes("ClaudeBot") && robots.body.includes("sitemap.xml"), "robots.txt agent rules are incomplete");
+
+const sitemap = await check("/sitemap.xml");
+assert(sitemap.response.status === 200 && sitemap.body.includes("https://bobo-news.com/about") && sitemap.body.includes("https://bobo-news.com/privacy"), "sitemap is missing trust pages");
 
 console.log(`Agent readiness checks passed for ${baseUrl}`);

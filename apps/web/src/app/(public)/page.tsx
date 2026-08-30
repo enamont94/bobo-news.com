@@ -18,9 +18,22 @@ import { getArticlesByCategory, getFeaturedArticles, getHomeHeroArticle, getLate
 
 const SITE_NAME = "Bobo News";
 
+export const metadata: Metadata = {
+  title: `${SITE_NAME} - L'actualité en clair`,
+  description: "L'actualité essentielle, fiable et indépendante. France, international, politique, tech, sport, science et culture.",
+  alternates: { canonical: "https://bobo-news.com/" },
+  openGraph: {
+    type: "website",
+    url: "https://bobo-news.com/",
+    title: SITE_NAME,
+    description: "L'actualité essentielle, fiable et indépendante.",
+    images: [{ url: "/og/bobo-news-og.svg", width: 1200, height: 630, alt: "Bobo News" }],
+  },
+};
+
 export const dynamic = "force-dynamic";
 
-export async function generateMetadata(): Promise<Metadata> {
+export async function generateHomeMetadataReference(): Promise<Metadata> {
   return {
     alternates: { canonical: "https://bobo-news.com/" },
     title: `${SITE_NAME} — L’actualité en clair`,
