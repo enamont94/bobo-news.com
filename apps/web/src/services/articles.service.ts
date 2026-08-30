@@ -335,7 +335,11 @@ export function updateArticleMock(id: string, data: Partial<Article>) {
 
 async function fetchApiArticles(category?: CategorySlug) {
   const categoryParam = category ? `&category=${encodeURIComponent(categoryApiLabels[category])}` : "";
-  const searchParams = `?limit=2000${categoryParam}`;
+  // Le catalogue public peut contenir beaucoup d'archives. La homepage et la
+  // recherche n'ont pas besoin de charger plusieurs milliers de lignes à
+  // chaque rendu : on garde une fenêtre suffisamment large pour couvrir les
+  // publications récentes sans bloquer le SSR.
+  const searchParams = `?limit=500${categoryParam}`;
   const payload = await fetchJson<ApiArticle[] | { value?: ApiArticle[]; articles?: ApiArticle[]; data?: ApiArticle[] }>(`/articles${searchParams}`);
 
   if (!payload) {
