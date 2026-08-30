@@ -14,7 +14,7 @@ import { SearchBox } from "@/components/layout/search-box";
 import { Container } from "@/components/ui/container";
 import { OFFICIAL_CATEGORIES } from "@/config/categories";
 import { routes } from "@/lib/routes";
-import { getArticlesByCategory, getFeaturedArticles, getHomeHeroArticle, getLatestArticles, getTrendingArticles } from "@/services/articles.service";
+import { getHomepageData } from "@/services/articles.service";
 
 const SITE_NAME = "Bobo News";
 
@@ -46,13 +46,7 @@ async function generateHomeMetadataReference(): Promise<Metadata> {
 void generateHomeMetadataReference;
 
 export default async function HomePage() {
-  const [hero, featured, latest, trending, categoryResults] = await Promise.all([
-    getHomeHeroArticle(),
-    getFeaturedArticles(10),
-    getLatestArticles(12),
-    getTrendingArticles(6),
-    Promise.all(OFFICIAL_CATEGORIES.map(async (category) => [category.slug, await getArticlesByCategory(category.slug)] as const)),
-  ]);
+  const { hero, featured, latest, trending, categoryResults } = await getHomepageData();
 
   if (!hero) {
     return <>

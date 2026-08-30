@@ -95,6 +95,29 @@ export async function getPublishedArticles() {
   return getPublicArticles();
 }
 
+export async function getHomepageData() {
+  const published = await getPublishedArticles();
+  const recentCandidates = published
+    .filter((article) => (article.score ?? 0) >= 70 && hoursSince(article) <= 48)
+    .sort(byScoreThenFreshness);
+  const heroCandidates = recentCandidates.length
+    ? recentCandidates
+    : published.filter((article) => (article.score ?? 0) >= 70).sort(byScoreThenFreshness);
+  const hero = heroCandidates.find((article) => isArticleLongEnough(article.content)) ?? heroCandidates[0];
+  const featured = published.filter((article) => (article.score ?? 0) >= 70).sort(byScoreThenFreshness).slice(0, 10);
+  const latest = [...published].sort(byFreshness).slice(0, 12);
+  const trending = published
+    .filter((article) => (article.score ?? 0) >= 70)
+    .sort((a, b) => (b.tags?.length ?? 0) - (a.tags?.length ?? 0) || byScoreThenFreshness(a, b))
+    .slice(0, 6);
+  const categoryResults = (Object.keys(categoryApiLabels) as CategorySlug[]).map((category) => [
+    category,
+    published.filter((article) => article.category === category).sort(byEditorialRelevance),
+  ] as const);
+
+  return { hero, featured, latest, trending, categoryResults };
+}
+
 export async function getArticleBySlug(slug: string) {
   if (!slug) {
     warnDev("Article detail requested without a slug.");
@@ -392,6 +415,7 @@ async function fetchArticleDetailPayload(slug: string): Promise<ApiArticleRespon
     const response = await fetch(`${getApiBaseUrl()}/articles/${encodeURIComponent(slug)}`, {
       headers: { accept: "application/json" },
       cache: "no-store",
+      signal: AbortSignal.timeout(7000),
     });
 
     if (response.status === 404) {
@@ -413,6 +437,7 @@ async function fetchJson<T>(path: string): Promise<T | undefined> {
     const response = await fetch(`${getApiBaseUrl()}${path}`, {
       headers: { accept: "application/json" },
       cache: "no-store",
+      signal: AbortSignal.timeout(7000),
     });
 
     if (!response.ok) {
