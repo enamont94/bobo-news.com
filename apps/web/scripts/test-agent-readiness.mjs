@@ -13,6 +13,11 @@ const missing = await check(`/agent-test-missing-${Date.now()}`);
 assert(missing.response.status === 404, `Expected unknown path to return 404, got ${missing.response.status}`);
 assert(missing.body.includes("sitemap") && missing.body.includes("llms"), "404 response must point agents to sitemap and llms.txt");
 
+for (const path of ["/articles/not-an-existing-article", "/categories/not-an-existing-category"]) {
+  const resource = await check(path);
+  assert(resource.response.status === 404, `${path} must return 404, got ${resource.response.status}`);
+}
+
 const html = await check("/");
 assert(html.response.status === 200, `Homepage returned ${html.response.status}`);
 assert(/<h1[\s>]/i.test(html.body), "Homepage must contain an H1 in raw HTML");
