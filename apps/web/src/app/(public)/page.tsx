@@ -33,7 +33,7 @@ export const metadata: Metadata = {
 
 export const dynamic = "force-dynamic";
 
-export async function generateHomeMetadataReference(): Promise<Metadata> {
+async function generateHomeMetadataReference(): Promise<Metadata> {
   return {
     alternates: { canonical: "https://bobo-news.com/" },
     title: `${SITE_NAME} — L’actualité en clair`,
@@ -42,6 +42,8 @@ export async function generateHomeMetadataReference(): Promise<Metadata> {
     twitter: { card: "summary" },
   };
 }
+
+void generateHomeMetadataReference;
 
 export default async function HomePage() {
   const [hero, featured, latest, trending, categoryResults] = await Promise.all([
