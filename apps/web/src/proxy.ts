@@ -1,4 +1,5 @@
 import type { NextRequest } from "next/server";
+import { NextResponse } from "next/server";
 
 const HOME_MARKDOWN = `# Bobo News
 
@@ -34,6 +35,12 @@ export async function proxy(request: NextRequest) {
         "cache-control": "public, max-age=60",
       },
     });
+  }
+
+  if (request.method === "GET" && request.nextUrl.pathname === "/") {
+    const response = NextResponse.next();
+    response.headers.set("Vary", "Accept, Accept-Encoding");
+    return response;
   }
 
   if (request.method === "GET") {
