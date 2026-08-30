@@ -8,6 +8,11 @@ export default function robots(): MetadataRoute.Robots {
         allow: "/",
         disallow: ["/admin/", "/api/", "/confidentialite/", "/mentions-legales/"],
       },
+      {
+        userAgent: ["ChatGPT-User", "ClaudeBot", "Google-Extended", "DeepSeekBot"],
+        allow: "/",
+        disallow: ["/admin/", "/api/"],
+      },
     ],
     sitemap: "https://bobo-news.com/sitemap.xml",
   };

@@ -22,6 +22,7 @@ export const dynamic = "force-dynamic";
 
 export async function generateMetadata(): Promise<Metadata> {
   return {
+    alternates: { canonical: "https://bobo-news.com/" },
     title: `${SITE_NAME} — L’actualité en clair`,
     description: "L’actualité essentielle, fiable et indépendante. France, international, politique, tech, sport, science et culture.",
     openGraph: { title: SITE_NAME, description: "L’actualité essentielle, fiable et indépendante." },
@@ -43,6 +44,11 @@ export default async function HomePage() {
       <main id="main-content" className="homepage-shell">
         <AnalyticsBeacon eventType="page_view" pagePath="/" />
         <Container className="homepage-container py-10 sm:py-14">
+          <section className="mb-10 max-w-3xl" aria-labelledby="homepage-fallback-title">
+            <p className="text-sm font-semibold uppercase tracking-[0.08em] text-neutral-500">Bobo News</p>
+            <h1 id="homepage-fallback-title" className="mt-3 text-4xl font-bold tracking-tight text-neutral-950">L&apos;actualité en clair</h1>
+            <p className="mt-5 text-lg leading-8 text-neutral-700">Bobo News rassemble les faits essentiels de France et du monde et les replace dans leur contexte. Retrouvez nos rubriques France, International, Politique, Économie, Tech, Sport, Science et Culture, consultez les dernières publications et utilisez la recherche pour trouver un sujet précis. Notre rédaction distingue les faits confirmés, les réactions et les éléments encore incertains afin de proposer une lecture utile, claire et vérifiable.</p>
+          </section>
           <NewsFeed />
         </Container>
       </main>

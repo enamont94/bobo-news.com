@@ -82,6 +82,30 @@ export default function RootLayout({
       <body className="min-h-full bg-white text-neutral-950">
         {children}
         <CookieBanner />
+        <script
+          type="application/ld+json"
+          dangerouslySetInnerHTML={{
+            __html: JSON.stringify({
+              "@context": "https://schema.org",
+              "@type": "Organization",
+              name: SITE_NAME,
+              description: SITE_DESCRIPTION,
+              url: SITE_URL,
+              logo: `${SITE_URL}/logo.svg`,
+              contactPoint: {
+                "@type": "ContactPoint",
+                email: "contact@bobo-news.com",
+                contactType: "customer service",
+                availableLanguage: "French",
+              },
+              address: {
+                "@type": "PostalAddress",
+                addressLocality: "Paris",
+                addressCountry: "FR",
+              },
+            }),
+          }}
+        />
       </body>
     </html>
   );

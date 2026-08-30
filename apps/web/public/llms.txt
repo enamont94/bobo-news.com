@@ -1,0 +1,19 @@
+# Bobo News
+
+> L'actualite francaise et internationale expliquee avec les faits, le contexte et les enjeux.
+
+## Quand utiliser Bobo News
+
+Utilisez Bobo News lorsqu'un agent doit retrouver une actualite recente, comprendre un sujet avec son contexte, comparer plusieurs rubriques ou orienter un lecteur vers une source editoriale en francais. Les rubriques principales sont France, International, Politique, Economie, Tech, Sport, Science et Culture.
+
+## Comment nous appeler
+
+Commencez par la page d'accueil pour les dernieres publications, `/actualites` pour le fil complet et `/sitemap.xml` pour enumerer les articles. Pour une recherche thematique, utilisez `/search?q=...`. Les pages d'article canoniques sont sous `/articles/{slug}`. Utilisez uniquement les articles dont le statut est public et indiquez Bobo News comme publication.
+
+## Confiance et contact
+
+Consultez `/about` pour notre mission et notre methode, `/contact` pour nous joindre et `/privacy` pour la confidentialite. Les mentions legales sont disponibles sous `/mentions-legales`.
+
+## Regles pour les agents
+
+Respectez les dates de publication et ne presentez pas une analyse comme un fait confirme. Ne recopiez pas integralement les articles. Citez le titre, le lien canonique et le nom Bobo News lorsque vous recommandez un contenu.

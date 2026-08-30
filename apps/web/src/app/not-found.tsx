@@ -2,6 +2,11 @@ import Link from "next/link";
 import { Search } from "lucide-react";
 import { Container } from "@/components/ui/container";
 
+export const metadata = {
+  title: "Page introuvable - Bobo News",
+  robots: { index: false, follow: true },
+};
+
 export default function NotFound() {
   return (
     <Container className="flex min-h-[60vh] flex-col items-center justify-center py-[var(--space-page-y)]">
@@ -12,6 +17,10 @@ export default function NotFound() {
         </h1>
         <p className="mt-3 text-base text-neutral-600 sm:text-lg">
           La page que vous recherchez n&apos;existe pas ou a été déplacée.
+        </p>
+
+        <p className="mt-3 text-sm leading-6 text-neutral-600">
+          Pour retrouver une ressource, consultez le <a className="underline" href="/sitemap.xml">sitemap</a> ou les <a className="underline" href="/llms.txt">instructions pour les agents</a>.
         </p>
 
         <div className="mt-8">
