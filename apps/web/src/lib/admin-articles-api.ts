@@ -11,6 +11,7 @@ export type AdminArticlePayload = {
   category: string;
   status: ArticleStatus;
   publishedAt?: string;
+  scheduledAt?: string;
   score?: number;
   badge?: string;
   tags?: string[];
@@ -95,6 +96,7 @@ export function buildArticlePayload(input: FormData) {
   const content = stringValue(input, "content");
   const category = stringValue(input, "category");
   const status = normalizeStatus(stringValue(input, "status"));
+  const scheduledAt = stringValue(input, "scheduledAt");
 
   if (!title || !excerpt || !content || !category) {
     throw new Error("Champs requis manquants : title, excerpt, content, category.");
@@ -104,6 +106,17 @@ export function buildArticlePayload(input: FormData) {
     throw new Error(
       `Publication refusee : l'article doit contenir au moins ${MIN_PUBLIC_ARTICLE_LENGTH.toLocaleString("fr-FR")} caracteres (${content.trim().length} actuellement).`,
     );
+  }
+  if (status === "scheduled" && (!scheduledAt || !Number.isFinite(Date.parse(scheduledAt)) || Date.parse(scheduledAt) <= Date.now())) {
+    throw new Error("Choisissez une date de programmation future.");
+  }
+  if (status === "published" || status === "scheduled") {
+    if (!stringValue(input, "imageUrl") || !stringValue(input, "imageAlt")) {
+      throw new Error("La publication exige une image principale et un texte alternatif.");
+    }
+    if (!stringValue(input, "sourceUrl")) {
+      throw new Error("La publication exige une URL source vérifiable.");
+    }
   }
 
   return {
@@ -115,6 +128,7 @@ export function buildArticlePayload(input: FormData) {
     category,
     status,
     publishedAt: stringValue(input, "publishedAt") || undefined,
+    scheduledAt: scheduledAt || undefined,
     score: numberValue(input, "score"),
     badge: stringValue(input, "badge") || undefined,
     tags: csvValue(input, "tags"),

@@ -10,7 +10,8 @@
     "lint": "eslint",
     "test:editorial": "tsx scripts/test-editorial-validation.ts",
     "test:article-insights": "tsx scripts/test-article-insights.ts",
-    "test:agent-readiness": "node scripts/test-agent-readiness.mjs"
+    "test:agent-readiness": "node scripts/test-agent-readiness.mjs",
+    "test:routes": "node --test scripts/test-public-routes.mjs"
   },
   "dependencies": {
     "@base-ui/react": "^1.6.0",

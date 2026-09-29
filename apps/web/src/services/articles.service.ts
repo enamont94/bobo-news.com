@@ -55,12 +55,17 @@ type ApiArticle = {
   imageSource?: string;
   image_kind?: string;
   imageKind?: string;
+  source_name?: string;
+  source_url?: string;
+  seo_title?: string;
+  seo_description?: string;
   tags?: string | string[];
   category?: string;
   quality_score?: number;
   score?: number;
   created_at?: string;
   published_at?: string;
+  scheduled_at?: string;
   updated_at?: string;
   status?: string;
   source_table?: "articles" | "article_drafts";
@@ -70,6 +75,7 @@ type ApiArticle = {
   generation_model?: string;
   generation_attempts?: number;
   failure_reason?: string;
+  failure_message?: string;
   last_generation_error?: string;
 };
 
@@ -82,7 +88,7 @@ type ApiArticleResponse = ApiArticle | {
 
 export async function getAllArticles() {
   const apiArticles = await fetchApiArticles();
-  const sourceArticles = mergeWithLocalArticles(apiArticles);
+  const sourceArticles = apiArticles ?? [];
   const articles = await Promise.all(sourceArticles.map(enrichArticleImage));
   return getUniqueArticleImages(articles);
 }
@@ -119,19 +125,20 @@ export async function getHomepageData() {
 }
 
 export async function getArticleBySlug(slug: string) {
-  if (!slug) {
+  if (!slug || !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(slug)) {
     warnDev("Article detail requested without a slug.");
     return undefined;
   }
 
   const apiArticle = await fetchApiArticleBySlug(slug);
 
-  if (apiArticle !== undefined && apiArticle !== null) {
+  if (apiArticle === null) return undefined;
+
+  if (apiArticle !== undefined && apiArticle !== null && apiArticle.slug === slug) {
     return enrichArticleImage(apiArticle);
   }
 
-  const localArticle = getPublishedMockArticles().find((article) => article.slug === slug);
-  return localArticle ? enrichArticleImage(localArticle) : undefined;
+  return undefined;
 }
 
 export async function getArticleById(id: string) {
@@ -141,7 +148,7 @@ export async function getArticleById(id: string) {
 
 export async function getPublicArticlesByCategory(category: CategorySlug) {
   const apiArticles = await fetchApiArticles(category);
-  const source = await Promise.all(mergeWithLocalArticles(apiArticles).map(enrichArticleImage));
+  const source = await Promise.all((apiArticles ?? []).map(enrichArticleImage));
 
   return getUniqueArticleImages(source
     .filter((article) => article.category.toLowerCase() === category.toLowerCase())
@@ -165,6 +172,11 @@ export async function searchArticles(query: string) {
 
   if (!normalizedQuery) {
     return getLatestArticles(6);
+  }
+
+  const serverResults = await fetchJson<ApiArticle[]>(`/articles/search?q=${encodeURIComponent(query.trim().slice(0, 120))}&limit=50`);
+  if (Array.isArray(serverResults)) {
+    return Promise.all(serverResults.map(mapApiArticle).filter(isArticleVisible).map(enrichArticleImage));
   }
 
   const queryTokens = tokenize(normalizedQuery);
@@ -289,6 +301,20 @@ export async function getAdminArticles() {
   return mergeWithLocalArticles(apiArticles);
 }
 
+export type AdminArticleStats = {
+  published: number;
+  drafts: number;
+  scheduled: number;
+  errors: number;
+  missingImages: number;
+  total: number;
+  upcoming: Array<{ id: string; title: string; category: string; scheduled_at: string | null }>;
+};
+
+export function getAdminArticleStats() {
+  return fetchAdminJson<AdminArticleStats>("/articles/admin/stats");
+}
+
 export async function getAdminArticleById(id: string) {
   const apiArticle = await fetchAdminApiArticleById(id);
   if (apiArticle) {
@@ -339,7 +365,7 @@ async function fetchApiArticles(category?: CategorySlug) {
   // recherche n'ont pas besoin de charger plusieurs milliers de lignes à
   // chaque rendu : on garde une fenêtre suffisamment large pour couvrir les
   // publications récentes sans bloquer le SSR.
-  const searchParams = `?limit=500${categoryParam}`;
+  const searchParams = `?limit=500&summary=1${categoryParam}`;
   const payload = await fetchJson<ApiArticle[] | { value?: ApiArticle[]; articles?: ApiArticle[]; data?: ApiArticle[] }>(`/articles${searchParams}`);
 
   if (!payload) {
@@ -350,7 +376,7 @@ async function fetchApiArticles(category?: CategorySlug) {
 
   // Filtrage public : on n'expose jamais un article non conforme (trop court, etc.),
   // même s'il est marqué `published` côté base.
-  return items.map(mapApiArticle).filter(isArticleVisible);
+  return items.map(mapApiArticle).filter((article) => isArticleVisible(article) && Boolean(article.slug));
 }
 
 async function fetchApiArticleBySlug(slug: string) {
@@ -375,7 +401,7 @@ async function fetchApiArticleBySlug(slug: string) {
 
   // Un article non conforme (trop court, etc.) ne doit pas être exposé publiquement :
   // on le traite comme introuvable pour déclencher une 404 propre sur la page article.
-  if (!isArticleVisible(article)) {
+  if (article.slug !== slug || !isArticleVisible(article)) {
     return null;
   }
 
@@ -383,7 +409,7 @@ async function fetchApiArticleBySlug(slug: string) {
 }
 
 function mergeWithLocalArticles(apiArticles?: Article[]) {
-  const merged = [...(apiArticles ?? []), ...getPublishedMockArticles()];
+  const merged = apiArticles ?? getPublishedMockArticles();
   const seen = new Set<string>();
   return merged.filter((article) => {
     if (seen.has(article.slug)) return false;
@@ -419,7 +445,7 @@ async function fetchArticleDetailPayload(slug: string): Promise<ApiArticleRespon
     const response = await fetch(`${getApiBaseUrl()}/articles/${encodeURIComponent(slug)}`, {
       headers: { accept: "application/json" },
       cache: "no-store",
-      signal: AbortSignal.timeout(7000),
+      signal: AbortSignal.timeout(10000),
     });
 
     if (response.status === 404) {
@@ -440,8 +466,8 @@ async function fetchJson<T>(path: string): Promise<T | undefined> {
   try {
     const response = await fetch(`${getApiBaseUrl()}${path}`, {
       headers: { accept: "application/json" },
-      cache: "no-store",
-      signal: AbortSignal.timeout(7000),
+      next: { revalidate: 60 },
+      signal: AbortSignal.timeout(15000),
     });
 
     if (!response.ok) {
@@ -482,7 +508,7 @@ async function fetchAdminJson<T>(path: string): Promise<T | undefined> {
 }
 
 function getApiBaseUrl() {
-  return (process.env.NEXT_PUBLIC_BOBONEWS_API_URL ?? process.env.VITE_BOBONEWS_API_URL ?? DEFAULT_API_URL).replace(/\/$/, "");
+  return (process.env.BOBONEWS_API_URL ?? process.env.NEXT_PUBLIC_BOBONEWS_API_URL ?? process.env.VITE_BOBONEWS_API_URL ?? DEFAULT_API_URL).replace(/\/$/, "");
 }
 
 function unwrapApiArticle(payload?: ApiArticleResponse) {
@@ -538,6 +564,7 @@ function mapApiArticle(item: ApiArticle): Article {
     content,
     category,
     publishedAt: normalizeApiDate(item.published_at ?? item.created_at),
+    scheduledAt: normalizeApiDate(item.scheduled_at),
     readingTime: calculateReadingTime(content),
     status: "published",
   } as Article);
@@ -559,7 +586,10 @@ function mapApiArticle(item: ApiArticle): Article {
     imageCredit: item.image_credit ?? item.imageCredit,
     imageSource: item.image_source ?? item.imageSource ?? (hasValidImage ? "source" : undefined),
     imageKind,
+    sourceName: item.source_name,
+    sourceUrl: item.source_url,
     publishedAt: normalizeApiDate(item.published_at ?? item.created_at),
+    scheduledAt: normalizeApiDate(item.scheduled_at),
     updatedAt: normalizeApiDate(item.updated_at),
     readingTime: calculateReadingTime(content),
     score: item.quality_score ?? item.score,
@@ -570,11 +600,11 @@ function mapApiArticle(item: ApiArticle): Article {
     forcedPublicationReason: item.forced_publication_reason,
     generationModel: item.generation_model,
     generationAttempts: item.generation_attempts,
-    failureReason: item.failure_reason,
+    failureReason: item.failure_reason ?? item.failure_message,
     lastGenerationError: item.last_generation_error,
     tags: normalizeTags(item.tags),
-    seoTitle: `${title} - Bobo News`,
-    seoDescription: item.excerpt,
+    seoTitle: item.seo_title?.trim() || `${title} - Bobo News`,
+    seoDescription: item.seo_description?.trim() || item.excerpt,
     contentLength,
     editorialDepthScore: calculateEditorialDepthScore(contentLength, 0, content),
     ...editorialSignals,

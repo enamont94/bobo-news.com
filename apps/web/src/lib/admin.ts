@@ -1,4 +1,4 @@
-import { getAdminArticleById as fetchAdminArticleById, getAdminArticles, getPublishedArticles } from "@/services/articles.service";
+import { getAdminArticleById as fetchAdminArticleById, getAdminArticles, getAdminArticleStats, getPublishedArticles } from "@/services/articles.service";
 import { countPublishedByCategoryForDate, getDailyPublishingStatus } from "@/lib/editorial-quota";
 import type { Article, ArticleStatus, CategorySlug } from "@/lib/types";
 
@@ -24,6 +24,8 @@ export function getAdminArticleById(id: string) {
 }
 
 export async function getAdminStats() {
+  const exact = await getAdminArticleStats();
+  if (exact) return exact;
   const adminArticles = await getAdminArticles();
 
   return {
@@ -31,6 +33,9 @@ export async function getAdminStats() {
     drafts: adminArticles.filter((article) => article.status === "draft").length,
     scheduled: adminArticles.filter((article) => article.status === "scheduled").length,
     total: adminArticles.length,
+    errors: adminArticles.filter((article) => article.failureReason || article.publicationBlockedReason).length,
+    missingImages: adminArticles.filter((article) => article.status === "published" && !article.imageUrl).length,
+    upcoming: adminArticles.filter((article) => article.status === "scheduled").slice(0, 8).map((article) => ({ id: article.id, title: article.title, category: article.category, scheduled_at: article.scheduledAt ?? null })),
   };
 }
 

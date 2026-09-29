@@ -93,7 +93,13 @@ export function PipelineControlPanel() {
 
   const [generationLoading, setGenerationLoading] = useState(false);
   const [publishLoading, setPublishLoading] = useState(false);
-  const [generateResult, setGenerateResult] = useState<any | null>(null);
+  const [generateResult, setGenerateResult] = useState<{
+    dryRun?: boolean; date?: string; publishedNow?: number; publishedBefore?: number;
+    missingAfter?: number; targetTotal?: number;
+    categories?: Record<string, { target: number; before: number; generated: number; published: number; blocked: number; after: number; missing: number }>;
+    publishedArticles?: Array<{ category: string; title: string; contentLength?: number; image_kind?: string }>;
+    blockedArticles?: Array<{ category: string; title: string; reason?: string; contentLength?: number; image_kind?: string }>;
+  } | null>(null);
   const [generateError, setGenerateError] = useState<string | null>(null);
 
   const isAnyLoading = Object.values(states).some((s) => s.loading) || diagnosticLoading || generationLoading || publishLoading;
@@ -474,7 +480,7 @@ export function PipelineControlPanel() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-neutral-200">
-                  {Object.entries(generateResult.categories ?? {}).map(([cat, stat]: [string, any]) => (
+                  {Object.entries(generateResult.categories ?? {}).map(([cat, stat]) => (
                     <tr key={cat} className="hover:bg-neutral-50">
                       <td className="p-2 font-bold text-neutral-900">{cat}</td>
                       <td className="p-2 text-center">{stat.target}</td>
@@ -495,7 +501,7 @@ export function PipelineControlPanel() {
               <div className="space-y-1.5">
                 <p className="text-xs font-bold text-neutral-800">Articles générés et publiés :</p>
                 <div className="max-h-40 overflow-y-auto space-y-1">
-                  {(generateResult.publishedArticles ?? []).map((art: any, idx: number) => (
+                  {(generateResult.publishedArticles ?? []).map((art, idx: number) => (
                     <div key={idx} className="flex items-center justify-between text-xs bg-white border border-neutral-100 p-2 rounded">
                       <div className="flex items-center gap-2 truncate">
                         <span className="bg-emerald-100 text-emerald-800 text-[10px] font-bold px-1.5 py-0.5 rounded uppercase">{art.category}</span>
@@ -516,7 +522,7 @@ export function PipelineControlPanel() {
               <div className="space-y-1.5">
                 <p className="text-xs font-bold text-neutral-800">Articles bloqués (non conformes) :</p>
                 <div className="max-h-40 overflow-y-auto space-y-1">
-                  {(generateResult.blockedArticles ?? []).map((art: any, idx: number) => (
+                  {(generateResult.blockedArticles ?? []).map((art, idx: number) => (
                     <div key={idx} className="flex items-center justify-between text-xs bg-white border border-neutral-100 p-2 rounded">
                       <div className="flex items-center gap-2 truncate">
                         <span className="bg-red-100 text-red-800 text-[10px] font-bold px-1.5 py-0.5 rounded uppercase">{art.category}</span>

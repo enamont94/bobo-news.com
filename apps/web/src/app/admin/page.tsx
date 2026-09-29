@@ -7,7 +7,7 @@ import { RepairArticlesPanel } from "@/components/admin/repair-articles-panel";
 import { StatCard } from "@/components/admin/stat-card";
 import { StatusBadge } from "@/components/admin/status-badge";
 import { categoryLabels, formatAdminDate, getAdminStats, getDailyEditorialStatus, getLatestAdminArticles, getTopScoredAdminArticles } from "@/lib/admin";
-import { getPublishedArticles, getAdminArticles } from "@/services/articles.service";
+import { getAdminArticles } from "@/services/articles.service";
 import { isArticlePublishable } from "@/lib/editorial-rules";
 import type { CategorySlug } from "@/lib/types";
 
@@ -21,7 +21,7 @@ export default async function AdminDashboardPage() {
   ]);
 
   const publishedInBase = allAdminArticles.filter(a => a.status === "published");
-  const totalPublishedInBase = publishedInBase.length;
+  const totalPublishedInBase = stats.published;
   const publicConforming = publishedInBase.filter(isArticlePublishable).length;
   const blockedPublic = publishedInBase.filter(a => !isArticlePublishable(a)).length;
 
@@ -29,8 +29,8 @@ export default async function AdminDashboardPage() {
   const imageStock = publishedInBase.filter(a => a.imageKind === "stock").length;
   const imageFallback = publishedInBase.filter(a => a.imageKind === "fallback").length;
   const imageManquante = publishedInBase.filter(a => !a.imageUrl || a.imageUrl.trim() === "").length;
-
-  const lastBackfillDate = new Date().toLocaleDateString("fr-FR");
+  const errors = stats.errors;
+  const upcoming = stats.upcoming;
 
   return (
     <>
@@ -50,12 +50,30 @@ export default async function AdminDashboardPage() {
         <StatCard label="Brouillons" value={stats.drafts} detail="À compléter avant relecture" />
       </section>
 
+      <section className="mt-6 grid gap-3 sm:grid-cols-3">
+        <StatCard label="Programmés" value={stats.scheduled} detail="En attente de publication" />
+        <StatCard label="Erreurs éditoriales" value={errors} detail="À examiner dans les articles" />
+        <StatCard label="Images manquantes" value={stats.missingImages} detail="Articles publiés en base" />
+      </section>
+      <section className="mt-6 border border-neutral-200 bg-white p-4 sm:p-5">
+        <div className="flex items-center justify-between gap-3">
+          <h2 className="text-lg font-semibold text-neutral-950">À venir</h2>
+          <Link href="/admin/articles?status=scheduled" className="text-sm font-semibold underline">Voir le planning</Link>
+        </div>
+        {upcoming.length ? <ul className="mt-4 divide-y divide-neutral-200">
+          {upcoming.map(article => <li key={article.id} className="flex flex-wrap justify-between gap-2 py-3 text-sm">
+            <span><strong>{article.title}</strong> · {article.category}</span>
+            <time dateTime={article.scheduled_at ?? undefined}>{article.scheduled_at ? formatAdminDate(article.scheduled_at) : "Date à définir"}</time>
+          </li>)}
+        </ul> : <p className="mt-4 text-sm text-neutral-600">Aucun article programmé.</p>}
+      </section>
+
       {/* Carte Qualité images publiques */}
       <section className="mt-6 border border-neutral-200 bg-white p-4 sm:mt-8 sm:p-5">
         <div className="flex items-center justify-between border-b border-neutral-200 pb-3">
           <div>
             <h2 className="text-lg font-semibold text-neutral-950 sm:text-xl">Qualité et Conformité Publique</h2>
-            <p className="mt-1 text-xs text-neutral-500">Contrôle permanent des règles de publication sur les articles de la base.</p>
+            <p className="mt-1 text-xs text-neutral-500">Contrôle des {allAdminArticles.length} derniers articles chargés dans le tableau de bord.</p>
           </div>
           {blockedPublic > 0 ? (
             <span className="border border-red-200 bg-red-50 px-2.5 py-1 text-xs font-semibold text-red-700 animate-pulse">
@@ -103,7 +121,7 @@ export default async function AdminDashboardPage() {
         <div className="flex flex-wrap items-end justify-between gap-2">
           <div>
             <h2 className="text-lg font-semibold text-neutral-950 sm:text-xl">Objectif éditorial du jour</h2>
-            <p className="mt-1 text-xs text-neutral-500">Publications du jour (Europe/Paris) — cible : 5 / catégorie, {dailyStatus.totalTarget} / jour.</p>
+            <p className="mt-1 text-xs text-neutral-500">Publications du jour (Europe/Paris) — cible : {dailyStatus.totalTarget} / jour.</p>
           </div>
           <p className="text-2xl font-semibold text-neutral-950">
             {dailyStatus.totalPublished}

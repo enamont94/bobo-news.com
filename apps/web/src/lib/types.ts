@@ -74,6 +74,7 @@ export type Article = {
   sourceDisplay?: "hidden" | "discreet";
   sources?: ArticleSource[];
   publishedAt?: string;
+  scheduledAt?: string;
   updatedAt?: string;
   readingTime: number;
   score?: number;

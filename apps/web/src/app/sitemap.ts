@@ -1,6 +1,7 @@
 import type { MetadataRoute } from "next";
 import { OFFICIAL_CATEGORIES } from "@/config/categories";
-import { getAllArticles } from "@/services/articles.service";
+import { getPublishedArticles } from "@/services/articles.service";
+import { isValidDate } from "@/lib/article-seo";
 
 const SITE_URL = "https://bobo-news.com";
 
@@ -59,12 +60,12 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
 
   let articlePages: MetadataRoute.Sitemap = [];
   try {
-    const articles = await getAllArticles();
+    const articles = await getPublishedArticles();
     articlePages = articles
-      .filter((article) => article.status === "published" && article.slug)
+      .filter((article) => /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(article.slug) && article.title.trim() && article.content.trim())
       .map((article) => ({
         url: `${SITE_URL}/articles/${article.slug}`,
-        lastModified: article.updatedAt ? new Date(article.updatedAt) : article.publishedAt ? new Date(article.publishedAt) : new Date(),
+        lastModified: isValidDate(article.updatedAt) ? new Date(article.updatedAt!) : isValidDate(article.publishedAt) ? new Date(article.publishedAt!) : new Date(),
         changeFrequency: "weekly" as const,
         priority: 0.7,
       }));

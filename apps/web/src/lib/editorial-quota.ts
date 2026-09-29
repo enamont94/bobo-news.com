@@ -1,9 +1,7 @@
 import type { Article, CategorySlug } from "@/lib/types";
 
 /**
- * Règle éditoriale Bobo News : 5 articles par catégorie et par jour,
- * soit 35 articles/jour (7 catégories × 5), sans jamais sacrifier la qualité.
- * Minimum acceptable temporaire : 3/catégorie. Maximum recommandé : 7/catégorie.
+ * Cible éditoriale : 20 articles par jour au maximum, répartis entre les rubriques.
  */
 export const CATEGORY_ORDER: CategorySlug[] = [
   "france",
@@ -16,18 +14,18 @@ export const CATEGORY_ORDER: CategorySlug[] = [
 ];
 
 export const DAILY_CATEGORY_QUOTA: Record<CategorySlug, number> = {
-  france: 5,
-  international: 5,
-  tech: 5,
-  sport: 5,
-  politique: 5,
-  science: 5,
-  culture: 5,
+  france: 3,
+  international: 3,
+  tech: 3,
+  sport: 3,
+  politique: 3,
+  science: 3,
+  culture: 2,
 };
 
-export const DAILY_TOTAL_TARGET = CATEGORY_ORDER.reduce((sum, category) => sum + DAILY_CATEGORY_QUOTA[category], 0); // 35
-export const MIN_CATEGORY_PER_DAY = 3;
-export const MAX_CATEGORY_PER_DAY = 7;
+export const DAILY_TOTAL_TARGET = CATEGORY_ORDER.reduce((sum, category) => sum + DAILY_CATEGORY_QUOTA[category], 0);
+export const MIN_CATEGORY_PER_DAY = 1;
+export const MAX_CATEGORY_PER_DAY = 4;
 
 // Scoring (règle produit) : >= 80 publiable, 60-79 brouillon/réserve, < 60 ignoré.
 export const PUBLISH_SCORE_THRESHOLD = 80;
@@ -35,7 +33,7 @@ export const DRAFT_SCORE_MIN = 60;
 export const MAJOR_TOPIC_SCORE = 90;
 
 export function getCategoryQuota(category: CategorySlug) {
-  return DAILY_CATEGORY_QUOTA[category] ?? 5;
+  return DAILY_CATEGORY_QUOTA[category] ?? 3;
 }
 
 export function getMissingArticleCountByCategory(category: CategorySlug, published: number) {

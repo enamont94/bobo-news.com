@@ -62,6 +62,10 @@ export function ArticleForm({ article, mode }: ArticleFormProps) {
 
     try {
       const formData = new FormData(event.currentTarget);
+      const scheduledAt = formData.get("scheduledAt");
+      if (typeof scheduledAt === "string" && scheduledAt) {
+        formData.set("scheduledAt", new Date(scheduledAt).toISOString());
+      }
       buildArticlePayload(formData);
 
       const response = await fetch(actionUrl, {
@@ -231,6 +235,9 @@ export function ArticleForm({ article, mode }: ArticleFormProps) {
             <Field label="Date de publication">
               <input name="publishedAt" type="datetime-local" defaultValue={toDateTimeLocal(article?.publishedAt)} className={inputClassName} />
             </Field>
+            <Field label="Publication programmée">
+              <input name="scheduledAt" type="datetime-local" required={selectedStatus === "scheduled"} defaultValue={toDateTimeLocal(article?.scheduledAt)} className={inputClassName} />
+            </Field>
             <Field label="Score editorial mocke">
               <input name="score" type="number" min="0" max="100" defaultValue={article?.score ?? 80} className={inputClassName} />
             </Field>
@@ -345,7 +352,10 @@ function toDateTimeLocal(value?: string) {
     return "";
   }
 
-  return value.slice(0, 16);
+  const date = new Date(value);
+  if (!Number.isFinite(date.getTime())) return "";
+  const local = new Date(date.getTime() - date.getTimezoneOffset() * 60_000);
+  return local.toISOString().slice(0, 16);
 }
 
 const inputClassName = "h-11 w-full border border-neutral-300 px-3 text-sm outline-none focus:border-neutral-950";

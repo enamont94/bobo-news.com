@@ -550,10 +550,12 @@ const routes: Route[] = [
   route("POST", "/ads/click", adClick),
   route("GET", "/articles", articlesList),
   route("GET", "/articles/admin", adminArticlesList),
+  route("GET", "/articles/admin/stats", adminArticleStats),
   route("GET", "/articles/admin/:id", adminArticleById),
   route("POST", "/articles", createArticleHandler),
   route("POST", "/articles/import", importArticlesHandler),
   route("GET", "/articles/published", articlesList),
+  route("GET", "/articles/search", searchPublishedArticles),
   route("GET", "/articles/category/:category", articlesByCategory),
   route("GET", "/articles/id/:id", articlesById),
   route("PATCH", "/articles/:id", updateArticleHandler),
@@ -746,6 +748,8 @@ async function runScheduledAutomation(env: Env, cron: string) {
       VALUES (?, ?, 'running', ?)
     `).bind(runId, cron, startedAt).run();
 
+    await publishDueScheduledArticles(env);
+
     console.log(JSON.stringify({
       stage: "scheduled",
       event: "ingestion_start",
@@ -806,7 +810,7 @@ async function runScheduledAutomation(env: Env, cron: string) {
       ignored: pubResult.ignored,
     }));
 
-    // Complete jusqu'a la cible editoriale du jour (15 articles/categorie) si le
+    // Complete jusqu'a la cible editoriale du jour (20 articles au total) si le
     // clustering + auto-draft n'y ont pas suffi : genere et publie les clusters manquants.
     console.log(JSON.stringify({
       stage: "scheduled",
@@ -902,6 +906,9 @@ async function runAutoDraft(env: Env) {
 }
 
 async function autoPublishConformantDrafts(env: Env, limit = 100) {
+  const targets = await getMissingEditorialTargets(env, getTodayParisDateStr(), 3);
+  let remainingToday = Math.max(0, 20 - targets.publishedValidTotal);
+  const remainingByCategory = new Map(Object.entries(targets.categories).map(([category, entry]) => [category.toLowerCase(), entry.missing]));
   const drafts = await env.DB.prepare(
     "SELECT * FROM article_drafts WHERE status = 'draft' ORDER BY created_at DESC LIMIT ?"
   ).bind(Math.min(Math.max(limit, 1), 2000)).all<ClusterDraftRow>();
@@ -911,12 +918,16 @@ async function autoPublishConformantDrafts(env: Env, limit = 100) {
   const ignoredReasons: Record<string, string[]> = {};
 
   for (const draft of (drafts.results ?? [])) {
+    const category = normalizeCategorySlug(draft.category).toLowerCase();
+    if (remainingToday <= 0 || (remainingByCategory.get(category) ?? 0) <= 0) continue;
     const validation = await validateDraftForPublication(env, draft);
     if (validation.ok) {
       await env.DB.prepare(
         "UPDATE article_drafts SET status = 'published', published_at = COALESCE(published_at, CURRENT_TIMESTAMP) WHERE id = ?"
       ).bind(draft.id).run();
       published++;
+      remainingToday--;
+      remainingByCategory.set(category, (remainingByCategory.get(category) ?? 0) - 1);
     } else {
       ignored++;
       const name = draft.title || draft.slug || `draft #${draft.id}`;
@@ -1315,6 +1326,37 @@ async function ensureDraftImageSearchColumns(env: Env) {
   await ensureColumn(env, "article_drafts", columns, "image_search_started_at", "TEXT");
   await ensureColumn(env, "article_drafts", columns, "image_search_completed_at", "TEXT");
   await ensureColumn(env, "article_drafts", columns, "image_search_locked", "INTEGER NOT NULL DEFAULT 0");
+}
+
+async function publishDueScheduledArticles(env: Env) {
+  await ensureArticlesSchema(env);
+  const now = new Date().toISOString();
+  const due = (await env.DB.prepare("SELECT * FROM articles WHERE status = 'scheduled' AND scheduled_at IS NOT NULL AND scheduled_at <= ? ORDER BY scheduled_at LIMIT 25")
+    .bind(now).all<ArticleRow>()).results ?? [];
+  for (const article of due) {
+    const report = buildArticlePublicationReport({
+      title: article.title,
+      slug: article.slug,
+      excerpt: article.excerpt,
+      category: article.category,
+      content: article.content,
+      imageUrl: article.image_url,
+      imageKind: article.image_kind,
+      score: article.score,
+    });
+    if (!report.valid || !article.image_alt?.trim() || !article.source_url?.trim()) {
+      const reasons = [...report.reasons];
+      if (!article.image_alt?.trim()) reasons.push("texte alternatif manquant");
+      if (!article.source_url?.trim()) reasons.push("source manquante");
+      await env.DB.prepare("UPDATE articles SET status = 'draft', failure_code = 'PUBLICATION_VALIDATION_FAILED', failure_message = ?, publication_blocked_reason = ?, updated_at = ? WHERE id = ? AND status = 'scheduled'")
+        .bind(reasons.join(", "), reasons.join(", "), now, article.id).run();
+      console.error(JSON.stringify({ event: "scheduled_article_blocked", id: article.id, reasons }));
+      continue;
+    }
+    await env.DB.prepare("UPDATE articles SET status = 'published', published_at = ?, scheduled_at = NULL, failure_code = NULL, failure_message = NULL, publication_blocked_reason = NULL, updated_at = ? WHERE id = ? AND status = 'scheduled'")
+      .bind(now, now, article.id).run();
+    console.log(JSON.stringify({ event: "scheduled_article_published", id: article.id, slug: article.slug }));
+  }
 }
 
 async function ensureMediaLibrarySchema(env: Env) {
@@ -2535,6 +2577,13 @@ async function listPublishedArticles({ env, url }: RouteContext) {
     .sort((a, b) => getPublicArticleTime(b) - getPublicArticleTime(a))
     .slice(0, limit);
 
+  if (url.searchParams.get("summary") === "1") {
+    return json(articles.map((item) => {
+      const { content, sections, introduction, conclusion, keyTakeaways, ...summary } = item as Record<string, unknown>;
+      void content; void sections; void introduction; void conclusion; void keyTakeaways;
+      return summary;
+    }));
+  }
   return json(articles);
 }
 
@@ -4486,6 +4535,7 @@ function mapArticleInputToRow(body: ArticleWriteBody, existing?: ArticleRow): Ar
     source_url: pick("sourceUrl", existing?.source_url),
     source_display: pick("sourceDisplay", existing?.source_display),
     published_at: publishedAt,
+    scheduled_at: strValue(body.scheduledAt) ?? existing?.scheduled_at ?? null,
     updated_at: now,
     created_at: existing?.created_at ?? strValue(body.createdAt) ?? now,
     reading_time: readingTime,
@@ -4588,6 +4638,39 @@ async function getDraftRowById(env: Env, id: string) {
 
 async function articlesList(context: RouteContext): Promise<Response> {
   return listPublishedArticles(context);
+}
+
+async function searchPublishedArticles({ env, url }: RouteContext): Promise<Response> {
+  await ensureEditorialMediaSchema(env);
+  await ensureArticlesSchema(env);
+  const query = (url.searchParams.get("q") ?? "").trim().slice(0, 120);
+  if (query.length < 2) return json([]);
+  const limit = Math.min(limitFromUrl(url, 50), 100);
+  const term = `%${query.replace(/[\\%_]/g, "\\$&")}%`;
+  const articles = (await env.DB.prepare(`
+    SELECT * FROM articles
+    WHERE status = 'published' AND image_url IS NOT NULL AND image_url != ''
+      AND image_kind IN (${PUBLIC_IMAGE_KIND_SQL})
+      AND (title LIKE ? ESCAPE '\\' OR excerpt LIKE ? ESCAPE '\\' OR content LIKE ? ESCAPE '\\')
+    ORDER BY COALESCE(published_at, created_at) DESC LIMIT ?
+  `).bind(term, term, term, limit).all<ArticleRow>()).results ?? [];
+  const drafts = (await env.DB.prepare(`
+    SELECT id, title, slug, excerpt, content, tags, category, quality_score, created_at,
+      published_at, image_url, image_alt, image_credit, image_source, image_query,
+      image_prompt, image_kind, content_length, publication_blocked_reason
+    FROM article_drafts
+    WHERE status = 'published' AND image_url IS NOT NULL AND image_url != ''
+      AND image_kind IN (${PUBLIC_IMAGE_KIND_SQL})
+      AND (title LIKE ? ESCAPE '\\' OR excerpt LIKE ? ESCAPE '\\' OR content LIKE ? ESCAPE '\\')
+    ORDER BY COALESCE(published_at, created_at) DESC LIMIT ?
+  `).bind(term, term, term, limit).all<ClusterDraftRow>()).results ?? [];
+  const bySlug = new Map<string, unknown>();
+  for (const row of articles) bySlug.set(row.slug, mapArticleRowToPublicArticle(row));
+  for (const row of drafts) {
+    const article = mapDraftRowToPublicArticle(row);
+    if (article.slug && !bySlug.has(article.slug)) bySlug.set(article.slug, article);
+  }
+  return json([...bySlug.values()].sort((a, b) => getPublicArticleTime(b) - getPublicArticleTime(a)).slice(0, limit));
 }
 
 async function adminArticlesList(context: RouteContext): Promise<Response> {
@@ -5373,6 +5456,28 @@ async function adminPostToday(context: RouteContext): Promise<Response> {
     details,
   });
   */
+}
+
+async function adminArticleStats({ request, env }: RouteContext): Promise<Response> {
+  if (!requireAdmin(request, env)) return json({ ok: false, error: "Unauthorized" }, 401);
+  await ensureEditorialMediaSchema(env);
+  await ensureArticlesSchema(env);
+  await ensureGenerationTrackingColumns(env);
+  const [articles, drafts, upcoming] = await Promise.all([
+    env.DB.prepare("SELECT status, COUNT(*) AS count, SUM(CASE WHEN image_url IS NULL OR image_url = '' THEN 1 ELSE 0 END) AS missing_images, SUM(CASE WHEN failure_code IS NOT NULL OR publication_blocked_reason IS NOT NULL THEN 1 ELSE 0 END) AS errors FROM articles GROUP BY status").all<{ status: string; count: number; missing_images: number; errors: number }>(),
+    env.DB.prepare("SELECT status, COUNT(*) AS count, SUM(CASE WHEN image_url IS NULL OR image_url = '' THEN 1 ELSE 0 END) AS missing_images, SUM(CASE WHEN failure_reason IS NOT NULL OR publication_blocked_reason IS NOT NULL THEN 1 ELSE 0 END) AS errors FROM article_drafts GROUP BY status").all<{ status: string; count: number; missing_images: number; errors: number }>(),
+    env.DB.prepare("SELECT id, title, category, scheduled_at FROM articles WHERE status = 'scheduled' ORDER BY scheduled_at LIMIT 8").all<{ id: string; title: string; category: string; scheduled_at: string | null }>(),
+  ]);
+  const counts = { published: 0, drafts: 0, scheduled: 0, errors: 0, missingImages: 0, total: 0 };
+  for (const row of [...(articles.results ?? []), ...(drafts.results ?? [])]) {
+    counts.total += row.count;
+    if (row.status === "published") counts.published += row.count;
+    if (row.status === "draft" || row.status === "review") counts.drafts += row.count;
+    if (row.status === "scheduled") counts.scheduled += row.count;
+    counts.errors += row.errors ?? 0;
+    if (row.status === "published") counts.missingImages += row.missing_images ?? 0;
+  }
+  return json({ ...counts, upcoming: upcoming.results ?? [] });
 }
 
 async function adminPublishConformant(context: RouteContext): Promise<Response> {
@@ -7042,10 +7147,11 @@ async function getMissingEditorialTargets(env: Env, targetDateStr: string, targe
 
   const categoriesStats: Record<string, { target: number; publishedValid: number; missing: number }> = {};
   for (const cat of allowedCategories) {
+    const target = targetPerCategory === 3 && cat === "Culture" ? 2 : targetPerCategory;
     categoriesStats[cat] = {
-      target: targetPerCategory,
+      target,
       publishedValid: 0,
-      missing: targetPerCategory,
+      missing: target,
     };
   }
 
@@ -7053,7 +7159,7 @@ async function getMissingEditorialTargets(env: Env, targetDateStr: string, targe
     const cat = allowedCategories.find(c => c.toLowerCase() === (art.category ?? "").toLowerCase());
     if (cat) {
       categoriesStats[cat].publishedValid++;
-      categoriesStats[cat].missing = Math.max(0, targetPerCategory - categoriesStats[cat].publishedValid);
+      categoriesStats[cat].missing = Math.max(0, categoriesStats[cat].target - categoriesStats[cat].publishedValid);
     }
   }
 
@@ -7063,7 +7169,7 @@ async function getMissingEditorialTargets(env: Env, targetDateStr: string, targe
   return {
     date: targetDateStr,
     targetPerCategory,
-    targetTotal: targetPerCategory * allowedCategories.length,
+    targetTotal: Object.values(categoriesStats).reduce((sum, item) => sum + item.target, 0),
     publishedValidTotal,
     missingTotal,
     categories: categoriesStats,
@@ -7090,8 +7196,8 @@ async function validatePublicArticle(env: Env, article: { id?: string | number; 
   return { valid: true, contentLength, imageValid: true, reason: null };
 }
 
-// Cible editoriale par defaut : 15 articles publies par categorie et par jour.
-const DEFAULT_TARGET_PER_CATEGORY_PER_DAY = 15;
+// Cible automatique : 3 par rubrique, 2 en Culture, soit 20 par jour.
+const DEFAULT_TARGET_PER_CATEGORY_PER_DAY = 3;
 
 async function runGenerateMissing(env: Env, options: {
   date?: string;
@@ -7118,6 +7224,7 @@ async function runGenerateMissing(env: Env, options: {
   let openRouterOutage: string | null = null;
 
   const initialTargets = await getMissingEditorialTargets(env, dateStr, targetPerCategory);
+  let remainingDaily = Math.max(0, initialTargets.targetTotal - initialTargets.publishedValidTotal);
 
   const categoriesBreakdown: Record<string, {
     target: number;
@@ -7132,7 +7239,7 @@ async function runGenerateMissing(env: Env, options: {
   for (const cat of allowedCategories) {
     const catTarget = initialTargets.categories[cat];
     categoriesBreakdown[cat] = {
-      target: targetPerCategory,
+      target: catTarget.target,
       before: catTarget.publishedValid,
       generated: 0,
       published: 0,
@@ -7154,7 +7261,7 @@ async function runGenerateMissing(env: Env, options: {
   for (const categoryName of categoriesToProcess) {
     const catSlug = normalizeCategorySlug(categoryName);
     const catTarget = categoriesBreakdown[categoryName];
-    let missingCount = catTarget.missing;
+    let missingCount = Math.min(catTarget.missing, remainingDaily);
 
     if (missingCount <= 0) {
       continue;
@@ -7180,6 +7287,7 @@ async function runGenerateMissing(env: Env, options: {
         const simulatedImageUrl = `https://images.unsplash.com/photo-mock-simulated-${cluster.id}`;
         
         catTarget.published++;
+        remainingDaily--;
         catTarget.after++;
         catTarget.missing = Math.max(0, catTarget.missing - 1);
 
@@ -7298,6 +7406,7 @@ async function runGenerateMissing(env: Env, options: {
                 `).bind(Number(draft.id)).run();
 
                 catTarget.published++;
+                remainingDaily--;
                 catTarget.after++;
                 catTarget.missing = Math.max(0, catTarget.missing - 1);
 
@@ -7365,7 +7474,7 @@ async function runGenerateMissing(env: Env, options: {
   const publishedBefore = initialTargets.publishedValidTotal;
   const publishedNow = publishedArticlesReport.length;
   const publishedAfter = publishedBefore + publishedNow;
-  const missingAfter = Object.values(categoriesBreakdown).reduce((acc, c) => acc + c.missing, 0);
+  const missingAfter = Math.max(0, initialTargets.targetTotal - publishedAfter);
 
   console.log(JSON.stringify({
     stage: "generate_missing",
@@ -7383,7 +7492,7 @@ async function runGenerateMissing(env: Env, options: {
     dryRun,
     date: dateStr,
     targetPerCategory,
-    targetTotal: targetPerCategory * allowedCategories.length,
+    targetTotal: initialTargets.targetTotal,
     publishedBefore,
     publishedNow,
     publishedAfter,

@@ -25,19 +25,16 @@ import { extractArticleLocation, extractArticleTakeaway } from "@/lib/article-in
 import { getUniqueArticleImages } from "@/lib/article-image";
 import { getAllArticles, getArticleBySlug, getRelatedArticles } from "@/services/articles.service";
 
-export const revalidate = 60;
-export const dynamicParams = true;
-
-export async function generateStaticParams() {
-  return (await getAllArticles()).map((article) => ({ slug: article.slug }));
-}
+// Articles are published continuously. Rendering a snapshot of the whole
+// catalogue at build time can leave broken pages cached after publication.
+export const dynamic = "force-dynamic";
 
 export async function generateMetadata({ params }: { params: Promise<{ slug: string }> }): Promise<Metadata> {
   const { slug } = await params;
   const article = await getArticleBySlug(slug);
 
   if (!article) {
-    return {};
+    notFound();
   }
 
   return buildArticleMetadata(article);
@@ -73,7 +70,7 @@ export default async function ArticlePage({ params }: { params: Promise<{ slug: 
       <AnalyticsBeacon eventType="page_view" pagePath={`/articles/${article.slug}`} articleSlug={article.slug} category={article.category} />
       <Container className="article-page-shell py-[var(--space-page-y)]">
         <article className="mx-auto max-w-[1280px] px-0">
-          <nav className="article-breadcrumb" aria-label="Fil d’Ariane"><Link href="/">Accueil</Link><span aria-hidden="true">/</span><Link href={`/categories/${article.category}`}>{getCategoryLabel(article.category)}</Link><span aria-hidden="true">/</span><span aria-current="page">Lecture</span></nav>
+          <nav className="article-breadcrumb" aria-label="Fil d’Ariane"><Link href="/">Accueil</Link><span aria-hidden="true">/</span><Link href={`/${article.category}`}>{getCategoryLabel(article.category)}</Link><span aria-hidden="true">/</span><span aria-current="page">Lecture</span></nav>
           <header className="article-hero article-hero--consistent space-y-5 sm:space-y-6">
             <div className="flex flex-wrap items-center gap-2">
               <CategoryBadge category={article.category} />

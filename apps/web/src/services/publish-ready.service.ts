@@ -20,7 +20,7 @@ export async function publishReadyArticles({ dryRun }: { dryRun?: boolean }): Pr
     const results: PublishReadyResult["details"] = [];
     let publishedCount = 0;
     for (const draft of publishable) {
-      const payload: any = {};
+      const payload: { id?: number; slug?: string } = {};
       if (draft.id) payload.id = Number(draft.id);
       if (draft.slug) payload.slug = draft.slug;
       const res = await mutateAdminWorker<{ ok?: boolean; changed?: number }>("/publish", payload, {

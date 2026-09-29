@@ -63,7 +63,7 @@ export function ArticleImage({
           <div className="flex h-full w-full flex-col justify-between border-y border-neutral-200 bg-neutral-50 p-5 text-neutral-950 sm:p-7" aria-label={`Article de la rubrique ${getCategoryLabel(category)}`}>
             <span className="text-xs font-semibold uppercase tracking-[0.18em] text-neutral-500">{getCategoryLabel(category)}</span>
             <span className="max-w-xs text-lg font-semibold leading-tight sm:text-2xl">{resolvedAlt}</span>
-            <span className="text-xs uppercase tracking-[0.14em] text-neutral-500">Image en cours de récupération via Apify</span>
+            <span className="text-xs uppercase tracking-[0.14em] text-neutral-500">Visuel indisponible</span>
           </div>
         )}
       </div>

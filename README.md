@@ -40,6 +40,16 @@ Variable Cloudflare requise :
 
 ## Commandes
 
+L'admin Next.js (`/admin` et `/api/admin`) utilise HTTP Basic sur HTTPS avec
+`ADMIN_USER` (par défaut `admin`) et `ADMIN_PASSWORD`. Ce mot de passe est distinct
+de `ADMIN_SECRET`, qui reste réservé aux appels serveur vers le Worker. Sans
+`ADMIN_PASSWORD`, l'admin répond `503` et n'expose pas les opérations d'écriture.
+
+Après validation, déployer le Worker avant le front : le front utilise les nouvelles
+routes `/articles/search`, `/articles/admin/stats` et la réponse allégée
+`/articles?summary=1`. Configurer `ADMIN_PASSWORD` dans Vercel avant le déploiement
+du front, puis vérifier le certificat et la redirection de `www.bobo-news.com`.
+
 Front :
 
 ```bash
