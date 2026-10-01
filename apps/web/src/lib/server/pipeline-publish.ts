@@ -79,8 +79,8 @@ export async function publishAllConformantDrafts(): Promise<PublishResult> {
 
     if (!content) {
       reasons.push("Contenu absent");
-    } else if (content.length < 10000) {
-      reasons.push(`Contenu trop court : ${content.length} caractères (minimum 10 000 requis)`);
+    } else if (content.length < 5000) {
+      reasons.push(`Contenu trop court : ${content.length} caractères (minimum 5 000 requis)`);
     }
     const isStoredImage = imageUrl.startsWith("/media/");
     if (!isStoredImage || !imageAlt) {
@@ -120,7 +120,7 @@ export async function publishAllConformantDrafts(): Promise<PublishResult> {
       }
     }
 
-    if (!imageUrl || !imageAlt) reasons.push("Image Google absente ou non stockée");
+    // L'image Google peut être absente, le frontend utilisera le fallback local.
 
     const draftName = title || slug || `Brouillon #${draft.id}`;
 

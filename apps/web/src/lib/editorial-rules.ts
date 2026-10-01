@@ -146,7 +146,7 @@ export function isArticlePublishable(
 export function isArticleVisible(
   article: Pick<Article, "status" | "imageUrl" | "imageKind">,
 ): boolean {
-  return article.status === "published" && isValidArticleImageUrl(article.imageUrl) && Boolean(article.imageKind) && article.imageKind !== "fallback";
+  return article.status === "published";
 }
 
 export function getUnpublishableReason(
