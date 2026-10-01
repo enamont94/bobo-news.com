@@ -6,7 +6,7 @@ export default function robots(): MetadataRoute.Robots {
       {
         userAgent: "*",
         allow: "/",
-        disallow: ["/admin/", "/api/", "/confidentialite/", "/mentions-legales/"],
+        disallow: ["/admin/", "/api/"],
       },
       {
         userAgent: ["ChatGPT-User", "ClaudeBot", "Google-Extended", "DeepSeekBot"],

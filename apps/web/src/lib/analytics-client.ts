@@ -1,5 +1,5 @@
 import type { AnalyticsBrowser, AnalyticsDeviceType, AnalyticsEventPayload, ConsentPreferences } from "@/lib/types";
-import { readConsentPreferences, readTrackingCookies } from "@/lib/consent";
+import { readConsentPreferences, readTrackingCookies, getConsentRecord } from "@/lib/consent";
 
 export type AnalyticsClientInput = {
   eventType: AnalyticsEventPayload["eventType"];
@@ -41,8 +41,23 @@ export async function sendAnalyticsEvent(input: AnalyticsClientInput) {
   }
 
   const consent = readConsentPreferences();
+  const consentRecord = getConsentRecord();
+
+  if (input.eventType !== "consent") {
+    if (!consent.analytics && !consent.adsMeasurement) {
+      return;
+    }
+    if (input.eventType === "page_view" && !consent.analytics) {
+      return;
+    }
+    if ((input.eventType === "impression" || input.eventType === "click") && !consent.adsMeasurement) {
+      return;
+    }
+  }
+
   const trackingCookies = readTrackingCookies();
   const trackingContext = getClientTrackingContext();
+  const includeTracking = consent.analytics || consent.adsMeasurement;
 
   const payload: AnalyticsEventPayload = {
     eventType: input.eventType,
@@ -51,16 +66,17 @@ export async function sendAnalyticsEvent(input: AnalyticsClientInput) {
     category: input.category,
     slotId: input.slotId,
     targetUrl: input.targetUrl,
-    referrer: trackingContext.referrer,
-    utmSource: trackingContext.utmSource,
-    utmMedium: trackingContext.utmMedium,
-    utmCampaign: trackingContext.utmCampaign,
+    referrer: includeTracking ? trackingContext.referrer : undefined,
+    utmSource: includeTracking ? trackingContext.utmSource : undefined,
+    utmMedium: includeTracking ? trackingContext.utmMedium : undefined,
+    utmCampaign: includeTracking ? trackingContext.utmCampaign : undefined,
     consentAnalytics: consent.analytics,
     consentAds: consent.adsMeasurement,
-    visitorId: consent.analytics || consent.adsMeasurement ? trackingCookies.visitorId : null,
-    sessionId: consent.analytics || consent.adsMeasurement ? trackingCookies.sessionId : null,
-    deviceType: trackingContext.deviceType,
-    browser: trackingContext.browser,
+    consentVersion: consentRecord?.version,
+    visitorId: includeTracking ? trackingCookies.visitorId : null,
+    sessionId: includeTracking ? trackingCookies.sessionId : null,
+    deviceType: includeTracking ? trackingContext.deviceType : undefined,
+    browser: includeTracking ? trackingContext.browser : undefined,
   };
 
   try {

@@ -154,6 +154,12 @@ export type ConsentPreferences = {
   adsMeasurement: boolean;
 };
 
+export type ConsentRecord = {
+  version: string;
+  timestamp: string;
+  preferences: ConsentPreferences;
+};
+
 export type AnalyticsEventType = "page_view" | "impression" | "click" | "consent";
 
 export type AnalyticsDeviceType = "desktop" | "mobile" | "tablet" | "unknown";
@@ -173,6 +179,7 @@ export type AnalyticsEventPayload = {
   utmCampaign?: string;
   consentAnalytics?: boolean;
   consentAds?: boolean;
+  consentVersion?: string;
   visitorId?: string | null;
   sessionId?: string | null;
   deviceType?: AnalyticsDeviceType;

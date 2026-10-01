@@ -713,6 +713,26 @@ async function pipelineHealth({ env }: RouteContext) {
   });
 }
 
+async function purgeExpiredAnalytics(env: Env) {
+  const now = new Date();
+  if (now.getUTCHours() !== 3) {
+    return { purged: false, reason: "Runs only at 03:00 UTC" };
+  }
+
+  const thresholdDate = new Date();
+  thresholdDate.setDate(thresholdDate.getDate() - 395);
+  const thresholdISO = thresholdDate.toISOString();
+
+  const trafficResult = await env.DB.prepare(`DELETE FROM traffic_events WHERE created_at < ?`).bind(thresholdISO).run();
+  const adResult = await env.DB.prepare(`DELETE FROM ad_events WHERE created_at < ?`).bind(thresholdISO).run();
+
+  return {
+    purged: true,
+    trafficDeleted: trafficResult.meta?.changes ?? 0,
+    adDeleted: adResult.meta?.changes ?? 0,
+  };
+}
+
 async function runScheduledAutomation(env: Env, cron: string) {
   const runId = `run-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
   const startedAt = new Date().toISOString();
@@ -749,6 +769,19 @@ async function runScheduledAutomation(env: Env, cron: string) {
     `).bind(runId, cron, startedAt).run();
 
     await publishDueScheduledArticles(env);
+
+    console.log(JSON.stringify({
+      stage: "scheduled",
+      event: "purge_analytics_start",
+      runId,
+    }));
+    const purgeResult = await purgeExpiredAnalytics(env);
+    console.log(JSON.stringify({
+      stage: "scheduled",
+      event: "purge_analytics_complete",
+      runId,
+      ...purgeResult
+    }));
 
     console.log(JSON.stringify({
       stage: "scheduled",

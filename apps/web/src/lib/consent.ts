@@ -1,5 +1,6 @@
-import type { ConsentPreferences } from "@/lib/types";
+import type { ConsentPreferences, ConsentRecord } from "@/lib/types";
 
+export const CONSENT_VERSION = "1.0.0";
 export const CONSENT_STORAGE_KEY = "bobo-news-consent-v1";
 export const VISITOR_COOKIE_NAME = "bobo_news_visitor_id";
 export const SESSION_COOKIE_NAME = "bobo_news_session_id";
@@ -23,11 +24,12 @@ export function readConsentPreferences(): ConsentPreferences {
       return DEFAULT_CONSENT;
     }
 
-    const parsed = JSON.parse(rawValue) as Partial<ConsentPreferences> | undefined;
+    const parsed = JSON.parse(rawValue) as any;
+    const prefs = parsed?.version ? parsed.preferences : parsed;
 
     return {
-      analytics: Boolean(parsed?.analytics),
-      adsMeasurement: Boolean(parsed?.adsMeasurement),
+      analytics: Boolean(prefs?.analytics),
+      adsMeasurement: Boolean(prefs?.adsMeasurement),
     };
   } catch {
     return DEFAULT_CONSENT;
@@ -42,12 +44,39 @@ export function hasStoredConsentChoice() {
   return Boolean(window.localStorage.getItem(CONSENT_STORAGE_KEY));
 }
 
+export function getConsentRecord(): ConsentRecord | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const rawValue = window.localStorage.getItem(CONSENT_STORAGE_KEY);
+    if (!rawValue) return null;
+    const parsed = JSON.parse(rawValue);
+    if (parsed.version && parsed.timestamp && parsed.preferences) {
+      return parsed as ConsentRecord;
+    }
+    return {
+      version: "legacy",
+      timestamp: new Date().toISOString(),
+      preferences: {
+        analytics: Boolean(parsed?.analytics),
+        adsMeasurement: Boolean(parsed?.adsMeasurement),
+      },
+    };
+  } catch {
+    return null;
+  }
+}
+
 export function writeConsentPreferences(preferences: ConsentPreferences) {
   if (typeof window === "undefined") {
     return;
   }
 
-  window.localStorage.setItem(CONSENT_STORAGE_KEY, JSON.stringify(preferences));
+  const record: ConsentRecord = {
+    version: CONSENT_VERSION,
+    timestamp: new Date().toISOString(),
+    preferences
+  };
+  window.localStorage.setItem(CONSENT_STORAGE_KEY, JSON.stringify(record));
 
   if (preferences.analytics || preferences.adsMeasurement) {
     const visitorId = getOrCreateTrackingId(VISITOR_COOKIE_NAME);

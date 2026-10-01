@@ -121,7 +121,7 @@ export async function publishAllConformantDrafts(): Promise<PublishResult> {
           } else {
             imageUrl = persisted.imageUrl;
             imageAlt = persisted.imageAlt;
-            imageCredit = persisted.imageCredit;
+            imageCredit = persisted.imageCredit ?? imageCredit;
           }
         }
       } catch (error) {
@@ -175,4 +175,5 @@ export async function publishAllConformantDrafts(): Promise<PublishResult> {
 
   return result;
 }
+
 

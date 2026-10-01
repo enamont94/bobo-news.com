@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect, useId, useState } from "react";
 import { CookiePreferencesForm } from "./cookie-preferences-form";
 import { hasStoredConsentChoice, readConsentPreferences, writeConsentPreferences } from "@/lib/consent";
+import { sendAnalyticsEvent } from "@/lib/analytics-client";
 import type { ConsentPreferences } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
@@ -25,6 +26,14 @@ export function CookieBanner() {
     }, 0);
 
     return () => window.clearTimeout(timeout);
+  }, []);
+
+  useEffect(() => {
+    const handleOpenPreferences = () => setIsPanelOpen(true);
+    document.addEventListener("bobo-open-cookie-preferences", handleOpenPreferences);
+    return () => {
+      document.removeEventListener("bobo-open-cookie-preferences", handleOpenPreferences);
+    };
   }, []);
 
   useEffect(() => {
@@ -54,6 +63,7 @@ export function CookieBanner() {
     setPreferences(nextPreferences);
     setHasChoice(true);
     setIsPanelOpen(false);
+    sendAnalyticsEvent({ eventType: "consent" });
   };
 
   if (!ready) {

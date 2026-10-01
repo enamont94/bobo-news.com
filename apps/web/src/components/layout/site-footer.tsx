@@ -4,6 +4,7 @@ import { AtSign, Globe2, MessageCircle } from "lucide-react";
 import { categories } from "@/data/mock-categories";
 import { routes } from "@/lib/routes";
 import { SiteLogo } from "./site-logo";
+import { ManageCookiesButton } from "../consent/manage-cookies-button";
 
 export function SiteFooter() {
   const configuredSocials: Array<{ url?: string; label: string; icon: ReactNode }> = [
@@ -25,7 +26,7 @@ export function SiteFooter() {
         <FooterColumn title="Entreprise"><Link href="/a-propos">À propos</Link><Link href="/contact">Contact</Link><Link href="/a-propos">Notre rédaction</Link></FooterColumn>
         <FooterColumn title="Catégories">{categories.map((category) => <Link key={category.slug} href={routes.category(category.slug)}>{category.label}</Link>)}</FooterColumn>
         <FooterColumn title="Support"><Link href="/contact">Nous contacter</Link><Link href="/contact">Aide</Link></FooterColumn>
-        <FooterColumn title="Légal"><Link href="/mentions-legales">Mentions légales</Link><Link href="/privacy">Confidentialité</Link><Link href="/confidentialite">Cookies</Link></FooterColumn>
+        <FooterColumn title="Légal"><Link href="/mentions-legales">Mentions légales</Link><Link href="/privacy">Confidentialité</Link><Link href="/confidentialite">Cookies</Link><ManageCookiesButton /></FooterColumn>
       </div>
       <p className="border-t border-neutral-800 px-4 py-5 text-center text-xs text-neutral-500">© 2026 Bobo News — Tous droits réservés</p>
     </footer>
