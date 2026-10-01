@@ -132,7 +132,7 @@ export async function publishAllConformantDrafts(): Promise<PublishResult> {
     // Si aucune image n'a pu Ãªtre trouvÃ©e, on assigne un fallback propre.
     if (!imageUrl || !imageUrl.startsWith("/media/")) {
       const { getFallbackImageForArticle } = await import("@/lib/article-image");
-      const fallbackData = getFallbackImageForArticle({ id: String(draft.id), slug, title, category, tags: draft.tags ?? [], sourceName: undefined });
+      const fallbackData = getFallbackImageForArticle({ id: String(draft.id), slug, title, category: category as import("@/lib/types").CategorySlug, tags: draft.tags ?? [], sourceName: undefined });
       
       const patchResult = await callWorker(`/articles/${encodeURIComponent(String(draft.id))}`, {
         method: "PATCH",
@@ -175,5 +175,6 @@ export async function publishAllConformantDrafts(): Promise<PublishResult> {
 
   return result;
 }
+
 
 
