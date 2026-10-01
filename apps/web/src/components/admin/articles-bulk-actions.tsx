@@ -71,10 +71,10 @@ export function ArticlesBulkActions() {
           <button
             type="button"
             disabled={Boolean(pending)}
-            onClick={() => run("repair", "/api/admin/editorial/repair-existing", { dryRun: false, limit: 100, repairContent: true, repairImages: true, publishIfValid: false })}
+            onClick={() => run("repair", "/api/admin/editorial/repair-existing", { dryRun: true, limit: 100, repairContent: false, repairImages: true, publishIfValid: false })}
             className="min-h-10 border border-neutral-300 px-3 text-sm font-semibold text-neutral-800 disabled:opacity-50"
           >
-            {pending === "repair" ? "Reparation..." : "Reparer tous les articles bloques"}
+            {pending === "repair" ? "Analyse..." : "Simuler la réparation des articles"}
           </button>
         </div>
       </div>

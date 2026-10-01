@@ -49,3 +49,22 @@ test("ne coupe pas un résumé au milieu d’un mot", () => {
   assert.ok(!result.endsWith("lisa"));
   assert.ok(!result.endsWith("cou"));
 });
+
+test("refuse une conclusion présente dans deux champs", () => {
+  const result = normalizeStructuredArticleResponse(JSON.stringify({
+    title: fallback.title,
+    excerpt: fallback.excerpt,
+    introduction: "Le prochain vol doit permettre de vérifier plusieurs fonctions du lanceur lourd.",
+    sections: [
+      { heading: "Les faits", content: "Le calendrier des essais reste à confirmer et plusieurs fonctions doivent être évaluées." },
+      { heading: "Conclusion", content: "Les données du vol permettront de préparer la suite du programme spatial." },
+    ],
+    keyTakeaways: [
+      "La mission doit évaluer plusieurs fonctions essentielles du lanceur lourd.",
+      "Les résultats permettront de préparer les prochains essais du programme.",
+      "Le calendrier définitif dépendra des données recueillies pendant le vol.",
+    ],
+    conclusion: "Les données du vol permettront de préparer la suite du programme spatial.",
+  }), fallback);
+  assert.equal(result, null);
+});

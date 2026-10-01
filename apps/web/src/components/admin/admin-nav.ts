@@ -8,6 +8,7 @@ import {
   LayoutDashboard,
   Megaphone,
   Newspaper,
+  ClipboardCheck,
   Settings,
 } from "lucide-react";
 
@@ -20,6 +21,7 @@ export type AdminNavItem = {
 export const adminNavItems: AdminNavItem[] = [
   { href: "/admin", label: "Dashboard", icon: LayoutDashboard },
   { href: "/admin/editorial", label: "Editorial", icon: Newspaper },
+  { href: "/admin/qualite", label: "Qualité", icon: ClipboardCheck },
   { href: "/admin/articles", label: "Articles", icon: Files },
   { href: "/admin/articles/new", label: "Nouvel article", icon: FilePlus2 },
   { href: "/admin/media", label: "Medias", icon: GalleryHorizontalEnd },

@@ -1,4 +1,5 @@
 import { normalizeStructuredArticleResponse, type StructuredSection } from "./content/structured-content";
+import { inspectEditorialQuality, type EditorialQaReport } from "./content/editorial-quality";
 
 type Env = {
   DB: D1Database;
@@ -498,7 +499,7 @@ Structure obligatoire :
   "image_alt": "string",
   "quality_score": 70
 }
-Regles de structure : aucun titre ne doit etre recopie dans excerpt, introduction, keyTakeaways ou conclusion. Les titres de sections vont uniquement dans heading. Les contenus doivent etre des phrases completes, sans coupure au milieu d'un mot. keyTakeaways contient 3 a 5 points distincts, sans Markdown ni HTML. Ne concatene jamais plusieurs champs.`;
+Regles de structure : aucun titre ne doit etre recopie dans excerpt, introduction, keyTakeaways ou conclusion. Les titres de sections vont uniquement dans heading. Les contenus doivent etre des phrases completes, sans coupure au milieu d'un mot. keyTakeaways contient 3 a 5 points distincts, sans Markdown ni HTML. Ne concatene jamais plusieurs champs. Ne repete jamais deux titres, paragraphes ou conclusions. Ne produit qu'une seule conclusion, dans le champ conclusion, et aucune section nommee Conclusion. Si les sources sont insuffisantes, indique explicitement les faits incertains et donne quality_score=45.`;
 let editorialMediaSchemaPromise: Promise<void> | null = null;
 let analyticsSchemaPromise: Promise<void> | null = null;
 const protectedPaths = new Set([
@@ -583,6 +584,8 @@ const routes: Route[] = [
   route("GET", "/admin/images/download-test", imageDownloadTestHandler),
   route("POST", "/admin/editorial/images/repair-branded", adminRepairBrandedImages),
   route("GET", "/admin/editorial/status", adminEditorialStatus),
+  route("GET", "/admin/editorial/quality", adminEditorialQuality),
+  route("POST", "/admin/editorial/quality/:id/recheck", adminEditorialQualityRecheck),
   route("POST", "/admin/editorial/post-today", adminPostToday),
   route("POST", "/admin/editorial/publish-conformant", adminPublishConformant),
   route("POST", "/admin/editorial/repair-existing", adminEditorialRepairExisting),
@@ -1380,10 +1383,13 @@ async function publishDueScheduledArticles(env: Env) {
       imageKind: article.image_kind,
       score: article.score,
     });
-    if (!report.valid || !article.image_alt?.trim() || !article.source_url?.trim()) {
-      const reasons = [...report.reasons];
-      if (!article.image_alt?.trim()) reasons.push("texte alternatif manquant");
-      if (!article.source_url?.trim()) reasons.push("source manquante");
+    const qa = inspectEditorialQuality({ title: article.title, excerpt: article.excerpt, content: article.content,
+      slug: article.slug, category: article.category, imageUrl: article.image_url, imageAlt: article.image_alt,
+      imageCredit: article.image_credit, imageSource: article.image_source, imageKind: article.image_kind,
+      sourceUrls: article.source_url ? [article.source_url] : [], imageRightsVerified: await isRecordedAuthorizedMedia(env, article.image_url), minimumLength: MIN_PUBLISHED_ARTICLE_CHARACTERS });
+    await saveEditorialQa(env, "articles", article.id, qa);
+    if (qa.status !== "publish_allowed") {
+      const reasons = qa.reasons;
       await env.DB.prepare("UPDATE articles SET status = 'draft', failure_code = 'PUBLICATION_VALIDATION_FAILED', failure_message = ?, publication_blocked_reason = ?, updated_at = ? WHERE id = ? AND status = 'scheduled'")
         .bind(reasons.join(", "), reasons.join(", "), now, article.id).run();
       console.error(JSON.stringify({ event: "scheduled_article_blocked", id: article.id, reasons }));
@@ -2571,7 +2577,7 @@ async function listPublishedArticles({ env, url }: RouteContext) {
   }
 
   const articleParams: Array<string | number> = [];
-  let articleQuery = `SELECT * FROM articles WHERE status = 'published' AND image_url IS NOT NULL AND image_url != '' AND image_kind IN (${PUBLIC_IMAGE_KIND_SQL})`;
+  let articleQuery = `SELECT * FROM articles WHERE status = 'published'`;
 
   if (normalizedCategory) {
     articleQuery += " AND LOWER(category) = LOWER(?)";
@@ -2587,7 +2593,7 @@ async function listPublishedArticles({ env, url }: RouteContext) {
   let draftQuery = `
     SELECT id, title, slug, excerpt, content, tags, category, quality_score, created_at, published_at, image_url, image_alt, image_credit, image_source, image_query, image_prompt, image_kind, content_length, publication_blocked_reason
     FROM article_drafts
-  WHERE status = 'published' AND image_url IS NOT NULL AND image_url != '' AND image_kind IN (${PUBLIC_IMAGE_KIND_SQL})  `;
+  WHERE status = 'published'  `;
 
   if (normalizedCategory) {
     draftQuery += " AND LOWER(category) = LOWER(?)";
@@ -2631,7 +2637,7 @@ async function getPublishedArticleBySlug({ env, params }: RouteContext) {
   await ensureEditorialMediaSchema(env);
   await ensureArticlesSchema(env);
 
-      const row = await env.DB.prepare(`SELECT * FROM articles WHERE status = 'published' AND slug = ? AND image_url IS NOT NULL AND image_url != '' AND image_kind IN (${PUBLIC_IMAGE_KIND_SQL})`)
+      const row = await env.DB.prepare(`SELECT * FROM articles WHERE status = 'published' AND slug = ?`)
     .bind(params.slug)
     .first<ArticleRow>();
 
@@ -2642,14 +2648,14 @@ async function getPublishedArticleBySlug({ env, params }: RouteContext) {
   const article = await env.DB.prepare(`
     SELECT id, title, slug, excerpt, content, tags, category, quality_score, created_at, published_at, image_url, image_alt, image_credit, image_source, image_query, image_prompt, image_kind, content_length, publication_blocked_reason
     FROM article_drafts
-        WHERE status = 'published' AND slug = ? AND image_url IS NOT NULL AND image_url != '' AND image_kind IN (${PUBLIC_IMAGE_KIND_SQL})
+        WHERE status = 'published' AND slug = ?
   `).bind(params.slug).first<ClusterDraftRow>();
 
   if (article) {
     return json(mapDraftRowToPublicArticle(article));
   }
 
-  return json({ error: "Article not found or does not meet quality requirements (valid image required)" }, 404);
+  return json({ error: "Article not found" }, 404);
 }
 
 async function publishStatus({ env }: RouteContext) {
@@ -2659,25 +2665,9 @@ async function publishStatus({ env }: RouteContext) {
 
 async function validateDraftForPublication(env: Env, draft: ClusterDraftRow) {
   const contentLength = (draft.content ?? "").trim().length;
-
-  // Absolute minimum: 5000 characters
-  if (contentLength < MIN_PUBLISHED_ARTICLE_CHARACTERS) {
-    return { ok: false, reason: "content_too_short", contentLength };
-  }
-
-  if (!draft.category || !isAllowedCategory(draft.category)) {
-    return { ok: false, reason: "invalid_category", contentLength };
-  }
-
-  if (!draft.image_url?.trim() || !isValidImageUrl(draft.image_url)) {
-    return { ok: false, reason: "missing_image", contentLength };
-  }
-
-  if (!allowedPublicImageKinds.includes(normalizeImageKindValue(draft.image_kind, true) as (typeof allowedPublicImageKinds)[number])) {
-    return { ok: false, reason: "invalid_image_kind", contentLength };
-  }
-
-  return { ok: true, reason: undefined, contentLength };
+  const report = await inspectDraftForPublication(env, draft);
+  if (draft.id) await saveEditorialQa(env, "article_drafts", draft.id, report);
+  return { ok: report.status === "publish_allowed", reason: report.reasons.join(", ") || undefined, contentLength, report };
 }
 
 async function generateDraftForCluster(
@@ -3044,6 +3034,10 @@ Consignes editoriales :
 - si le sujet est sportif et semble termine, privilegie un angle bilan ou analyse
 - n'invente jamais de score si les articles ne le donnent pas
 - si les informations sont vraiment insuffisantes pour 5000 caracteres sans inventer, retourne un draft non publiable avec quality_score=45
+- attribue chaque accusation, arrestation, chiffre et declaration a une source identifiable ; distingue fait confirme, declaration et information contestee
+- ne cite jamais une source, une personne ou une date absente des articles fournis
+- si les sources se contredisent, expose la divergence sans choisir arbitrairement une version
+- ne duplique pas l'introduction, les sous-titres, les paragraphes ni la conclusion ; le champ conclusion contient l'unique conclusion
 
 Articles du cluster :
 ${itemsText}
@@ -3154,7 +3148,7 @@ function getDraftBlockedReason(input: {
     return "Sources absentes : publication bloquee.";
   }
 
-  if (input.imageUrl !== undefined && (!isValidImageUrl(input.imageUrl) || !input.imageAlt?.trim() || input.imageKind === "fallback")) {
+  if (input.imageUrl?.trim() && (!isValidImageUrl(input.imageUrl) || !input.imageAlt?.trim() || input.imageKind === "fallback")) {
     return "Image article absente, fallback ou alt manquant : publication bloquee.";
   }
 
@@ -4520,7 +4514,7 @@ function getPublicArticleTime(value: unknown) {
 
 function mapArticleInputToRow(body: ArticleWriteBody, existing?: ArticleRow): ArticleRow {
   const now = new Date().toISOString();
-  const pick = (key: string, fallback?: string | null) => strValue(body[key]) ?? fallback ?? null;
+  const pick = (key: string, fallback?: string | null) => body[key] === null ? null : strValue(body[key]) ?? fallback ?? null;
 
   const title = strValue(body.title) ?? existing?.title ?? "";
   const content = strValue(body.content) ?? existing?.content ?? "";
@@ -4690,8 +4684,7 @@ async function searchPublishedArticles({ env, url }: RouteContext): Promise<Resp
   const term = `%${query.replace(/[\\%_]/g, "\\$&")}%`;
   const articles = (await env.DB.prepare(`
     SELECT * FROM articles
-    WHERE status = 'published' AND image_url IS NOT NULL AND image_url != ''
-      AND image_kind IN (${PUBLIC_IMAGE_KIND_SQL})
+    WHERE status = 'published'
       AND (title LIKE ? ESCAPE '\\' OR excerpt LIKE ? ESCAPE '\\' OR content LIKE ? ESCAPE '\\')
     ORDER BY COALESCE(published_at, created_at) DESC LIMIT ?
   `).bind(term, term, term, limit).all<ArticleRow>()).results ?? [];
@@ -4700,8 +4693,7 @@ async function searchPublishedArticles({ env, url }: RouteContext): Promise<Resp
       published_at, image_url, image_alt, image_credit, image_source, image_query,
       image_prompt, image_kind, content_length, publication_blocked_reason
     FROM article_drafts
-    WHERE status = 'published' AND image_url IS NOT NULL AND image_url != ''
-      AND image_kind IN (${PUBLIC_IMAGE_KIND_SQL})
+    WHERE status = 'published'
       AND (title LIKE ? ESCAPE '\\' OR excerpt LIKE ? ESCAPE '\\' OR content LIKE ? ESCAPE '\\')
     ORDER BY COALESCE(published_at, created_at) DESC LIMIT ?
   `).bind(term, term, term, limit).all<ClusterDraftRow>()).results ?? [];
@@ -4830,18 +4822,9 @@ async function articlesById(context: RouteContext): Promise<Response> {
     return json({ error: "Article not found" }, 404);
   }
 
-  // Quality check for non-admin request
-  if (!isAdmin) {
-      const contentLength = (row.content ?? "").trim().length;
-          const isPublicValid =
-                row.status === "published" &&
-                      contentLength >= MIN_PUBLISHED_ARTICLE_CHARACTERS &&
-                            hasConformPublicImage(row.image_url, normalizeImageKindValue(row.image_kind, Boolean(row.image_url)));
-
-                                if (!isPublicValid) {
-                                      return json({ error: "Article not found or does not meet quality requirements" }, 404);
-                                          }
-                                            }
+  if (!isAdmin && (row.content ?? "").trim().length < MIN_PUBLISHED_ARTICLE_CHARACTERS) {
+    return json({ error: "Article not found or does not meet quality requirements" }, 404);
+  }
   
   return json(mapArticleRowToPublicArticle(row));
 }
@@ -4859,6 +4842,14 @@ async function createArticleHandler(context: RouteContext): Promise<Response> {
   }
 
   const row = mapArticleInputToRow(body);
+  if (row.status === "published") {
+    const qa = inspectEditorialQuality({ title: row.title, excerpt: row.excerpt, content: row.content,
+      slug: row.slug, category: row.category, imageUrl: row.image_url, imageAlt: row.image_alt,
+      imageCredit: row.image_credit, imageSource: row.image_source, imageKind: row.image_kind,
+      imageRightsVerified: await isRecordedAuthorizedMedia(context.env, row.image_url),
+      sourceUrls: row.source_url ? [row.source_url] : [], minimumLength: MIN_PUBLISHED_ARTICLE_CHARACTERS });
+    if (qa.status !== "publish_allowed") row.status = "draft";
+  }
   await upsertArticleRow(context.env, row);
   return json({ ok: true, article: mapArticleRowToPublicArticle(row) }, 201);
 }
@@ -4883,13 +4874,19 @@ async function updateArticleHandler(context: RouteContext): Promise<Response> {
     const content = strValue(body.content) ?? draft.content ?? "";
     const excerpt = strValue(body.excerpt) ?? draft.excerpt ?? "";
     const status = normalizeArticleStatusValue(strValue(body.status) ?? draft.status);
-    const imageUrl = strValue(body.imageUrl) ?? draft.image_url ?? null;
+    const imageUrl = body.imageUrl === null ? null : strValue(body.imageUrl) ?? draft.image_url ?? null;
     const imageKind = normalizeImageKindValue(strValue(body.imageKind) ?? draft.image_kind, Boolean(imageUrl));
     const score = numberFromUnknown(body.score) ?? draft.quality_score ?? null;
     const slug = strValue(body.slug) ?? draft.slug ?? articleSlugify(title);
     const category = normalizeCategorySlug(strValue(body.category) ?? draft.category);
     const report = buildArticlePublicationReport({ title, slug, excerpt, category, content, imageUrl, imageKind, score });
-    const finalStatus = status === "published" && !report.valid ? "draft" : status;
+    const qa = status === "published" ? await inspectDraftForPublication(context.env, {
+      ...draft, title, slug, excerpt, category, content, image_url: imageUrl ?? undefined,
+      image_kind: imageKind, image_alt: strValue(body.imageAlt) ?? draft.image_alt,
+      image_credit: strValue(body.imageCredit) ?? draft.image_credit,
+      image_source: strValue(body.imageSource) ?? draft.image_source,
+    }) : null;
+    const finalStatus = status === "published" && qa?.status !== "publish_allowed" ? "draft" : status;
 
     await context.env.DB.prepare(`
       UPDATE article_drafts
@@ -4908,12 +4905,12 @@ async function updateArticleHandler(context: RouteContext): Promise<Response> {
       score,
       finalStatus,
       imageUrl,
-      strValue(body.imageAlt) ?? draft.image_alt ?? null,
-      strValue(body.imageCredit) ?? draft.image_credit ?? null,
-      strValue(body.imageSource) ?? draft.image_source ?? null,
+      body.imageUrl === null ? null : strValue(body.imageAlt) ?? draft.image_alt ?? null,
+      body.imageUrl === null ? null : strValue(body.imageCredit) ?? draft.image_credit ?? null,
+      body.imageUrl === null ? null : strValue(body.imageSource) ?? draft.image_source ?? null,
       imageKind,
       content.trim().length,
-      report.valid ? null : report.reasons.join(", "),
+      qa?.status === "publish_allowed" ? null : qa?.reasons.join(", ") ?? (report.valid ? null : report.reasons.join(", ")),
       finalStatus,
       Number(draft.id),
     ).run();
@@ -4924,6 +4921,14 @@ async function updateArticleHandler(context: RouteContext): Promise<Response> {
 
   const body = await readJson<ArticleWriteBody>(context.request);
   const row = mapArticleInputToRow({ ...body, id: existing.id }, existing);
+  if (row.status === "published") {
+    const qa = inspectEditorialQuality({ title: row.title, excerpt: row.excerpt, content: row.content,
+      slug: row.slug, category: row.category, imageUrl: row.image_url, imageAlt: row.image_alt,
+      imageCredit: row.image_credit, imageSource: row.image_source, imageKind: row.image_kind,
+      imageRightsVerified: await isRecordedAuthorizedMedia(context.env, row.image_url),
+      sourceUrls: row.source_url ? [row.source_url] : [], minimumLength: MIN_PUBLISHED_ARTICLE_CHARACTERS });
+    if (qa.status !== "publish_allowed" && existing.status !== "published") row.status = "draft";
+  }
   await upsertArticleRow(context.env, row);
   return json({ ok: true, article: mapArticleRowToPublicArticle(row) });
 }
@@ -4972,7 +4977,17 @@ async function setArticleStatusHandler(context: RouteContext, status: (typeof al
         score: draft?.quality_score,
       });
 
-    if (!report.valid) {
+    const qa = existing
+      ? inspectEditorialQuality({ title: existing.title, excerpt: existing.excerpt, content: existing.content,
+          slug: existing.slug, category: existing.category, imageUrl: existing.image_url,
+          imageAlt: existing.image_alt, imageCredit: existing.image_credit, imageSource: existing.image_source,
+          imageKind: existing.image_kind, imageRightsVerified: await isRecordedAuthorizedMedia(context.env, existing.image_url), sourceUrls: existing.source_url ? [existing.source_url] : [],
+          minimumLength: MIN_PUBLISHED_ARTICLE_CHARACTERS })
+      : await inspectDraftForPublication(context.env, draft!);
+    await saveEditorialQa(context.env, existing ? "articles" : "article_drafts", existing ? existing.id : Number(draft!.id), qa);
+    if (qa.status !== "publish_allowed") {
+      report.reasons = qa.reasons;
+      report.valid = false;
       if (existing) {
         await context.env.DB.prepare("UPDATE articles SET publication_blocked_reason = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?")
           .bind(report.reasons.join(", "), existing.id)
@@ -5115,11 +5130,34 @@ async function ensurePublicationStatusColumns(env: Env) {
   await ensureColumn(env, "articles", articleCols, "publication_blocked_reason", "TEXT");
   await ensureColumn(env, "articles", articleCols, "forced_publication", "INTEGER DEFAULT 0");
   await ensureColumn(env, "articles", articleCols, "forced_publication_reason", "TEXT");
+  await ensureColumn(env, "articles", articleCols, "editorial_qa_status", "TEXT");
+  await ensureColumn(env, "articles", articleCols, "editorial_qa_reasons_json", "TEXT");
 
   const draftCols = await getTableColumns(env, "article_drafts");
   await ensureColumn(env, "article_drafts", draftCols, "publication_blocked_reason", "TEXT");
   await ensureColumn(env, "article_drafts", draftCols, "forced_publication", "INTEGER DEFAULT 0");
   await ensureColumn(env, "article_drafts", draftCols, "forced_publication_reason", "TEXT");
+  await ensureColumn(env, "article_drafts", draftCols, "editorial_qa_status", "TEXT");
+  await ensureColumn(env, "article_drafts", draftCols, "editorial_qa_reasons_json", "TEXT");
+}
+
+async function inspectDraftForPublication(env: Env, draft: ClusterDraftRow): Promise<EditorialQaReport> {
+  const sources = draft.cluster_id ? await getClusterSourceItems(env, draft.cluster_id) : [];
+  const imageRightsVerified = await isRecordedAuthorizedMedia(env, draft.image_url);
+  return inspectEditorialQuality({
+    title: draft.title, excerpt: draft.excerpt, content: draft.content, slug: draft.slug,
+    category: draft.category, imageUrl: draft.image_url, imageAlt: draft.image_alt,
+    imageCredit: draft.image_credit, imageSource: draft.image_source, imageKind: draft.image_kind,
+    imageRightsVerified,
+    sourceUrls: sources.map((source) => source.url ?? "").filter(Boolean),
+    minimumLength: MIN_PUBLISHED_ARTICLE_CHARACTERS,
+  });
+}
+
+async function saveEditorialQa(env: Env, table: "articles" | "article_drafts", id: string | number, report: EditorialQaReport) {
+  await ensurePublicationStatusColumns(env);
+  await env.DB.prepare(`UPDATE ${table} SET editorial_qa_status = ?, editorial_qa_reasons_json = ?, publication_blocked_reason = ? WHERE id = ?`)
+    .bind(report.status, JSON.stringify(report.reasons), report.status === "publish_allowed" ? null : report.reasons.join(", "), id).run();
 }
 
 function buildArticlePublicationReport(article: {
@@ -5143,7 +5181,7 @@ function buildArticlePublicationReport(article: {
   if (!article.category?.trim()) reasons.push("categorie invalide");
   if (!article.excerpt?.trim()) reasons.push("resume manquant");
   if (contentLength < MIN_PUBLISHED_ARTICLE_CHARACTERS) reasons.push("contenu trop court");
-  if (imageStatus !== "conforme") reasons.push(`image ${imageStatus}`);
+  if (imageStatus !== "conforme" && imageStatus !== "manquante") reasons.push(`image ${imageStatus}`);
 
   return {
     valid: reasons.length === 0,
@@ -5222,6 +5260,72 @@ async function adminEditorialStatus(context: RouteContext): Promise<Response> {
   });
 }
 
+async function isRecordedAuthorizedMedia(env: Env, imageUrl?: string | null): Promise<boolean> {
+  if (!imageUrl) return false;
+  try {
+    const row = await env.DB.prepare(`SELECT rights_status, validation_status, original_provider, copyright_notice,
+      original_source_url FROM media_assets WHERE public_url_article = ? AND status = 'active' LIMIT 1`)
+      .bind(imageUrl).first<{ rights_status?: string; validation_status?: string; original_provider?: string; copyright_notice?: string; original_source_url?: string }>();
+    return row?.rights_status === "authorized" && row.validation_status === "validated" && row.original_provider !== "legacy"
+      && Boolean(row.original_source_url && row.copyright_notice && /cc0|pdm|public domain|cc[ -]by/i.test(row.copyright_notice));
+  } catch { return false; }
+}
+
+async function adminEditorialQuality(context: RouteContext): Promise<Response> {
+  if (!requireAdmin(context.request, context.env)) return json({ ok: false, error: "Unauthorized" }, 401);
+  await ensureEditorialMediaSchema(context.env);
+  await ensureArticlesSchema(context.env);
+  await ensurePublicationStatusColumns(context.env);
+  const limit = limitFromUrl(context.url, 100);
+  const [articles, drafts] = await Promise.all([
+    context.env.DB.prepare("SELECT * FROM articles ORDER BY COALESCE(updated_at, published_at, created_at) DESC LIMIT ?").bind(limit).all<ArticleRow>(),
+    context.env.DB.prepare("SELECT * FROM article_drafts ORDER BY COALESCE(updated_at, published_at, created_at) DESC LIMIT ?").bind(limit).all<ClusterDraftRow>(),
+  ]);
+  const auditArticles = await Promise.all((articles.results ?? []).map(async (row) => {
+    const report = inspectEditorialQuality({ title: row.title, excerpt: row.excerpt, content: row.content,
+      slug: row.slug, category: row.category, imageUrl: row.image_url, imageAlt: row.image_alt,
+      imageCredit: row.image_credit, imageSource: row.image_source, imageKind: row.image_kind,
+      imageRightsVerified: await isRecordedAuthorizedMedia(context.env, row.image_url),
+      sourceUrls: row.source_url ? [row.source_url] : [], minimumLength: MIN_PUBLISHED_ARTICLE_CHARACTERS });
+    const { content, ...summary } = row;
+    void content;
+    return { ...summary, source_table: "articles", editorial_qa_status: report.status,
+      editorial_qa_reasons_json: JSON.stringify(report.reasons) };
+  }));
+  const auditDrafts = await Promise.all((drafts.results ?? []).map(async (row) => {
+    const report = await inspectDraftForPublication(context.env, row);
+    const { content, ...summary } = row;
+    void content;
+    return { ...summary, source_table: "article_drafts", editorial_qa_status: report.status,
+      editorial_qa_reasons_json: JSON.stringify(report.reasons) };
+  }));
+  return json({ ok: true, articles: [...auditArticles, ...auditDrafts] });
+}
+
+async function adminEditorialQualityRecheck(context: RouteContext): Promise<Response> {
+  if (!requireAdmin(context.request, context.env)) return json({ ok: false, error: "Unauthorized" }, 401);
+  await ensureEditorialMediaSchema(context.env);
+  await ensureArticlesSchema(context.env);
+  const sourceTable = context.url.searchParams.get("source_table");
+  const article = sourceTable === "article_drafts" ? null : await getArticleRowById(context.env, context.params.id);
+  if (article) {
+    const report = inspectEditorialQuality({
+      title: article.title, excerpt: article.excerpt, content: article.content, slug: article.slug,
+      category: article.category, imageUrl: article.image_url, imageAlt: article.image_alt,
+      imageCredit: article.image_credit, imageSource: article.image_source, imageKind: article.image_kind,
+      imageRightsVerified: await isRecordedAuthorizedMedia(context.env, article.image_url),
+      sourceUrls: article.source_url ? [article.source_url] : [], minimumLength: MIN_PUBLISHED_ARTICLE_CHARACTERS,
+    });
+    await saveEditorialQa(context.env, "articles", article.id, report);
+    return json({ ok: true, id: article.id, source_table: "articles", report });
+  }
+  const draft = await getDraftRowById(context.env, context.params.id);
+  if (!draft?.id) return json({ ok: false, error: "Article introuvable" }, 404);
+  const report = await inspectDraftForPublication(context.env, draft);
+  await saveEditorialQa(context.env, "article_drafts", draft.id, report);
+  return json({ ok: true, id: draft.id, source_table: "article_drafts", report });
+}
+
 async function adminPostToday(context: RouteContext): Promise<Response> {
   if (!requireAdmin(context.request, context.env)) {
     return json({ ok: false, error: "Unauthorized" }, 401);
@@ -5270,7 +5374,7 @@ async function adminPostToday(context: RouteContext): Promise<Response> {
   if (forceGenerate) {
     const publishedCounts = await env.DB.prepare(`
       SELECT category, COUNT(*) as count FROM article_drafts
-      WHERE status = 'published' AND LENGTH(content) >= ? AND image_url IS NOT NULL AND image_url != '' AND image_kind IN (${PUBLIC_IMAGE_KIND_SQL})
+      WHERE status = 'published' AND LENGTH(content) >= ?
       GROUP BY category
     `).bind(Number(MIN_PUBLISHED_ARTICLE_CHARACTERS)).all<{ category: string; count: number }>();
 
@@ -6415,42 +6519,22 @@ async function adminRepairBrandedImages(context: RouteContext): Promise<Response
       ? parseJsonField<string[]>(row.tags_json, [])
       : (typeof row.tags === "string" ? row.tags.split(",").map((t: string) => t.trim()).filter(Boolean) : []);
 
-    let resolvedImage = await repairImageForArticle(env, {
+    if (!dryRun && row.status !== "published") {
+      await env.DB.prepare(`CREATE TABLE IF NOT EXISTS editorial_article_versions (
+        id TEXT PRIMARY KEY, source_table TEXT NOT NULL, article_id TEXT NOT NULL,
+        snapshot_json TEXT NOT NULL, reason TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+      )`).run();
+      await env.DB.prepare("INSERT INTO editorial_article_versions (id, source_table, article_id, snapshot_json, reason) VALUES (?, ?, ?, ?, ?)")
+        .bind(crypto.randomUUID(), target.table, String(row.id), JSON.stringify(row), "repair_branded_image_before_mutation").run();
+    }
+    let resolvedImage = !dryRun && row.status !== "published" ? await repairImageForArticle(env, {
       id: row.id,
       title: row.title,
       category: row.category ?? "france",
       tags,
       sourceUrl: row.source_url || undefined,
       clusterId: target.table === "article_drafts" ? (row.cluster_id ? Number(row.cluster_id) : undefined) : undefined,
-    });
-
-    // Repli : aucune image pertinente trouvee via recherche (Wikimedia/Openverse) pour
-    // un titre d'actualite tres specifique -> on garantit tout de meme un remplacement
-    // propre via la banque de stock locale par theme (jamais de logo/bandeau de chaine).
-    if (!resolvedImage || !resolvedImage.imageUrl || isBranded(resolvedImage.imageUrl, resolvedImage.imageSource)) {
-      try {
-        const { resolveBestArticleImage } = await import("./media/image-resolver");
-        const fallbackResolution = await resolveBestArticleImage({
-          title: row.title,
-          category: row.category ?? "france",
-          tags,
-          slug: row.slug,
-          excerpt: row.excerpt,
-        }, env);
-
-        if (fallbackResolution.imageUrl && !isBranded(fallbackResolution.imageUrl, fallbackResolution.imageSource)) {
-          resolvedImage = {
-            imageUrl: fallbackResolution.imageUrl,
-            imageAlt: fallbackResolution.imageAlt,
-            imageCredit: fallbackResolution.imageCredit,
-            imageSource: fallbackResolution.imageSource,
-            imageKind: fallbackResolution.imageKind,
-          };
-        }
-      } catch {
-        // Repli echoue silencieusement : traite comme non repare ci-dessous.
-      }
-    }
+    }) : null;
 
     if (resolvedImage && resolvedImage.imageUrl && !isBranded(resolvedImage.imageUrl, resolvedImage.imageSource)) {
       report.push({
@@ -6484,7 +6568,7 @@ async function adminRepairBrandedImages(context: RouteContext): Promise<Response
         title: row.title,
         before,
         after: null,
-        reason: "Aucune image de remplacement propre trouvee",
+        reason: row.status === "published" ? "Image de publication existante a remplacer apres validation humaine" : dryRun ? "Simulation : image inadaptee detectee, aucune recherche ni modification effectuee" : "Aucune image de remplacement propre trouvee",
       });
     }
   }
@@ -6605,9 +6689,9 @@ async function adminEditorialRepairExisting(context: RouteContext): Promise<Resp
   const limit = typeof body.limit === "number" ? Math.max(1, Math.min(body.limit, 100)) : 10;
   const categoryFilter = body.category?.trim();
   const articleIdFilter = body.articleId !== undefined ? String(body.articleId) : undefined;
-  const repairContent = body.repairContent !== false;
-  const repairImages = body.repairImages !== false;
-  const publishIfValid = body.publishIfValid !== false;
+  const repairContent = !dryRun && body.repairContent !== false;
+  const repairImages = !dryRun && body.repairImages !== false;
+  const publishIfValid = !dryRun && body.publishIfValid !== false;
   // Budget temps global : la route repond TOUJOURS avant ce delai (rapport partiel si besoin).
   const timeBudgetMs = typeof body.timeBudgetMs === "number"
     ? Math.max(5_000, Math.min(body.timeBudgetMs, 240_000))
@@ -6751,6 +6835,19 @@ async function adminEditorialRepairExisting(context: RouteContext): Promise<Resp
 
     const title = candidate.title;
     const slug = candidate.slug;
+    if (!dryRun && candidate.status === "published") {
+      skippedCount++;
+      failures.push({ slug, step: "human_review", reason: "Publication existante : contenu et statut preserves jusqu'a validation editoriale." });
+      continue;
+    }
+    if (!dryRun) {
+      await env.DB.prepare(`CREATE TABLE IF NOT EXISTS editorial_article_versions (
+        id TEXT PRIMARY KEY, source_table TEXT NOT NULL, article_id TEXT NOT NULL,
+        snapshot_json TEXT NOT NULL, reason TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+      )`).run();
+      await env.DB.prepare("INSERT INTO editorial_article_versions (id, source_table, article_id, snapshot_json, reason) VALUES (?, ?, ?, ?, ?)")
+        .bind(crypto.randomUUID(), candidate.sourceTable, String(candidate.id), JSON.stringify(candidate.rawRow), "repair_existing_before_mutation").run();
+    }
     const statusBefore = candidate.status;
     const contentLengthBefore = (candidate.content ?? "").trim().length;
     const imageKindBefore = candidate.imageKind;
@@ -6850,12 +6947,16 @@ async function adminEditorialRepairExisting(context: RouteContext): Promise<Resp
     let isNowConforming = false;
     let willPublish = false;
 
-    if (currentLength < MIN_PUBLISHED_ARTICLE_CHARACTERS) {
-      currentBlockedReason = "content_too_short";
-    } else if (!currentImageUrl || currentImageUrl.trim() === "") {
-      currentBlockedReason = "missing_image";
-    } else if (!allowedPublicImageKinds.includes(currentImageKind as any)) {
-      currentBlockedReason = "invalid_image_kind";
+    const repairSources = candidate.sourceTable === "article_drafts" && candidate.rawRow.cluster_id
+      ? await getClusterSourceItems(env, Number(candidate.rawRow.cluster_id)) : [];
+    const repairQa = inspectEditorialQuality({ title, excerpt: currentExcerpt, content: currentContent,
+      slug, category: candidate.rawRow.category, imageUrl: currentImageUrl,
+      imageAlt: candidate.rawRow.image_alt, imageCredit: candidate.rawRow.image_credit,
+      imageSource: candidate.rawRow.image_source, imageKind: currentImageKind,
+      sourceUrls: repairSources.length ? repairSources.map((item) => item.url ?? "") : candidate.rawRow.source_url ? [candidate.rawRow.source_url] : [],
+      minimumLength: MIN_PUBLISHED_ARTICLE_CHARACTERS });
+    if (repairQa.status !== "publish_allowed") {
+      currentBlockedReason = repairQa.reasons.join(", ");
     } else {
       currentBlockedReason = null;
       isNowConforming = true;
@@ -7182,10 +7283,8 @@ async function getMissingEditorialTargets(env: Env, targetDateStr: string, targe
 
   const validPublishedList = [...allPublished.values()].filter(art => {
     const contentLength = (art.content ?? "").trim().length;
-    const hasImage = Boolean(art.image_url && art.image_url.trim() !== "");
-    const isImageConform = hasImage && art.image_kind && allowedPublicImageKinds.includes(art.image_kind as any);
     const dateMatch = isSameParisDate(art.published_at, targetDateStr);
-    return contentLength >= MIN_PUBLISHED_ARTICLE_CHARACTERS && isImageConform && dateMatch;
+    return contentLength >= MIN_PUBLISHED_ARTICLE_CHARACTERS && dateMatch;
   });
 
   const categoriesStats: Record<string, { target: number; publishedValid: number; missing: number }> = {};
@@ -7221,22 +7320,15 @@ async function getMissingEditorialTargets(env: Env, targetDateStr: string, targe
 
 async function validatePublicArticle(env: Env, article: { id?: string | number; content: string; imageUrl?: string | null; imageKind?: string | null; sourceTable: "articles" | "article_drafts" }) {
   const contentLength = (article.content ?? "").trim().length;
-
-  if (contentLength < MIN_PUBLISHED_ARTICLE_CHARACTERS) {
-    return { valid: false, contentLength, imageValid: false, reason: "content_too_short" };
+  if (article.sourceTable === "article_drafts" && article.id != null) {
+    const draft = await getDraftRowById(env, String(article.id));
+    if (draft) {
+      const report = await inspectDraftForPublication(env, { ...draft, content: article.content, image_url: article.imageUrl ?? undefined, image_kind: article.imageKind ?? undefined });
+      await saveEditorialQa(env, "article_drafts", article.id, report);
+      return { valid: report.status === "publish_allowed", contentLength, imageValid: !report.reasons.some((reason) => reason.startsWith("image_")), reason: report.reasons.join(", ") || null };
+    }
   }
-
-  const hasImage = Boolean(article.imageUrl && article.imageUrl.trim() !== "");
-  if (!hasImage) {
-    return { valid: false, contentLength, imageValid: false, reason: "missing_image" };
-  }
-
-  const isImageConform = article.imageKind && allowedPublicImageKinds.includes(article.imageKind as any);
-  if (!isImageConform) {
-    return { valid: false, contentLength, imageValid: false, reason: "invalid_image_kind" };
-  }
-
-  return { valid: true, contentLength, imageValid: true, reason: null };
+  return { valid: false, contentLength, imageValid: false, reason: "article_not_found" };
 }
 
 // Cible automatique : 3 en France, 2 par autre rubrique, soit 15 par jour.
@@ -7316,7 +7408,7 @@ async function runGenerateMissing(env: Env, options: {
     const clustersQuery = `
       SELECT c.id, c.main_title AS title
       FROM clusters c
-      LEFT JOIN article_drafts d ON d.cluster_id = c.id AND d.status = 'published' AND LENGTH(d.content) >= ? AND d.image_url IS NOT NULL AND d.image_url != '' AND d.image_kind IN (${PUBLIC_IMAGE_KIND_SQL})
+      LEFT JOIN article_drafts d ON d.cluster_id = c.id AND d.status = 'published' AND LENGTH(d.content) >= ?
       WHERE LOWER(c.category) = LOWER(?) AND d.id IS NULL
       AND EXISTS (SELECT 1 FROM cluster_items ci JOIN raw_items r ON r.id = ci.raw_item_id
         WHERE ci.cluster_id = c.id AND julianday(r.published_at) >= julianday('now', '-2 days')

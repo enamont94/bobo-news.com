@@ -22,9 +22,9 @@ export async function POST(request: Request) {
       dryRun: body?.dryRun !== false,
       limit: typeof body?.limit === "number" ? body.limit : 10,
       category: typeof body?.category === "string" ? body.category : undefined,
-      repairContent: body?.repairContent !== false,
+      repairContent: body?.repairContent === true,
       repairImages: body?.repairImages !== false,
-      publishIfValid: body?.publishIfValid !== false,
+      publishIfValid: body?.publishIfValid === true,
       timeBudgetMs: typeof body?.timeBudgetMs === "number" ? body.timeBudgetMs : undefined,
     });
 

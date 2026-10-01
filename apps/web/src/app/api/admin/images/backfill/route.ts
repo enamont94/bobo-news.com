@@ -1,13 +1,13 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getAdminArticlesFromWorker, updateAdminArticle } from "@/lib/admin-articles-api";
+import { getAdminArticlesFromWorker } from "@/lib/admin-articles-api";
 import { buildImageSearchQuery, resolveBestArticleImage } from "@/lib/article-image-resolver";
-import { downloadArticleImage } from "@/lib/server/article-image-storage";
 import type { ArticleStatus, CategorySlug } from "@/lib/types";
 
 export async function POST(request: NextRequest) {
   try {
     const body = await request.json().catch(() => ({}));
-    const dryRun = body.dryRun === true;
+    const dryRun = body.dryRun !== false;
+    if (!dryRun) return NextResponse.json({ ok: false, error: "La sauvegarde automatique d’images sans licence vérifiée est désactivée. Utilisez la médiathèque pour une sélection contrôlée." }, { status: 409 });
     const includeStock = body.includeStock === true;
     const limit = typeof body.limit === "number" ? Math.max(1, Math.min(body.limit, 100)) : 0;
     const statusFilter = typeof body.status === "string" ? body.status.trim().toLowerCase() : undefined;
@@ -16,7 +16,7 @@ export async function POST(request: NextRequest) {
     const articles = Array.isArray(rawArticles) ? rawArticles : [];
 
     let processedCount = 0;
-    let backfilledCount = 0;
+    const backfilledCount = 0;
     let wouldBackfillCount = 0;
     const details = [];
 
@@ -60,20 +60,8 @@ export async function POST(request: NextRequest) {
 
         const searchQuery = buildImageSearchQuery(articleToResolve);
         const resolution = await resolveBestArticleImage(articleToResolve, { forceSearch: includeStock });
-        let persistedResolution = resolution;
-        if (resolution.provider === "google-playwright" && resolution.imageUrl) {
-          const candidates = [resolution.imageUrl];
-          const downloaded = await downloadArticleImage(id, {
-            url: resolution.imageUrl,
-            alt: resolution.imageAlt,
-            source: "google-playwright",
-            query: searchQuery,
-            httpStatus: 200,
-            candidates: resolution.candidates ?? candidates,
-            rightsStatus: "pending_review",
-          });
-          if (downloaded.downloaded) persistedResolution = { ...resolution, imageUrl: downloaded.path, imageKind: "specific" };
-        }
+        const persistedResolution = resolution;
+        // Simulation uniquement : une URL Google ne prouve ni licence ni pertinence.
 
         const item = {
           id,
@@ -119,11 +107,7 @@ export async function POST(request: NextRequest) {
             sourceUrl: articleToResolve.sourceUrl,
           };
 
-          if (!dryRun) {
-            await updateAdminArticle(id, payload);
-            item.saved = true;
-            backfilledCount++;
-          }
+          void payload;
         } else {
           item.skipped = true;
           item.reason = !persistedResolution.imageUrl

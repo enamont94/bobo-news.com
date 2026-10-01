@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { resolveBestArticleImage, buildImageSearchQuery } from "@/lib/article-image-resolver";
+import { buildImageSearchQuery } from "@/lib/article-image-resolver";
 import type { CategorySlug } from "@/lib/types";
 import { parseImageSearchRequest } from "@/lib/server/image-search-middleware";
 
@@ -42,19 +42,19 @@ export async function POST(request: Request) {
       imageKind: undefined,
     };
 
-    const resolution = await resolveBestArticleImage(article);
+    const query = buildImageSearchQuery(article);
 
     return NextResponse.json({
       ok: true,
-      imageUrl: resolution.imageUrl,
-      imageAlt: resolution.imageAlt,
-      imageCredit: resolution.imageCredit ?? null,
-      imageSource: resolution.imageSource ?? null,
-      imageKind: resolution.imageKind,
-      provider: resolution.provider ?? null,
-      confidence: resolution.confidence,
-      detectedTheme: resolution.imageTheme,
-      query: buildImageSearchQuery(article),
+      imageUrl: null,
+      imageAlt: null,
+      imageCredit: null,
+      imageSource: null,
+      imageKind: null,
+      reviewRequired: true,
+      googleImagesUrl: `https://www.google.com/search?tbm=isch&q=${encodeURIComponent(query)}`,
+      wikimediaUrl: `https://commons.wikimedia.org/w/index.php?search=${encodeURIComponent(query)}&title=Special:MediaSearch&type=image`,
+      query,
     });
   } catch (error) {
     console.error(JSON.stringify({ event: "admin_image_resolve_failed", reason: error instanceof Error ? error.name : "unknown" }));

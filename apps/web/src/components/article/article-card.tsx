@@ -7,6 +7,7 @@ import { ArticleImage } from "@/components/media/article-image";
 import { routes } from "@/lib/routes";
 import { cn } from "@/lib/utils";
 import type { Article } from "@/lib/types";
+import { hasEditorialImage } from "@/lib/article-image";
 
 type ArticleCardProps = {
   article: Article;
@@ -16,11 +17,12 @@ type ArticleCardProps = {
 };
 
 export function ArticleCard({ article, compact = false, horizontal = false, className }: ArticleCardProps) {
+  const hasImage = hasEditorialImage(article);
   if (horizontal) {
     return (
       <article className={cn("@container border-b border-neutral-200 py-3 last:border-b-0 sm:py-4", className)}>
-        <div className="grid grid-cols-[60px_minmax(0,1fr)] gap-2 @md:grid-cols-[88px_minmax(0,1fr)] @md:gap-3 @lg:grid-cols-[112px_minmax(0,1fr)] @lg:gap-4">
-          <ArticleImage
+        <div className={cn("grid gap-2 @md:gap-3 @lg:gap-4", hasImage && "grid-cols-[60px_minmax(0,1fr)] @md:grid-cols-[88px_minmax(0,1fr)] @lg:grid-cols-[112px_minmax(0,1fr)]")}>
+          {hasImage ? <ArticleImage
             src={article.imageUrl}
             alt={article.imageAlt ?? article.title}
             category={article.category}
@@ -33,7 +35,7 @@ export function ArticleCard({ article, compact = false, horizontal = false, clas
             title={article.title}
             tags={article.tags}
             className="aspect-square min-h-0 @md:aspect-[4/3]"
-          />
+          /> : null}
           <div className="min-w-0">
             <div className="mb-2 flex flex-wrap items-center gap-2">
               <CategoryBadge category={article.category} />
@@ -55,7 +57,7 @@ export function ArticleCard({ article, compact = false, horizontal = false, clas
 
   return (
     <article className={cn("@container border border-neutral-200 bg-white", className)}>
-      <ArticleImage
+      {hasImage ? <ArticleImage
         src={article.imageUrl}
         alt={article.imageAlt ?? article.title}
         category={article.category}
@@ -68,7 +70,7 @@ export function ArticleCard({ article, compact = false, horizontal = false, clas
         title={article.title}
         tags={article.tags}
         className="aspect-[4/3] min-h-0 border-x-0 border-t-0"
-      />
+      /> : null}
       <div className="p-4 @lg:p-5">
         <div className="flex flex-wrap items-center gap-2">
           <CategoryBadge category={article.category} />

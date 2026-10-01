@@ -146,7 +146,7 @@ export function ArticleForm({ article, mode }: ArticleFormProps) {
         }
         setMessage(`Image résolue : ${data.imageAlt || "Description prête"}`);
       } else {
-        setMessage("Aucune image source trouvée. Utilisation du fallback automatique.");
+        setMessage("Sélectionnez une photographie dans la médiathèque et vérifiez sa licence avant publication.");
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Erreur inattendue.");

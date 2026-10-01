@@ -111,8 +111,8 @@ export function buildArticlePayload(input: FormData) {
     throw new Error("Choisissez une date de programmation future.");
   }
   if (status === "published" || status === "scheduled") {
-    if (!stringValue(input, "imageUrl") || !stringValue(input, "imageAlt")) {
-      throw new Error("La publication exige une image principale et un texte alternatif.");
+    if (stringValue(input, "imageUrl") && !stringValue(input, "imageAlt")) {
+      throw new Error("Une image principale exige un texte alternatif.");
     }
     if (!stringValue(input, "sourceUrl")) {
       throw new Error("La publication exige une URL source vérifiable.");

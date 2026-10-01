@@ -146,6 +146,13 @@ export function normalizeStructuredArticleResponse(
   const conclusion = cleanParagraph(parsed.conclusion) || legacy?.conclusion || null;
   const excerpt = cleanExcerpt(parsed.excerpt, fallback.excerpt || introduction);
 
+  const headingKeys = normalizedSections.map((section) => normalizeForComparison(section.heading));
+  if (new Set(headingKeys).size !== headingKeys.length) return null;
+  if (conclusion && headingKeys.some((heading) => /^(conclusion|en conclusion|pour conclure)$/.test(heading))) return null;
+  const passageKeys = [introduction, ...normalizedSections.map((section) => section.content), conclusion ?? ""]
+    .filter(Boolean).map(normalizeForComparison);
+  if (new Set(passageKeys).size !== passageKeys.length) return null;
+
   if (!title || !excerpt || !introduction || normalizedSections.length < 2 || finalTakeaways.length < 3) return null;
   if (hasForbiddenStructure(title, excerpt, introduction, normalizedSections, finalTakeaways, conclusion)) return null;
 

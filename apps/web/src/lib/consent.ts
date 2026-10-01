@@ -24,8 +24,10 @@ export function readConsentPreferences(): ConsentPreferences {
       return DEFAULT_CONSENT;
     }
 
-    const parsed = JSON.parse(rawValue) as any;
-    const prefs = parsed?.version ? parsed.preferences : parsed;
+    const parsed = JSON.parse(rawValue) as Record<string, unknown> | null;
+    const prefs = parsed?.version && parsed.preferences && typeof parsed.preferences === "object"
+      ? parsed.preferences as Record<string, unknown>
+      : parsed;
 
     return {
       analytics: Boolean(prefs?.analytics),

@@ -1,6 +1,6 @@
 import { articlesMock } from "@/data/articles.mock";
 import { articleLongForm } from "@/data/articles-content";
-import { getArticleImage, getUniqueArticleImages, isValidArticleImageUrl, normalizeArticleImageKind, normalizeArticleImageUrl } from "@/lib/article-image";
+import { getUniqueArticleImages, isValidArticleImageUrl, normalizeArticleImageKind, normalizeArticleImageUrl } from "@/lib/article-image";
 import { isArticleLongEnough, isArticlePublishable, isArticleVisible } from "@/lib/editorial-rules";
 import {
   calculateReadingTime,
@@ -60,6 +60,8 @@ type ApiArticle = {
   seo_title?: string;
   seo_description?: string;
   tags?: string | string[];
+  related_articles?: string[] | string;
+  relatedArticles?: string[] | string;
   category?: string;
   quality_score?: number;
   score?: number;
@@ -281,19 +283,34 @@ export async function getRelatedArticles(articleId: string, limit = 3) {
     return [];
   }
 
-  if (article.relatedArticles?.length) {
-    const related = await Promise.all(article.relatedArticles.map((slug) => getArticleBySlug(slug)));
-    const relatedBySlug = related.filter((candidate): candidate is Article => Boolean(candidate));
+  const candidates = (await getPublishedArticles()).filter((candidate) => candidate.id !== article.id && candidate.slug !== article.slug);
+  const editorialSlugs = new Set(article.relatedArticles ?? []);
+  const subjectTokens = articleSubjectTokens(article);
+  const seenSlugs = new Set<string>();
+  const seenTitles = new Set<string>();
+  return candidates
+    .filter((candidate) => {
+      const titleKey = tokenize(candidate.title).join(" ");
+      if (seenSlugs.has(candidate.slug) || seenTitles.has(titleKey)) return false;
+      seenSlugs.add(candidate.slug);
+      seenTitles.add(titleKey);
+      return true;
+    })
+    .map((candidate) => {
+      const overlap = articleSubjectTokens(candidate).filter((token) => subjectTokens.includes(token)).length;
+      const ageDays = Math.max(0, (Date.now() - new Date(candidate.publishedAt ?? 0).getTime()) / 86_400_000);
+      const score = (editorialSlugs.has(candidate.slug) ? 100 : 0) + Math.min(overlap, 6) * 12 + (candidate.category === article.category ? 8 : 0) + Math.max(0, 12 - ageDays);
+      return { candidate, score };
+    })
+    .filter(({ score }) => score >= 20)
+    .sort((a, b) => b.score - a.score || byFreshness(a.candidate, b.candidate))
+    .slice(0, limit)
+    .map(({ candidate }) => candidate);
+}
 
-    if (relatedBySlug.length >= limit) {
-      return relatedBySlug.slice(0, limit);
-    }
-  }
-
-  return (await getPublishedArticles())
-    .filter((candidate) => candidate.id !== article.id && candidate.category === article.category)
-    .sort(byScoreThenFreshness)
-    .slice(0, limit);
+function articleSubjectTokens(article: Article): string[] {
+  const stopWords = new Set(["avec", "apres", "pour", "dans", "cette", "leurs", "entre", "selon", "contre", "depuis", "france", "monde", "article", "actualite", "cote", "ivoire"]);
+  return [...new Set(tokenize([article.title, ...(article.tags ?? [])].join(" ")).filter((token) => token.length >= 4 && !stopWords.has(token)))];
 }
 
 export async function getAdminArticles() {
@@ -536,19 +553,20 @@ function mapApiArticle(item: ApiArticle): Article {
   // otherwise reconstruct from apiSections, otherwise use content
   const apiSections = item.sections;
   const longForm = articleLongForm[slug] || apiSections;
-  let content = item.content?.trim() || item.excerpt?.trim() || "";
+  let content = item.content?.trim() || "";
 
-  if (longForm && typeof longForm === "object") {
+  if (!content && longForm && typeof longForm === "object") {
     const parts = [
       longForm.context,
       Array.isArray(longForm.facts) ? longForm.facts.join("\n\n") : "",
       longForm.perspective,
-      Array.isArray(longForm.takeaway) ? longForm.takeaway.join("\n\n") : ""
     ].filter(Boolean);
     if (parts.length > 0) {
       content = parts.join("\n\n");
     }
   }
+
+  content ||= item.excerpt?.trim() || "";
 
   const category = mapApiCategory(item.category);
   const rawImageUrl = item.thumbnail ?? item.image ?? item.ogImage ?? item.og_image ?? item.image_url ?? item.imageUrl;
@@ -584,7 +602,7 @@ function mapApiArticle(item: ApiArticle): Article {
     imageUrl,
     imageAlt,
     imageCredit: item.image_credit ?? item.imageCredit,
-    imageSource: item.image_source ?? item.imageSource ?? (hasValidImage ? "source" : undefined),
+    imageSource: item.image_source ?? item.imageSource,
     imageKind,
     sourceName: item.source_name,
     sourceUrl: item.source_url,
@@ -603,7 +621,8 @@ function mapApiArticle(item: ApiArticle): Article {
     failureReason: item.failure_reason ?? item.failure_message,
     lastGenerationError: item.last_generation_error,
     tags: normalizeTags(item.tags),
-    seoTitle: item.seo_title?.trim() || `${title} - Bobo News`,
+    relatedArticles: normalizeTags(item.related_articles ?? item.relatedArticles),
+    seoTitle: item.seo_title?.trim() || title,
     seoDescription: item.seo_description?.trim() || item.excerpt,
     contentLength,
     editorialDepthScore: calculateEditorialDepthScore(contentLength, 0, content),
@@ -649,30 +668,9 @@ function getPublishedMockArticles() {
 }
 
 async function enrichArticleImage(article: Article): Promise<Article> {
-  // Le rendu public ne doit jamais relancer une recherche distante. Une image
-  // déjà servie par notre médiathèque (ou validée par le pipeline Worker) est
-  // conservée telle quelle. La recherche externe appartient au backend et au
-  // workflow de publication, jamais au chargement d'une page.
-  if (
-    article.imageUrl &&
-    isValidArticleImageUrl(article.imageUrl) &&
-    article.imageUrl.startsWith("/media/")
-  ) {
-    return article;
-  }
-
-  // Les anciennes images source/stock et les URL externes retirées doivent
-  // recevoir une photo locale déterministe, sinon l'interface n'affiche
-  // qu'un placeholder alors que l'article est bien publiable.
-  const resolved = getArticleImage(article);
-  return {
-    ...article,
-    imageUrl: resolved.src,
-    imageKind: resolved.imageKind,
-    imageSource: resolved.imageSource ?? (resolved.isFallback ? "local-fallback" : article.imageSource),
-    imageCredit: resolved.imageCredit ?? article.imageCredit,
-    imageAlt: resolved.alt || article.title,
-  };
+  // Image selection belongs to the publication workflow. Never manufacture
+  // an unrelated photo while serving a published article.
+  return article;
 }
 
 function normalizeArticle(article: Article): Article {
@@ -686,7 +684,7 @@ function normalizeArticle(article: Article): Article {
     badge: normalizeBadge(article.badge),
     content: article.content ?? "",
     readingTime: article.readingTime || calculateReadingTime(article.content),
-    seoTitle: article.seoTitle ?? `${article.title} - Bobo News`,
+    seoTitle: article.seoTitle ?? article.title,
     seoDescription: article.seoDescription ?? article.excerpt,
     contentLength: article.contentLength ?? article.content.trim().length,
     editorialDepthScore:

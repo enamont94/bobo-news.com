@@ -21,7 +21,24 @@ export type ResolvedArticleImage = {
  * category illustration is selected deterministically.
  */
 export function getUniqueArticleImages(articles: Article[]): Article[] {
-  return articles;
+  const seen = new Set<string>();
+  return articles.map((article) => {
+    if (!hasEditorialImage(article)) return article;
+    const key = normalizeArticleImageUrl(article.imageUrl)!.replace(/[?&](?:w|width|h|height)=\d+/gi, "");
+    if (seen.has(key)) return { ...article, imageUrl: undefined, imageAlt: undefined };
+    seen.add(key);
+    return article;
+  });
+}
+
+/** Only a verified, article-specific asset may be shown as editorial photography. */
+export function hasEditorialImage(article: { imageUrl?: string; imageKind?: string; imageSource?: string }): boolean {
+  const url = normalizeArticleImageUrl(article.imageUrl);
+  if (!url || article.imageKind === "fallback" || article.imageKind === "generated") return false;
+  if (article.imageSource === "local-fallback" || /\/media\/photos\//i.test(url)) return false;
+  // Confirmed SCI logo on the Kafolo arrest story; retained in storage for review.
+  if (/\/media\/articles\/1907\/cover-c3d3c5941cef07ef\.webp(?:\?|$)/i.test(url)) return false;
+  return true;
 }
 
 type ArticleImageInput = Pick<Article, "id" | "slug" | "title" | "category" | "tags" | "imageUrl" | "imageAlt" | "imageCredit" | "imageSource" | "imageKind">;

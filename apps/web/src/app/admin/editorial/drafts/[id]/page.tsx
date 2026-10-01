@@ -92,7 +92,7 @@ export default async function EditorialDraftPreviewPage({ params }: { params: Pr
               <MetaCell label="Statut longueur" value={lengthIsOk ? "OK" : "Trop court"} />
               <MetaCell label="Quality score" value={String(draft.quality_score ?? "-")} />
               <MetaCell label="Image presente" value={draft.image_url ? "oui" : "non"} />
-              <MetaCell label="Image coherente" value={usableImage ? "a valider manuellement" : "non"} />
+              <MetaCell label="Image coherente" value={!draft.image_url ? "sans photographie" : usableImage ? "a valider manuellement" : "non"} />
               <MetaCell label="Publication possible" value={canPublish ? "oui" : "non"} />
             </dl>
             {!canPublish ? (
@@ -122,7 +122,7 @@ export default async function EditorialDraftPreviewPage({ params }: { params: Pr
             <h2 className="text-lg font-semibold text-neutral-950">Checklist avant publication</h2>
             <ul className="mt-4 space-y-3 text-sm text-neutral-700">
               <ChecklistItem checked={lengthIsOk} label="Article superieur a 10 000 caracteres" />
-              <ChecklistItem checked={usableImage} label="Image coherente" />
+              <ChecklistItem checked={usableImage} label="Photographie conforme ou absente" />
               <ChecklistItem checked={Boolean(draft.category)} label="Categorie correcte" />
               <ChecklistItem checked={(draft.quality_score ?? 0) !== 45} label="Pas de fallback extractif" />
               <ChecklistItem checked={Boolean(draft.title?.trim())} label="Titre clair" />
@@ -151,7 +151,7 @@ export default async function EditorialDraftPreviewPage({ params }: { params: Pr
               />
               <div className="space-y-3 p-4 text-sm text-neutral-600">
                 <Field label="image_kind" value={draft.image_kind ?? "fallback"} />
-                <Field label="image_url" value={imageUrl || "Aucune image source : fallback editorial de categorie affiche"} mono />
+                <Field label="image_url" value={imageUrl || "Aucune photographie : présentation sans image"} mono />
                 <Field label="image_alt" value={imageAlt} />
                 <Field label="image_credit" value={draft.image_credit ?? "-"} />
                 <Field label="image_source" value={draft.image_source ?? "-"} />

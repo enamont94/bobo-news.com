@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { getCategoryLabel } from "@/config/categories";
 import type { Article } from "@/lib/types";
+import { hasEditorialImage } from "@/lib/article-image";
 
 export const SITE_URL = "https://bobo-news.com";
 const PUBLISHER_NAME = "Bobo News";
@@ -18,17 +19,18 @@ export function buildArticleMetadata(article: Article): Metadata {
   const canonical = getArticleCanonical(article);
   const description = getArticleSeoDescription(article);
   const category = getCategoryLabel(article.category);
+  const seoTitle = (article.seoTitle?.trim() || article.title).replace(/\s*[-|]\s*Bobo News$/i, "");
   const keywords = [...(article.tags ?? []), category].filter(Boolean);
   const publishedAt = isValidDate(article.publishedAt) ? article.publishedAt : undefined;
   const modifiedAt = isValidDate(article.updatedAt) ? article.updatedAt : publishedAt;
 
   return {
-    title: article.seoTitle?.trim() || article.title,
+    title: seoTitle,
     description,
     alternates: { canonical },
     keywords,
     openGraph: {
-      title: article.seoTitle?.trim() || article.title,
+      title: seoTitle,
       description,
       url: canonical,
       type: "article",
@@ -37,11 +39,11 @@ export function buildArticleMetadata(article: Article): Metadata {
       ...(publishedAt ? { publishedTime: publishedAt } : {}),
       ...(modifiedAt ? { modifiedTime: modifiedAt } : {}),
       tags: article.tags?.filter(Boolean),
-      ...(article.imageUrl ? { images: [{ url: article.imageUrl, alt: article.imageAlt || article.title }] } : {}),
+      ...(hasEditorialImage(article) ? { images: [{ url: article.imageUrl!, alt: article.imageAlt || article.title }] } : {}),
     },
     twitter: {
-      card: article.imageUrl ? "summary_large_image" : "summary",
-      title: article.seoTitle?.trim() || article.title,
+      card: hasEditorialImage(article) ? "summary_large_image" : "summary",
+      title: seoTitle,
       description,
     },
   };
@@ -63,7 +65,7 @@ export function buildArticleJsonLd(article: Article) {
     mainEntityOfPage: { "@type": "WebPage", "@id": getArticleCanonical(article) },
     url: getArticleCanonical(article),
     articleSection: getCategoryLabel(article.category),
-    ...(article.imageUrl ? { image: [{ "@type": "ImageObject", url: article.imageUrl, caption: article.imageAlt || article.title }] } : {}),
+    ...(hasEditorialImage(article) ? { image: [{ "@type": "ImageObject", url: article.imageUrl, caption: article.imageAlt || article.title }] } : {}),
     ...(article.tags?.length ? { keywords: article.tags.join(", ") } : {}),
     inLanguage: "fr-FR",
     isAccessibleForFree: true,

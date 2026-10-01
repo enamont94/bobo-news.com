@@ -5,6 +5,7 @@ import { assignMediaToArticle, createMediaAsset, findDuplicateMedia, isMediaAssi
 import { appendExcludedTerms, buildApifyArticleQuery, generateImageSearchQuery } from "./image-query-generator";
 import { isBlockedDomain, isFromBlockedDomain, isLikelyNonEditorialImage, meetsMinimumScore, scoreImageCandidate } from "./image-search";
 import type { ImageCandidate } from "./media-types";
+import { assessAutomaticImage, isKnownMisleadingImageUrl, plainMetadata } from "./image-policy";
 
 type PipelineEnv = {
   DB: D1Database; MEDIA_BUCKET?: R2Bucket; IMAGES?: ImagesBinding; MEDIA_PUBLIC_URL?: string;
@@ -221,28 +222,32 @@ async function searchOpenverseImages(query: string): Promise<ImageCandidate[]> {
   const endpoint = new URL("https://api.openverse.org/v1/images/");
   endpoint.searchParams.set("q", query.replace(/\s+-\S+/g, "").trim());
   endpoint.searchParams.set("page_size", "20");
+  endpoint.searchParams.set("license", "cc0,by,by-sa,pdm");
   const response = await fetch(endpoint, { headers: { accept: "application/json", "user-agent": "BoboNewsImagePipeline/1.0" }, signal: AbortSignal.timeout(20_000) });
   if (!response.ok) throw new Error(`OPENVERSE_HTTP_${response.status}`);
-  const data = await response.json() as { results?: Array<{ id?: string; title?: string; url?: string; thumbnail?: string; width?: number; height?: number; foreign_landing_url?: string; creator?: string; license?: string }> };
+  const data = await response.json() as { results?: Array<{ id?: string; title?: string; url?: string; thumbnail?: string; width?: number; height?: number; foreign_landing_url?: string; creator?: string; license?: string; license_url?: string; description?: string }> };
   return (data.results ?? []).map((item, index): ImageCandidate | null => {
     if (!item.url || !/^https:\/\//i.test(item.url)) return null;
     let sourceDomain = "";
     try { sourceDomain = new URL(item.url).hostname; } catch { return null; }
-    return { title: item.title ?? query, imageUrl: item.url, thumbnailUrl: item.thumbnail ?? item.url, sourcePageUrl: item.foreign_landing_url ?? item.url, sourceDomain, sourceName: "Openverse", width: Number(item.width ?? 0), height: Number(item.height ?? 0), provider: "openverse", providerPosition: index + 1, creator: item.creator, credit: item.creator ? `${item.creator} (${item.license ?? "Openverse"})` : item.license };
+    return { title: item.title ?? "", imageUrl: item.url, thumbnailUrl: item.thumbnail ?? item.url, sourcePageUrl: item.foreign_landing_url ?? item.url, sourceDomain, sourceName: "Openverse", width: Number(item.width ?? 0), height: Number(item.height ?? 0), provider: "openverse", providerPosition: index + 1, creator: item.creator, credit: item.creator ? `${item.creator} / ${item.license ?? ""}` : item.license, license: item.license, licenseUrl: item.license_url, description: plainMetadata(item.description) };
   }).filter((candidate): candidate is ImageCandidate => Boolean(candidate));
 }
 
 async function searchWikimediaImages(query: string): Promise<ImageCandidate[]> {
   const endpoint = new URL("https://commons.wikimedia.org/w/api.php");
-  endpoint.search = new URLSearchParams({ action: "query", generator: "search", gsrsearch: query.replace(/\s+-\S+/g, "").trim(), gsrnamespace: "6", gsrlimit: "6", prop: "imageinfo", iiprop: "url|size", iiurlwidth: "1600", format: "json", origin: "*" }).toString();
+  endpoint.search = new URLSearchParams({ action: "query", generator: "search", gsrsearch: query.replace(/\s+-\S+/g, "").trim(), gsrnamespace: "6", gsrlimit: "6", prop: "imageinfo", iiprop: "url|size|extmetadata", iiurlwidth: "1600", format: "json", origin: "*" }).toString();
   const response = await fetch(endpoint, { headers: { accept: "application/json", "user-agent": "BoboNewsImagePipeline/1.0" }, signal: AbortSignal.timeout(10_000) });
   if (!response.ok) throw new Error(`WIKIMEDIA_HTTP_${response.status}`);
-  const data = await response.json() as { query?: { pages?: Record<string, { title?: string; imageinfo?: Array<{ thumburl?: string; url?: string; width?: number; height?: number }> }> } };
+  const data = await response.json() as { query?: { pages?: Record<string, { title?: string; imageinfo?: Array<{ thumburl?: string; url?: string; width?: number; height?: number; extmetadata?: Record<string, { value?: string }> }> }> } };
   return Object.values(data.query?.pages ?? {}).map((item, index): ImageCandidate | null => {
     const info = item.imageinfo?.[0]; const imageUrl = info?.thumburl ?? info?.url;
     if (!imageUrl || !/^https:\/\//i.test(imageUrl) || !info?.width || !info?.height) return null;
     const fileName = (item.title ?? "").replace(/^File:/i, "");
-    return { title: fileName || query, imageUrl, thumbnailUrl: `https://commons.wikimedia.org/wiki/Special:Redirect/file/${encodeURIComponent(fileName)}`, sourcePageUrl: `https://commons.wikimedia.org/wiki/${encodeURIComponent((item.title ?? "").replace(/ /g, "_"))}`, sourceDomain: "commons.wikimedia.org", sourceName: "Wikimedia Commons", width: Number(info.width), height: Number(info.height), provider: "wikimedia-commons", providerPosition: index + 1 };
+    const meta = info.extmetadata ?? {};
+    const license = plainMetadata(meta.LicenseShortName?.value);
+    const creator = plainMetadata(meta.Artist?.value);
+    return { title: fileName || "", imageUrl, thumbnailUrl: imageUrl, sourcePageUrl: `https://commons.wikimedia.org/wiki/${encodeURIComponent((item.title ?? "").replace(/ /g, "_"))}`, sourceDomain: "commons.wikimedia.org", sourceName: "Wikimedia Commons", width: Number(info.width), height: Number(info.height), provider: "wikimedia-commons", providerPosition: index + 1, license, licenseUrl: meta.LicenseUrl?.value, creator, credit: creator ? `${creator} / ${license ?? ""}` : license, description: plainMetadata(meta.ImageDescription?.value), capturedAt: meta.DateTimeOriginal?.value };
   }).filter((candidate): candidate is ImageCandidate => Boolean(candidate));
 }
 
@@ -290,12 +295,12 @@ async function downloadAndConvertCandidate(images: ImagesBinding, candidate: Ima
 
 export async function resolveAndPersistArticleImage(env: PipelineEnv, article: ArticleInput, table: ArticleTable = "articles", options: { forceSearch?: boolean; requireApify?: boolean; provider?: "apify" | "openverse" } = {}) {
   const start = Date.now(); const id = String(article.id); const lockId = lockKey(table, id); const force = options.forceSearch === true;
-  if (!force && (article.image_search_completed || article.image_url?.startsWith("/media/"))) return { status: "already-stored", imageUrl: article.image_url };
+  if (!force && !isKnownMisleadingImageUrl(article.image_url) && (article.image_search_completed || article.image_url?.startsWith("/media/"))) return { status: "already-stored", imageUrl: article.image_url };
   if (article.featured_image_locked && article.featured_image_media_id) return { status: "locked", mediaId: article.featured_image_media_id };
   if (!(await acquireLock(env.DB, lockId))) return { status: "in_progress" };
   try {
     const current = await env.DB.prepare(`SELECT image_url, image_kind, featured_image_url, featured_image_media_id, featured_image_locked, image_search_completed, image_search_locked FROM ${table} WHERE id = ?`).bind(id).first<any>();
-    if (!force && (current?.featured_image_locked || current?.image_search_locked)) return { status: "search_already_completed" };
+    if (!force && (current?.featured_image_locked || (current?.image_search_locked && !isKnownMisleadingImageUrl(current?.featured_image_url ?? current?.image_url)))) return { status: "search_already_completed" };
     // En mode force, on conserve l'image actuelle jusqu'à la sélection et au
     // stockage réussis d'une nouvelle image. Une panne Apify ou une limite de
     // quota ne doit jamais rendre un article public sans visuel.
@@ -308,7 +313,7 @@ export async function resolveAndPersistArticleImage(env: PipelineEnv, article: A
         WHERE am.article_id = ? AND am.role = 'featured'
         LIMIT 1
       `).bind(associationKey).first<any>();
-      if (previous?.public_url_article) {
+      if (previous?.public_url_article && !isKnownMisleadingImageUrl(previous.public_url_article)) {
         await env.DB.prepare(`
           UPDATE ${table}
           SET image_url = ?, featured_image_url = ?, featured_image_media_id = ?,
@@ -318,7 +323,7 @@ export async function resolveAndPersistArticleImage(env: PipelineEnv, article: A
         `).bind(previous.public_url_article, previous.public_url_article, previous.media_id, previous.credit ?? null, previous.original_provider ?? null, id).run();
       }
     }
-    if (!force && (current?.featured_image_url || current?.featured_image_media_id || (current?.image_url?.startsWith("/media/") && !["fallback", "stock", "placeholder"].includes(current?.image_kind)))) { await mark(env.DB, table, id, "ready"); return { status: "already-stored", imageUrl: current?.featured_image_url ?? current?.image_url }; }
+    if (!force && !isKnownMisleadingImageUrl(current?.featured_image_url ?? current?.image_url) && (current?.featured_image_url || current?.featured_image_media_id || (current?.image_url?.startsWith("/media/") && !["fallback", "stock", "placeholder"].includes(current?.image_kind)))) { await mark(env.DB, table, id, "ready"); return { status: "already-stored", imageUrl: current?.featured_image_url ?? current?.image_url }; }
     const hasGoogleCse = Boolean(env.GOOGLE_IMAGE_SEARCH_API_KEY && env.GOOGLE_IMAGE_SEARCH_CX);
     const hasSerper = Boolean(env.SERPER_API_KEY);
     const hasScraper = Boolean(env.IMAGE_SCRAPER_SECRET);
@@ -343,7 +348,7 @@ export async function resolveAndPersistArticleImage(env: PipelineEnv, article: A
     await env.DB.prepare(`UPDATE ${table} SET image_query = ?, image_search_provider = ?, image_search_status = 'searching', image_status = 'searching', image_search_locked = 1, image_search_started_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP WHERE id = ?`).bind(selectedQuery, provider, id).run();
     log("start", { articleId: id, title: article.title, provider, query: selectedQuery, requestCount: 1 });
     const storage = createMediaStorage(env.MEDIA_BUCKET, env.MEDIA_PUBLIC_URL);
-    let selected: { mediaId: string; url: string; query: string; score: number; sourceUrl: string; sourcePage: string; provider: ImageCandidate["provider"]; sourceName: string } | null = null;
+    let selected: { mediaId: string; url: string; query: string; score: number; sourceUrl: string; sourcePage: string; provider: ImageCandidate["provider"]; sourceName: string; credit: string; alt: string } | null = null;
     let lastSearchError = "";
     let openverseAttempted = false;
     let alternateAttempted = false;
@@ -354,7 +359,7 @@ export async function resolveAndPersistArticleImage(env: PipelineEnv, article: A
         await usage(env.DB, "request_count"); const candidates = hasApify ? await searchApifyImages(env, query, id) : hasScraper ? await searchGooglePlaywrightImages(env, query) : hasSerper ? await searchSerperImages(env, query) : hasGoogleCse ? await searchGoogleCseImages(env, query) : await searchBrightDataImages(env, query); log("candidates", { articleId: id, query, count: candidates.length, provider, requestCount: 1 });
         const ranked = candidates.map((candidate) => ({ candidate, score: scoreImageCandidate(candidate, query.split(/\s+/)) })).sort((a, b) => b.score - a.score);
         for (const { candidate, score } of ranked) {
-          if (selected || isFromBlockedDomain(candidate.imageUrl) || (candidate.sourceDomain && isBlockedDomain(candidate.sourceDomain)) || isLikelyNonEditorialImage(candidate) || (candidate.width > 0 && candidate.width < 500) || (candidate.height > 0 && candidate.height < 280) || !meetsMinimumScore(score)) continue;
+          if (selected || !assessAutomaticImage(candidate, article.title).allowed || !meetsMinimumScore(score)) continue;
           try {
             await mark(env.DB, table, id, "downloading", false); const optimized = await downloadAndConvertCandidate(env.IMAGES!, candidate); const duplicate = await findDuplicateMedia(env.DB, optimized.sha256, candidate.imageUrl);
             // Pendant le rattrapage Apify, une même source peut légitimement
@@ -362,9 +367,10 @@ export async function resolveAndPersistArticleImage(env: PipelineEnv, article: A
             // d'unicité reste utile aux providers normaux, mais ne doit pas
             // transformer les anciennes publications en échecs quand Apify
             // renvoie un média déjà stocké.
-            if (duplicate && candidate.provider !== "openverse" && await isMediaAssignedToAnotherArticle(env.DB, duplicate.id, lockKey(table, id))) throw new Error("MEDIA_ALREADY_ASSIGNED_TO_ANOTHER_ARTICLE");
+            if (duplicate?.rights_status !== undefined && duplicate.rights_status !== "authorized") throw new Error("EXISTING_MEDIA_RIGHTS_UNVERIFIED");
+            if (duplicate && await isMediaAssignedToAnotherArticle(env.DB, duplicate.id, lockKey(table, id))) throw new Error("MEDIA_ALREADY_ASSIGNED_TO_ANOTHER_ARTICLE");
             const media = duplicate ?? await createMediaAsset(env.DB, storage!, optimized, candidate, query, article.category ?? "", article.title, id);
-            selected = { mediaId: media.id, url: duplicate?.public_url_article ?? media.publicUrl, query, score, sourceUrl: candidate.imageUrl, sourcePage: candidate.sourcePageUrl, provider: candidate.provider, sourceName: candidate.sourceName }; log("selected", { articleId: id, query, provider: candidate.provider, score, sourceUrl: candidate.imageUrl });
+            selected = { mediaId: media.id, url: duplicate?.public_url_article ?? media.publicUrl, query, score, sourceUrl: candidate.imageUrl, sourcePage: candidate.sourcePageUrl, provider: candidate.provider, sourceName: candidate.sourceName, credit: candidate.credit!, alt: `Photographie documentaire : ${candidate.title}` }; log("selected", { articleId: id, query, provider: candidate.provider, score, sourceUrl: candidate.imageUrl });
           } catch (error) { log("candidate_rejected", { articleId: id, reason: error instanceof Error ? error.message : "unknown" }); }
         }
         if (selected) break;
@@ -379,21 +385,10 @@ export async function resolveAndPersistArticleImage(env: PipelineEnv, article: A
       // budget, and each candidate may require download, image processing,
       // R2 verification and D1 checks. One query and three candidates are
       // enough to obtain a distinct editorial image without exhausting it.
-      const openverseCategoryQueries: Record<string, string> = {
-        france: "France",
-        international: "international",
-        tech: "technology",
-        sport: "sports",
-        politique: "politics",
-        science: "science",
-        culture: "culture",
-      };
-      const openverseCategory = openverseCategoryQueries[String(article.category ?? "news").trim().toLowerCase()] ?? "news";
       const openverseQueries = [...new Set([
         plan.entities.mainTopic,
-        plan.broadVisualQuery,
-        openverseCategory,
-      ].map((value) => value.trim()).filter(Boolean))].slice(0, 3);
+        plan.exactEntityQuery,
+      ].map((value) => value.trim()).filter(Boolean))].slice(0, 2);
       for (const rawQuery of openverseQueries) {
         try {
           const candidates = await searchOpenverseImages(rawQuery);
@@ -402,14 +397,15 @@ export async function resolveAndPersistArticleImage(env: PipelineEnv, article: A
             // Le repli catégoriel privilégie une image éditoriale exploitable
             // plutôt que l'absence d'image ; les domaines bloqués et les petites
             // dimensions restent toujours exclus.
-            if (selected || (candidate.width > 0 && candidate.width < 500) || (candidate.height > 0 && candidate.height < 280) || isFromBlockedDomain(candidate.imageUrl) || score < 0) continue;
+            if (selected || !assessAutomaticImage(candidate, article.title).allowed || !meetsMinimumScore(score)) continue;
             try {
               await mark(env.DB, table, id, "downloading", false);
               const optimized = await downloadAndConvertCandidate(env.IMAGES!, candidate);
               const duplicate = await findDuplicateMedia(env.DB, optimized.sha256, candidate.imageUrl);
-              if (duplicate && candidate.provider !== "openverse" && await isMediaAssignedToAnotherArticle(env.DB, duplicate.id, lockKey(table, id))) throw new Error("MEDIA_ALREADY_ASSIGNED_TO_ANOTHER_ARTICLE");
+              if (duplicate?.rights_status !== undefined && duplicate.rights_status !== "authorized") throw new Error("EXISTING_MEDIA_RIGHTS_UNVERIFIED");
+              if (duplicate && await isMediaAssignedToAnotherArticle(env.DB, duplicate.id, lockKey(table, id))) throw new Error("MEDIA_ALREADY_ASSIGNED_TO_ANOTHER_ARTICLE");
               const media = duplicate ?? await createMediaAsset(env.DB, storage!, optimized, candidate, rawQuery, article.category ?? "", article.title, id);
-              selected = { mediaId: media.id, url: duplicate?.public_url_article ?? media.publicUrl, query: rawQuery, score, sourceUrl: candidate.imageUrl, sourcePage: candidate.sourcePageUrl, provider: candidate.provider, sourceName: candidate.sourceName };
+              selected = { mediaId: media.id, url: duplicate?.public_url_article ?? media.publicUrl, query: rawQuery, score, sourceUrl: candidate.imageUrl, sourcePage: candidate.sourcePageUrl, provider: candidate.provider, sourceName: candidate.sourceName, credit: candidate.credit!, alt: `Photographie documentaire : ${candidate.title}` };
               log("selected", { articleId: id, query: rawQuery, provider: candidate.provider, score, sourceUrl: candidate.imageUrl });
             } catch (error) { lastSearchError = String(error) || "OPENVERSE_CANDIDATE_REJECTED"; log("candidate_rejected", { articleId: id, provider: "openverse", reason: lastSearchError }); }
           }
@@ -424,14 +420,15 @@ export async function resolveAndPersistArticleImage(env: PipelineEnv, article: A
           const candidates = await searchWikimediaImages(rawQuery);
           const ranked = candidates.map((candidate) => ({ candidate, score: scoreImageCandidate(candidate, rawQuery.split(/\s+/)) })).sort((a, b) => b.score - a.score).slice(0, 3);
           for (const { candidate, score } of ranked) {
-            if (selected || (candidate.width > 0 && candidate.width < 500) || (candidate.height > 0 && candidate.height < 280) || isFromBlockedDomain(candidate.imageUrl) || score < 25) continue;
+            if (selected || !assessAutomaticImage(candidate, article.title).allowed || !meetsMinimumScore(score)) continue;
             try {
               await mark(env.DB, table, id, "downloading", false);
               const optimized = await downloadAndConvertCandidate(env.IMAGES!, candidate);
               const duplicate = await findDuplicateMedia(env.DB, optimized.sha256, candidate.imageUrl);
+              if (duplicate?.rights_status !== undefined && duplicate.rights_status !== "authorized") throw new Error("EXISTING_MEDIA_RIGHTS_UNVERIFIED");
               if (duplicate && await isMediaAssignedToAnotherArticle(env.DB, duplicate.id, lockKey(table, id))) throw new Error("MEDIA_ALREADY_ASSIGNED_TO_ANOTHER_ARTICLE");
               const media = duplicate ?? await createMediaAsset(env.DB, storage!, optimized, candidate, rawQuery, article.category ?? "", article.title, id);
-              selected = { mediaId: media.id, url: duplicate?.public_url_article ?? media.publicUrl, query: rawQuery, score, sourceUrl: candidate.imageUrl, sourcePage: candidate.sourcePageUrl, provider: candidate.provider, sourceName: candidate.sourceName };
+              selected = { mediaId: media.id, url: duplicate?.public_url_article ?? media.publicUrl, query: rawQuery, score, sourceUrl: candidate.imageUrl, sourcePage: candidate.sourcePageUrl, provider: candidate.provider, sourceName: candidate.sourceName, credit: candidate.credit!, alt: `Photographie documentaire : ${candidate.title}` };
             } catch (error) { lastSearchError = String(error) || "WIKIMEDIA_CANDIDATE_REJECTED"; log("candidate_rejected", { articleId: id, provider: "wikimedia-commons", reason: lastSearchError }); }
           }
           if (selected) break;
@@ -445,7 +442,7 @@ export async function resolveAndPersistArticleImage(env: PipelineEnv, article: A
       await mark(env.DB, table, id, status, true);
       return { status, imageUrl: null, provider, errorCode: lastSearchError || status };
     }
-    await usage(env.DB, "success_count"); await assignMediaToArticle(env.DB, table, id, selected.mediaId, selected.url, article.title, selected.sourceName, selected.query); await env.DB.prepare(`UPDATE ${table} SET image_source_url = ?, image_source_page = ?, image_query = ?, image_search_provider = ? WHERE id = ?`).bind(selected.sourceUrl, selected.sourcePage, selected.query, selected.provider, id).run(); await mark(env.DB, table, id, "ready", true);
+    await usage(env.DB, "success_count"); await assignMediaToArticle(env.DB, table, id, selected.mediaId, selected.url, selected.alt, selected.sourceName, selected.query, false, `Photo documentaire (date non vérifiée) · ${selected.credit}`); await env.DB.prepare(`UPDATE ${table} SET image_source_url = ?, image_source_page = ?, image_query = ?, image_search_provider = ? WHERE id = ?`).bind(selected.sourceUrl, selected.sourcePage, selected.query, selected.provider, id).run(); await mark(env.DB, table, id, "ready", true);
     log("complete", { articleId: id, query: selected.query, provider: selected.provider, score: selected.score, stored: selected.url, durationMs: Date.now() - start, status: "ready" }); return { status: "external", mediaId: selected.mediaId, imageUrl: selected.url, provider: selected.provider };
   } finally { await releaseLock(env.DB, lockId); }
 }

@@ -1,58 +1,28 @@
 import { callWorker } from "../src/lib/server/worker-api";
-import { getFallbackImageForArticle, isValidArticleImageUrl } from "../src/lib/article-image";
+import { isValidArticleImageUrl } from "../src/lib/article-image";
+
+type ArticleImageAuditRow = {
+  id: string | number;
+  slug?: string;
+  title?: string;
+  image_url?: string | null;
+  image_credit?: string | null;
+  image_source?: string | null;
+  image_kind?: string | null;
+};
 
 async function run() {
-  console.log("Analyse des articles pour rparation des images...");
-  const res = await callWorker<any[]>("/articles?limit=1000&summary=1");
-  const articles = res.data || [];
-  let fixedCount = 0;
-  let errorCount = 0;
-  
-  for (const article of articles) {
-    let needsFix = false;
-    
-    // 1. Image absente ou fausse URL de fallback
-    if (!article.image_url || article.image_url === "/media/articles/fallback.webp") {
-      needsFix = true;
-    }
-    // 2. URL invalide (ex: domaine bloqu)
-    else if (!isValidArticleImageUrl(article.image_url)) {
-      needsFix = true;
-      console.log(`[ALERTE] URL invalide dtecte sur article ${article.id}: ${article.image_url}`);
-    }
-
-    if (needsFix) {
-      const fallback = getFallbackImageForArticle({
-        id: String(article.id),
-        slug: article.slug,
-        title: article.title,
-        category: article.category,
-        tags: article.tags
-      });
-      console.log(`Rparation de ${article.id} -> application de ${fallback.imageUrl}`);
-      
-      const patch = await callWorker(`/articles/${encodeURIComponent(article.id)}`, {
-        method: "PATCH",
-        body: JSON.stringify({
-          imageUrl: fallback.imageUrl,
-          imageAlt: article.title,
-          imageKind: "fallback",
-          imageSource: "local-fallback"
-        })
-      });
-      
-      if (patch.ok) fixedCount++;
-      else errorCount++;
-    }
-  }
-  console.log(`Termin. Corrigs : ${fixedCount}, Erreurs : ${errorCount}`);
-  process.exit(0);
+  const result = await callWorker<ArticleImageAuditRow[]>("/articles/admin?limit=1000");
+  if (!result.ok || !Array.isArray(result.data)) throw new Error(result.message ?? "Inventaire indisponible.");
+  const findings = result.data.flatMap((article) => {
+    const reasons: string[] = [];
+    if (!article.image_url || !isValidArticleImageUrl(article.image_url)) reasons.push("image_absente_ou_invalide");
+    if (["fallback", "stock"].includes(article.image_kind ?? "")) reasons.push("image_generique");
+    if (article.image_url?.includes("cover-c3d3c5941cef07ef.webp")) reasons.push("logo_sci_confirme");
+    if (article.image_url && (!article.image_credit || !article.image_source)) reasons.push("droits_ou_source_incomplets");
+    return reasons.length ? [{ id: article.id, slug: article.slug, title: article.title, reasons }] : [];
+  });
+  console.log(JSON.stringify({ dryRun: true, scanned: result.data.length, findings }, null, 2));
 }
 
-// Mode simulation (DRY RUN) si --dry-run est pass
-if (process.argv.includes("--dry-run")) {
-  console.log("Mode SIMULATION (aucune modification en base).");
-  // Dans un script rel on adapterait la boucle. Ici on excute rellement si pas de flag.
-}
-
-run().catch(console.error);
+run().catch((error) => { console.error(error); process.exitCode = 1; });

@@ -16,6 +16,10 @@ export interface ImageCandidate {
   copyrightNotice?: string;
   creator?: string;
   credit?: string;
+  license?: string;
+  licenseUrl?: string;
+  description?: string;
+  capturedAt?: string;
 }
 
 export interface DownloadedImage {

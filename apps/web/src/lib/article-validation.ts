@@ -1,8 +1,8 @@
 import { getCategoryLabel } from "@/config/categories";
-import { getArticleImage, isValidArticleImageUrl } from "@/lib/article-image";
+import { hasEditorialImage, isValidArticleImageUrl } from "@/lib/article-image";
 import { getArticleContentLength, MIN_PUBLISHED_ARTICLE_CHARACTERS } from "@/lib/editorial-rules";
 import { normalizeArticleMarkdown, isSafeUrl } from "@/lib/markdown";
-import type { Article, ArticleImageKind, CategorySlug } from "@/lib/types";
+import type { CategorySlug } from "@/lib/types";
 
 export type PublicationValidationInput = {
   title?: string;
@@ -75,16 +75,16 @@ export function validateArticleForPublication(input: PublicationValidationInput)
     if (!isSafeUrl(link[1]?.trim() ?? "")) error("unsafe_link", `URL non autorisée : ${link[1]}`);
   }
 
-  const image = getArticleImage(toArticleImageInput(input));
-  if (!image.src || !image.alt.trim()) error("missing_image", "Image principale ou texte alternatif absent.");
-  if (image.isFallback) warning("fallback_image", "Une illustration éditoriale de catégorie sera utilisée.");
-  if (input.imageUrl && !isValidArticleImageUrl(input.imageUrl)) warning("invalid_image_url", "L’URL fournie sera remplacée par le fallback éditorial.");
-  if (input.imageUrl && !input.imageCredit?.trim() && !input.imageSource?.trim()) warning("missing_image_credit", "Source ou crédit de l’image principale absent.");
+  const hasImage = hasEditorialImage(input);
+  if (input.imageKind === "fallback") error("fallback_image", "Une illustration générique ne peut pas être présentée comme photographie principale.");
+  if (input.imageUrl && !isValidArticleImageUrl(input.imageUrl)) error("invalid_image_url", "URL de la photographie invalide.");
+  if (input.imageUrl && !input.imageAlt?.trim()) error("missing_image_alt", "Texte alternatif de la photographie absent.");
+  if (input.imageUrl && (!input.imageCredit?.trim() || !input.imageSource?.trim())) error("missing_image_credit", "Source et crédit de la photographie requis.");
 
   const markdownImages = [...normalizedMarkdown.matchAll(/!\[[^\]]*\]\((\S+)/g)].map((match) => normalizeImageKey(match[1] ?? ""));
   const uniqueMarkdownImages = new Set(markdownImages);
   if (uniqueMarkdownImages.size !== markdownImages.length) error("duplicate_images", "Images secondaires dupliquées dans l’article.");
-  if (markdownImages.includes(normalizeImageKey(image.src))) error("duplicate_primary_image", "L’image principale est répétée dans le corps de l’article.");
+  if (hasImage && markdownImages.includes(normalizeImageKey(input.imageUrl!))) error("duplicate_primary_image", "L’image principale est répétée dans le corps de l’article.");
 
   if (!input.sourceName?.trim() && !input.sourceUrl?.trim()) warning("missing_source", "Source éditoriale non renseignée.");
   if (input.sourceUrl && !isSafeUrl(input.sourceUrl)) error("unsafe_source_url", "URL source non autorisée.");
@@ -99,25 +99,6 @@ export function logArticleValidation(slug: string | undefined, result: ArticleVa
   if (errors.length) console.error(prefix, errors);
   if (warnings.length) console.warn(prefix, warnings);
   return result;
-}
-
-function toArticleImageInput(input: PublicationValidationInput): Article {
-  return {
-    id: "validation",
-    title: input.title ?? "Article",
-    slug: input.slug ?? "article",
-    excerpt: input.excerpt ?? input.chapo ?? "",
-    content: input.content ?? "",
-    category: (CATEGORY_SLUGS.has(input.category as CategorySlug) ? input.category : "france") as CategorySlug,
-    imageUrl: input.imageUrl,
-    imageAlt: input.imageAlt,
-    imageCredit: input.imageCredit,
-    imageSource: input.imageSource,
-    imageKind: input.imageKind as ArticleImageKind | undefined,
-    tags: input.tags,
-    readingTime: 1,
-    status: "draft",
-  };
 }
 
 function normalizeImageKey(value: string) {

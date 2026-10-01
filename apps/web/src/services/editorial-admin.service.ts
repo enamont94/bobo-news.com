@@ -148,7 +148,8 @@ export function getDraftContentLength(draft?: WorkerDraft) {
 }
 
 export function hasUsableDraftImage(draft?: WorkerDraft) {
-  return Boolean(draft?.image_url?.trim() && draft.image_alt?.trim() && draft.image_kind !== "fallback");
+  if (!draft?.image_url?.trim()) return true;
+  return Boolean(draft.image_alt?.trim() && draft.image_credit?.trim() && draft.image_source?.trim() && draft.image_kind !== "fallback");
 }
 
 export async function publishEditorialDraft(input: { id?: string | number; slug?: string }) {
@@ -182,7 +183,7 @@ export async function publishEditorialDraft(input: { id?: string | number; slug?
       imageCredit: draft.image_credit,
       imageSource: draft.image_source,
       imageKind: draft.image_kind,
-      publishedAt: draft.published_at,
+      publishedAt: draft.published_at ?? new Date().toISOString(),
     }));
     if (!validation.ok) {
       return {
@@ -213,7 +214,7 @@ function getPublicationBlockedMessage(draft: WorkerDraft, contentLength: number)
   }
 
   if (!hasUsableDraftImage(draft)) {
-    return "Image absente ou non conforme.";
+    return "Photographie présente sans texte alternatif, crédit, source ou avec un visuel générique.";
   }
 
   return "Publication bloquée : critères non remplis.";

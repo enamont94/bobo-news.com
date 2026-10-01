@@ -58,9 +58,9 @@ export function RepairArticlesPanel() {
   const [dryRun, setDryRun] = useState(true);
   const [limit, setLimit] = useState(10);
   const [category, setCategory] = useState("Sport");
-  const [repairContent, setRepairContent] = useState(true);
+  const [repairContent, setRepairContent] = useState(false);
   const [repairImages, setRepairImages] = useState(true);
-  const [publishIfValid, setPublishIfValid] = useState(true);
+  const [publishIfValid, setPublishIfValid] = useState(false);
   const [result, setResult] = useState<RepairResult | null>(null);
 
   const handleRunRepair = async () => {

@@ -2,10 +2,9 @@
 
 import { useState } from "react";
 import type { ArticleImageRatio } from "@/lib/article-image";
-import { isValidArticleImageUrl, getFallbackImageForArticle } from "@/lib/article-image";
+import { hasEditorialImage } from "@/lib/article-image";
 import type { ArticleImageKind, CategorySlug } from "@/lib/types";
 import { cn } from "@/lib/utils";
-import { getCategoryLabel } from "@/config/categories";
 
 type ArticleImageProps = {
   src?: string;
@@ -28,36 +27,22 @@ type ArticleImageProps = {
 export function ArticleImage({
   src,
   alt,
-  category,
+  imageKind,
   imageCredit,
+  imageSource,
   ratio = "card",
   priority = false,
   className,
   showCredit = false,
-  id,
-  slug,
-  title,
-  tags,
-  sourceName
 }: ArticleImageProps) {
   const resolvedAlt = decodeHtmlEntities(alt);
-  const [activeSrc, setActiveSrc] = useState(() => normalizeDisplayImage(src));
-  const [fallbackFailed, setFallbackFailed] = useState(false);
+  const [failedSrc, setFailedSrc] = useState<string | null>(null);
+  const displaySrc = hasEditorialImage({ imageUrl: src, imageKind, imageSource }) && src !== failedSrc ? src : null;
 
-  // Determiner le fallback
-  const fallback = getFallbackImageForArticle({
-    id: id || "",
-    slug: slug || "",
-    title: title || alt,
-    category,
-    tags,
-    sourceName
-  });
-
-  const displaySrc = activeSrc || fallback.imageUrl;
+  if (!displaySrc) return null;
 
   return (
-    <figure className="m-0 select-none">
+    <figure className={cn("m-0", ratio === "hero" && "article-image--hero")}>
       <div
         className={cn(
           "relative flex overflow-hidden bg-white text-neutral-950",
@@ -65,45 +50,26 @@ export function ArticleImage({
           className,
         )}
       >
-        {!fallbackFailed && displaySrc ? (
-          <img
+        <img
             src={displaySrc}
             alt={resolvedAlt}
             width={1200}
             height={675}
             decoding="async"
-            className="absolute inset-0 h-full w-full object-cover"
+            className={ratio === "hero" ? "block h-auto max-h-[760px] w-full object-contain" : "absolute inset-0 h-full w-full object-cover"}
             loading={priority ? "eager" : "lazy"}
             fetchPriority={priority ? "high" : "auto"}
-            onError={() => {
-              if (activeSrc) {
-                setActiveSrc(null);
-              } else {
-                setFallbackFailed(true);
-              }
-            }}
+            onError={() => setFailedSrc(displaySrc)}
           />
-        ) : (
-          <div className="flex h-full w-full flex-col justify-between border-y border-neutral-200 bg-neutral-50 p-5 text-neutral-950 sm:p-7" aria-label={`Article de la rubrique ${getCategoryLabel(category)}`}>
-            <span className="text-xs font-semibold uppercase tracking-[0.18em] text-neutral-500">{getCategoryLabel(category)}</span>
-            <span className="max-w-xs text-lg font-semibold leading-tight sm:text-2xl">{resolvedAlt}</span>
-            <span className="text-xs uppercase tracking-[0.14em] text-neutral-500">Visuel indisponible</span>
-          </div>
-        )}
       </div>
 
       {showCredit && (
-        <figcaption className="mt-2 text-xs leading-5 text-neutral-500">
-          {imageCredit ? `${resolvedAlt} — ${imageCredit}` : resolvedAlt}
+        <figcaption className="article-image-caption">
+          {resolvedAlt}{imageCredit ? ` — ${imageCredit}` : ""}{imageSource && imageSource !== imageCredit ? ` · ${imageSource}` : ""}
         </figcaption>
       )}
     </figure>
   );
-}
-
-function normalizeDisplayImage(value?: string) {
-  if (!value || !isValidArticleImageUrl(value) || /\/media\/photos\//i.test(value)) return null;
-  return value;
 }
 
 function decodeHtmlEntities(value: string): string {
@@ -123,7 +89,7 @@ function decodeHtmlEntities(value: string): string {
 }
 
 const ratioClasses: Record<ArticleImageRatio, string> = {
-  hero: "aspect-[16/9] min-h-0 w-full",
+  hero: "min-h-0 w-full",
   featured: "aspect-[16/10] min-h-0 w-full",
   card: "aspect-[4/3] min-h-0 w-full",
   related: "aspect-[4/3] min-h-0 w-full",

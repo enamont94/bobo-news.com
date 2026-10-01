@@ -1,5 +1,5 @@
 import { validateArticleForPublication } from "../src/lib/article-validation";
-import { getUniqueArticleImages } from "../src/lib/article-image";
+import { getUniqueArticleImages, hasEditorialImage } from "../src/lib/article-image";
 import type { Article } from "../src/lib/types";
 
 const longParagraph = "Bobo News documente les faits, leur contexte et les conséquences pour les citoyens. ".repeat(70);
@@ -14,6 +14,7 @@ const valid = validateArticleForPublication({
   imageAlt: "Élus réunis dans un hémicycle parlementaire",
   imageKind: "specific",
   imageCredit: "Bobo News",
+  imageSource: "Photographie fournie par la rédaction",
   publishedAt: "2026-07-31T08:00:00.000Z",
 });
 
@@ -44,16 +45,18 @@ const duplicateArticles = ["a", "b", "c", "d", "e"].map((id): Article => ({
   excerpt: "Résumé.",
   content: longParagraph,
   category: "france",
-  imageUrl: "/media/photos/france/paris-skyline.webp",
+  imageUrl: "/media/articles/2/paris-skyline.webp",
   imageAlt: "Vue urbaine en France",
   imageKind: "specific",
   readingTime: 2,
   status: "published",
 }));
 const uniqueArticles = getUniqueArticleImages(duplicateArticles);
-if (new Set(uniqueArticles.map((article) => article.imageUrl)).size !== uniqueArticles.length) {
-  throw new Error("Deux articles conservent la même image après déduplication.");
+if (uniqueArticles[0]?.imageUrl !== duplicateArticles[0].imageUrl || uniqueArticles.slice(1).some((article) => article.imageUrl || article.imageKind === "fallback")) {
+  throw new Error("Les visuels répétés ne sont pas masqués ou ont été substitués par un fallback.");
 }
-console.log("Unique article images:", uniqueArticles.map((article) => `${article.id}=${article.imageUrl}`).join(" | "));
+if (hasEditorialImage({ imageUrl: "/media/articles/1907/cover-c3d3c5941cef07ef.webp", imageKind: "specific" })) {
+  throw new Error("Le logo SCI confirmé est encore proposé comme photographie.");
+}
 
 console.log("Editorial validation tests passed.");

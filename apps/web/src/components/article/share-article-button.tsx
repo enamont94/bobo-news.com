@@ -1,58 +1,46 @@
 "use client";
 
-import { useState } from "react";
-import { Check, Share2 } from "lucide-react";
+import { useRef, useState } from "react";
+import { Check, Copy, Share2 } from "lucide-react";
 
-type ShareArticleButtonProps = {
-  title: string;
-  slug: string;
-  excerpt?: string;
-};
+type Props = { title: string; slug: string; excerpt?: string };
 
-export function ShareArticleButton({ title, slug, excerpt }: ShareArticleButtonProps) {
-  const [copied, setCopied] = useState(false);
+export function ShareArticleButton({ title, slug, excerpt }: Props) {
   const url = `https://bobo-news.com/articles/${slug}`;
+  const [copied, setCopied] = useState(false);
+  const [showLink, setShowLink] = useState(false);
+  const resetTimer = useRef<number | null>(null);
 
-  async function handleShare() {
-    setCopied(false);
-
+  async function copyLink() {
     try {
-      if (navigator.share) {
-        await navigator.share({
-          title,
-          text: excerpt,
-          url,
-        });
-        return;
-      }
-
       await navigator.clipboard.writeText(url);
+      setShowLink(false);
       setCopied(true);
-      window.setTimeout(() => setCopied(false), 2000);
-    } catch (error) {
-      if (error instanceof DOMException && error.name === "AbortError") {
-        return;
-      }
-
-      try {
-        await navigator.clipboard.writeText(url);
-        setCopied(true);
-        window.setTimeout(() => setCopied(false), 2000);
-      } catch (clipboardError) {
-        console.error("[ShareArticleButton] share failed", clipboardError);
-      }
+      if (resetTimer.current) window.clearTimeout(resetTimer.current);
+      resetTimer.current = window.setTimeout(() => setCopied(false), 2500);
+    } catch {
+      setShowLink(true);
     }
   }
 
-  return (
-    <button
-      type="button"
-      onClick={handleShare}
-      className="touch-target inline-flex items-center gap-2 border border-neutral-300 bg-white px-3 py-2 text-sm font-semibold text-neutral-800 hover:border-neutral-950"
-      aria-label="Partager cet article"
-    >
-      {copied ? <Check aria-hidden="true" className="h-4 w-4" /> : <Share2 aria-hidden="true" className="h-4 w-4" />}
-      {copied ? "Lien copie" : "Partager"}
-    </button>
-  );
+  async function share() {
+    if (navigator.share) {
+      try {
+        await navigator.share({ title, text: excerpt, url });
+        return;
+      } catch (error) {
+        if (error instanceof DOMException && error.name === "AbortError") return;
+      }
+    }
+    await copyLink();
+  }
+
+  return <div className="article-share" aria-label="Partager l’article">
+    <button type="button" onClick={share} className="article-share__primary touch-target"><Share2 aria-hidden="true" size={17} />Partager</button>
+    <button type="button" onClick={copyLink} className="article-share__copy touch-target">{copied ? <Check aria-hidden="true" size={17} /> : <Copy aria-hidden="true" size={17} />}{copied ? "Lien copié" : "Copier le lien"}</button>
+    {showLink ? <label className="article-share__fallback">Copiez ce lien
+      <input type="text" readOnly value={url} onFocus={(event) => event.currentTarget.select()} />
+    </label> : null}
+    <span className="sr-only" role="status" aria-live="polite">{copied ? "Lien copié dans le presse-papiers" : showLink ? "Sélectionnez le lien à copier" : ""}</span>
+  </div>;
 }

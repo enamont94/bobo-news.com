@@ -31,7 +31,7 @@ export default async function EditorialAdminPage() {
 
       <section className="grid gap-3 sm:grid-cols-2 sm:gap-4 xl:grid-cols-4">
         <StatCard label="Articles publies" value={data.articles.length} detail="Disponibles sur le site public" />
-        <StatCard label="Drafts LLM publiables" value={data.publishableDrafts.length} detail="Score 70, 10 000 caracteres, image" />
+        <StatCard label="Drafts LLM à contrôler" value={data.publishableDrafts.length} detail="Score et longueur suffisants ; décision finale par le worker" />
         <StatCard label="Fallbacks a regenerer" value={data.fallbackDrafts.length} detail="Score 45, regeneration unitaire" />
         <StatCard label="Clusters ouverts" value={data.pendingClusters.length} detail="Suivi de pipeline en attente" />
       </section>
