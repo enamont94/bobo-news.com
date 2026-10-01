@@ -1,1 +1,0 @@
-﻿import { publishAllConformantDrafts } from "../src/lib/server/pipeline-publish.ts"; publishAllConformantDrafts().then(d => { console.log("Result:", d); process.exit(0); }).catch(e => { console.error(e); process.exit(1); });

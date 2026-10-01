@@ -1,1 +1,0 @@
-﻿import { publishAllConformantDrafts } from "../src/lib/server/pipeline-publish.ts"; async function run() { let total = 0; while(true) { const res = await publishAllConformantDrafts(); console.log(res); total += res.publishedCount; if (res.publishedCount === 0) break; } console.log("Total published:", total); process.exit(0); } run().catch(console.error);
