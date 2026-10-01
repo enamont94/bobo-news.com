@@ -1,7 +1,7 @@
 import type { Article, CategorySlug } from "@/lib/types";
 
 /**
- * Cible éditoriale : 20 articles par jour au maximum, répartis entre les rubriques.
+ * Cible éditoriale : 15 articles par jour, répartis entre les rubriques.
  */
 export const CATEGORY_ORDER: CategorySlug[] = [
   "france",
@@ -15,11 +15,11 @@ export const CATEGORY_ORDER: CategorySlug[] = [
 
 export const DAILY_CATEGORY_QUOTA: Record<CategorySlug, number> = {
   france: 3,
-  international: 3,
-  tech: 3,
-  sport: 3,
-  politique: 3,
-  science: 3,
+  international: 2,
+  tech: 2,
+  sport: 2,
+  politique: 2,
+  science: 2,
   culture: 2,
 };
 
@@ -84,7 +84,7 @@ export function getDailyPublishingStatus(
   const totalPublished = categories.reduce((sum, entry) => sum + entry.published, 0);
 
   return {
-    date: date.toISOString().slice(0, 10),
+    date: formatDateKey(date, "Europe/Paris"),
     totalPublished,
     totalTarget: DAILY_TOTAL_TARGET,
     progress: DAILY_TOTAL_TARGET > 0 ? Math.min(1, totalPublished / DAILY_TOTAL_TARGET) : 1,

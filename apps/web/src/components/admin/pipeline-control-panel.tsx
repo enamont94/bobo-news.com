@@ -121,7 +121,7 @@ export function PipelineControlPanel() {
         }
       : {
           date: "today",
-          targetPerCategory: 5,
+          targetPerCategory: 2,
           dryRun: isDryRun,
           forceGenerate: true,
           forceImageResolve: true,

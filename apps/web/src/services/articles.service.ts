@@ -634,7 +634,8 @@ function normalizeApiDate(value?: string) {
     return undefined;
   }
 
-  return value.includes("T") ? value : value.replace(" ", "T");
+  const iso = value.includes("T") ? value : value.replace(" ", "T");
+  return /(?:Z|[+-]\d{2}:?\d{2})$/i.test(iso) ? iso : `${iso}Z`;
 }
 
 function warnDev(message: string, context?: unknown) {

@@ -788,7 +788,8 @@ async function runScheduledAutomation(env: Env, cron: string) {
       runId,
     }));
 
-    await runAutoDraft(env);
+    // La generation est bornee dans runGenerateMissing : traiter 50 anciens
+    // clusters dans le meme cron epuisait le plafond de sous-requetes Worker.
     console.log(JSON.stringify({
       stage: "scheduled",
       event: "draft_generation_complete",
@@ -810,8 +811,7 @@ async function runScheduledAutomation(env: Env, cron: string) {
       ignored: pubResult.ignored,
     }));
 
-    // Complete jusqu'a la cible editoriale du jour (20 articles au total) si le
-    // clustering + auto-draft n'y ont pas suffi : genere et publie les clusters manquants.
+    // Complete progressivement la cible editoriale du jour (15 articles).
     console.log(JSON.stringify({
       stage: "scheduled",
       event: "generate_missing_start",
@@ -906,11 +906,14 @@ async function runAutoDraft(env: Env) {
 }
 
 async function autoPublishConformantDrafts(env: Env, limit = 100) {
-  const targets = await getMissingEditorialTargets(env, getTodayParisDateStr(), 3);
-  let remainingToday = Math.max(0, 20 - targets.publishedValidTotal);
+  const targets = await getMissingEditorialTargets(env, getTodayParisDateStr(), 2);
+  let remainingToday = Math.max(0, 15 - targets.publishedValidTotal);
   const remainingByCategory = new Map(Object.entries(targets.categories).map(([category, entry]) => [category.toLowerCase(), entry.missing]));
   const drafts = await env.DB.prepare(
-    "SELECT * FROM article_drafts WHERE status = 'draft' ORDER BY created_at DESC LIMIT ?"
+    `SELECT * FROM article_drafts d WHERE d.status = 'draft'
+      AND EXISTS (SELECT 1 FROM cluster_items ci JOIN raw_items r ON r.id = ci.raw_item_id
+        WHERE ci.cluster_id = d.cluster_id AND julianday(r.published_at) >= julianday('now', '-2 days'))
+      ORDER BY d.created_at DESC LIMIT ?`
   ).bind(Math.min(Math.max(limit, 1), 2000)).all<ClusterDraftRow>();
 
   let published = 0;
@@ -923,7 +926,7 @@ async function autoPublishConformantDrafts(env: Env, limit = 100) {
     const validation = await validateDraftForPublication(env, draft);
     if (validation.ok) {
       await env.DB.prepare(
-        "UPDATE article_drafts SET status = 'published', published_at = COALESCE(published_at, CURRENT_TIMESTAMP) WHERE id = ?"
+        "UPDATE article_drafts SET status = 'published', published_at = CURRENT_TIMESTAMP, publication_blocked_reason = NULL WHERE id = ?"
       ).bind(draft.id).run();
       published++;
       remainingToday--;
@@ -1726,7 +1729,10 @@ async function ingestActiveSources(env: Env) {
   const configuredUrls = new Set(configuredSources.map((source) => source.url).filter(Boolean));
   const sources = [
     ...configuredSources,
-    ...FALLBACK_RSS_SOURCES.filter((source) => !configuredUrls.has(source.url)),
+    ...FALLBACK_RSS_SOURCES.filter((source) =>
+      !configuredUrls.has(source.url) &&
+      !configuredSources.some((configured) => normalizeCategorySlug(configured.category) === normalizeCategorySlug(source.category))
+    ),
   ];
   let inserted = 0;
   const failedSourceIds: number[] = [];
@@ -2584,6 +2590,7 @@ async function listPublishedArticles({ env, url }: RouteContext) {
       return summary;
     }));
   }
+
   return json(articles);
 }
 
@@ -2647,11 +2654,12 @@ async function generateDraftForCluster(
 ): Promise<GenerateDraftResult> {
   await ensureEditorialMediaSchema(env);
 
-  const [cluster, items, existingDraft] = await Promise.all([
+  const [cluster, fetchedItems, existingDraft] = await Promise.all([
     env.DB.prepare("SELECT * FROM clusters WHERE id = ?").bind(clusterId).first<ClusterRow>(),
     getClusterSourceItems(env, clusterId),
     getExistingDraftForCluster(env, clusterId),
   ]);
+  const items = fetchedItems.filter((item) => isFreshFeedItem(item.published_at));
 
   if (!cluster) {
     return {
@@ -2663,7 +2671,7 @@ async function generateDraftForCluster(
   if (!items.length) {
     return {
       ok: false,
-      message: `Cluster ${clusterId} sans sources exploitables.`,
+      message: `Cluster ${clusterId} sans source recente et datee.`,
     };
   }
 
@@ -5162,7 +5170,7 @@ async function adminEditorialStatus(context: RouteContext): Promise<Response> {
 
   return json({
     ok: true,
-    target: { daily: 35 },
+    target: { daily: 15 },
     drafts: {
       total: totalDrafts?.count ?? 0,
       published: publishedDrafts?.count ?? 0,
@@ -5201,7 +5209,7 @@ async function adminPostToday(context: RouteContext): Promise<Response> {
   // répare, valide et publie dans le même appel.
   const result = await runGenerateMissing(context.env, {
     date: body.date,
-    targetPerCategory: body.targetPerCategory ?? 5,
+    targetPerCategory: body.targetPerCategory ?? 2,
     dryRun: body.dryRun !== false,
     forceGenerate: body.forceGenerate !== false,
     forceImageResolve: body.forceImageResolve !== false,
@@ -5494,8 +5502,8 @@ function isFreshFeedItem(publishedAt?: string | null) {
   const timestamp = Date.parse(publishedAt);
   if (!Number.isFinite(timestamp)) return false;
   const now = Date.now();
-  const maxAge = 7 * 24 * 60 * 60 * 1000;
-  return timestamp >= now - maxAge && timestamp <= now + 24 * 60 * 60 * 1000;
+  const maxAge = 48 * 60 * 60 * 1000;
+  return timestamp >= now - maxAge && timestamp <= now + 60 * 60 * 1000;
 }
 
 async function resolveArticleImageHandler(context: RouteContext): Promise<Response> {
@@ -7083,7 +7091,9 @@ function getTodayParisDateStr() {
 function isSameParisDate(dateText: string | null | undefined, targetDateStr: string) {
   if (!dateText) return false;
   try {
-    const dateObj = new Date(dateText);
+    const iso = dateText.includes("T") ? dateText : dateText.replace(" ", "T");
+    const dateObj = new Date(/(?:Z|[+-]\d{2}:?\d{2})$/i.test(iso) ? iso : `${iso}Z`);
+    if (!Number.isFinite(dateObj.getTime())) return false;
     const formatter = new Intl.DateTimeFormat("en-US", {
       timeZone: "Europe/Paris",
       year: "numeric",
@@ -7101,7 +7111,7 @@ function isSameParisDate(dateText: string | null | undefined, targetDateStr: str
   }
 }
 
-async function getMissingEditorialTargets(env: Env, targetDateStr: string, targetPerCategory = 5) {
+async function getMissingEditorialTargets(env: Env, targetDateStr: string, targetPerCategory = 2) {
   interface ArticleQueryRow {
     title: string;
     slug: string;
@@ -7147,7 +7157,7 @@ async function getMissingEditorialTargets(env: Env, targetDateStr: string, targe
 
   const categoriesStats: Record<string, { target: number; publishedValid: number; missing: number }> = {};
   for (const cat of allowedCategories) {
-    const target = targetPerCategory === 3 && cat === "Culture" ? 2 : targetPerCategory;
+    const target = targetPerCategory === 2 && cat === "France" ? 3 : targetPerCategory;
     categoriesStats[cat] = {
       target,
       publishedValid: 0,
@@ -7196,8 +7206,9 @@ async function validatePublicArticle(env: Env, article: { id?: string | number; 
   return { valid: true, contentLength, imageValid: true, reason: null };
 }
 
-// Cible automatique : 3 par rubrique, 2 en Culture, soit 20 par jour.
-const DEFAULT_TARGET_PER_CATEGORY_PER_DAY = 3;
+// Cible automatique : 3 en France, 2 par autre rubrique, soit 15 par jour.
+const DEFAULT_TARGET_PER_CATEGORY_PER_DAY = 2;
+const MAX_GENERATIONS_PER_RUN = 2;
 
 async function runGenerateMissing(env: Env, options: {
   date?: string;
@@ -7251,6 +7262,7 @@ async function runGenerateMissing(env: Env, options: {
 
   const publishedArticlesReport: any[] = [];
   const blockedArticlesReport: any[] = [];
+  let generationAttempts = 0;
 
   const categoriesToProcess: Array<typeof allowedCategories[number]> = Array.isArray(options.categories)
     ? options.categories
@@ -7259,6 +7271,7 @@ async function runGenerateMissing(env: Env, options: {
     : [...allowedCategories];
 
   for (const categoryName of categoriesToProcess) {
+    if (generationAttempts >= MAX_GENERATIONS_PER_RUN) break;
     const catSlug = normalizeCategorySlug(categoryName);
     const catTarget = categoriesBreakdown[categoryName];
     let missingCount = Math.min(catTarget.missing, remainingDaily);
@@ -7272,13 +7285,17 @@ async function runGenerateMissing(env: Env, options: {
       FROM clusters c
       LEFT JOIN article_drafts d ON d.cluster_id = c.id AND d.status = 'published' AND LENGTH(d.content) >= ? AND d.image_url IS NOT NULL AND d.image_url != '' AND d.image_kind IN (${PUBLIC_IMAGE_KIND_SQL})
       WHERE LOWER(c.category) = LOWER(?) AND d.id IS NULL
-      ORDER BY c.score DESC, c.created_at DESC
+      AND EXISTS (SELECT 1 FROM cluster_items ci JOIN raw_items r ON r.id = ci.raw_item_id
+        WHERE ci.cluster_id = c.id AND julianday(r.published_at) >= julianday('now', '-2 days')
+          AND julianday(r.published_at) <= julianday('now', '+1 hour'))
+      ORDER BY c.created_at DESC, c.score DESC
       LIMIT ?
     `;
-    const clustersRes = await env.DB.prepare(clustersQuery).bind(Number(MIN_PUBLISHED_ARTICLE_CHARACTERS), catSlug, missingCount).all<{ id: number; title: string }>();
+    const clustersRes = await env.DB.prepare(clustersQuery).bind(Number(MIN_PUBLISHED_ARTICLE_CHARACTERS), catSlug, Math.min(missingCount, MAX_GENERATIONS_PER_RUN - generationAttempts)).all<{ id: number; title: string }>();
     const clusters = clustersRes.results ?? [];
 
     for (const cluster of clusters) {
+      generationAttempts++;
       catTarget.generated++;
 
       if (dryRun) {
@@ -7401,7 +7418,7 @@ async function runGenerateMissing(env: Env, options: {
               if (validation.valid && publishIfValid) {
                 await env.DB.prepare(`
                   UPDATE article_drafts
-                  SET status = 'published', published_at = COALESCE(published_at, CURRENT_TIMESTAMP), publication_blocked_reason = NULL
+                  SET status = 'published', published_at = CURRENT_TIMESTAMP, publication_blocked_reason = NULL
                   WHERE id = ?
                 `).bind(Number(draft.id)).run();
 
