@@ -84,30 +84,72 @@ export async function publishAllConformantDrafts(): Promise<PublishResult> {
     }
     const isStoredImage = imageUrl.startsWith("/media/");
     if (!isStoredImage || !imageAlt) {
-      // Import local fallback system to determine the exact SVG.
+      try {
+        const downloaded = await ensureArticleImage({
+          id: String(draft.id),
+          slug,
+          title,
+          category,
+          tags: draft.tags ?? [],
+          excerpt: draft.excerpt,
+        });
+
+        const persisted = downloaded.path
+          ? { 
+              imageUrl: downloaded.path, 
+              imageAlt: title, 
+              imageSource: "wikimedia", 
+              imageKind: "specific",
+              imageCredit: downloaded.artist && downloaded.artist !== "Unknown" ? `${downloaded.artist} (${downloaded.license})` : undefined
+            }
+          : undefined;
+
+        if (persisted?.imageUrl) {
+          const patchResult = await callWorker(`/articles/${encodeURIComponent(String(draft.id))}`, {
+            method: "PATCH",
+            body: JSON.stringify({
+              imageUrl: persisted.imageUrl,
+              imageAlt: persisted.imageAlt,
+              imageCredit: persisted.imageCredit,
+              imageSource: persisted.imageSource,
+              imageKind: persisted.imageKind,
+            }),
+          });
+          if (!patchResult.ok) {
+            reasons.push(`Image Wikimedia trouvée mais sauvegarde impossible : ${patchResult.message ?? "erreur Worker"}`);
+          } else {
+            imageUrl = persisted.imageUrl;
+            imageAlt = persisted.imageAlt;
+            imageCredit = persisted.imageCredit;
+          }
+        }
+      } catch (error) {
+        console.error("[Wikimedia Images] échec non bloquant", error);
+      }
+    }
+
+    // Si aucune image n'a pu être trouvée, on assigne un fallback propre.
+    if (!imageUrl || !imageUrl.startsWith("/media/")) {
       const { getFallbackImageForArticle } = await import("@/lib/article-image");
       const fallbackData = getFallbackImageForArticle({ id: String(draft.id), slug, title, category, tags: draft.tags ?? [], sourceName: undefined });
       
-      const persisted = { imageUrl: fallbackData.imageUrl, imageAlt: title, imageSource: "local-fallback", imageKind: "fallback" };
       const patchResult = await callWorker(`/articles/${encodeURIComponent(String(draft.id))}`, {
         method: "PATCH",
         body: JSON.stringify({
-          imageUrl: persisted.imageUrl,
-          imageAlt: persisted.imageAlt,
-          imageCredit: undefined,
-          imageSource: persisted.imageSource,
-          imageKind: persisted.imageKind,
+          imageUrl: fallbackData.imageUrl,
+          imageAlt: title,
+          imageCredit: fallbackData.credit,
+          imageSource: "local-fallback",
+          imageKind: "fallback"
         }),
       });
       if (!patchResult.ok) {
         reasons.push(`Erreur de sauvegarde fallback : ${patchResult.message ?? "erreur Worker"}`);
       } else {
-        imageUrl = persisted.imageUrl;
-        imageAlt = persisted.imageAlt;
+        imageUrl = fallbackData.imageUrl;
+        imageAlt = title;
       }
     }
-
-    // L'image Google peut être absente, le frontend utilisera le fallback local.
 
     const draftName = title || slug || `Brouillon #${draft.id}`;
 

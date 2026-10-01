@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+﻿import { createHash } from "node:crypto";
 import { mkdir, access, readdir } from "node:fs/promises";
 import path from "node:path";
 import { buildImageQuery, buildFallbackQuery } from "./image-search-query";
@@ -13,7 +13,7 @@ const USER_AGENTS = [
 
 type ArticleImageInput = { id: string; slug?: string; title: string; category?: string; tags?: string[]; excerpt?: string };
 export type ScrapedCandidate = { url: string; width: number; height: number; alt: string; sourcePage?: string; provider?: "bright-data" | "google-playwright" | "google-cse" };
-export type GoogleImageResult = { path: string; query: string; selectedUrl?: string; fallback: boolean };
+export type GoogleImageResult = { path: string; query: string; selectedUrl?: string; fallback: boolean; sourceUrl?: string; artist?: string; license?: string; licenseUrl?: string; };
 
 function brightDataCandidates(value: unknown, query: string, output: ScrapedCandidate[] = []): ScrapedCandidate[] {
   if (typeof value === "string") {
@@ -43,7 +43,7 @@ async function scrapeBrightDataImages(query: string): Promise<ScrapedCandidate[]
 }
 
 export function isGoogleBlockedPage(pageUrl: string, pageText: string): boolean {
-  return /\/sorry(?:\/|$)/i.test(pageUrl) || /unusual traffic|trafic exceptionnel|nos systèmes ont détecté|captcha/i.test(pageText);
+  return /\/sorry(?:\/|$)/i.test(pageUrl) || /unusual traffic|trafic exceptionnel|nos systÃ¨mes ont dÃ©tectÃ©|captcha/i.test(pageText);
 }
 
 function log(label: string, value: string) { console.info(`${label} ${value}`); }
@@ -174,35 +174,36 @@ export async function ensureArticleImage(article: ArticleImageInput): Promise<Go
       if (existingPath) { await access(path.join(process.cwd(), "public", existingPath.slice(1))); log("Image retenue:", existingPath); return { path: existingPath, query: "cache", fallback: false }; }
     } catch { /* no cache yet */ }
   }
+
   const queries = [buildImageQuery(article.title)].filter(Boolean);
   const started = Date.now();
   let lastError = "";
+  
+  const { searchWikimediaCommons } = await import("./wikimedia-scraper");
+
   for (const query of [...new Set(queries)]) {
-    log("Recherche:", query);
-    for (let attempt = 1; attempt <= 1; attempt += 1) {
-      try {
-        const candidates = await scrapeBrightDataImages(query);
-        for (const candidate of candidates.slice(0, 1)) {
-          try {
-            const savedPath = await downloadAndOptimize(candidate, article);
-            if (savedPath) {
-              log("Téléchargement:", "OK");
-              log("Image retenue:", candidate.url);
-              log("Temps:", `${Date.now() - started} ms`);
-              return { path: savedPath, query, selectedUrl: candidate.url, fallback: false };
-            }
-          } catch (error) {
-            lastError = error instanceof Error ? error.message : "IMAGE_DOWNLOAD_FAILED";
+    log("Recherche Wikimedia:", query);
+    try {
+      const candidates = await searchWikimediaCommons(query, 3);
+      for (const candidate of candidates) {
+        try {
+          const fakeCandidate = { url: candidate.url, width: 800, height: 600, alt: candidate.title };
+          const savedPath = await downloadAndOptimize(fakeCandidate, article);
+          if (savedPath) {
+            log("Telechargement Wikimedia:", "OK");
+            return { path: savedPath, query, selectedUrl: candidate.url, fallback: false, sourceUrl: candidate.sourceUrl, artist: candidate.artist, license: candidate.license, licenseUrl: candidate.licenseUrl };
           }
+        } catch (error) {
+          lastError = error instanceof Error ? error.message : "WIKIMEDIA_DOWNLOAD_FAILED";
         }
-        break;
-      } catch (error) {
-        lastError = error instanceof Error ? error.message : "GOOGLE_IMAGES_FAILED";
-        await sleep(400 * attempt + Math.floor(Math.random() * 400));
       }
+    } catch (error) {
+      lastError = error instanceof Error ? error.message : "WIKIMEDIA_SEARCH_FAILED";
     }
   }
-  log("Erreur éventuelle:", lastError || "Aucune image Google valide");
+
+  log("Erreur eventuelle:", lastError || "Aucune image Wikimedia valide");
   log("Temps:", `${Date.now() - started} ms`);
   return { path: "", query: queries[0] ?? "", fallback: true };
 }
+
