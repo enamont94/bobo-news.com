@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import type { ArticleImageRatio } from "@/lib/article-image";
-import { isValidArticleImageUrl } from "@/lib/article-image";
+import { isValidArticleImageUrl, getFallbackImageForArticle } from "@/lib/article-image";
 import type { ArticleImageKind, CategorySlug } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { getCategoryLabel } from "@/config/categories";
@@ -34,9 +34,27 @@ export function ArticleImage({
   priority = false,
   className,
   showCredit = false,
+  id,
+  slug,
+  title,
+  tags,
+  sourceName
 }: ArticleImageProps) {
   const resolvedAlt = decodeHtmlEntities(alt);
   const [activeSrc, setActiveSrc] = useState(() => normalizeDisplayImage(src));
+  const [fallbackFailed, setFallbackFailed] = useState(false);
+
+  // Determiner le fallback
+  const fallback = getFallbackImageForArticle({
+    id: id || "",
+    slug: slug || "",
+    title: title || alt,
+    category,
+    tags,
+    sourceName
+  });
+
+  const displaySrc = activeSrc || fallback.imageUrl;
 
   return (
     <figure className="m-0 select-none">
@@ -47,9 +65,9 @@ export function ArticleImage({
           className,
         )}
       >
-        {activeSrc ? (
+        {!fallbackFailed && displaySrc ? (
           <img
-            src={activeSrc}
+            src={displaySrc}
             alt={resolvedAlt}
             width={1200}
             height={675}
@@ -57,7 +75,13 @@ export function ArticleImage({
             className="absolute inset-0 h-full w-full object-cover"
             loading={priority ? "eager" : "lazy"}
             fetchPriority={priority ? "high" : "auto"}
-            onError={() => setActiveSrc(null)}
+            onError={() => {
+              if (activeSrc) {
+                setActiveSrc(null);
+              } else {
+                setFallbackFailed(true);
+              }
+            }}
           />
         ) : (
           <div className="flex h-full w-full flex-col justify-between border-y border-neutral-200 bg-neutral-50 p-5 text-neutral-950 sm:p-7" aria-label={`Article de la rubrique ${getCategoryLabel(category)}`}>
@@ -90,8 +114,8 @@ function decodeHtmlEntities(value: string): string {
       .replace(/&egrave;/gi, "è")
       .replace(/&agrave;/gi, "à")
       .replace(/&ccedil;/gi, "ç")
-      .replace(/&quot;/gi, '"')
-      .replace(/&#39;/gi, "'");
+      .replace(/&quot;/gi, String.fromCharCode(34))
+      .replace(/&#39;/gi, String.fromCharCode(39));
   }
   const element = document.createElement("textarea");
   element.innerHTML = value;
@@ -106,3 +130,4 @@ const ratioClasses: Record<ArticleImageRatio, string> = {
   inline: "aspect-[16/9] min-h-0 w-full",
   thumbnail: "aspect-square min-h-0 w-full",
 };
+

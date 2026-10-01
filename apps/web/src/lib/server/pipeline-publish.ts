@@ -84,7 +84,11 @@ export async function publishAllConformantDrafts(): Promise<PublishResult> {
     }
     const isStoredImage = imageUrl.startsWith("/media/");
     if (!isStoredImage || !imageAlt) {
-      const persisted = { imageUrl: "/media/articles/fallback.webp", imageAlt: title, imageSource: "local-fallback", imageKind: "fallback" };
+      // Import local fallback system to determine the exact SVG.
+      const { getFallbackImageForArticle } = await import("@/lib/article-image");
+      const fallbackData = getFallbackImageForArticle({ id: String(draft.id), slug, title, category, tags: draft.tags ?? [], sourceName: undefined });
+      
+      const persisted = { imageUrl: fallbackData.imageUrl, imageAlt: title, imageSource: "local-fallback", imageKind: "fallback" };
       const patchResult = await callWorker(`/articles/${encodeURIComponent(String(draft.id))}`, {
         method: "PATCH",
         body: JSON.stringify({
