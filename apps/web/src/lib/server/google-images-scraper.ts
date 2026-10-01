@@ -175,7 +175,8 @@ export async function ensureArticleImage(article: ArticleImageInput): Promise<Go
     } catch { /* no cache yet */ }
   }
 
-  const queries = [buildImageQuery(article.title)].filter(Boolean);
+  const { generateSemanticQueries } = await import("./image-search-query");
+  const queries = generateSemanticQueries(article.title, article.tags ?? []);
   const started = Date.now();
   let lastError = "";
   
@@ -206,4 +207,5 @@ export async function ensureArticleImage(article: ArticleImageInput): Promise<Go
   log("Temps:", `${Date.now() - started} ms`);
   return { path: "", query: queries[0] ?? "", fallback: true };
 }
+
 

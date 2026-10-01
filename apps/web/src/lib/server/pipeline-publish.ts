@@ -1,4 +1,4 @@
-import { callWorker } from "./worker-api";
+﻿import { callWorker } from "./worker-api";
 import { ensureArticleImage } from "./google-images-scraper";
 
 export type PublishResult = {
@@ -39,7 +39,7 @@ export async function publishAllConformantDrafts(): Promise<PublishResult> {
   const draftsRes = await callWorker<DraftRow[]>("/drafts?limit=100", { method: "GET" });
 
   if (!draftsRes.ok || !draftsRes.data) {
-    result.errors.push(draftsRes.message ?? "Impossible de récupérer les brouillons.");
+    result.errors.push(draftsRes.message ?? "Impossible de rÃ©cupÃ©rer les brouillons.");
     return result;
   }
 
@@ -59,6 +59,7 @@ export async function publishAllConformantDrafts(): Promise<PublishResult> {
     const qualityScore = draft.quality_score ?? 0;
     let imageUrl = (draft.image_url ?? "").trim();
     let imageAlt = (draft.image_alt ?? "").trim();
+    let imageCredit = (draft.image_credit ?? "").trim();
 
     const reasons: string[] = [];
 
@@ -71,16 +72,16 @@ export async function publishAllConformantDrafts(): Promise<PublishResult> {
 
     const ALLOWED_CATEGORIES = ["france", "international", "tech", "sport", "politique", "science", "culture"];
     if (!category || !ALLOWED_CATEGORIES.includes(category.toLowerCase())) {
-      reasons.push("Catégorie absente ou incorrecte");
+      reasons.push("CatÃ©gorie absente ou incorrecte");
     }
     if (qualityScore < 70 || qualityScore === 45) {
-      reasons.push(`Score de qualité insuffisant (${qualityScore}/100)`);
+      reasons.push(`Score de qualitÃ© insuffisant (${qualityScore}/100)`);
     }
 
     if (!content) {
       reasons.push("Contenu absent");
     } else if (content.length < 5000) {
-      reasons.push(`Contenu trop court : ${content.length} caractères (minimum 5 000 requis)`);
+      reasons.push(`Contenu trop court : ${content.length} caractÃ¨res (minimum 5 000 requis)`);
     }
     const isStoredImage = imageUrl.startsWith("/media/");
     if (!isStoredImage || !imageAlt) {
@@ -116,7 +117,7 @@ export async function publishAllConformantDrafts(): Promise<PublishResult> {
             }),
           });
           if (!patchResult.ok) {
-            reasons.push(`Image Wikimedia trouvée mais sauvegarde impossible : ${patchResult.message ?? "erreur Worker"}`);
+            reasons.push(`Image Wikimedia trouvÃ©e mais sauvegarde impossible : ${patchResult.message ?? "erreur Worker"}`);
           } else {
             imageUrl = persisted.imageUrl;
             imageAlt = persisted.imageAlt;
@@ -124,11 +125,11 @@ export async function publishAllConformantDrafts(): Promise<PublishResult> {
           }
         }
       } catch (error) {
-        console.error("[Wikimedia Images] échec non bloquant", error);
+        console.error("[Wikimedia Images] Ã©chec non bloquant", error);
       }
     }
 
-    // Si aucune image n'a pu être trouvée, on assigne un fallback propre.
+    // Si aucune image n'a pu Ãªtre trouvÃ©e, on assigne un fallback propre.
     if (!imageUrl || !imageUrl.startsWith("/media/")) {
       const { getFallbackImageForArticle } = await import("@/lib/article-image");
       const fallbackData = getFallbackImageForArticle({ id: String(draft.id), slug, title, category, tags: draft.tags ?? [], sourceName: undefined });
@@ -174,3 +175,4 @@ export async function publishAllConformantDrafts(): Promise<PublishResult> {
 
   return result;
 }
+
