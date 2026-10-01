@@ -1,8 +1,9 @@
 import { NextResponse } from "next/server";
 import { callWorker } from "@/lib/server/worker-api";
 
-export async function PATCH(request: Request, { params }: { params: { id: string } }) {
+export async function PATCH(request: Request, props: { params: Promise<{ id: string }> }) {
   try {
+    const params = await props.params;
     const { url } = await request.json();
     if (!url) return NextResponse.json({ error: "URL requise" }, { status: 400 });
 
