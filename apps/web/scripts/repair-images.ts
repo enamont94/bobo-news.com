@@ -3,7 +3,7 @@ import { getFallbackImageForArticle, isValidArticleImageUrl } from "../src/lib/a
 
 async function run() {
   console.log("Analyse des articles pour rparation des images...");
-  const res = await callWorker("/articles?limit=1000&summary=1");
+  const res = await callWorker<any[]>("/articles?limit=1000&summary=1");
   const articles = res.data || [];
   let fixedCount = 0;
   let errorCount = 0;
