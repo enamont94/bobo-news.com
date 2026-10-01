@@ -1,5 +1,5 @@
-﻿import { callWorker } from "../src/lib/server/worker-api.ts";
-import { getFallbackImageForArticle, isValidArticleImageUrl } from "../src/lib/article-image.ts";
+import { callWorker } from "../src/lib/server/worker-api";
+import { getFallbackImageForArticle, isValidArticleImageUrl } from "../src/lib/article-image";
 
 async function run() {
   console.log("Analyse des articles pour rparation des images...");
