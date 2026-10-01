@@ -84,39 +84,22 @@ export async function publishAllConformantDrafts(): Promise<PublishResult> {
     }
     const isStoredImage = imageUrl.startsWith("/media/");
     if (!isStoredImage || !imageAlt) {
-      try {
-        const downloaded = await ensureArticleImage({
-          id: String(draft.id),
-          slug,
-          title,
-          category,
-          tags: draft.tags ?? [],
-          excerpt: draft.excerpt,
-        });
-        const persisted = downloaded.path
-          ? { imageUrl: downloaded.path, imageAlt: title, imageSource: "google-images-playwright", imageKind: "specific" }
-          : undefined;
-
-        if (persisted?.imageUrl) {
-          const patchResult = await callWorker(`/articles/${encodeURIComponent(String(draft.id))}`, {
-            method: "PATCH",
-            body: JSON.stringify({
-              imageUrl: persisted.imageUrl,
-              imageAlt: persisted.imageAlt,
-              imageCredit: undefined,
-              imageSource: persisted.imageSource,
-              imageKind: persisted.imageKind,
-            }),
-          });
-          if (!patchResult.ok) {
-            reasons.push(`Image Serper trouvée mais sauvegarde impossible : ${patchResult.message ?? "erreur Worker"}`);
-          } else {
-            imageUrl = persisted.imageUrl;
-            imageAlt = persisted.imageAlt;
-          }
-        }
-      } catch (error) {
-        console.error("[Google Images] échec non bloquant", error);
+      const persisted = { imageUrl: "/media/articles/fallback.webp", imageAlt: title, imageSource: "local-fallback", imageKind: "fallback" };
+      const patchResult = await callWorker(`/articles/${encodeURIComponent(String(draft.id))}`, {
+        method: "PATCH",
+        body: JSON.stringify({
+          imageUrl: persisted.imageUrl,
+          imageAlt: persisted.imageAlt,
+          imageCredit: undefined,
+          imageSource: persisted.imageSource,
+          imageKind: persisted.imageKind,
+        }),
+      });
+      if (!patchResult.ok) {
+        reasons.push(`Erreur de sauvegarde fallback : ${patchResult.message ?? "erreur Worker"}`);
+      } else {
+        imageUrl = persisted.imageUrl;
+        imageAlt = persisted.imageAlt;
       }
     }
 
