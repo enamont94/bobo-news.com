@@ -1,22 +1,22 @@
-import { Plus } from "lucide-react";
+﻿import { callWorker } from "@/lib/server/worker-api";
+import { MediaDashboard } from "./media-dashboard";
 import { AdminHeader } from "@/components/admin/admin-header";
-import { MediaGrid } from "@/components/admin/media-grid";
-import { adminMedia } from "@/data/mock-admin";
 
-export default function AdminMediaPage() {
+export const metadata = {
+  title: "Médiathèque | Administration",
+};
+
+export default async function MediaPage() {
+  const res = await callWorker<any[]>("/articles?limit=50&summary=1", { next: { revalidate: 0 } });
+  const articles = res.ok ? (res.data || []) : [];
+
   return (
-    <>
+    <div className="space-y-6">
       <AdminHeader
-        title="Médias"
-        description="Première médiathèque visuelle mockée. Cloudflare R2 sera branché plus tard."
-        action={
-          <button type="button" className="touch-target inline-flex items-center gap-2 bg-neutral-950 px-4 py-3 text-sm font-semibold text-white">
-            <Plus className="h-4 w-4" />
-            Ajouter un média
-          </button>
-        }
+        title="Médiathèque"
+        description="Gérez les photographies et les licences des articles récents."
       />
-      <MediaGrid media={adminMedia} />
-    </>
+      <MediaDashboard initialArticles={articles} />
+    </div>
   );
 }
