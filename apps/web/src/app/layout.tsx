@@ -63,8 +63,8 @@ export const metadata: Metadata = {
     images: ["/og/bobo-news-og.svg"],
   },
   icons: {
-    icon: "/logo.svg",
-    apple: "/logo.svg",
+    icon: "/logo-mark.png",
+    apple: "/apple-touch-icon.png",
   },
   manifest: "/manifest.json",
 };
@@ -91,7 +91,7 @@ export default function RootLayout({
               name: SITE_NAME,
               description: SITE_DESCRIPTION,
               url: SITE_URL,
-              logo: `${SITE_URL}/logo.svg`,
+              logo: `${SITE_URL}/logo-mark.png`,
               contactPoint: {
                 "@type": "ContactPoint",
                 email: "contact@bobo-news.com",

@@ -1,5 +1,4 @@
 import { AdSlot } from "@/components/ads/ad-slot";
-import { AnalyticsBeacon } from "@/components/analytics/analytics-beacon";
 import { ArticleCard } from "@/components/article/article-card";
 import { HeroArticle } from "@/components/article/hero-article";
 import { SectionHeader } from "@/components/ui/section-header";
@@ -26,7 +25,6 @@ export async function CategoryPageView({ category, articles }: CategoryPageViewP
   if (categoryArticles.length === 0) {
     return (
       <div className="space-y-[var(--space-section)]">
-        <AnalyticsBeacon eventType="page_view" pagePath={`/${category.slug}`} category={category.label} />
         <section className="border-b border-neutral-200 pb-4">
           <h1 className="text-2xl font-bold text-neutral-950 sm:text-3xl md:text-4xl">{category.label}</h1>
           <p className="mt-2 max-w-2xl text-sm font-medium leading-6 text-neutral-700 sm:mt-3 sm:text-base sm:leading-7">{category.description}</p>
@@ -49,7 +47,6 @@ export async function CategoryPageView({ category, articles }: CategoryPageViewP
 
   return (
     <div className="space-y-[var(--space-section)]">
-      <AnalyticsBeacon eventType="page_view" pagePath={`/${category.slug}`} category={category.label} />
       
       {/* Category Header (Title + Description) without Top-Ad to eliminate vertical blank spacer */}
       <section className="border-b border-neutral-200 pb-4">

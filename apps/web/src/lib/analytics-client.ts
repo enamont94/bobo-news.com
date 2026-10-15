@@ -1,5 +1,5 @@
 import type { AnalyticsBrowser, AnalyticsDeviceType, AnalyticsEventPayload, ConsentPreferences } from "@/lib/types";
-import { readConsentPreferences, readTrackingCookies, getConsentRecord } from "@/lib/consent";
+import { readConsentPreferences, readTrackingCookies, getConsentRecord, touchTrackingCookies } from "@/lib/consent";
 
 export type AnalyticsClientInput = {
   eventType: AnalyticsEventPayload["eventType"];
@@ -47,7 +47,7 @@ export async function sendAnalyticsEvent(input: AnalyticsClientInput) {
     if (!consent.analytics && !consent.adsMeasurement) {
       return;
     }
-    if (input.eventType === "page_view" && !consent.analytics) {
+    if ((input.eventType === "page_view" || input.eventType === "heartbeat") && !consent.analytics) {
       return;
     }
     if ((input.eventType === "impression" || input.eventType === "click") && !consent.adsMeasurement) {
@@ -55,6 +55,7 @@ export async function sendAnalyticsEvent(input: AnalyticsClientInput) {
     }
   }
 
+  touchTrackingCookies();
   const trackingCookies = readTrackingCookies();
   const trackingContext = getClientTrackingContext();
   const includeTracking = consent.analytics || consent.adsMeasurement;

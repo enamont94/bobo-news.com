@@ -160,7 +160,7 @@ export type ConsentRecord = {
   preferences: ConsentPreferences;
 };
 
-export type AnalyticsEventType = "page_view" | "impression" | "click" | "consent";
+export type AnalyticsEventType = "page_view" | "heartbeat" | "impression" | "click" | "consent";
 
 export type AnalyticsDeviceType = "desktop" | "mobile" | "tablet" | "unknown";
 

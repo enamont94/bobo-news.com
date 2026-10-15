@@ -23,7 +23,7 @@ export function SiteFooter() {
             {socials.map(social => <a key={social.label} href={social.url} aria-label={social.label} rel="me noopener noreferrer">{social.icon}</a>)}
           </div> : null}
         </div>
-        <FooterColumn title="Entreprise"><Link href="/a-propos">À propos</Link><Link href="/contact">Contact</Link><Link href="/a-propos">Notre rédaction</Link></FooterColumn>
+        <FooterColumn title="Entreprise"><Link href="/a-propos">À propos</Link><Link href="/contact">Contact</Link><Link href="/a-propos">Notre rédaction</Link><Link href="/publicite">Publicité</Link></FooterColumn>
         <FooterColumn title="Catégories">{categories.map((category) => <Link key={category.slug} href={routes.category(category.slug)}>{category.label}</Link>)}</FooterColumn>
         <FooterColumn title="Support"><Link href="/contact">Nous contacter</Link><Link href="/contact">Aide</Link></FooterColumn>
         <FooterColumn title="Légal"><Link href="/mentions-legales">Mentions légales</Link><Link href="/privacy">Confidentialité</Link><Link href="/confidentialite">Cookies</Link><ManageCookiesButton /></FooterColumn>

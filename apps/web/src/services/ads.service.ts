@@ -45,6 +45,7 @@ export type AnalyticsSummaryResponse = {
   range?: string;
   totals?: {
     pageViews?: number;
+    anonymousPageViews?: number;
     sessions?: number;
     consentedVisitors?: number;
     adImpressions?: number;
@@ -57,6 +58,7 @@ export type AnalyticsSummaryResponse = {
   geo?: Array<{ country?: string; region?: string; city?: string; sessions?: number; pageViews?: number; activeUsers?: number }>;
   devices?: Array<{ deviceType?: string; browser?: string; sessions?: number; pageViews?: number }>;
   ads?: Array<{ slotId?: string; impressions?: number; clicks?: number; ctr?: number }>;
+  timeline?: Array<{ bucket?: string; pageViews?: number; sessions?: number }>;
   consent?: {
     analytics?: number;
     ads?: number;
@@ -64,6 +66,20 @@ export type AnalyticsSummaryResponse = {
   audience?: {
     ageGender?: string;
   };
+};
+
+export type RealtimeAnalyticsResponse = {
+  ok?: boolean;
+  generatedAt?: string;
+  activeVisitors?: number;
+  identifiedVisitors?: number;
+  anonymousVisitors?: number;
+  pageViewsLast30Min?: number;
+  perMinute?: Array<{ minute?: string; pageViews?: number }>;
+  activePages?: Array<{ pagePath?: string; articleSlug?: string; title?: string; visitors?: number }>;
+  recentEvents?: Array<{ pagePath?: string; country?: string; city?: string; deviceType?: string; referrer?: string; createdAt?: string }>;
+  countries?: Array<{ country?: string; visitors?: number }>;
+  sources?: Array<{ source?: string; visits?: number }>;
 };
 
 function getApiBaseUrl() {
@@ -173,6 +189,42 @@ export async function getAnalyticsSummary(range = "7d") {
   } catch {
     return undefined;
   }
+}
+
+export async function getRealtimeAnalytics() {
+  if (!hasAdminSecret()) {
+    return undefined;
+  }
+
+  try {
+    return await fetchWorker<RealtimeAnalyticsResponse>("/analytics/realtime", true);
+  } catch {
+    return undefined;
+  }
+}
+
+export async function uploadAdminAdMedia(slot: AdSlotName, file: Blob) {
+  if (!hasAdminSecret()) {
+    return { ok: false, error: "ADMIN_SECRET absent sur le serveur." };
+  }
+
+  const response = await fetch(`${getApiBaseUrl()}/ads/${encodeURIComponent(slot)}/media`, {
+    method: "POST",
+    headers: {
+      accept: "application/json",
+      authorization: `Bearer ${getAdminSecret()}`,
+      "content-type": file.type,
+    },
+    body: await file.arrayBuffer(),
+    cache: "no-store",
+  });
+  const payload = await safeJson<{ ok?: boolean; url?: string; error?: string }>(response);
+
+  if (!response.ok || !payload?.url) {
+    return { ok: false, error: payload?.error ?? `Le worker a retourne ${response.status}.` };
+  }
+
+  return { ok: true, url: payload.url };
 }
 
 export async function forwardAnalyticsEvent(body: Record<string, unknown>) {

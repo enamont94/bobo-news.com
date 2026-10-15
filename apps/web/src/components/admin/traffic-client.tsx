@@ -1,16 +1,17 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useCallback, useEffect, useState, useTransition } from "react";
 import { StatCard } from "@/components/admin/stat-card";
 import { GeoMapClient } from "@/components/admin/geo-map-client";
 import type { GeoPoint } from "@/components/admin/geo-map";
 import { Loader2 } from "lucide-react";
+import { LiveTrafficPanel } from "@/components/admin/live-traffic-panel";
 
 import type { AnalyticsSummaryResponse } from "@/services/ads.service";
 
 const RANGES = [
   { value: "1d", label: "Aujourd'hui" },
-  { value: "2d", label: "Hier" },
+  { value: "2d", label: "48 h" },
   { value: "7d", label: "7 jours" },
   { value: "30d", label: "30 jours" },
 ];
@@ -20,22 +21,32 @@ export function TrafficClient({ initialSummary }: { initialSummary: AnalyticsSum
   const [activeRange, setActiveRange] = useState("7d");
   const [isPending, startTransition] = useTransition();
 
+  const loadSummary = useCallback(async (range: string) => {
+    try {
+      const response = await fetch(`/api/admin/traffic/summary?range=${range}`, { cache: "no-store" });
+      if (response.ok) {
+        const data = await response.json();
+        if (data.ok && data.summary) {
+          setSummary(data.summary);
+        }
+      }
+    } catch (error) {
+      console.error("Failed to load traffic summary:", error);
+    }
+  }, []);
+
   const handleRangeChange = (range: string) => {
     setActiveRange(range);
-    startTransition(async () => {
-      try {
-        const response = await fetch(`/api/admin/traffic/summary?range=${range}`);
-        if (response.ok) {
-          const data = await response.json();
-          if (data.ok && data.summary) {
-            setSummary(data.summary);
-          }
-        }
-      } catch (error) {
-        console.error("Failed to load traffic summary:", error);
-      }
-    });
+    startTransition(() => loadSummary(range));
   };
+
+  // Les agrégats de la période se rafraîchissent aussi tout seuls (1 min).
+  useEffect(() => {
+    const interval = window.setInterval(() => {
+      if (document.visibilityState === "visible") void loadSummary(activeRange);
+    }, 60_000);
+    return () => window.clearInterval(interval);
+  }, [activeRange, loadSummary]);
 
   const geoPoints: GeoPoint[] = (summary?.geo ?? []).map((item) => ({
     country: item.country,
@@ -63,6 +74,8 @@ export function TrafficClient({ initialSummary }: { initialSummary: AnalyticsSum
 
   return (
     <div className="flex flex-col gap-6">
+      <LiveTrafficPanel />
+
       {/* Filtres de Période */}
       <div className="flex items-center justify-between border-b border-neutral-200 pb-4">
         <div className="flex items-center gap-2">
@@ -102,6 +115,10 @@ export function TrafficClient({ initialSummary }: { initialSummary: AnalyticsSum
         <StatCard label="Clics pub" value={summary?.totals?.adClicks ?? 0} detail={`CTR ${summary?.totals?.ctr?.toFixed(1) ?? "0.0"}%`} />
       </section>
 
+      <Panel title="Évolution" description={activeRange === "1d" || activeRange === "2d" ? "Pages vues par heure." : "Pages vues par jour."}>
+        <TimelineChart points={summary?.timeline ?? []} />
+      </Panel>
+
       {/* Panels principaux */}
       <div className="grid gap-6 2xl:grid-cols-2">
         <Panel title="Sources de trafic" description="Referrers et campagnes UTM les plus visibles sur la période.">
@@ -136,7 +153,7 @@ export function TrafficClient({ initialSummary }: { initialSummary: AnalyticsSum
         <Panel title="Pages et articles" description="Contenus qui attirent le plus de lectures et de clics publicitaires.">
           <SummaryList
             items={(
-              (summary?.topPages?.length ? summary.topPages : summary?.topArticles ?? []) as Array<{
+              (summary?.topArticles?.length ? summary.topArticles : summary?.topPages ?? []) as Array<{
                 title?: string;
                 pagePath?: string;
                 articleSlug?: string;
@@ -147,7 +164,7 @@ export function TrafficClient({ initialSummary }: { initialSummary: AnalyticsSum
               .slice(0, 8)
               .map((item) => ({
                 label: item.title ?? item.pagePath ?? item.articleSlug ?? "Contenu inconnu",
-                value: `${item.views ?? 0} vues - ${item.clicks ?? 0} clics pub`,
+                value: item.clicks === undefined ? `${item.views ?? 0} vues` : `${item.views ?? 0} vues - ${item.clicks} clics pub`,
               }))}
           />
         </Panel>
@@ -221,4 +238,42 @@ function SummaryList({ items }: { items: Array<{ label: string; value: string }>
       ))}
     </div>
   );
+}
+
+function TimelineChart({ points }: { points: Array<{ bucket?: string; pageViews?: number; sessions?: number }> }) {
+  if (!points.length) {
+    return <p className="border border-dashed border-neutral-300 bg-neutral-50 p-4 text-sm text-neutral-600">Pas encore assez de données trafic.</p>;
+  }
+
+  const peak = Math.max(1, ...points.map((point) => Number(point.pageViews ?? 0)));
+
+  return (
+    <div>
+      <div className="flex h-40 items-end gap-1" role="img" aria-label={`Évolution des pages vues, maximum ${peak}`}>
+        {points.map((point) => (
+          <div
+            key={point.bucket}
+            title={`${formatBucket(point.bucket)} — ${point.pageViews ?? 0} vues, ${point.sessions ?? 0} sessions`}
+            className="flex-1 rounded-t-sm bg-neutral-900 transition-colors hover:bg-blue-600"
+            style={{ height: `${Math.max(3, (Number(point.pageViews ?? 0) / peak) * 100)}%` }}
+          />
+        ))}
+      </div>
+      <div className="mt-1 flex justify-between text-[11px] text-neutral-400">
+        <span>{formatBucket(points[0]?.bucket)}</span>
+        <span>{formatBucket(points[points.length - 1]?.bucket)}</span>
+      </div>
+    </div>
+  );
+}
+
+// Les buckets du Worker sont en UTC ("YYYY-MM-DD" ou "YYYY-MM-DD HH:00").
+function formatBucket(bucket?: string) {
+  if (!bucket) return "";
+  const hasHour = bucket.length > 10;
+  const date = new Date(hasHour ? `${bucket.replace(" ", "T")}:00Z` : `${bucket}T00:00:00Z`);
+  if (!Number.isFinite(date.getTime())) return bucket;
+  return hasHour
+    ? date.toLocaleString("fr-FR", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })
+    : date.toLocaleDateString("fr-FR", { day: "numeric", month: "short", timeZone: "UTC" });
 }

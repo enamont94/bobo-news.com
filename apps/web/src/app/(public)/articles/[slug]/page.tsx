@@ -2,7 +2,6 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { AdSlot } from "@/components/ads/ad-slot";
-import { AnalyticsBeacon } from "@/components/analytics/analytics-beacon";
 import { ArticleBody } from "@/components/article/article-body";
 import { ArticleReadingRail } from "@/components/article/article-reading-rail";
 import { ArticleMeta } from "@/components/article/article-meta";
@@ -67,7 +66,6 @@ export default async function ArticlePage({ params }: { params: Promise<{ slug: 
     <>
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(buildArticleJsonLd(article)) }} />
       <ReadingProgress />
-      <AnalyticsBeacon eventType="page_view" pagePath={`/articles/${article.slug}`} articleSlug={article.slug} category={article.category} />
       <Container className="article-page-shell py-[var(--space-page-y)]">
         <article className="mx-auto max-w-[1280px] px-0">
           <nav className="article-breadcrumb" aria-label="Fil d’Ariane"><Link href="/">Accueil</Link><span aria-hidden="true">/</span><Link href={`/${article.category}`}>{getCategoryLabel(article.category)}</Link><span aria-hidden="true">/</span><span aria-current="page">Lecture</span></nav>
@@ -86,7 +84,7 @@ export default async function ArticlePage({ params }: { params: Promise<{ slug: 
             <ArticleReadingTools readingTime={article.readingTime} />
             <ShareArticleButton title={article.title} slug={article.slug} excerpt={article.excerpt} />
           </header>
-          <AdSlot slot="article_top" pagePath={`/articles/${article.slug}`} articleSlug={article.slug} className="my-6 sm:my-8" />
+          <AdSlot slot="article_top" pagePath={`/articles/${article.slug}`} articleSlug={article.slug} className="my-6 sm:my-8" fallback="none" />
           <div className="article-cover article-cover--immersive relative overflow-hidden" aria-label={`Image principale : ${article.title}`}>
             <ArticleImage
               src={article.imageUrl}

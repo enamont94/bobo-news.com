@@ -1,3 +1,5 @@
+import Link from "next/link";
+import { Megaphone } from "lucide-react";
 import { AnalyticsBeacon } from "@/components/analytics/analytics-beacon";
 import { getPublicAdSlot } from "@/services/ads.service";
 import type { AdSlotFormat, AdSlotName } from "@/lib/types";
@@ -13,6 +15,8 @@ type AdSlotProps = {
   imageUrl?: string;
   linkUrl?: string;
   className?: string;
+  /** Que afficher si l'emplacement n'est pas vendu : encart « Annoncez ici » ou rien. */
+  fallback?: "house" | "none";
 };
 
 const formatClassName: Record<AdSlotFormat, string> = {
@@ -26,19 +30,25 @@ const formatClassName: Record<AdSlotFormat, string> = {
   sidebar: "min-h-64",
 };
 
-export async function AdSlot({ slot, pagePath, articleSlug, format, label, active, imageUrl, linkUrl, className }: AdSlotProps) {
+export async function AdSlot({ slot, pagePath, articleSlug, format, label, active, imageUrl, linkUrl, className, fallback = "house" }: AdSlotProps) {
   const config = await getPublicAdSlot(slot);
   const resolvedFormat = format ?? config.format;
   const resolvedLabel = label ?? config.label;
-  const isActive = active ?? config.active;
-  if (!isActive) return null;
   const resolvedMediaUrl = imageUrl ?? config.mediaUrl ?? config.imageUrl;
   const resolvedTargetUrl = linkUrl ?? config.targetUrl ?? config.linkUrl;
+  const isActive = (active ?? config.active) && Boolean(resolvedMediaUrl && resolvedTargetUrl);
+  const isSidebar = slot.toLowerCase().includes("sidebar");
+
+  // Emplacement libre : on affiche une offre « Annoncez ici » plutôt qu'un vide,
+  // pour rendre les sections publicitaires visibles et commercialisables.
+  if (!isActive) {
+    if (fallback === "none") return null;
+    return <HouseAd slot={slot} compact={!isSidebar} className={className} />;
+  }
   const resolvedAlt = config.altText ?? resolvedLabel;
   const aspectRatio = config.aspectRatio?.replace(" / ", "/") ?? `${config.width}/${config.height}`;
   const displayText = [config.partnerName, resolvedLabel].filter(Boolean).join(" - ") || resolvedLabel;
 
-  const isSidebar = slot.toLowerCase().includes("sidebar");
   const maxHClass = isSidebar ? "max-h-[300px]" : "max-h-[150px] md:max-h-[220px]";
   const resolvedMaxHeight = isSidebar ? "300px" : "220px";
 
@@ -68,6 +78,7 @@ export async function AdSlot({ slot, pagePath, articleSlug, format, label, activ
 
   return (
     <aside className={cn("relative", formatClassName[resolvedFormat], maxHClass, className)}>
+      <span className="absolute right-1 top-1 z-10 bg-white/90 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-neutral-500">Publicité</span>
       {isActive && resolvedTargetUrl ? (
         <a
           href={buildAdClickHref({
@@ -106,4 +117,20 @@ function buildAdClickHref({
     url.searchParams.set("articleSlug", articleSlug);
   }
   return `${url.pathname}?${url.searchParams.toString()}`;
+}
+
+function HouseAd({ slot, compact, className }: { slot: AdSlotName; compact: boolean; className?: string }) {
+  return (
+    <aside aria-label="Espace publicitaire disponible" className={cn("ad-house", compact ? "ad-house--banner" : "ad-house--box", className)}>
+      <span className="ad-house__tag">Publicité</span>
+      <Megaphone aria-hidden="true" className="ad-house__icon" />
+      <div className="ad-house__copy">
+        <p className="ad-house__title">Votre marque ici</p>
+        <p className="ad-house__text">Touchez les lecteurs de Bobo News avec un emplacement visible et mesuré.</p>
+      </div>
+      <Link href={`/publicite?emplacement=${slot}`} className="ad-house__cta">
+        Annoncer sur Bobo News
+      </Link>
+    </aside>
+  );
 }

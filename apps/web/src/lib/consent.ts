@@ -24,7 +24,7 @@ export function readConsentPreferences(): ConsentPreferences {
       return DEFAULT_CONSENT;
     }
 
-    const parsed = JSON.parse(rawValue) as any;
+    const parsed = JSON.parse(rawValue) as (Partial<ConsentRecord> & Partial<ConsentPreferences>) | null;
     const prefs = parsed?.version ? parsed.preferences : parsed;
 
     return {
@@ -100,6 +100,26 @@ export function clearConsentPreferences() {
   deleteCookie(SESSION_COOKIE_NAME);
 }
 
+/**
+ * Prolonge la session (fenêtre glissante de 30 min) et recrée les identifiants
+ * si le navigateur les a supprimés. Sans cela, le cookie de session posé au
+ * moment du consentement expirait au bout de 30 min et plus aucune session
+ * n'était comptée ensuite.
+ */
+export function touchTrackingCookies() {
+  if (typeof document === "undefined") {
+    return;
+  }
+
+  const preferences = readConsentPreferences();
+  if (!preferences.analytics && !preferences.adsMeasurement) {
+    return;
+  }
+
+  writeCookie(VISITOR_COOKIE_NAME, getOrCreateTrackingId(VISITOR_COOKIE_NAME), MAX_TRACKING_AGE_DAYS);
+  writeCookie(SESSION_COOKIE_NAME, getOrCreateTrackingId(SESSION_COOKIE_NAME), SESSION_DURATION_MINUTES / 60 / 24);
+}
+
 export function readTrackingCookies() {
   if (typeof document === "undefined") {
     return {
@@ -133,7 +153,8 @@ function writeCookie(name: string, value: string, days: number) {
   }
 
   const maxAge = Math.max(1, Math.floor(days * 24 * 60 * 60));
-  document.cookie = `${name}=${encodeURIComponent(value)}; Path=/; Max-Age=${maxAge}; SameSite=Lax`;
+  const secure = window.location.protocol === "https:" ? "; Secure" : "";
+  document.cookie = `${name}=${encodeURIComponent(value)}; Path=/; Max-Age=${maxAge}; SameSite=Lax${secure}`;
 }
 
 function deleteCookie(name: string) {

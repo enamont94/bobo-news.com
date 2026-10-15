@@ -5,8 +5,6 @@ import { useEffect, useMemo, useState } from "react";
 import type { AdSlotConfig } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
-const STORAGE_KEY = "bobo-news-admin-ad-slots-v1";
-
 const placementLabels: Record<AdSlotConfig["slot"], string> = {
   homepage_top: "Homepage haut",
   homepage_middle: "Homepage milieu",
@@ -35,33 +33,9 @@ export function AdSlotsTable({ slots }: { slots: AdSlotConfig[] }) {
   const [feedback, setFeedback] = useState<FeedbackState>(null);
   const [editorError, setEditorError] = useState<string | null>(null);
   const [uploadLabel, setUploadLabel] = useState<string | null>(null);
-  const [isReady, setIsReady] = useState(false);
+  const [isSaving, setIsSaving] = useState(false);
 
   const activeCount = useMemo(() => items.filter((slot) => slot.active).length, [items]);
-
-  useEffect(() => {
-    const timeoutId = window.setTimeout(() => {
-      try {
-        const rawValue = window.localStorage.getItem(STORAGE_KEY);
-        const storedValue = rawValue ? (JSON.parse(rawValue) as Partial<AdSlotConfig>[]) : [];
-
-        if (Array.isArray(storedValue)) {
-          setItems(slots.map((slot) => ({ ...slot, ...storedValue.find((candidate) => candidate.slot === slot.slot) })));
-        }
-      } catch {
-        setFeedback({
-          tone: "error",
-          message: "Impossible de relire la configuration locale. Les valeurs serveur sont utilisees.",
-        });
-      } finally {
-        setIsReady(true);
-      }
-    }, 0);
-
-    return () => {
-      window.clearTimeout(timeoutId);
-    };
-  }, [slots]);
 
   useEffect(() => {
     if (!selectedSlot) {
@@ -121,45 +95,61 @@ export function AdSlotsTable({ slots }: { slots: AdSlotConfig[] }) {
     };
   }
 
-  function handleMediaUpload(event: ChangeEvent<HTMLInputElement>) {
+  async function handleMediaUpload(event: ChangeEvent<HTMLInputElement>) {
     if (!draft) {
       return;
     }
 
-    const file = event.target.files?.[0];
+    const input = event.target;
+    const file = input.files?.[0];
+    input.value = "";
 
     if (!file) {
       return;
     }
 
-    const extension = file.name.split(".").pop()?.toLowerCase() ?? "";
-
-    if (!["jpg", "jpeg", "png", "webp", "gif"].includes(extension) || !file.type.startsWith("image/")) {
+    if (!["image/jpeg", "image/png", "image/webp", "image/gif"].includes(file.type)) {
       setEditorError("Formats acceptes : JPG, PNG, WEBP ou GIF.");
-      event.target.value = "";
       return;
     }
 
     if (file.size > 2 * 1024 * 1024) {
       setEditorError("L'image ne doit pas depasser 2 Mo.");
-      event.target.value = "";
       return;
     }
 
-    const publicPath = `/ads/${file.name.replace(/\s+/g, "-")}`;
-    setDraft({
-      ...draft,
-      mediaUrl: publicPath,
-      imageUrl: publicPath,
-      mediaType: extension === "gif" ? "gif" : "image",
-      altText: draft.altText?.trim() || draft.label.trim() || "Publicite partenaire",
-    });
-    setEditorError(`Chemin renseigne : ${publicPath}. Placez ce fichier dans apps/web/public/ads pour une diffusion publique apres deploy.`);
-    setUploadLabel(file.name);
-    event.target.value = "";
+    setUploadLabel(`Envoi de ${file.name}...`);
+    setEditorError(null);
+
+    try {
+      const form = new FormData();
+      form.append("file", file);
+      const response = await fetch(`/api/admin/ads/${encodeURIComponent(draft.slot)}/media`, { method: "POST", body: form });
+      const payload = (await response.json().catch(() => ({}))) as { ok?: boolean; url?: string; error?: string };
+
+      if (!response.ok || !payload.url) {
+        throw new Error(payload.error ?? `Erreur ${response.status}`);
+      }
+
+      setDraft((current) =>
+        current
+          ? {
+              ...current,
+              mediaUrl: payload.url,
+              imageUrl: payload.url,
+              mediaType: file.type === "image/gif" ? "gif" : "image",
+              altText: current.altText?.trim() || current.label.trim() || "Publicite partenaire",
+            }
+          : current,
+      );
+      setUploadLabel(file.name);
+    } catch (error) {
+      setUploadLabel(null);
+      setEditorError(`Envoi impossible : ${error instanceof Error ? error.message : "erreur inconnue"}.`);
+    }
   }
 
-  function handleSave(event: FormEvent<HTMLFormElement>) {
+  async function handleSave(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
 
     if (!draft) {
@@ -187,19 +177,32 @@ export function AdSlotsTable({ slots }: { slots: AdSlotConfig[] }) {
       return;
     }
 
-    const nextItems = items.map((slot) => (slot.slot === nextSlot.slot ? nextSlot : slot));
-
+    setIsSaving(true);
     try {
-      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(nextItems));
+      const response = await fetch(`/api/admin/ads/${encodeURIComponent(nextSlot.slot)}`, {
+        method: "PUT",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(nextSlot),
+      });
+      const payload = (await response.json().catch(() => ({}))) as { ok?: boolean; error?: string };
+
+      if (!response.ok || payload.ok === false) {
+        setEditorError(payload.error ?? `Enregistrement impossible (erreur ${response.status}).`);
+        return;
+      }
     } catch {
-      setEditorError("Impossible de sauvegarder dans ce navigateur.");
+      setEditorError("Enregistrement impossible : serveur injoignable.");
       return;
+    } finally {
+      setIsSaving(false);
     }
 
-    setItems(nextItems);
+    setItems(items.map((slot) => (slot.slot === nextSlot.slot ? nextSlot : slot)));
     setFeedback({
       tone: "success",
-      message: "Modifications enregistrees localement. Pour diffuser en production, reportez ces valeurs dans la config versionnee ou le stockage ads.",
+      message: nextSlot.active
+        ? "Emplacement enregistre et diffuse sur le site public."
+        : "Emplacement enregistre. Inactif : le site affiche l'encart « Annoncez ici » a la place.",
     });
     closeEditor();
   }
@@ -211,8 +214,8 @@ export function AdSlotsTable({ slots }: { slots: AdSlotConfig[] }) {
           <div className="space-y-2">
             <h2 className="text-lg font-semibold text-neutral-950">Configuration des emplacements</h2>
             <p className="max-w-3xl text-sm leading-6 text-neutral-600">
-              Mode MVP local : les modifications sont sauvegardees dans ce navigateur uniquement. La diffusion publique
-              utilise la configuration versionnee ou le stockage ads branche cote serveur.
+              Les modifications sont enregistrees cote serveur (Worker) et diffusees immediatement sur le site public.
+              Un emplacement inactif affiche un encart « Annoncez sur Bobo News » renvoyant vers la page /publicite.
             </p>
           </div>
           <div className="grid grid-cols-2 gap-3 text-sm sm:w-fit">
@@ -235,7 +238,7 @@ export function AdSlotsTable({ slots }: { slots: AdSlotConfig[] }) {
         ) : null}
       </section>
 
-      {isReady && items.length === 0 ? (
+      {items.length === 0 ? (
         <section className="border border-neutral-200 bg-white p-6 text-sm text-neutral-600">
           Aucun emplacement publicitaire n&apos;est configure pour le moment.
         </section>
@@ -284,7 +287,7 @@ export function AdSlotsTable({ slots }: { slots: AdSlotConfig[] }) {
             </div>
 
             <div className="mt-4 flex items-center justify-between gap-4">
-              <p className="text-sm text-neutral-600">Edition locale persistante</p>
+              <p className="text-sm text-neutral-600">{slot.active ? "Diffuse en production" : "Encart « Annoncez ici » affiche"}</p>
               <button
                 type="button"
                 className="touch-target border border-neutral-300 px-3 py-2 text-sm font-semibold text-neutral-700"
@@ -302,6 +305,7 @@ export function AdSlotsTable({ slots }: { slots: AdSlotConfig[] }) {
           draft={draft}
           error={editorError}
           uploadLabel={uploadLabel}
+          isSaving={isSaving}
           onChange={handleDraftChange}
           onUpload={handleMediaUpload}
           onClose={closeEditor}
@@ -316,6 +320,7 @@ function AdSlotEditorModal({
   draft,
   error,
   uploadLabel,
+  isSaving,
   onChange,
   onUpload,
   onClose,
@@ -324,10 +329,11 @@ function AdSlotEditorModal({
   draft: AdSlotConfig;
   error: string | null;
   uploadLabel: string | null;
+  isSaving: boolean;
   onChange: (field: keyof AdSlotConfig) => (event: ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) => void;
-  onUpload: (event: ChangeEvent<HTMLInputElement>) => void;
+  onUpload: (event: ChangeEvent<HTMLInputElement>) => void | Promise<void>;
   onClose: () => void;
-  onSave: (event: FormEvent<HTMLFormElement>) => void;
+  onSave: (event: FormEvent<HTMLFormElement>) => void | Promise<void>;
 }) {
   const previewText = draft.active
     ? [draft.partnerName?.trim(), draft.label.trim()].filter(Boolean).join(" - ") || draft.label.trim()
@@ -400,7 +406,7 @@ function AdSlotEditorModal({
               <div className="space-y-1">
                 <p className="text-sm font-semibold text-neutral-950">Image ou GIF publicitaire</p>
                 <p className="text-sm leading-6 text-neutral-600">
-                  URL acceptee : /ads/nom-image.webp ou https://... Formats : JPG, PNG, WEBP, GIF. Poids conseille : moins de 500 Ko, maximum 2 Mo.
+                  Le fichier est envoye sur le stockage media (R2). Vous pouvez aussi coller une URL https://... Formats : JPG, PNG, WEBP, GIF. Poids conseille : moins de 500 Ko, maximum 2 Mo.
                 </p>
               </div>
               <input
@@ -439,8 +445,8 @@ function AdSlotEditorModal({
             <button type="button" className="touch-target border border-neutral-300 px-4 py-2 text-sm font-semibold text-neutral-700" onClick={onClose}>
               Annuler
             </button>
-            <button type="submit" className="touch-target border border-neutral-950 bg-neutral-950 px-4 py-2 text-sm font-semibold text-white">
-              Enregistrer
+            <button type="submit" disabled={isSaving} className="touch-target border border-neutral-950 bg-neutral-950 px-4 py-2 text-sm font-semibold text-white disabled:opacity-60">
+              {isSaving ? "Enregistrement..." : "Enregistrer"}
             </button>
           </div>
         </form>

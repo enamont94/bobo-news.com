@@ -509,6 +509,7 @@ const protectedPaths = new Set([
   "/publish",
   "/analytics/event",
   "/analytics/summary",
+  "/analytics/realtime",
   "/ads/click",
   "/queue-ingest",
   "/queue-cluster",
@@ -547,7 +548,11 @@ const routes: Route[] = [
   route("POST", "/publish", publish),
   route("POST", "/analytics/event", analyticsEvent),
   route("GET", "/analytics/summary", analyticsSummary),
+  route("GET", "/analytics/realtime", analyticsRealtime),
   route("POST", "/ads/click", adClick),
+  route("GET", "/ads", listAdSlots),
+  route("PUT", "/ads/:slot", saveAdSlot),
+  route("POST", "/ads/:slot/media", uploadAdMedia),
   route("GET", "/articles", articlesList),
   route("GET", "/articles/admin", adminArticlesList),
   route("GET", "/articles/admin/stats", adminArticleStats),
@@ -719,12 +724,12 @@ async function purgeExpiredAnalytics(env: Env) {
     return { purged: false, reason: "Runs only at 03:00 UTC" };
   }
 
-  const thresholdDate = new Date();
-  thresholdDate.setDate(thresholdDate.getDate() - 395);
-  const thresholdISO = thresholdDate.toISOString();
-
-  const trafficResult = await env.DB.prepare(`DELETE FROM traffic_events WHERE created_at < ?`).bind(thresholdISO).run();
-  const adResult = await env.DB.prepare(`DELETE FROM ad_events WHERE created_at < ?`).bind(thresholdISO).run();
+  // created_at est au format SQLite ("YYYY-MM-DD HH:MM:SS") : comparer avec
+  // datetime() plutot qu'avec une date ISO, dont le "T" fausse l'ordre lexical.
+  const trafficResult = await env.DB.prepare(`DELETE FROM traffic_events WHERE created_at < datetime('now', '-395 days')`).run();
+  const adResult = await env.DB.prepare(`DELETE FROM ad_events WHERE created_at < datetime('now', '-395 days')`).run();
+  // Les battements "en direct" n'ont d'interet que sur quelques jours.
+  await env.DB.prepare(`DELETE FROM traffic_events WHERE event_type = 'heartbeat' AND created_at < datetime('now', '-3 days')`).run();
 
   return {
     purged: true,
@@ -2106,6 +2111,37 @@ async function analyticsEvent({ request, env }: RouteContext) {
     return json({ ok: false, error: "eventType manquant." }, 400);
   }
 
+  // Les impressions et clics publicitaires vont dans ad_events : les melanger
+  // aux pages vues faussait le compteur d'audience et laissait les stats pub a zero.
+  if (eventType === "impression" || eventType === "click") {
+    await env.DB.prepare(`
+      INSERT INTO ad_events (
+        event_type, slot_id, page_path, article_slug, referrer_domain,
+        utm_source, utm_medium, utm_campaign, country, region, city,
+        device_type, browser, session_id, visitor_id, target_url
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `).bind(
+      eventType,
+      sanitizeText(body?.slotId, 80) ?? "unknown",
+      sanitizeText(body?.pagePath, 200) ?? null,
+      sanitizeText(body?.articleSlug, 120) ?? null,
+      toDomain(body?.referrer) ?? null,
+      sanitizeText(body?.utmSource, 80) ?? null,
+      sanitizeText(body?.utmMedium, 80) ?? null,
+      sanitizeText(body?.utmCampaign, 120) ?? null,
+      sanitizeText(body?.country, 80) ?? null,
+      sanitizeText(body?.region, 80) ?? null,
+      sanitizeText(body?.city, 80) ?? null,
+      sanitizeText(body?.deviceType, 40) ?? null,
+      sanitizeText(body?.browser, 40) ?? null,
+      sanitizeText(body?.sessionId, 120) ?? null,
+      sanitizeText(body?.visitorId, 120) ?? null,
+      sanitizeUrl(body?.targetUrl) ?? null,
+    ).run();
+
+    return json({ ok: true, queued: true });
+  }
+
   await env.DB.prepare(`
     INSERT INTO traffic_events (
       event_type,
@@ -2131,7 +2167,7 @@ async function analyticsEvent({ request, env }: RouteContext) {
     sanitizeText(body?.pagePath, 200) ?? "/",
     sanitizeText(body?.articleSlug, 120) ?? null,
     sanitizeText(body?.category, 80) ?? null,
-    toDomain(body?.referrer),
+    toDomain(body?.referrer) ?? null,
     sanitizeText(body?.utmSource, 80) ?? null,
     sanitizeText(body?.utmMedium, 80) ?? null,
     sanitizeText(body?.utmCampaign, 120) ?? null,
@@ -2155,20 +2191,32 @@ async function analyticsSummary({ env, url }: RouteContext) {
   const range = url.searchParams.get("range") ?? "7d";
   const days = rangeToDays(range);
   const since = `-${days} days`;
+  // Sur 24 h, la courbe est horaire ; au-dela, journaliere.
+  const bucketFormat = days <= 2 ? "%Y-%m-%d %H:00" : "%Y-%m-%d";
 
-  const [totals, topPages, topArticles, trafficSources, geo, devices, ads] = await Promise.all([
+  const [totals, topPages, topArticles, trafficSources, geo, devices, ads, timeline] = await Promise.all([
     env.DB.prepare(`
       SELECT
-        COUNT(*) AS pageViews,
-        COUNT(DISTINCT CASE WHEN consent_analytics = 1 THEN session_id END) AS sessions,
-        COUNT(DISTINCT CASE WHEN consent_analytics = 1 OR consent_ads = 1 THEN visitor_id END) AS consentedVisitors
+        SUM(CASE WHEN event_type = 'page_view' THEN 1 ELSE 0 END) AS pageViews,
+        SUM(CASE WHEN event_type = 'page_view' AND session_id IS NULL THEN 1 ELSE 0 END) AS anonymousPageViews,
+        COUNT(DISTINCT session_id) AS sessions,
+        COUNT(DISTINCT visitor_id) AS consentedVisitors,
+        COUNT(DISTINCT CASE WHEN consent_analytics = 1 THEN session_id END) AS analyticsSessions,
+        COUNT(DISTINCT CASE WHEN consent_ads = 1 THEN visitor_id END) AS adsVisitors
       FROM traffic_events
-      WHERE created_at >= datetime('now', ?)
-    `).bind(since).first<{ pageViews?: number; sessions?: number; consentedVisitors?: number }>(),
+      WHERE created_at >= datetime('now', ?) AND event_type IN ('page_view', 'heartbeat')
+    `).bind(since).first<{
+      pageViews?: number;
+      anonymousPageViews?: number;
+      sessions?: number;
+      consentedVisitors?: number;
+      analyticsSessions?: number;
+      adsVisitors?: number;
+    }>(),
     env.DB.prepare(`
       SELECT
         traffic_events.page_path AS pagePath,
-        traffic_events.article_slug AS articleSlug,
+        MAX(traffic_events.article_slug) AS articleSlug,
         COUNT(*) AS views,
         (
           SELECT COUNT(*)
@@ -2178,23 +2226,28 @@ async function analyticsSummary({ env, url }: RouteContext) {
             AND ad_events.created_at >= datetime('now', ?)
         ) AS clicks
       FROM traffic_events
-      WHERE traffic_events.created_at >= datetime('now', ?)
-      GROUP BY traffic_events.page_path, traffic_events.article_slug
+      WHERE traffic_events.created_at >= datetime('now', ?) AND traffic_events.event_type = 'page_view'
+      GROUP BY traffic_events.page_path
       ORDER BY views DESC
       LIMIT 10
     `).bind(since, since).all(),
     env.DB.prepare(`
-      SELECT article_slug AS articleSlug, article_slug AS title, COUNT(*) AS views
+      SELECT traffic_events.article_slug AS articleSlug,
+             COALESCE(MAX(articles.title), traffic_events.article_slug) AS title,
+             COUNT(*) AS views
       FROM traffic_events
-      WHERE created_at >= datetime('now', ?) AND article_slug IS NOT NULL
-      GROUP BY article_slug
+      LEFT JOIN articles ON articles.slug = traffic_events.article_slug
+      WHERE traffic_events.created_at >= datetime('now', ?)
+        AND traffic_events.event_type = 'page_view'
+        AND traffic_events.article_slug IS NOT NULL
+      GROUP BY traffic_events.article_slug
       ORDER BY views DESC
       LIMIT 10
     `).bind(since).all(),
     env.DB.prepare(`
-      SELECT COALESCE(referrer_domain, 'Direct') AS source, COUNT(*) AS visits
+      SELECT COALESCE(utm_source, referrer_domain, 'Direct') AS source, COUNT(*) AS visits
       FROM traffic_events
-      WHERE created_at >= datetime('now', ?)
+      WHERE created_at >= datetime('now', ?) AND event_type = 'page_view'
       GROUP BY source
       ORDER BY visits DESC
       LIMIT 10
@@ -2204,33 +2257,47 @@ async function analyticsSummary({ env, url }: RouteContext) {
         country,
         region,
         city,
-        COUNT(*) AS sessions,
-        COUNT(*) AS pageViews,
-        COUNT(DISTINCT CASE WHEN created_at >= datetime('now', '-30 minutes') THEN session_id END) AS activeUsers
+        COUNT(DISTINCT COALESCE(session_id, 'anon-' || id)) AS sessions,
+        SUM(CASE WHEN event_type = 'page_view' THEN 1 ELSE 0 END) AS pageViews,
+        COUNT(DISTINCT CASE WHEN created_at >= datetime('now', '-5 minutes') THEN session_id END) AS activeUsers
       FROM traffic_events
-      WHERE created_at >= datetime('now', ?)
+      WHERE created_at >= datetime('now', ?) AND event_type IN ('page_view', 'heartbeat')
       GROUP BY country, region, city
-      ORDER BY sessions DESC
+      ORDER BY pageViews DESC
       LIMIT 20
     `).bind(since).all(),
     env.DB.prepare(`
-      SELECT device_type AS deviceType, browser, COUNT(*) AS sessions, COUNT(*) AS pageViews
+      SELECT device_type AS deviceType, browser,
+             COUNT(DISTINCT COALESCE(session_id, 'anon-' || id)) AS sessions,
+             COUNT(*) AS pageViews
       FROM traffic_events
-      WHERE created_at >= datetime('now', ?)
+      WHERE created_at >= datetime('now', ?) AND event_type = 'page_view'
       GROUP BY device_type, browser
-      ORDER BY sessions DESC
+      ORDER BY pageViews DESC
       LIMIT 10
     `).bind(since).all(),
     env.DB.prepare(`
-      SELECT slot_id AS slotId, COUNT(*) AS impressions,
+      SELECT slot_id AS slotId,
+             SUM(CASE WHEN event_type = 'impression' THEN 1 ELSE 0 END) AS impressions,
              SUM(CASE WHEN event_type = 'click' THEN 1 ELSE 0 END) AS clicks,
-             CASE WHEN COUNT(*) > 0 THEN ROUND(100.0 * SUM(CASE WHEN event_type = 'click' THEN 1 ELSE 0 END) / COUNT(*), 2) ELSE 0 END AS ctr
+             CASE WHEN SUM(CASE WHEN event_type = 'impression' THEN 1 ELSE 0 END) > 0
+               THEN ROUND(100.0 * SUM(CASE WHEN event_type = 'click' THEN 1 ELSE 0 END) / SUM(CASE WHEN event_type = 'impression' THEN 1 ELSE 0 END), 2)
+               ELSE 0 END AS ctr
       FROM ad_events
       WHERE created_at >= datetime('now', ?)
       GROUP BY slot_id
       ORDER BY impressions DESC
       LIMIT 10
     `).bind(since).all(),
+    env.DB.prepare(`
+      SELECT strftime(?, created_at) AS bucket,
+             SUM(CASE WHEN event_type = 'page_view' THEN 1 ELSE 0 END) AS pageViews,
+             COUNT(DISTINCT session_id) AS sessions
+      FROM traffic_events
+      WHERE created_at >= datetime('now', ?) AND event_type IN ('page_view', 'heartbeat')
+      GROUP BY bucket
+      ORDER BY bucket ASC
+    `).bind(bucketFormat, since).all(),
   ]);
 
   return json({
@@ -2238,6 +2305,7 @@ async function analyticsSummary({ env, url }: RouteContext) {
     range,
     totals: {
       pageViews: totals?.pageViews ?? 0,
+      anonymousPageViews: totals?.anonymousPageViews ?? 0,
       sessions: totals?.sessions ?? 0,
       consentedVisitors: totals?.consentedVisitors ?? 0,
       adImpressions: ads.results?.reduce((sum, item) => sum + Number((item as { impressions?: number }).impressions ?? 0), 0) ?? 0,
@@ -2250,14 +2318,209 @@ async function analyticsSummary({ env, url }: RouteContext) {
     geo: mapResults(geo.results),
     devices: mapResults(devices.results),
     ads: mapResults(ads.results),
+    timeline: mapResults(timeline.results),
     consent: {
-      analytics: totals?.sessions ?? 0,
-      ads: totals?.consentedVisitors ?? 0,
+      analytics: totals?.analyticsSessions ?? 0,
+      ads: totals?.adsVisitors ?? 0,
     },
     audience: {
       ageGender: "Age et genre non collectes. Disponible plus tard via sondage volontaire.",
     },
   });
+}
+
+// Vue "en direct" : fenetre glissante de 5 minutes pour les visiteurs actifs,
+// 30 minutes pour la courbe minute par minute.
+async function analyticsRealtime({ env }: RouteContext) {
+  await analyticsSchema(env);
+
+  const [active, perMinute, activePages, recent, countries, sources] = await Promise.all([
+    env.DB.prepare(`
+      SELECT
+        COUNT(DISTINCT session_id) AS identifiedVisitors,
+        SUM(CASE WHEN session_id IS NULL AND event_type = 'page_view' THEN 1 ELSE 0 END) AS anonymousVisitors
+      FROM traffic_events
+      WHERE created_at >= datetime('now', '-5 minutes') AND event_type IN ('page_view', 'heartbeat')
+    `).first<{ identifiedVisitors?: number; anonymousVisitors?: number }>(),
+    env.DB.prepare(`
+      SELECT strftime('%Y-%m-%dT%H:%M:00Z', created_at) AS minute, COUNT(*) AS pageViews
+      FROM traffic_events
+      WHERE created_at >= datetime('now', '-30 minutes') AND event_type = 'page_view'
+      GROUP BY minute
+      ORDER BY minute ASC
+    `).all(),
+    env.DB.prepare(`
+      SELECT page_path AS pagePath,
+             MAX(traffic_events.article_slug) AS articleSlug,
+             MAX(articles.title) AS title,
+             COUNT(DISTINCT COALESCE(session_id, 'anon-' || traffic_events.id)) AS visitors
+      FROM traffic_events
+      LEFT JOIN articles ON articles.slug = traffic_events.article_slug
+      WHERE traffic_events.created_at >= datetime('now', '-5 minutes') AND event_type IN ('page_view', 'heartbeat')
+      GROUP BY page_path
+      ORDER BY visitors DESC
+      LIMIT 10
+    `).all(),
+    env.DB.prepare(`
+      SELECT page_path AS pagePath, country, city, device_type AS deviceType,
+             referrer_domain AS referrer, strftime('%Y-%m-%dT%H:%M:%SZ', created_at) AS createdAt
+      FROM traffic_events
+      WHERE event_type = 'page_view' AND created_at >= datetime('now', '-30 minutes')
+      ORDER BY id DESC
+      LIMIT 15
+    `).all(),
+    env.DB.prepare(`
+      SELECT COALESCE(country, '??') AS country, COUNT(DISTINCT COALESCE(session_id, 'anon-' || id)) AS visitors
+      FROM traffic_events
+      WHERE created_at >= datetime('now', '-30 minutes') AND event_type IN ('page_view', 'heartbeat')
+      GROUP BY country
+      ORDER BY visitors DESC
+      LIMIT 8
+    `).all(),
+    env.DB.prepare(`
+      SELECT COALESCE(utm_source, referrer_domain, 'Direct') AS source, COUNT(*) AS visits
+      FROM traffic_events
+      WHERE created_at >= datetime('now', '-30 minutes') AND event_type = 'page_view'
+      GROUP BY source
+      ORDER BY visits DESC
+      LIMIT 8
+    `).all(),
+  ]);
+
+  const series = mapResults(perMinute.results) as Array<{ minute?: string; pageViews?: number }>;
+
+  return json({
+    ok: true,
+    generatedAt: new Date().toISOString(),
+    activeVisitors: Number(active?.identifiedVisitors ?? 0) + Number(active?.anonymousVisitors ?? 0),
+    identifiedVisitors: Number(active?.identifiedVisitors ?? 0),
+    anonymousVisitors: Number(active?.anonymousVisitors ?? 0),
+    pageViewsLast30Min: series.reduce((sum, item) => sum + Number(item.pageViews ?? 0), 0),
+    perMinute: series,
+    activePages: mapResults(activePages.results),
+    recentEvents: mapResults(recent.results),
+    countries: mapResults(countries.results),
+    sources: mapResults(sources.results),
+  });
+}
+
+type AdSlotRow = {
+  slot: string;
+  label: string | null;
+  partner_name: string | null;
+  media_url: string | null;
+  media_type: string | null;
+  alt_text: string | null;
+  target_url: string | null;
+  active: number;
+  updated_at: string | null;
+};
+
+const AD_SLOT_IDS = new Set([
+  "homepage_top",
+  "homepage_middle",
+  "homepage_sidebar",
+  "category_sidebar",
+  "article_top",
+  "article_middle",
+  "article_bottom",
+]);
+
+async function listAdSlots({ env }: RouteContext) {
+  await analyticsSchema(env);
+  const rows = await env.DB.prepare("SELECT * FROM ad_slots ORDER BY slot").all<AdSlotRow>();
+  return json({
+    ok: true,
+    slots: (rows.results ?? []).map((row) => ({
+      slot: row.slot,
+      label: row.label ?? undefined,
+      partnerName: row.partner_name ?? undefined,
+      mediaUrl: row.media_url ?? undefined,
+      mediaType: row.media_type ?? undefined,
+      altText: row.alt_text ?? undefined,
+      targetUrl: row.target_url ?? undefined,
+      active: Boolean(row.active),
+      updatedAt: row.updated_at ?? undefined,
+    })),
+  });
+}
+
+async function saveAdSlot({ request, env, params }: RouteContext) {
+  if (!requireAdmin(request, env)) return json({ ok: false, error: "Unauthorized" }, 401);
+  const slot = params.slot;
+  if (!AD_SLOT_IDS.has(slot)) return json({ ok: false, error: "Emplacement inconnu." }, 400);
+
+  await analyticsSchema(env);
+  const body = await readJson<Record<string, unknown>>(request);
+  const targetUrl = sanitizeUrl(body?.targetUrl ?? body?.linkUrl);
+  const mediaUrl = sanitizeMediaUrl(body?.mediaUrl ?? body?.imageUrl);
+  const active = Boolean(body?.active);
+
+  if (active && (!targetUrl || !mediaUrl)) {
+    return json({ ok: false, error: "Un emplacement actif exige une image et un lien HTTPS." }, 400);
+  }
+
+  const mediaType = ["image", "gif", "video"].includes(String(body?.mediaType)) ? String(body?.mediaType) : "image";
+
+  await env.DB.prepare(`
+    INSERT INTO ad_slots (slot, label, partner_name, media_url, media_type, alt_text, target_url, active, updated_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+    ON CONFLICT(slot) DO UPDATE SET
+      label = excluded.label,
+      partner_name = excluded.partner_name,
+      media_url = excluded.media_url,
+      media_type = excluded.media_type,
+      alt_text = excluded.alt_text,
+      target_url = excluded.target_url,
+      active = excluded.active,
+      updated_at = CURRENT_TIMESTAMP
+  `).bind(
+    slot,
+    sanitizeText(body?.label, 120) ?? null,
+    sanitizeText(body?.partnerName, 120) ?? null,
+    mediaUrl ?? null,
+    mediaType,
+    sanitizeText(body?.altText, 200) ?? null,
+    targetUrl ?? null,
+    active ? 1 : 0,
+  ).run();
+
+  return json({ ok: true, changed: 1, slot });
+}
+
+const AD_MEDIA_TYPES: Record<string, string> = {
+  "image/jpeg": "jpg",
+  "image/png": "png",
+  "image/webp": "webp",
+  "image/gif": "gif",
+};
+
+async function uploadAdMedia({ request, env, params }: RouteContext) {
+  if (!requireAdmin(request, env)) return json({ ok: false, error: "Unauthorized" }, 401);
+  if (!AD_SLOT_IDS.has(params.slot)) return json({ ok: false, error: "Emplacement inconnu." }, 400);
+  if (!env.MEDIA_BUCKET) return json({ ok: false, error: "Stockage media non configure." }, 503);
+
+  const contentType = (request.headers.get("content-type") ?? "").split(";")[0].trim().toLowerCase();
+  const extension = AD_MEDIA_TYPES[contentType];
+  if (!extension) return json({ ok: false, error: "Formats acceptes : JPG, PNG, WEBP ou GIF." }, 415);
+
+  const body = await request.arrayBuffer();
+  if (body.byteLength === 0 || body.byteLength > 2 * 1024 * 1024) {
+    return json({ ok: false, error: "L'image doit faire entre 1 octet et 2 Mo." }, 413);
+  }
+
+  const key = `ads/${params.slot}-${Date.now().toString(36)}.${extension}`;
+  await env.MEDIA_BUCKET.put(key, body, { httpMetadata: { contentType } });
+  const base = (env.MEDIA_PUBLIC_URL ?? "").replace(/\/$/, "");
+
+  return json({ ok: true, key, url: base ? `${base}/${key}` : `/media/${key}` });
+}
+
+function sanitizeMediaUrl(value: unknown) {
+  const text = sanitizeText(value, 500);
+  if (!text) return undefined;
+  if (text.startsWith("/") && !text.startsWith("//")) return text;
+  return sanitizeUrl(text);
 }
 
 async function adClick({ request, env, url }: RouteContext) {
@@ -2361,6 +2624,20 @@ async function analyticsSchema(env: Env) {
         )
       `).run();
 
+      await env.DB.prepare(`
+        CREATE TABLE IF NOT EXISTS ad_slots (
+          slot TEXT PRIMARY KEY,
+          label TEXT,
+          partner_name TEXT,
+          media_url TEXT,
+          media_type TEXT DEFAULT 'image',
+          alt_text TEXT,
+          target_url TEXT,
+          active INTEGER DEFAULT 0,
+          updated_at TEXT DEFAULT CURRENT_TIMESTAMP
+        )
+      `).run();
+
       const trafficColumns = await getTableColumns(env, "traffic_events");
       await ensureColumn(env, "traffic_events", trafficColumns, "consent_analytics", "INTEGER DEFAULT 0");
       await ensureColumn(env, "traffic_events", trafficColumns, "consent_ads", "INTEGER DEFAULT 0");
@@ -2370,6 +2647,7 @@ async function analyticsSchema(env: Env) {
 
       await env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_traffic_events_created ON traffic_events(created_at)").run();
       await env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_traffic_events_page ON traffic_events(page_path)").run();
+      await env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_traffic_events_type_created ON traffic_events(event_type, created_at)").run();
       await env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_ad_events_slot_created ON ad_events(slot_id, created_at)").run();
       await env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_ad_events_type_created ON ad_events(event_type, created_at)").run();
     })().catch((error) => {
@@ -3306,7 +3584,7 @@ function normalizeQualityScore(value?: unknown) {
 function normalizeEventType(value?: unknown) {
   const type = typeof value === "string" ? value.trim() : "";
 
-  if (["page_view", "session_start", "impression", "click", "consent"].includes(type)) {
+  if (["page_view", "session_start", "heartbeat", "impression", "click", "consent"].includes(type)) {
     return type;
   }
 

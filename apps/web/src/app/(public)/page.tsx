@@ -2,7 +2,6 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { ArrowRight, Clock3, Sparkles } from "lucide-react";
 import { AdSlot } from "@/components/ads/ad-slot";
-import { AnalyticsBeacon } from "@/components/analytics/analytics-beacon";
 import { ArticleImage } from "@/components/media/article-image";
 import { ArticleMeta } from "@/components/article/article-meta";
 import { CategoryBadge } from "@/components/article/category-badge";
@@ -51,7 +50,6 @@ export default async function HomePage() {
   if (!hero) {
     return <>
       <main id="main-content" className="homepage-shell">
-        <AnalyticsBeacon eventType="page_view" pagePath="/" />
         <Container className="homepage-container py-10 sm:py-14">
           <section className="mb-10 max-w-3xl" aria-labelledby="homepage-fallback-title">
             <p className="text-sm font-semibold uppercase tracking-[0.08em] text-neutral-500">Bobo News</p>
@@ -73,12 +71,13 @@ export default async function HomePage() {
 
   return <>
     <main id="main-content" className="homepage-shell">
-      <AnalyticsBeacon eventType="page_view" pagePath="/" category={hero.category} />
       <Container className="homepage-container">
         <section className="homepage-intro" aria-labelledby="homepage-title">
           <div className="homepage-intro__copy"><p className="homepage-intro__eyebrow"><Sparkles aria-hidden="true" /> Le média pour tous</p><h1 id="homepage-title">L’actualité,<br /><em>en clair.</em></h1><p>Les faits, le contexte et les histoires qui méritent votre attention. Une lecture plus simple du monde qui nous entoure.</p></div>
           <div className="homepage-intro__tools"><SearchBox /><p>À la recherche d’un sujet précis ?</p><div className="homepage-popular-tags"><span>Sujets populaires</span>{["France", "International", "Technologie", "Économie"].map((tag) => <Link key={tag} href={`/search?q=${encodeURIComponent(tag)}`}>{tag}</Link>)}</div></div>
         </section>
+
+        <AdSlot slot="homepage_top" pagePath="/" className="homepage-ad homepage-ad--top" />
 
         <section className="homepage-hero-new" aria-labelledby="hero-story-title">
           <Link href={routes.article(hero.slug)} className="homepage-hero-new__media"><ArticleImage src={hero.imageUrl} alt={hero.imageAlt ?? hero.title} category={hero.category} imageKind={hero.imageKind} imageCredit={hero.imageCredit} imageSource={hero.imageSource} ratio="hero" priority className="homepage-hero-new__image-wrapper" id={hero.id} slug={hero.slug} title={hero.title} tags={hero.tags} /></Link>
@@ -97,7 +96,7 @@ export default async function HomePage() {
             <section className="homepage-section homepage-essential" aria-labelledby="essential-title"><div className="homepage-section__header"><div><p className="homepage-section__eyebrow">À garder sous la main</p><h2 id="essential-title">La sélection essentielle</h2></div><Link href="/actualites?sort=popular">Les plus lus <ArrowRight aria-hidden="true" /></Link></div><div className="homepage-essential__grid">{essential.map((article) => <article key={article.id} className="homepage-essential-card"><Link href={routes.article(article.slug)}><ArticleImage src={article.imageUrl} alt={article.imageAlt ?? article.title} category={article.category} imageKind={article.imageKind} imageCredit={article.imageCredit} imageSource={article.imageSource} ratio="featured" id={article.id} slug={article.slug} title={article.title} tags={article.tags} /></Link><div><CategoryBadge category={article.category} /><Link href={routes.article(article.slug)}><h3>{article.title}</h3></Link><p><Clock3 aria-hidden="true" /> {article.readingTime} min de lecture</p></div></article>)}</div></section>
             {categorySections.map(([category, articles]) => <section key={category} className="homepage-section homepage-category-section" aria-labelledby={`home-category-${category}`}><div className="homepage-section__header"><div><p className="homepage-section__eyebrow">Rubrique</p><h2 id={`home-category-${category}`}>{OFFICIAL_CATEGORIES.find((item) => item.slug === category)?.label ?? category}</h2></div><Link href={routes.category(category)}>Voir la rubrique <ArrowRight aria-hidden="true" /></Link></div><div className="homepage-category-layout"><HomepageArticleRow article={articles[0]} /><div className="homepage-category-list">{articles.slice(1, 4).map((article) => <HomepageArticleRow key={article.id} article={article} variant="compact" />)}</div></div></section>)}
           </div>
-          <HomepageSidebar latest={latest} trending={trending.length ? trending : featured} />
+          <HomepageSidebar latest={latest} trending={trending.length ? trending : featured} ad={<AdSlot slot="homepage_sidebar" pagePath="/" />} />
         </div>
       </Container>
     </main>

@@ -797,3 +797,18 @@ div {
 @media (prefers-reduced-motion: reduce) {
   .homepage-article-row, .homepage-article-row__media img, .homepage-essential-card img, .homepage-hero-new__media img, .homepage-popular-tags a { transition: none; }
 }
+
+/* ── Emplacements publicitaires libres (« Annoncez ici ») ── */
+.ad-house { position: relative; display: flex; align-items: center; gap: 1rem; border: 1px dashed #c7cdd8; border-radius: 14px; background: linear-gradient(135deg, #f5f8ff 0%, #eef2fb 100%); color: #0f172a; padding: 1.1rem 1.25rem; }
+.ad-house--banner { flex-wrap: wrap; justify-content: space-between; min-height: 5.5rem; }
+.ad-house--box { flex-direction: column; align-items: flex-start; min-height: 15rem; justify-content: center; }
+.ad-house--box .ad-house__copy { flex: none; }
+.ad-house__tag { position: absolute; top: .45rem; right: .6rem; font-size: .62rem; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: #64748b; }
+.ad-house__icon { width: 1.75rem; height: 1.75rem; flex-shrink: 0; color: #1d4ed8; }
+.ad-house__copy { flex: 1 1 16rem; min-width: 0; }
+.ad-house__title { font-size: 1rem; font-weight: 800; letter-spacing: -.01em; }
+.ad-house__text { margin-top: .2rem; font-size: .85rem; line-height: 1.45; color: #475569; }
+.ad-house__cta { display: inline-flex; align-items: center; border-radius: 999px; background: #0f172a; color: #fff; padding: .55rem 1rem; font-size: .8rem; font-weight: 700; white-space: nowrap; transition: background .15s ease; }
+.ad-house__cta:hover { background: #1d4ed8; }
+.homepage-ad--top { margin-block: 0 2rem; }
+@media (max-width: 639px) { .ad-house--banner { flex-direction: column; align-items: flex-start; } }

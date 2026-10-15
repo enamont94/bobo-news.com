@@ -23,6 +23,18 @@ Routes internes d'automatisation :
 - `POST /draft`
 - `POST /publish`
 
+Routes trafic et publicité :
+
+- `POST /analytics/event` (protégée, appelée par `/api/analytics/event` du front) : pages vues,
+  battements « en direct » (`heartbeat`), impressions et clics publicitaires (ces deux derniers
+  sont rangés dans `ad_events`).
+- `GET /analytics/summary?range=1d|2d|7d|30d` (protégée) : agrégats + courbe `timeline`.
+- `GET /analytics/realtime` (protégée) : visiteurs actifs sur 5 min, pages vues minute par minute
+  sur 30 min, pages ouvertes, dernières visites, pays et sources.
+- `GET /ads` (publique) : emplacements publicitaires configurés (table `ad_slots`).
+- `PUT /ads/:slot` et `POST /ads/:slot/media` (protégées) : enregistrement d'un emplacement et
+  envoi de son visuel dans R2 (`MEDIA_BUCKET`, préfixe `ads/`).
+
 Les routes internes ne doivent jamais etre appelees depuis le front public. Elles sont protegees par le secret Cloudflare `ADMIN_SECRET` et necessitent :
 
 ```txt
@@ -63,3 +75,30 @@ Worker :
 npm --prefix apps/worker run typecheck
 npm --prefix apps/worker run deploy
 ```
+
+## Trafic en temps réel
+
+- Page admin : `/admin/traffic`. Le bloc « En direct » se rafraîchit toutes les 10 s, les
+  agrégats de période toutes les 60 s.
+- Collecte : `PageViewTracker` (layout public) envoie une page vue à chaque navigation et un
+  battement par minute tant que l'onglet est visible.
+- Cookies : rien n'est envoyé sans consentement « mesure d'audience » (bannière cookies).
+  Après accord, `bobo_news_visitor_id` (13 mois) et `bobo_news_session_id` (30 min glissantes,
+  prolongé à chaque événement) sont posés en first-party. Les robots sont ignorés.
+- Prérequis : `ADMIN_SECRET` doit être défini dans Vercel (le front relaie les événements au
+  Worker avec ce secret), sinon aucun événement n'est enregistré.
+
+## Publicité
+
+- Emplacements : `homepage_top`, `homepage_middle`, `homepage_sidebar`, `category_sidebar`,
+  `article_top`, `article_middle`, `article_bottom`.
+- Pilotage : `/admin/ads` (enregistrement côté Worker, diffusion immédiate). Un emplacement actif
+  exige un visuel et un lien HTTPS.
+- Un emplacement libre affiche l'encart « Votre marque ici » qui renvoie vers la page annonceurs
+  `/publicite` (sauf `article_top`, masqué tant qu'il n'est pas vendu).
+
+## Mise en production de cette version
+
+1. `npm --prefix apps/worker run deploy` (nouvelles routes et table `ad_slots`, créée
+   automatiquement ; migration de référence : `apps/worker/migrations/0014_ad_slots_and_realtime.sql`).
+2. Vérifier `ADMIN_SECRET` et `ADMIN_PASSWORD` dans Vercel, puis déployer le front.

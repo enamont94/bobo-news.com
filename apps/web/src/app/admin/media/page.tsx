@@ -1,5 +1,5 @@
 ﻿import { callWorker } from "@/lib/server/worker-api";
-import { MediaDashboard } from "./media-dashboard";
+import { MediaDashboard, type MediaArticle } from "./media-dashboard";
 import { AdminHeader } from "@/components/admin/admin-header";
 
 export const metadata = {
@@ -7,7 +7,7 @@ export const metadata = {
 };
 
 export default async function MediaPage() {
-  const res = await callWorker<any[]>("/articles?limit=50&summary=1", { next: { revalidate: 0 } });
+  const res = await callWorker<MediaArticle[]>("/articles?limit=50&summary=1", { next: { revalidate: 0 } });
   const articles = res.ok ? (res.data || []) : [];
 
   return (

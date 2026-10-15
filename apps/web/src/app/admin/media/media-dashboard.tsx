@@ -3,7 +3,15 @@
 import { useState } from "react";
 import { isValidArticleImageUrl } from "@/lib/article-image";
 
-export function MediaDashboard({ initialArticles }: { initialArticles: any[] }) {
+export type MediaArticle = {
+  id: string;
+  title: string;
+  image_url?: string | null;
+  image_source?: string | null;
+  image_credit?: string;
+};
+
+export function MediaDashboard({ initialArticles }: { initialArticles: MediaArticle[] }) {
   const [articles, setArticles] = useState(initialArticles);
   const [loading, setLoading] = useState<string | null>(null);
 
