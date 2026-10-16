@@ -1,6 +1,7 @@
 ﻿import { callWorker } from "@/lib/server/worker-api";
 import { MediaDashboard, type MediaArticle } from "./media-dashboard";
 import { AdminHeader } from "@/components/admin/admin-header";
+import { PhotoStrategyPanel } from "@/components/admin/photo-strategy-panel";
 
 export const metadata = {
   title: "Médiathèque | Administration",
@@ -16,6 +17,7 @@ export default async function MediaPage() {
         title="Médiathèque"
         description="Gérez les photographies et les licences des articles récents."
       />
+      <PhotoStrategyPanel />
       <MediaDashboard initialArticles={articles} />
     </div>
   );

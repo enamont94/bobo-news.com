@@ -582,6 +582,8 @@ const routes: Route[] = [
   route("GET", "/publish/status", publishStatus),
   route("POST", "/images/backfill", imagesBackfill),
   route("GET", "/admin/images/backfill-status", imagesBackfillStatus),
+  route("GET", "/admin/images/photo-strategy", photoStrategyStatus),
+  route("POST", "/admin/images/photo-strategy/run", photoStrategyRun),
   route("POST", "/admin/images/reconcile-local", reconcileLocalArticleImages),
   route("POST", "/articles/:id/image/resolve", resolveArticleImageHandler),
   route("POST", "/articles/:id/image/lock", lockArticleImageHandler),
@@ -6808,6 +6810,37 @@ async function repairImageForArticle(env: Env, candidate: {
     imageSource: stored.image_source ?? undefined,
     imageKind: stored.image_kind ?? "openverse",
   };
+}
+
+/** Suivi du remplacement des photos génériques par de vraies photos (stratégie v2). */
+async function photoStrategyStatus(context: RouteContext): Promise<Response> {
+  if (!requireAdmin(context.request, context.env)) return json({ ok: false, error: "Unauthorized" }, 401);
+  for (const table of ["articles", "article_drafts"] as const) {
+    await ensureColumn(context.env, table, await getTableColumns(context.env, table), "image_strategy", "TEXT");
+  }
+  const counts = await context.env.DB.prepare(`
+    SELECT
+      COUNT(*) AS published,
+      SUM(CASE WHEN image_strategy = 'v2' THEN 1 ELSE 0 END) AS replaced,
+      SUM(CASE WHEN image_strategy = 'v2-queued' THEN 1 ELSE 0 END) AS queued,
+      SUM(CASE WHEN image_strategy = 'v2-none' THEN 1 ELSE 0 END) AS kept,
+      SUM(CASE WHEN ${PHOTO_UPGRADE_WHERE} THEN 1 ELSE 0 END) AS remaining,
+      SUM(CASE WHEN image_url IS NULL OR TRIM(image_url) = '' THEN 1 ELSE 0 END) AS without_photo
+    FROM article_drafts WHERE status = 'published'
+  `).first<Record<string, number>>();
+  const recent = await context.env.DB.prepare(`
+    SELECT id, title, slug, image_url, image_credit, image_search_provider AS provider, image_source_page AS source_page, updated_at
+    FROM article_drafts WHERE image_strategy = 'v2' AND status = 'published'
+    ORDER BY updated_at DESC LIMIT 12
+  `).all();
+  return json({ ok: true, perRun: PHOTO_UPGRADES_PER_RUN, counts: counts ?? {}, recent: recent.results ?? [] });
+}
+
+/** Lance tout de suite un lot de remplacement (sans attendre le passage horaire). */
+async function photoStrategyRun(context: RouteContext): Promise<Response> {
+  if (!requireAdmin(context.request, context.env)) return json({ ok: false, error: "Unauthorized" }, 401);
+  const result = await enqueuePhotoUpgrades(context.env, PHOTO_UPGRADES_PER_RUN);
+  return json({ ok: true, ...result });
 }
 
 async function imagesBackfillStatus(context: RouteContext): Promise<Response> {
