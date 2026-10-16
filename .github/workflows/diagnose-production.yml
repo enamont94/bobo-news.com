@@ -42,6 +42,7 @@ jobs:
           q "Échantillon images récentes" "SELECT substr(published_at,1,16) pub, image_search_provider prov, substr(image_query,1,50) q, substr(image_source_page,1,90) page, substr(title,1,60) title FROM article_drafts WHERE status='published' ORDER BY published_at DESC LIMIT 25"
           q "Remplacement des photos (stratégie v2)" "SELECT COALESCE(image_strategy,'(à traiter)') strategy, COUNT(*) n FROM article_drafts WHERE status='published' GROUP BY strategy"
           q "Dernières photos v2" "SELECT substr(updated_at,1,16) upd, image_search_provider prov, substr(image_credit,1,40) credit, substr(image_source_page,1,80) page, substr(title,1,60) title FROM article_drafts WHERE image_strategy='v2' ORDER BY updated_at DESC LIMIT 15"
+          q "Traces de recherche photo" "SELECT id, image_strategy st, image_search_provider prov, substr(image_search_trace,1,400) trace FROM article_drafts WHERE image_search_trace IS NOT NULL ORDER BY updated_at DESC LIMIT 15"
           q "Usage API images (7 j)" "SELECT * FROM image_api_usage ORDER BY usage_date DESC LIMIT 7"
           q "Exécutions détaillées" "SELECT id, cron, started_at, articles_published, substr(details,1,900) details FROM automation_runs ORDER BY started_at DESC LIMIT 4"
           q "Modèles LLM (24 h)" "SELECT model, SUM(ok) ok, SUM(1-ok) ko, ROUND(AVG(duration_ms)/1000) s, MAX(chars) max_chars, MAX(created_at) last FROM llm_calls WHERE created_at >= datetime('now','-24 hours') GROUP BY model ORDER BY ok DESC"
