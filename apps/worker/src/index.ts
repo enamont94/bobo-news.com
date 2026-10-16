@@ -3461,7 +3461,7 @@ async function enrichDraftContent(env: Env, draft: ClusterDraftRow): Promise<{ o
   try {
     const result = await openRouterChat(env, {
       systemPrompt: "Tu es un redacteur qui complete des articles de presse. Continue l'article fourni sans repeter le debut. Ajoute du contexte, des antecedents, les enjeux et ce qu'il faut suivre, sans inventer de fait, de chiffre, de date ni de citation. Ne cite et ne nomme jamais un autre media. Respecte la chronologie : ne presente pas un evenement passe comme a venir. Produis un texte fluide et coherent, en paragraphes, sans titre ni Markdown.",
-      userPrompt: `Complete cet article pour qu'il atteigne au moins ${MIN_PUBLISHED_ARTICLE_CHARACTERS} caracteres.\n\nTitre: ${draft.title}\n\nArticle actuel (${currentLength} caracteres):\n${draft.content}\n\nRetourne uniquement la suite de l'article (pas le debut), en texte brut, sans JSON.`,
+      userPrompt: `Date du jour : ${getTodayParisDateStr()}. Tes connaissances generales peuvent etre perimees : n'affirme jamais qui occupe actuellement une fonction (president, ministre...) si l'article ne le dit pas deja.\n\nComplete cet article pour qu'il atteigne au moins ${MIN_PUBLISHED_ARTICLE_CHARACTERS} caracteres.\n\nTitre: ${draft.title}\n\nArticle actuel (${currentLength} caracteres):\n${draft.content}\n\nRetourne uniquement la suite de l'article (pas le debut), en texte brut, sans JSON.`,
       temperature: 0.5,
       maxTokens: 6_000,
       // Les modeles gratuits mettent souvent plus d'une minute a repondre.
@@ -3494,9 +3494,16 @@ function buildDraftPrompt(input: { clusterId: number; category: string; clusterT
     })
     .join("\n\n");
 
-  return `Cluster ID : ${input.clusterId}
+  return `Date du jour : ${getTodayParisDateStr()} (heure de Paris)
+Cluster ID : ${input.clusterId}
 Categorie : ${input.category}
 Titre de travail : ${input.clusterTitle}
+
+ATTENTION, connaissances datees : tes connaissances generales peuvent etre perimees.
+- N'affirme JAMAIS qui occupe actuellement une fonction (president, premier ministre, ministre,
+  entraineur, PDG...) sauf si les articles du cluster ci-dessous le disent explicitement.
+- Ne date aucun evenement par deduction : utilise uniquement les dates presentes dans les sources.
+- En cas de doute, formule sans nommer le titulaire actuel (« le gouvernement americain »).
 
 Consignes editoriales :
 - minimum absolu bloquant 5000 caracteres (environ 750 mots francais)
