@@ -1,54 +1,31 @@
-import { ArrowUpRight, Camera, Clapperboard, Mic, Sparkles } from "lucide-react";
+import Image from "next/image";
 
 const BOBO_PROD_URL = "https://bobo-prod.com/?utm_source=bobo-news&utm_medium=display&utm_campaign=partenaire-2026";
 
-const SERVICES = [
-  { icon: Clapperboard, label: "Émissions TV & vidéo" },
-  { icon: Mic, label: "Radio & podcasts" },
-  { icon: Camera, label: "Photo & post-production" },
-];
+const CLIENTS = ["ESSEC", "Banijay", "Orange", "Sénat", "TRT Français", "Loopsider"];
 
 /**
- * Création publicitaire de l'annonceur partenaire Bobo Prod (production
- * audiovisuelle). Une seule section par page, insérée par le layout public.
+ * Création publicitaire de l'annonceur partenaire Bobo Prod, construite avec
+ * sa propre identité (logo, photo de reportage, bleu marine et orange de
+ * bobo-prod.com). Une seule section par page, insérée par le layout public.
+ * Typographie : celle du site, pour rester cohérent.
  */
 export function BoboProdSponsor() {
   return (
-    <section className="sponsor-bobo-prod" aria-label="Publicité — Bobo Prod">
-      <div className="sponsor-bobo-prod__inner">
-        <span className="sponsor-bobo-prod__tag">Publicité</span>
-        <div className="sponsor-bobo-prod__brand">
-          <span className="sponsor-bobo-prod__logo" aria-hidden="true">
-            <Sparkles className="h-5 w-5" />
-          </span>
-          <div>
-            <p className="sponsor-bobo-prod__name">
-              Bobo Prod<span>.</span>
-            </p>
-            <p className="sponsor-bobo-prod__baseline">Production audiovisuelle, nouvelle génération</p>
-          </div>
+    <aside className="sponsor-bobo-prod" aria-label="Publicité Bobo Prod">
+      <p className="sponsor-bobo-prod__label">Publicité</p>
+      <a href={BOBO_PROD_URL} target="_blank" rel="sponsored noopener noreferrer" className="sponsor-bobo-prod__card">
+        <div className="sponsor-bobo-prod__photo">
+          <Image src="/ads/bobo-prod/reportage.webp" alt="Journaliste en tournage, micro à la main, face à une caméra" fill sizes="(min-width: 1024px) 45vw, 95vw" />
         </div>
-
-        <div className="sponsor-bobo-prod__pitch">
-          <p className="sponsor-bobo-prod__title">Votre projet mérite une vraie production.</p>
-          <p className="sponsor-bobo-prod__text">
-            Du script au montage final : studios, tournage et diffusion. Plus de 15 ans d’expérience et 500 clients accompagnés.
-          </p>
-          <ul className="sponsor-bobo-prod__services">
-            {SERVICES.map(({ icon: Icon, label }) => (
-              <li key={label}>
-                <Icon aria-hidden="true" className="h-4 w-4" />
-                {label}
-              </li>
-            ))}
-          </ul>
+        <div className="sponsor-bobo-prod__body">
+          <Image className="sponsor-bobo-prod__logo" src="/ads/bobo-prod/logo.webp" alt="Bobo Productions" width={360} height={300} />
+          <p className="sponsor-bobo-prod__title">Votre solution tout-en-un&nbsp;: la production nouvelle génération.</p>
+          <p className="sponsor-bobo-prod__text">Émissions TV, radio, podcasts et vidéos d’entreprise, du tournage au montage. Plus de 15 ans de métier et plus de 500 clients.</p>
+          <p className="sponsor-bobo-prod__clients">Références&nbsp;: {CLIENTS.join(", ")}.</p>
+          <span className="sponsor-bobo-prod__cta">Découvrir Bobo Prod</span>
         </div>
-
-        <a href={BOBO_PROD_URL} target="_blank" rel="sponsored noopener noreferrer" className="sponsor-bobo-prod__cta">
-          Découvrir Bobo Prod
-          <ArrowUpRight aria-hidden="true" className="h-4 w-4" />
-        </a>
-      </div>
-    </section>
+      </a>
+    </aside>
   );
 }
