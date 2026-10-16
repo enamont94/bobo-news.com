@@ -136,7 +136,7 @@ clic/touche ou via le bouton « Activer le son ».
 ## Podcasts
 
 - Page `/podcasts` (lien dans la navigation et dans le hero de l'accueil) : un carrousel de
-  lecteurs vidéo par créateur — Actu Clap, Long Format, Bobo Prod, Ludo l'éboueur, @ludovicf_off.
+  lecteurs vidéo par créateur — Actu Clap, Long Format, Bobo Prod, Objectif Planète Propre.
 - Configuration : `apps/web/src/data/podcast-shows.ts` (émissions) et
   `apps/web/src/data/podcast-channels.json` (chaînes YouTube archivées).
 - Archive complète des vidéos : workflow GitHub « Synchronisation podcasts YouTube » (chaque jour,
