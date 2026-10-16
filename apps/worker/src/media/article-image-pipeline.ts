@@ -384,11 +384,13 @@ export async function resolveAndPersistArticleImage(env: PipelineEnv, article: A
     // Pas de repli « image de catégorie » : sans photo pertinente, l'article
     // n'est pas publié et la recherche est relancée plus tard.
     const terms = relevanceTerms(article.title, plan.entities);
+    const trace: string[] = [];
     const tryCandidates = async (candidates: ImageCandidate[], query: string, minRelevance: number) => {
-      const ranked = candidates
-        .filter((candidate) => isUsablePhoto(candidate))
-        .map((candidate) => ({ candidate, relevance: relevanceOf(candidate, terms), score: scoreImageCandidate(candidate, query.split(/\s+/)) }))
-        .filter(({ relevance }) => relevance >= minRelevance)
+      const usable = candidates.filter((candidate) => isUsablePhoto(candidate));
+      const scored = usable.map((candidate) => ({ candidate, relevance: relevanceOf(candidate, terms), score: scoreImageCandidate(candidate, query.split(/\s+/)) }));
+      const relevant = scored.filter(({ relevance }) => relevance >= minRelevance);
+      trace.push(`${candidates[0]?.provider ?? "?"}: ${candidates.length} res, ${usable.length} photos, ${relevant.length} pertinentes`);
+      const ranked = relevant
         .sort((a, b) => b.relevance - a.relevance || b.score - a.score || a.candidate.providerPosition - b.candidate.providerPosition)
         .slice(0, 4);
       for (const { candidate, relevance, score } of ranked) {
@@ -404,7 +406,7 @@ export async function resolveAndPersistArticleImage(env: PipelineEnv, article: A
           const media = duplicate ?? await createMediaAsset(env.DB, storage!, optimized, { ...candidate, credit }, query, article.category ?? "", article.title, id);
           selected = { mediaId: media.id, url: duplicate?.public_url_article ?? media.publicUrl, query, score: score + relevance * 20, sourceUrl: candidate.imageUrl, sourcePage: candidate.sourcePageUrl, provider: candidate.provider, sourceName: candidate.sourceName, credit };
           log("selected", { articleId: id, query, provider: candidate.provider, relevance, score, sourceUrl: candidate.imageUrl });
-        } catch (error) { lastSearchError = error instanceof Error ? error.message : String(error); log("candidate_rejected", { articleId: id, provider: candidate.provider, reason: lastSearchError }); }
+        } catch (error) { lastSearchError = error instanceof Error ? error.message : String(error); trace.push(`rejet ${hostOf(candidate.imageUrl)}: ${lastSearchError.slice(0, 60)}`); log("candidate_rejected", { articleId: id, provider: candidate.provider, reason: lastSearchError }); }
       }
     };
 
@@ -423,7 +425,7 @@ export async function resolveAndPersistArticleImage(env: PipelineEnv, article: A
           log("candidates", { articleId: id, query, count: candidates.length });
           // Google classe déjà par pertinence : un terme du sujet suffit.
           await tryCandidates(candidates, rawQuery, 1);
-        } catch (error) { await usage(env.DB, "failure_count"); lastSearchError = error instanceof Error ? error.message : "unknown"; log("search_failed", { articleId: id, query, provider, reason: lastSearchError }); }
+        } catch (error) { await usage(env.DB, "failure_count"); lastSearchError = error instanceof Error ? error.message : "unknown"; trace.push(`google KO: ${lastSearchError.slice(0, 120)}`); log("search_failed", { articleId: id, query, provider, reason: lastSearchError }); }
       }
     }
 
@@ -454,7 +456,7 @@ export async function resolveAndPersistArticleImage(env: PipelineEnv, article: A
       catch (error) { lastSearchError = String(error) || "OPENVERSE_SEARCH_FAILED"; }
     }
     if (!selected) {
-      await setImageStrategy(env.DB, table, id, "v2-none");
+      await setImageStrategy(env.DB, table, id, "v2-none", trace.join(" | "));
       // Rattrapage d'un article déjà illustré : sans meilleure photo, on garde
       // l'image actuelle plutôt que de laisser l'article sans visuel.
       if (force && current?.image_url) {
@@ -468,7 +470,7 @@ export async function resolveAndPersistArticleImage(env: PipelineEnv, article: A
       return { status, imageUrl: null, provider, errorCode: lastSearchError || status };
     }
     await usage(env.DB, "success_count"); await assignMediaToArticle(env.DB, table, id, selected.mediaId, selected.url, article.title, selected.sourceName, selected.query, false, selected.credit); await env.DB.prepare(`UPDATE ${table} SET image_source_url = ?, image_source_page = ?, image_query = ?, image_search_provider = ? WHERE id = ?`).bind(selected.sourceUrl, selected.sourcePage, selected.query, selected.provider, id).run(); await mark(env.DB, table, id, "ready", true);
-    await setImageStrategy(env.DB, table, id, "v2");
+    await setImageStrategy(env.DB, table, id, "v2", trace.join(" | "));
     log("complete", { articleId: id, query: selected.query, provider: selected.provider, score: selected.score, stored: selected.url, durationMs: Date.now() - start, status: "ready" }); return { status: "external", mediaId: selected.mediaId, imageUrl: selected.url, provider: selected.provider };
   } finally { await releaseLock(env.DB, lockId); }
 }
@@ -533,7 +535,12 @@ async function articleSourceUrls(db: D1Database, table: ArticleTable, id: string
 }
 
 /** Trace la stratégie appliquée (v2 = recherche « vraie photo » au plus près du sujet). */
-async function setImageStrategy(db: D1Database, table: ArticleTable, id: string, value: string) {
+async function setImageStrategy(db: D1Database, table: ArticleTable, id: string, value: string, trace = "") {
   try { await db.prepare(`UPDATE ${table} SET image_strategy = ? WHERE id = ?`).bind(value, id).run(); }
   catch { /* colonne créée par le rattrapage planifié */ }
+  try { await db.prepare(`UPDATE ${table} SET image_search_trace = ? WHERE id = ?`).bind(trace.slice(0, 900), id).run(); }
+  catch {
+    try { await db.prepare(`ALTER TABLE ${table} ADD COLUMN image_search_trace TEXT`).run(); await db.prepare(`UPDATE ${table} SET image_search_trace = ? WHERE id = ?`).bind(trace.slice(0, 900), id).run(); }
+    catch { /* suivi facultatif */ }
+  }
 }
