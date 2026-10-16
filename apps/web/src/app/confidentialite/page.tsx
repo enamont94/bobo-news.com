@@ -40,6 +40,28 @@ export default function ConfidentialitePage() {
           </p>
         </section>
 
+        {/* ── Mesure d'audience anonyme sans cookie ── */}
+        <section className="space-y-3 border-t border-neutral-200 pt-6">
+          <h2 className="text-xl font-bold text-neutral-950">
+            Mesure d&apos;audience anonyme, sans cookie
+          </h2>
+          <p className="leading-7 text-neutral-700">
+            Pour connaître la fréquentation du site (pages vues, nombre de
+            visiteurs présents, impressions et clics sur les encarts de nos
+            partenaires), nous comptons les visites de façon anonyme, sans
+            déposer de cookie ni lire d&apos;information sur votre appareil. Un
+            identifiant temporaire est calculé sur nos serveurs à partir de votre
+            adresse IP tronquée et de votre navigateur, avec une clé renouvelée
+            chaque jour&nbsp;: il ne permet pas de vous reconnaître d&apos;un jour
+            à l&apos;autre et n&apos;est jamais partagé. Ces statistiques sont
+            uniquement agrégées et conservées 13 mois au maximum.
+          </p>
+          <p className="leading-7 text-neutral-700">
+            Les cookies d&apos;audience décrits plus bas (identifiant de visiteur
+            et de session) ne sont déposés qu&apos;avec votre accord.
+          </p>
+        </section>
+
         {/* ── Cookies strictement nécessaires ── */}
         <section className="space-y-4 border-t border-neutral-200 pt-6">
           <h2 className="text-xl font-bold text-neutral-950">

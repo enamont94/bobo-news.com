@@ -9,7 +9,7 @@ import type { ConsentPreferences } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 const BANNER_TEXT =
-  "Bobo News utilise des cookies pour mesurer l'audience et améliorer ses emplacements partenaires. Vous pouvez accepter, refuser ou personnaliser vos choix.";
+  "Nous mesurons l'audience de façon anonyme, sans cookie. Avec votre accord, des cookies nous aident aussi à mieux comprendre vos visites et à mesurer nos publicités partenaires. Vous pouvez accepter, refuser ou personnaliser.";
 
 export function CookieBanner() {
   const [ready, setReady] = useState(false);

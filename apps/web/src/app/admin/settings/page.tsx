@@ -7,7 +7,7 @@ export default function AdminSettingsPage() {
     <>
       <AdminHeader
         title="Paramètres"
-        description="Configuration éditoriale de référence pour l'automatisation future, affichée en lecture seule pour ce MVP."
+        description="Configuration éditoriale en production : 1 article par heure (24 par jour), collecte RSS, relecture IA et assistant de lecture actifs."
       />
       <SettingsPanel settings={adminSettings} />
     </>

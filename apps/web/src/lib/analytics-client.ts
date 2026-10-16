@@ -43,22 +43,18 @@ export async function sendAnalyticsEvent(input: AnalyticsClientInput) {
   const consent = readConsentPreferences();
   const consentRecord = getConsentRecord();
 
-  if (input.eventType !== "consent") {
-    if (!consent.analytics && !consent.adsMeasurement) {
-      return;
-    }
-    if ((input.eventType === "page_view" || input.eventType === "heartbeat") && !consent.analytics) {
-      return;
-    }
-    if ((input.eventType === "impression" || input.eventType === "click") && !consent.adsMeasurement) {
-      return;
-    }
-  }
-
-  touchTrackingCookies();
-  const trackingCookies = readTrackingCookies();
+  // Strategie cookies (conforme CNIL) :
+  //  - mesure d'audience anonyme TOUJOURS active, sans cookie ni stockage sur
+  //    l'appareil : le serveur derive un identifiant ephemere (hache, renouvele
+  //    chaque jour) pour compter les visiteurs presents, puis l'oublie ;
+  //  - cookies d'audience (visiteur/session, 13 mois max) uniquement apres
+  //    consentement « mesure d'audience » ;
+  //  - impressions et clics publicitaires comptes de facon agregee, avec
+  //    identifiants seulement apres consentement « mesure publicitaire ».
+  const identified = input.eventType === "impression" || input.eventType === "click" ? consent.adsMeasurement : consent.analytics;
+  if (identified) touchTrackingCookies();
+  const trackingCookies = identified ? readTrackingCookies() : { visitorId: null, sessionId: null };
   const trackingContext = getClientTrackingContext();
-  const includeTracking = consent.analytics || consent.adsMeasurement;
 
   const payload: AnalyticsEventPayload = {
     eventType: input.eventType,
@@ -67,17 +63,17 @@ export async function sendAnalyticsEvent(input: AnalyticsClientInput) {
     category: input.category,
     slotId: input.slotId,
     targetUrl: input.targetUrl,
-    referrer: includeTracking ? trackingContext.referrer : undefined,
-    utmSource: includeTracking ? trackingContext.utmSource : undefined,
-    utmMedium: includeTracking ? trackingContext.utmMedium : undefined,
-    utmCampaign: includeTracking ? trackingContext.utmCampaign : undefined,
+    referrer: trackingContext.referrer,
+    utmSource: trackingContext.utmSource,
+    utmMedium: trackingContext.utmMedium,
+    utmCampaign: trackingContext.utmCampaign,
     consentAnalytics: consent.analytics,
     consentAds: consent.adsMeasurement,
     consentVersion: consentRecord?.version,
-    visitorId: includeTracking ? trackingCookies.visitorId : null,
-    sessionId: includeTracking ? trackingCookies.sessionId : null,
-    deviceType: includeTracking ? trackingContext.deviceType : undefined,
-    browser: includeTracking ? trackingContext.browser : undefined,
+    visitorId: trackingCookies.visitorId,
+    sessionId: trackingCookies.sessionId,
+    deviceType: trackingContext.deviceType,
+    browser: trackingContext.browser,
   };
 
   try {

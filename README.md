@@ -150,3 +150,25 @@ clic/touche ou via le bouton « Activer le son ».
 - Une section publicitaire par page : création de l'annonceur partenaire Bobo Prod
   (`apps/web/src/components/ads/bobo-prod-sponsor.tsx`). Les emplacements vendus depuis
   `/admin/ads` s'affichent en plus quand ils sont actifs.
+
+
+## Espace rédacteur, mesure d'audience et partenaire (octobre 2026)
+
+- **Connexion unique** `/admin-login` : choix « Propriétaire du site » (mot de passe
+  administrateur) ou « Rédacteur » (e-mail + mot de passe). Les comptes rédacteurs sont
+  créés et désactivés par le propriétaire dans **Admin → Rédaction** (mots de passe
+  hachés PBKDF2 dans D1, session rédacteur signée, 12 h).
+- **Espace rédacteur** `/redaction` : articles du rédacteur et leur statut, éditeur avec
+  enregistrement automatique, mise en forme (intertitres, gras, listes, citations, liens),
+  aperçu, photo principale (glisser-déposer, 12 Mo), vidéo YouTube/Vimeo ou fichier
+  (MP4/WebM/MOV, 95 Mo, envoi direct au Worker par jeton signé), vérifications avant
+  envoi (5 000 caractères, chapô, photo et crédit). Le propriétaire publie, demande des
+  modifications (avec message) ou refuse ; l'article publié est signé du rédacteur.
+- **Mesure d'audience** : comptage anonyme sans cookie par défaut (identifiant éphémère
+  calculé côté serveur, renouvelé chaque jour), cookies visiteur/session seulement après
+  consentement. Le tableau de bord affiche en direct les personnes présentes, pages vues
+  et visiteurs du jour, impressions, clics et cliqueurs publicitaires (rafraîchi toutes
+  les 10 s). Les statistiques du Worker sont réservées à l'administration.
+- **Partenaire Bobo Prod** : encart au milieu de chaque article et création en pied de
+  page ; impressions comptées quand l'encart est vu, clics comptés puis redirigés vers
+  bobo-prod.com (`/api/ads/partner`, UTM par emplacement).

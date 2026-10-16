@@ -80,7 +80,7 @@ export default async function ArticlePage({ params }: { params: Promise<{ slug: 
             <p className="max-w-3xl text-lg leading-8 text-neutral-700 sm:text-xl sm:leading-9">{getArticleDisplayIntro(article)}</p>
             <div className="flex flex-wrap items-center gap-x-5 gap-y-2 border-y border-neutral-200 py-4">
               <ArticleMeta article={article} mode="article" />
-              <span className="text-xs font-medium text-neutral-600">Par la rédaction de Bobo News</span>
+              <span className="text-xs font-medium text-neutral-600">{article.authorName ? `Par ${article.authorName}, pour Bobo News` : "Par la rédaction de Bobo News"}</span>
             </div>
             <ArticleReadingTools readingTime={article.readingTime} />
             <ShareArticleButton title={article.title} slug={article.slug} excerpt={article.excerpt} />
@@ -104,19 +104,27 @@ export default async function ArticlePage({ params }: { params: Promise<{ slug: 
               className="aspect-[16/9] min-h-0"
             />
           </div>
+          {article.videoUrl ? (
+            <figure className="article-video">
+              {/\/media\//.test(article.videoUrl) ? (
+                <video src={article.videoUrl} controls preload="metadata" playsInline />
+              ) : (
+                <iframe src={article.videoUrl} title={`Vidéo : ${article.title}`} allow="accelerometer; encrypted-media; gyroscope; picture-in-picture; web-share" allowFullScreen loading="lazy" />
+              )}
+            </figure>
+          ) : null}
           <ArticleKeyFacts article={article} />
           <div className="article-layout mt-10 sm:mt-14">
             <ArticleReadingRail title={article.title} slug={article.slug} excerpt={article.excerpt} readingTime={article.readingTime} sections={readingOutline} latestArticles={latest} trendingArticles={trending} />
-            <div className="article-column"><ArticleBody article={article} /></div>
+            <div className="article-column"><ArticleBody article={article} midContent={<AdSlot slot="article_middle" pagePath={`/articles/${article.slug}`} articleSlug={article.slug} fallback="partner" />} /></div>
           </div>
           <section className="article-source-note" aria-label="Source et mise à jour">
             <ArticleSource article={article} />
             {article.imageCredit && !isPressSource(article.imageCredit, article.imageSource) ? <p className="mt-2 text-xs text-neutral-500">Photo : {article.imageCredit}{/wikimedia/i.test(`${article.imageCredit} ${article.imageSource ?? ""}`) ? " — image d’archive libre de droits" : ""}.</p> : null}
-            <p className="mt-2 text-xs text-neutral-500">Méthode : article rédigé par la rédaction de Bobo News avec l’aide d’outils d’IA, puis relu automatiquement (fidélité aux faits et cohérence des dates) avant publication.</p>
+            <p className="mt-2 text-xs text-neutral-500">{article.authorName ? `Méthode : article écrit par ${article.authorName} et validé par la rédaction en chef de Bobo News avant publication.` : "Méthode : article rédigé par la rédaction de Bobo News avec l’aide d’outils d’IA, puis relu automatiquement (fidélité aux faits et cohérence des dates) avant publication."}</p>
             {article.updatedAt ? <p className="mt-2 text-xs text-neutral-500">Mis à jour le {new Date(article.updatedAt).toLocaleDateString("fr-FR")}</p> : null}
           </section>
           <div className="article-mobile-share lg:hidden"><ShareArticleButton title={article.title} slug={article.slug} excerpt={article.excerpt} /></div>
-          <AdSlot slot="article_middle" pagePath={`/articles/${article.slug}`} articleSlug={article.slug} className="my-8 sm:my-10" />
           <section className="article-author-card" aria-label="Auteur de l’article"><div className="article-author-card__avatar" aria-hidden="true">BN</div><div><p className="article-rail__label">Rédaction</p><h2>Bobo News</h2><p>Une rédaction indépendante qui privilégie les faits, le contexte et la clarté.</p></div></section>
           <RelatedArticles articles={related} />
           <AdSlot slot="article_bottom" pagePath={`/articles/${article.slug}`} articleSlug={article.slug} className="mt-8 sm:mt-10" />

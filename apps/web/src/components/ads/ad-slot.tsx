@@ -2,6 +2,7 @@ import Link from "next/link";
 import { Megaphone } from "lucide-react";
 import { AnalyticsBeacon } from "@/components/analytics/analytics-beacon";
 import { getPublicAdSlot } from "@/services/ads.service";
+import { BoboProdInline } from "@/components/ads/bobo-prod-sponsor";
 import type { AdSlotFormat, AdSlotName } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
@@ -19,7 +20,7 @@ type AdSlotProps = {
    * Que afficher si l'emplacement n'est pas vendu. Par défaut rien : la section
    * publicitaire de chaque page est la création partenaire du layout public.
    */
-  fallback?: "house" | "none";
+  fallback?: "house" | "none" | "partner";
 };
 
 const formatClassName: Record<AdSlotFormat, string> = {
@@ -46,6 +47,8 @@ export async function AdSlot({ slot, pagePath, articleSlug, format, label, activ
   // pour rendre les sections publicitaires visibles et commercialisables.
   if (!isActive) {
     if (fallback === "none") return null;
+    // Emplacement non vendu : création du partenaire actuel (Bobo Prod).
+    if (fallback === "partner") return <div className={className}><BoboProdInline placement={slot.replace(/_/g, "-")} pagePath={pagePath} articleSlug={articleSlug} /></div>;
     return <HouseAd slot={slot} compact={!isSidebar} className={className} />;
   }
   const resolvedAlt = config.altText ?? resolvedLabel;

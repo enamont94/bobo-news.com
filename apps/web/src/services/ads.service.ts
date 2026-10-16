@@ -228,11 +228,16 @@ export async function uploadAdminAdMedia(slot: AdSlotName, file: Blob) {
 }
 
 export async function forwardAnalyticsEvent(body: Record<string, unknown>) {
-  if (!hasAdminSecret()) {
-    return { ok: false, error: "ADMIN_SECRET absent sur le serveur." };
+  // L'endpoint d'audience du Worker est public : l'envoi ne doit jamais
+  // dépendre de la présence d'ADMIN_SECRET sur le serveur web.
+  try {
+    const headers: Record<string, string> = { accept: "application/json", "content-type": "application/json" };
+    if (hasAdminSecret()) headers.authorization = `Bearer ${getAdminSecret()}`;
+    const response = await fetch(`${getApiBaseUrl()}/analytics/event`, { method: "POST", headers, body: JSON.stringify(body), cache: "no-store", signal: AbortSignal.timeout(5000) });
+    return (await response.json().catch(() => ({ ok: response.ok }))) as { ok?: boolean; error?: string };
+  } catch (error) {
+    return { ok: false, error: error instanceof Error ? error.message : "Worker injoignable" };
   }
-
-  return mutateWorker("/analytics/event", "POST", body);
 }
 
 export async function forwardAdClick(body: Record<string, unknown>) {

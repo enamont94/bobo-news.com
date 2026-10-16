@@ -558,6 +558,20 @@ const routes: Route[] = [
   route("POST", "/publish", publish),
   route("POST", "/analytics/event", analyticsEvent),
   route("POST", "/articles/ask", articleQuestion),
+  route("POST", "/writers/login", writerLogin),
+  route("GET", "/writers", writersList),
+  route("POST", "/writers", writerCreate),
+  route("PATCH", "/writers/:id", writerUpdate),
+  route("GET", "/writer-submissions", submissionsList),
+  route("POST", "/writer-submissions", submissionCreate),
+  route("GET", "/writer-submissions/:id", submissionGet),
+  route("PATCH", "/writer-submissions/:id", submissionUpdate),
+  route("DELETE", "/writer-submissions/:id", submissionDelete),
+  route("POST", "/writer-submissions/:id/submit", submissionSubmit),
+  route("POST", "/writer-submissions/:id/publish", (context) => submissionReview(context, "publish")),
+  route("POST", "/writer-submissions/:id/request-changes", (context) => submissionReview(context, "request-changes")),
+  route("POST", "/writer-submissions/:id/reject", (context) => submissionReview(context, "reject")),
+  route("PUT", "/writer-uploads", writerUpload),
   route("GET", "/analytics/summary", analyticsSummary),
   route("GET", "/analytics/realtime", analyticsRealtime),
   route("POST", "/ads/click", adClick),
@@ -2465,7 +2479,8 @@ async function analyticsEvent({ request, env }: RouteContext) {
   return json({ ok: true, queued: true });
 }
 
-async function analyticsSummary({ env, url }: RouteContext) {
+async function analyticsSummary({ env, url, request }: RouteContext) {
+  if (!requireAdmin(request, env)) return json({ ok: false, error: "Unauthorized" }, 401);
   await analyticsSchema(env);
 
   const range = url.searchParams.get("range") ?? "7d";
@@ -2478,9 +2493,9 @@ async function analyticsSummary({ env, url }: RouteContext) {
     env.DB.prepare(`
       SELECT
         SUM(CASE WHEN event_type = 'page_view' THEN 1 ELSE 0 END) AS pageViews,
-        SUM(CASE WHEN event_type = 'page_view' AND session_id IS NULL THEN 1 ELSE 0 END) AS anonymousPageViews,
+        SUM(CASE WHEN event_type = 'page_view' AND (session_id IS NULL OR session_id LIKE 'anon_%') THEN 1 ELSE 0 END) AS anonymousPageViews,
         COUNT(DISTINCT session_id) AS sessions,
-        COUNT(DISTINCT visitor_id) AS consentedVisitors,
+        COUNT(DISTINCT CASE WHEN visitor_id NOT LIKE 'anon_%' THEN visitor_id END) AS consentedVisitors,
         COUNT(DISTINCT CASE WHEN consent_analytics = 1 THEN session_id END) AS analyticsSessions,
         COUNT(DISTINCT CASE WHEN consent_ads = 1 THEN visitor_id END) AS adsVisitors
       FROM traffic_events
@@ -2611,7 +2626,15 @@ async function analyticsSummary({ env, url }: RouteContext) {
 
 // Vue "en direct" : fenetre glissante de 5 minutes pour les visiteurs actifs,
 // 30 minutes pour la courbe minute par minute.
-async function analyticsRealtime({ env }: RouteContext) {
+/** Debut de la journee en cours a Paris, au format SQLite UTC (« AAAA-MM-JJ HH:MM:SS »). */
+function parisDayStartUtcSql(now = new Date()) {
+  const parts = Object.fromEntries(new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/Paris", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).formatToParts(now).map((part) => [part.type, part.value]));
+  const elapsedMs = (Number(parts.hour) * 60 + Number(parts.minute)) * 60_000 + now.getUTCSeconds() * 1000 + now.getUTCMilliseconds();
+  return new Date(now.getTime() - elapsedMs).toISOString().replace("T", " ").slice(0, 19);
+}
+
+async function analyticsRealtime({ env, request }: RouteContext) {
+  if (!requireAdmin(request, env)) return json({ ok: false, error: "Unauthorized" }, 401);
   await analyticsSchema(env);
 
   const [active, perMinute, activePages, recent, countries, sources] = await Promise.all([
@@ -2669,9 +2692,43 @@ async function analyticsRealtime({ env }: RouteContext) {
 
   const series = mapResults(perMinute.results) as Array<{ minute?: string; pageViews?: number }>;
 
+  // Journee en cours (heure de Paris) : audience et publicite.
+  const dayStart = parisDayStartUtcSql();
+  const [today, adsToday, adsByPlacement, adClicksRecent] = await Promise.all([
+    env.DB.prepare(`
+      SELECT SUM(CASE WHEN event_type = 'page_view' THEN 1 ELSE 0 END) AS pageViews,
+             COUNT(DISTINCT session_id) AS visitors
+      FROM traffic_events WHERE created_at >= ? AND event_type IN ('page_view', 'heartbeat')
+    `).bind(dayStart).first<{ pageViews?: number; visitors?: number }>(),
+    env.DB.prepare(`
+      SELECT SUM(CASE WHEN event_type = 'impression' THEN 1 ELSE 0 END) AS impressions,
+             SUM(CASE WHEN event_type = 'click' THEN 1 ELSE 0 END) AS clicks,
+             COUNT(DISTINCT CASE WHEN event_type = 'click' THEN COALESCE(visitor_id, session_id, 'clic-' || id) END) AS uniqueClickers
+      FROM ad_events WHERE created_at >= ?
+    `).bind(dayStart).first<{ impressions?: number; clicks?: number; uniqueClickers?: number }>(),
+    env.DB.prepare(`
+      SELECT slot_id AS placement,
+             SUM(CASE WHEN event_type = 'impression' THEN 1 ELSE 0 END) AS impressions,
+             SUM(CASE WHEN event_type = 'click' THEN 1 ELSE 0 END) AS clicks
+      FROM ad_events WHERE created_at >= ? GROUP BY slot_id ORDER BY clicks DESC, impressions DESC LIMIT 10
+    `).bind(dayStart).all(),
+    env.DB.prepare("SELECT COUNT(*) AS n FROM ad_events WHERE event_type = 'click' AND created_at >= datetime('now', '-30 minutes')").first<{ n?: number }>(),
+  ]);
+  const impressionsToday = Number(adsToday?.impressions ?? 0);
+  const clicksToday = Number(adsToday?.clicks ?? 0);
+
   return json({
     ok: true,
     generatedAt: new Date().toISOString(),
+    today: { pageViews: Number(today?.pageViews ?? 0), visitors: Number(today?.visitors ?? 0) },
+    ads: {
+      impressionsToday,
+      clicksToday,
+      uniqueClickersToday: Number(adsToday?.uniqueClickers ?? 0),
+      ctrToday: impressionsToday ? Math.round((clicksToday / impressionsToday) * 1000) / 10 : 0,
+      clicksLast30Min: Number(adClicksRecent?.n ?? 0),
+      byPlacement: mapResults(adsByPlacement.results),
+    },
     activeVisitors: Number(active?.identifiedVisitors ?? 0) + Number(active?.anonymousVisitors ?? 0),
     identifiedVisitors: Number(active?.identifiedVisitors ?? 0),
     anonymousVisitors: Number(active?.anonymousVisitors ?? 0),
@@ -4883,7 +4940,7 @@ function json(data: unknown, status = 200) {
 function withCors(response: Response) {
   const headers = new Headers(response.headers);
   headers.set("access-control-allow-origin", "*");
-  headers.set("access-control-allow-methods", "GET, POST, PATCH, DELETE, OPTIONS");
+  headers.set("access-control-allow-methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS");
   headers.set("access-control-allow-headers", "content-type, authorization");
   return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
 }
@@ -5177,6 +5234,8 @@ function mapArticleRowToPublicArticle(row: ArticleRow) {
     seo_description: row.seo_description ?? undefined,
     related_articles: parseJsonField<string[]>(row.related_articles_json, []),
     is_video: Boolean(row.is_video),
+    video_url: (row as any).video_url ?? undefined,
+    author_name: (row as any).author_name ?? undefined,
     source_table: "articles",
     publication_blocked_reason: (row as any).publication_blocked_reason ?? undefined,
     forced_publication: Boolean((row as any).forced_publication),
@@ -5350,7 +5409,7 @@ async function upsertArticleRow(env: Env, row: ArticleRow) {
       rejection_code, rejection_reason, failure_code, failure_message,
       content_hash, semantic_group_id, canonical_url
     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
-      ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT(id) DO UPDATE SET
       title = excluded.title, slug = excluded.slug, excerpt = excluded.excerpt, chapo = excluded.chapo,
       content = excluded.content, sections_json = excluded.sections_json, category = excluded.category,
@@ -6405,10 +6464,30 @@ async function serveMediaHandler(context: RouteContext): Promise<Response> {
   if (!context.env.MEDIA_BUCKET) return new Response("Media storage is not configured", { status: 503 });
   const key = context.url.pathname.replace(/^\/media\//, "");
   if (!key || key.includes("..") || key.startsWith("/")) return new Response("Not found", { status: 404 });
+  // Lecture partielle (Range) : indispensable pour lire les vidéos des rédacteurs (Safari, avance rapide).
+  const range = context.request.headers.get("range")?.match(/^bytes=(\d*)-(\d*)$/);
+  if (range) {
+    const head = await context.env.MEDIA_BUCKET.head(key);
+    if (!head) return new Response("Not found", { status: 404 });
+    const size = head.size;
+    const start = range[1] ? Number(range[1]) : Math.max(0, size - Number(range[2] || 0));
+    const end = range[1] && range[2] ? Math.min(Number(range[2]), size - 1) : size - 1;
+    if (start >= size || start > end) return new Response(null, { status: 416, headers: { "content-range": `bytes */${size}` } });
+    const part = await context.env.MEDIA_BUCKET.get(key, { range: { offset: start, length: end - start + 1 } });
+    if (!part) return new Response("Not found", { status: 404 });
+    const headers = new Headers();
+    part.writeHttpMetadata(headers);
+    headers.set("accept-ranges", "bytes");
+    headers.set("content-range", `bytes ${start}-${end}/${size}`);
+    headers.set("content-length", String(end - start + 1));
+    headers.set("cache-control", "public, max-age=31536000, immutable");
+    return new Response(part.body, { status: 206, headers });
+  }
   const object = await context.env.MEDIA_BUCKET.get(key);
   if (!object) return new Response("Not found", { status: 404 });
   const headers = new Headers();
   object.writeHttpMetadata(headers);
+  headers.set("accept-ranges", "bytes");
   headers.set("cache-control", "public, max-age=31536000, immutable");
   headers.set("x-content-type-options", "nosniff");
   return new Response(object.body, { headers });
@@ -8452,4 +8531,357 @@ async function adminEditorialGenerateMissing(context: RouteContext): Promise<Res
   });
 
   return json(result);
+}
+
+// ---------------------------------------------------------------------------
+// Espace rédacteurs : comptes, dépôts d'articles (texte, photo, vidéo) et
+// validation par le propriétaire. Le site web est le seul client autorisé
+// (ADMIN_SECRET) ; il transmet l'identité du rédacteur après avoir vérifié sa
+// session. Les fichiers sont envoyés directement du navigateur au Worker avec
+// un jeton signé à durée limitée (pas de limite de taille côté Vercel).
+// ---------------------------------------------------------------------------
+
+type WriterRow = { id: string; name: string; email: string; password_hash: string; password_salt: string; active: number; created_at: string; last_login_at: string | null };
+type SubmissionRow = {
+  id: string; writer_id: string; title: string; excerpt: string; content: string; category: string;
+  image_url: string | null; image_credit: string | null; image_alt: string | null;
+  video_url: string | null; video_kind: string | null; status: string; review_note: string | null;
+  article_id: string | null; article_slug: string | null; created_at: string; updated_at: string; submitted_at: string | null; published_at: string | null;
+};
+
+const WRITER_EDITABLE_STATUSES = new Set(["draft", "changes_requested"]);
+const WRITER_IMAGE_TYPES: Record<string, string> = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp" };
+const WRITER_VIDEO_TYPES: Record<string, string> = { "video/mp4": "mp4", "video/webm": "webm", "video/quicktime": "mov" };
+const WRITER_IMAGE_MAX_BYTES = 12 * 1024 * 1024;
+const WRITER_VIDEO_MAX_BYTES = 95 * 1024 * 1024;
+
+let writersSchemaPromise: Promise<void> | null = null;
+async function ensureWritersSchema(env: Env) {
+  if (!writersSchemaPromise) {
+    writersSchemaPromise = (async () => {
+      await env.DB.prepare(`CREATE TABLE IF NOT EXISTS writers (
+        id TEXT PRIMARY KEY, name TEXT NOT NULL, email TEXT NOT NULL UNIQUE,
+        password_hash TEXT NOT NULL, password_salt TEXT NOT NULL, active INTEGER NOT NULL DEFAULT 1,
+        created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, last_login_at TEXT
+      )`).run();
+      await env.DB.prepare(`CREATE TABLE IF NOT EXISTS writer_submissions (
+        id TEXT PRIMARY KEY, writer_id TEXT NOT NULL, title TEXT NOT NULL DEFAULT '', excerpt TEXT NOT NULL DEFAULT '',
+        content TEXT NOT NULL DEFAULT '', category TEXT NOT NULL DEFAULT 'france',
+        image_url TEXT, image_credit TEXT, image_alt TEXT, video_url TEXT, video_kind TEXT,
+        status TEXT NOT NULL DEFAULT 'draft', review_note TEXT, article_id TEXT, article_slug TEXT,
+        created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        submitted_at TEXT, published_at TEXT
+      )`).run();
+      await env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_writer_submissions_writer ON writer_submissions (writer_id, updated_at)").run();
+      const columns = await getTableColumns(env, "articles");
+      await ensureColumn(env, "articles", columns, "video_url", "TEXT");
+      await ensureColumn(env, "articles", columns, "author_name", "TEXT");
+    })().catch((error) => {
+      writersSchemaPromise = null;
+      throw error;
+    });
+  }
+  await writersSchemaPromise;
+}
+
+function base64Url(bytes: ArrayBuffer | Uint8Array) {
+  const array = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+  let binary = "";
+  for (const byte of array) binary += String.fromCharCode(byte);
+  return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+
+async function hashWriterPassword(password: string, salt: string) {
+  const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(password), "PBKDF2", false, ["deriveBits"]);
+  const bits = await crypto.subtle.deriveBits({ name: "PBKDF2", hash: "SHA-256", salt: new TextEncoder().encode(salt), iterations: 100_000 }, key, 256);
+  return base64Url(bits);
+}
+
+function constantTimeEqual(a: string, b: string) {
+  if (a.length !== b.length) return false;
+  let diff = 0;
+  for (let index = 0; index < a.length; index++) diff |= a.charCodeAt(index) ^ b.charCodeAt(index);
+  return diff === 0;
+}
+
+function publicWriter(row: WriterRow) {
+  return { id: row.id, name: row.name, email: row.email, active: Boolean(row.active), createdAt: row.created_at, lastLoginAt: row.last_login_at };
+}
+
+function publicSubmission(row: SubmissionRow & { writer_name?: string | null }) {
+  return {
+    id: row.id, writerId: row.writer_id, writerName: row.writer_name ?? undefined, title: row.title, excerpt: row.excerpt, content: row.content,
+    category: row.category, imageUrl: row.image_url, imageCredit: row.image_credit, imageAlt: row.image_alt,
+    videoUrl: row.video_url, videoKind: row.video_kind, status: row.status, reviewNote: row.review_note,
+    articleId: row.article_id, articleSlug: row.article_slug, createdAt: row.created_at, updatedAt: row.updated_at,
+    submittedAt: row.submitted_at, publishedAt: row.published_at, characterCount: row.content.trim().length,
+  };
+}
+
+/** Détecte une vidéo YouTube ou Vimeo et renvoie son URL d'intégration canonique. */
+function normalizeVideoLink(value: string): { url: string; kind: string } | null {
+  try {
+    const url = new URL(value.trim());
+    const host = url.hostname.replace(/^www\.|^m\./, "");
+    let id = "";
+    if (host === "youtu.be") id = url.pathname.slice(1);
+    else if (host.endsWith("youtube.com")) id = url.searchParams.get("v") ?? url.pathname.match(/\/(?:shorts|embed|live)\/([\w-]{6,})/)?.[1] ?? "";
+    if (/^[\w-]{6,20}$/.test(id)) return { url: `https://www.youtube-nocookie.com/embed/${id}`, kind: "youtube" };
+    if (host.endsWith("vimeo.com")) {
+      const vimeo = url.pathname.match(/(\d{6,})/)?.[1];
+      if (vimeo) return { url: `https://player.vimeo.com/video/${vimeo}`, kind: "vimeo" };
+    }
+  } catch { /* lien invalide */ }
+  return null;
+}
+
+async function writerLogin(context: RouteContext): Promise<Response> {
+  if (!requireAdmin(context.request, context.env)) return json({ ok: false, error: "Unauthorized" }, 401);
+  await ensureWritersSchema(context.env);
+  const body = await readJson<{ email?: string; password?: string }>(context.request).catch(() => null);
+  const email = String(body?.email ?? "").trim().toLowerCase();
+  const password = String(body?.password ?? "");
+  const row = await context.env.DB.prepare("SELECT * FROM writers WHERE email = ?").bind(email).first<WriterRow>();
+  // Même temps de calcul que le compte existe ou non.
+  const expected = row?.password_hash ?? "x".repeat(43);
+  const computed = await hashWriterPassword(password, row?.password_salt ?? "absent");
+  if (!row || !row.active || !constantTimeEqual(computed, expected)) return json({ ok: false, error: "Identifiants incorrects." }, 401);
+  await context.env.DB.prepare("UPDATE writers SET last_login_at = CURRENT_TIMESTAMP WHERE id = ?").bind(row.id).run();
+  return json({ ok: true, writer: publicWriter(row) });
+}
+
+async function writersList(context: RouteContext): Promise<Response> {
+  if (!requireAdmin(context.request, context.env)) return json({ ok: false, error: "Unauthorized" }, 401);
+  await ensureWritersSchema(context.env);
+  const rows = await context.env.DB.prepare(`
+    SELECT w.*, (SELECT COUNT(*) FROM writer_submissions s WHERE s.writer_id = w.id AND s.status = 'published') AS published_count,
+      (SELECT COUNT(*) FROM writer_submissions s WHERE s.writer_id = w.id AND s.status = 'submitted') AS pending_count
+    FROM writers w ORDER BY w.created_at DESC
+  `).all<WriterRow & { published_count: number; pending_count: number }>();
+  return json({ ok: true, writers: (rows.results ?? []).map((row) => ({ ...publicWriter(row), publishedCount: row.published_count, pendingCount: row.pending_count })) });
+}
+
+async function writerCreate(context: RouteContext): Promise<Response> {
+  if (!requireAdmin(context.request, context.env)) return json({ ok: false, error: "Unauthorized" }, 401);
+  await ensureWritersSchema(context.env);
+  const body = await readJson<{ name?: string; email?: string; password?: string }>(context.request).catch(() => null);
+  const name = String(body?.name ?? "").trim().slice(0, 80);
+  const email = String(body?.email ?? "").trim().toLowerCase().slice(0, 120);
+  const password = String(body?.password ?? "");
+  if (name.length < 2 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return json({ ok: false, error: "Nom ou e-mail invalide." }, 400);
+  if (password.length < 10) return json({ ok: false, error: "Le mot de passe doit contenir au moins 10 caractères." }, 400);
+  const exists = await context.env.DB.prepare("SELECT id FROM writers WHERE email = ?").bind(email).first();
+  if (exists) return json({ ok: false, error: "Un rédacteur utilise déjà cet e-mail." }, 409);
+  const id = crypto.randomUUID();
+  const salt = base64Url(crypto.getRandomValues(new Uint8Array(16)));
+  await context.env.DB.prepare("INSERT INTO writers (id, name, email, password_hash, password_salt) VALUES (?, ?, ?, ?, ?)")
+    .bind(id, name, email, await hashWriterPassword(password, salt), salt).run();
+  const row = await context.env.DB.prepare("SELECT * FROM writers WHERE id = ?").bind(id).first<WriterRow>();
+  return json({ ok: true, writer: row ? publicWriter(row) : { id } }, 201);
+}
+
+async function writerUpdate(context: RouteContext): Promise<Response> {
+  if (!requireAdmin(context.request, context.env)) return json({ ok: false, error: "Unauthorized" }, 401);
+  await ensureWritersSchema(context.env);
+  const body = await readJson<{ active?: boolean; password?: string; name?: string }>(context.request).catch(() => null);
+  const row = await context.env.DB.prepare("SELECT * FROM writers WHERE id = ?").bind(context.params.id).first<WriterRow>();
+  if (!row) return json({ ok: false, error: "Rédacteur introuvable." }, 404);
+  if (typeof body?.active === "boolean") await context.env.DB.prepare("UPDATE writers SET active = ? WHERE id = ?").bind(body.active ? 1 : 0, row.id).run();
+  if (typeof body?.name === "string" && body.name.trim().length >= 2) await context.env.DB.prepare("UPDATE writers SET name = ? WHERE id = ?").bind(body.name.trim().slice(0, 80), row.id).run();
+  if (typeof body?.password === "string") {
+    if (body.password.length < 10) return json({ ok: false, error: "Le mot de passe doit contenir au moins 10 caractères." }, 400);
+    const salt = base64Url(crypto.getRandomValues(new Uint8Array(16)));
+    await context.env.DB.prepare("UPDATE writers SET password_hash = ?, password_salt = ? WHERE id = ?").bind(await hashWriterPassword(body.password, salt), salt, row.id).run();
+  }
+  const updated = await context.env.DB.prepare("SELECT * FROM writers WHERE id = ?").bind(row.id).first<WriterRow>();
+  return json({ ok: true, writer: updated ? publicWriter(updated) : null });
+}
+
+async function getSubmission(env: Env, id: string) {
+  return env.DB.prepare("SELECT s.*, w.name AS writer_name FROM writer_submissions s LEFT JOIN writers w ON w.id = s.writer_id WHERE s.id = ?").bind(id).first<SubmissionRow & { writer_name: string | null }>();
+}
+
+async function submissionsList(context: RouteContext): Promise<Response> {
+  if (!requireAdmin(context.request, context.env)) return json({ ok: false, error: "Unauthorized" }, 401);
+  await ensureWritersSchema(context.env);
+  const writerId = context.url.searchParams.get("writerId");
+  const status = context.url.searchParams.get("status");
+  const clauses: string[] = [];
+  const values: string[] = [];
+  if (writerId) { clauses.push("s.writer_id = ?"); values.push(writerId); }
+  if (status) { clauses.push("s.status = ?"); values.push(status); }
+  const rows = await context.env.DB.prepare(`
+    SELECT s.*, w.name AS writer_name FROM writer_submissions s LEFT JOIN writers w ON w.id = s.writer_id
+    ${clauses.length ? `WHERE ${clauses.join(" AND ")}` : ""}
+    ORDER BY CASE s.status WHEN 'submitted' THEN 0 ELSE 1 END, s.updated_at DESC LIMIT 200
+  `).bind(...values).all<SubmissionRow & { writer_name: string | null }>();
+  return json({ ok: true, submissions: (rows.results ?? []).map(publicSubmission) });
+}
+
+async function submissionGet(context: RouteContext): Promise<Response> {
+  if (!requireAdmin(context.request, context.env)) return json({ ok: false, error: "Unauthorized" }, 401);
+  await ensureWritersSchema(context.env);
+  const row = await getSubmission(context.env, context.params.id);
+  const writerId = context.url.searchParams.get("writerId");
+  if (!row || (writerId && row.writer_id !== writerId)) return json({ ok: false, error: "Article introuvable." }, 404);
+  return json({ ok: true, submission: publicSubmission(row) });
+}
+
+async function submissionCreate(context: RouteContext): Promise<Response> {
+  if (!requireAdmin(context.request, context.env)) return json({ ok: false, error: "Unauthorized" }, 401);
+  await ensureWritersSchema(context.env);
+  const body = await readJson<{ writerId?: string; title?: string; category?: string }>(context.request).catch(() => null);
+  const writer = await context.env.DB.prepare("SELECT * FROM writers WHERE id = ? AND active = 1").bind(String(body?.writerId ?? "")).first<WriterRow>();
+  if (!writer) return json({ ok: false, error: "Rédacteur inconnu ou désactivé." }, 403);
+  const id = crypto.randomUUID();
+  await context.env.DB.prepare("INSERT INTO writer_submissions (id, writer_id, title, category) VALUES (?, ?, ?, ?)")
+    .bind(id, writer.id, String(body?.title ?? "").slice(0, 200), normalizeCategorySlug(String(body?.category ?? "france"))).run();
+  const row = await getSubmission(context.env, id);
+  return json({ ok: true, submission: row ? publicSubmission(row) : { id } }, 201);
+}
+
+async function submissionUpdate(context: RouteContext): Promise<Response> {
+  if (!requireAdmin(context.request, context.env)) return json({ ok: false, error: "Unauthorized" }, 401);
+  await ensureWritersSchema(context.env);
+  const body = await readJson<Record<string, unknown>>(context.request).catch(() => null);
+  const row = await getSubmission(context.env, context.params.id);
+  const asWriter = typeof body?.writerId === "string";
+  if (!row || (asWriter && row.writer_id !== body?.writerId)) return json({ ok: false, error: "Article introuvable." }, 404);
+  if (asWriter && !WRITER_EDITABLE_STATUSES.has(row.status)) return json({ ok: false, error: "Cet article est en relecture ou déjà publié : il n'est plus modifiable." }, 409);
+  const text = (key: string, max: number, fallback: string | null) => (typeof body?.[key] === "string" ? String(body[key]).slice(0, max) : fallback);
+  let videoUrl = row.video_url;
+  let videoKind = row.video_kind;
+  if (typeof body?.videoLink === "string") {
+    if (!body.videoLink.trim()) { if (videoKind !== "file") { videoUrl = null; videoKind = null; } }
+    else {
+      const video = normalizeVideoLink(body.videoLink);
+      if (!video) return json({ ok: false, error: "Lien vidéo non reconnu (YouTube ou Vimeo)." }, 400);
+      videoUrl = video.url; videoKind = video.kind;
+    }
+  }
+  if (body?.removeVideo === true) { videoUrl = null; videoKind = null; }
+  const removeImage = body?.removeImage === true;
+  await context.env.DB.prepare(`
+    UPDATE writer_submissions SET title = ?, excerpt = ?, content = ?, category = ?, image_credit = ?, image_alt = ?,
+      image_url = ?, video_url = ?, video_kind = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?
+  `).bind(
+    text("title", 200, row.title) ?? "",
+    text("excerpt", 600, row.excerpt) ?? "",
+    text("content", 60_000, row.content) ?? "",
+    typeof body?.category === "string" ? normalizeCategorySlug(body.category) : row.category,
+    text("imageCredit", 160, row.image_credit),
+    text("imageAlt", 300, row.image_alt),
+    removeImage ? null : row.image_url,
+    videoUrl, videoKind, row.id,
+  ).run();
+  const updated = await getSubmission(context.env, row.id);
+  return json({ ok: true, submission: updated ? publicSubmission(updated) : null });
+}
+
+function validateSubmissionForReview(row: SubmissionRow) {
+  const problems: string[] = [];
+  if (row.title.trim().length < 15) problems.push("titre trop court (15 caractères minimum)");
+  if (row.excerpt.trim().length < 60) problems.push("chapô trop court (60 caractères minimum)");
+  if (row.content.trim().length < MIN_PUBLISHED_ARTICLE_CHARACTERS) problems.push(`texte trop court (${row.content.trim().length} / ${MIN_PUBLISHED_ARTICLE_CHARACTERS} caractères)`);
+  if (!row.image_url) problems.push("photo principale manquante");
+  if (row.image_url && !row.image_credit?.trim()) problems.push("crédit photo manquant");
+  return problems;
+}
+
+async function submissionDelete(context: RouteContext): Promise<Response> {
+  if (!requireAdmin(context.request, context.env)) return json({ ok: false, error: "Unauthorized" }, 401);
+  await ensureWritersSchema(context.env);
+  const writerId = context.url.searchParams.get("writerId");
+  const row = await getSubmission(context.env, context.params.id);
+  if (!row || (writerId && row.writer_id !== writerId)) return json({ ok: false, error: "Article introuvable." }, 404);
+  if (row.status === "published") return json({ ok: false, error: "Un article publié ne peut pas être supprimé ici." }, 409);
+  await context.env.DB.prepare("DELETE FROM writer_submissions WHERE id = ?").bind(row.id).run();
+  return json({ ok: true });
+}
+
+async function submissionSubmit(context: RouteContext): Promise<Response> {
+  if (!requireAdmin(context.request, context.env)) return json({ ok: false, error: "Unauthorized" }, 401);
+  await ensureWritersSchema(context.env);
+  const body = await readJson<{ writerId?: string }>(context.request).catch(() => null);
+  const row = await getSubmission(context.env, context.params.id);
+  if (!row || row.writer_id !== body?.writerId) return json({ ok: false, error: "Article introuvable." }, 404);
+  if (!WRITER_EDITABLE_STATUSES.has(row.status)) return json({ ok: false, error: "Article déjà envoyé." }, 409);
+  const problems = validateSubmissionForReview(row);
+  if (problems.length) return json({ ok: false, error: `À compléter : ${problems.join(", ")}.`, problems }, 422);
+  await context.env.DB.prepare("UPDATE writer_submissions SET status = 'submitted', submitted_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP WHERE id = ?").bind(row.id).run();
+  const updated = await getSubmission(context.env, row.id);
+  return json({ ok: true, submission: updated ? publicSubmission(updated) : null });
+}
+
+async function submissionReview(context: RouteContext, action: "publish" | "request-changes" | "reject"): Promise<Response> {
+  if (!requireAdmin(context.request, context.env)) return json({ ok: false, error: "Unauthorized" }, 401);
+  await ensureWritersSchema(context.env);
+  await ensureArticlesSchema(context.env);
+  const body = await readJson<{ note?: string }>(context.request).catch(() => null);
+  const row = await getSubmission(context.env, context.params.id);
+  if (!row) return json({ ok: false, error: "Article introuvable." }, 404);
+  const note = String(body?.note ?? "").trim().slice(0, 2000) || null;
+
+  if (action !== "publish") {
+    const status = action === "reject" ? "rejected" : "changes_requested";
+    await context.env.DB.prepare("UPDATE writer_submissions SET status = ?, review_note = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?").bind(status, note, row.id).run();
+    const updated = await getSubmission(context.env, row.id);
+    return json({ ok: true, submission: updated ? publicSubmission(updated) : null });
+  }
+
+  const problems = validateSubmissionForReview(row);
+  if (problems.length) return json({ ok: false, error: `Publication impossible : ${problems.join(", ")}.` }, 422);
+  const existing = row.article_id ? await getArticleRowById(context.env, row.article_id) : null;
+  let slug = existing?.slug ?? articleSlugify(row.title);
+  if (!existing) {
+    const taken = await context.env.DB.prepare("SELECT 1 FROM articles WHERE slug = ? UNION SELECT 1 FROM article_drafts WHERE slug = ?").bind(slug, slug).first();
+    if (taken) slug = `${slug}-${row.id.slice(0, 6)}`;
+  }
+  const article = mapArticleInputToRow({
+    title: row.title, slug, excerpt: row.excerpt, chapo: row.excerpt, content: row.content, category: row.category,
+    status: "published", imageUrl: row.image_url, imageAlt: row.image_alt || row.title, imageCredit: row.image_credit,
+    imageSource: "Rédaction", imageKind: "specific", sourceName: "Bobo News", sourceDisplay: row.writer_name ?? "Rédaction",
+    isVideo: Boolean(row.video_url), score: 90,
+  }, existing ?? undefined);
+  await upsertArticleRow(context.env, article);
+  await context.env.DB.prepare("UPDATE articles SET video_url = ?, author_name = ? WHERE id = ?").bind(row.video_url, row.writer_name, article.id).run();
+  await context.env.DB.prepare("UPDATE writer_submissions SET status = 'published', review_note = ?, article_id = ?, article_slug = ?, published_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP WHERE id = ?")
+    .bind(note, article.id, article.slug, row.id).run();
+  const updated = await getSubmission(context.env, row.id);
+  return json({ ok: true, submission: updated ? publicSubmission(updated) : null, article: { id: article.id, slug: article.slug } });
+}
+
+async function verifyUploadToken(env: Env, token: string) {
+  const [payload, signature] = token.split("~");
+  if (!payload || !signature || !env.ADMIN_SECRET) return null;
+  const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(env.ADMIN_SECRET), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  const expected = base64Url(await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(payload)));
+  if (!constantTimeEqual(expected, signature)) return null;
+  const [writerId, submissionId, kind, expires] = payload.split(".");
+  if (!writerId || !submissionId || (kind !== "image" && kind !== "video") || Number(expires) < Date.now()) return null;
+  return { writerId, submissionId, kind };
+}
+
+/** Envoi direct d'une photo ou d'une vidéo depuis le navigateur du rédacteur (jeton signé). */
+async function writerUpload(context: RouteContext): Promise<Response> {
+  await ensureWritersSchema(context.env);
+  const grant = await verifyUploadToken(context.env, context.url.searchParams.get("token") ?? "");
+  if (!grant) return json({ ok: false, error: "Autorisation d'envoi invalide ou expirée." }, 401);
+  if (!context.env.MEDIA_BUCKET || !context.env.MEDIA_PUBLIC_URL) return json({ ok: false, error: "Stockage indisponible." }, 503);
+  const row = await getSubmission(context.env, grant.submissionId);
+  if (!row || row.writer_id !== grant.writerId || !WRITER_EDITABLE_STATUSES.has(row.status)) return json({ ok: false, error: "Article non modifiable." }, 409);
+  const type = (context.request.headers.get("content-type") ?? "").split(";")[0].trim().toLowerCase();
+  const extension = grant.kind === "image" ? WRITER_IMAGE_TYPES[type] : WRITER_VIDEO_TYPES[type];
+  if (!extension) return json({ ok: false, error: grant.kind === "image" ? "Format accepté : JPEG, PNG ou WebP." : "Format accepté : MP4, WebM ou MOV." }, 415);
+  const size = Number(context.request.headers.get("content-length") ?? 0);
+  const max = grant.kind === "image" ? WRITER_IMAGE_MAX_BYTES : WRITER_VIDEO_MAX_BYTES;
+  if (size > max) return json({ ok: false, error: `Fichier trop lourd (${Math.round(max / 1024 / 1024)} Mo maximum).` }, 413);
+  const bytes = await context.request.arrayBuffer();
+  if (!bytes.byteLength || bytes.byteLength > max) return json({ ok: false, error: `Fichier vide ou trop lourd (${Math.round(max / 1024 / 1024)} Mo maximum).` }, 413);
+  const key = `writers/${row.id}/${grant.kind}-${crypto.randomUUID().slice(0, 8)}.${extension}`;
+  await context.env.MEDIA_BUCKET.put(key, bytes, { httpMetadata: { contentType: type, cacheControl: "public, max-age=31536000, immutable" } });
+  const url = `${context.env.MEDIA_PUBLIC_URL.replace(/\/$/, "")}/${key}`;
+  if (grant.kind === "image") await context.env.DB.prepare("UPDATE writer_submissions SET image_url = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?").bind(url, row.id).run();
+  else await context.env.DB.prepare("UPDATE writer_submissions SET video_url = ?, video_kind = 'file', updated_at = CURRENT_TIMESTAMP WHERE id = ?").bind(url, row.id).run();
+  return json({ ok: true, url, kind: grant.kind });
 }

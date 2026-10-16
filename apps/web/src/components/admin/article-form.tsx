@@ -238,7 +238,7 @@ export function ArticleForm({ article, mode }: ArticleFormProps) {
             <Field label="Publication programmée">
               <input name="scheduledAt" type="datetime-local" required={selectedStatus === "scheduled"} defaultValue={toDateTimeLocal(article?.scheduledAt)} className={inputClassName} />
             </Field>
-            <Field label="Score editorial mocke">
+            <Field label="Score éditorial">
               <input name="score" type="number" min="0" max="100" defaultValue={article?.score ?? 80} className={inputClassName} />
             </Field>
             <Field label="Badge">

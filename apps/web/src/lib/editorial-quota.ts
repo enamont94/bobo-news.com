@@ -1,7 +1,8 @@
 import type { Article, CategorySlug } from "@/lib/types";
 
 /**
- * Cible éditoriale : 15 articles par jour, répartis entre les rubriques.
+ * Cible éditoriale : 1 article par heure, soit 24 articles par jour, répartis
+ * entre les rubriques (le Worker sert en priorité la rubrique la moins servie).
  */
 export const CATEGORY_ORDER: CategorySlug[] = [
   "france",
@@ -14,13 +15,13 @@ export const CATEGORY_ORDER: CategorySlug[] = [
 ];
 
 export const DAILY_CATEGORY_QUOTA: Record<CategorySlug, number> = {
-  france: 3,
-  international: 2,
-  tech: 2,
-  sport: 2,
-  politique: 2,
-  science: 2,
-  culture: 2,
+  france: 4,
+  international: 4,
+  politique: 4,
+  tech: 3,
+  sport: 3,
+  science: 3,
+  culture: 3,
 };
 
 export const DAILY_TOTAL_TARGET = CATEGORY_ORDER.reduce((sum, category) => sum + DAILY_CATEGORY_QUOTA[category], 0);

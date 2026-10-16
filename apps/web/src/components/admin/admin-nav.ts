@@ -8,6 +8,7 @@ import {
   LayoutDashboard,
   Megaphone,
   Newspaper,
+  PenLine,
   Settings,
 } from "lucide-react";
 
@@ -22,6 +23,7 @@ export const adminNavItems: AdminNavItem[] = [
   { href: "/admin/editorial", label: "Editorial", icon: Newspaper },
   { href: "/admin/articles", label: "Articles", icon: Files },
   { href: "/admin/articles/new", label: "Nouvel article", icon: FilePlus2 },
+  { href: "/admin/redaction", label: "Rédaction", icon: PenLine },
   { href: "/admin/media", label: "Medias", icon: GalleryHorizontalEnd },
   { href: "/admin/ads", label: "Publicites", icon: Megaphone },
   { href: "/admin/traffic", label: "Traffic", icon: BarChart3 },

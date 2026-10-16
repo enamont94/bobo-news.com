@@ -93,6 +93,10 @@ export type Article = {
   seoDescription?: string;
   relatedArticles?: string[];
   isVideo?: boolean;
+  /** Vidéo de l’article (lecteur YouTube/Vimeo ou fichier). */
+  videoUrl?: string;
+  /** Rédacteur signataire (articles déposés par l’espace rédacteur). */
+  authorName?: string;
 };
 
 export type Category = {
@@ -171,7 +175,8 @@ export type AnalyticsEventPayload = {
   pagePath?: string;
   articleSlug?: string;
   category?: string;
-  slotId?: AdSlotName;
+  /** Emplacement vendu (AdSlotName) ou création partenaire (« bobo-prod:article-milieu »). */
+  slotId?: AdSlotName | string;
   targetUrl?: string;
   referrer?: string;
   utmSource?: string;

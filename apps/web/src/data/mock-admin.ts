@@ -71,6 +71,6 @@ export const adminSettings: AdminSettings = {
   dailyTotalTarget: DAILY_TOTAL_TARGET,
   dailyCategoryQuota: DAILY_CATEGORY_QUOTA,
   assistantEnabledOnArticles: true,
-  rssEnabled: false,
-  scoringEnabled: false,
+  rssEnabled: true,
+  scoringEnabled: true,
 };

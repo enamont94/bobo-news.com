@@ -35,6 +35,8 @@ export type ArticleWriteInput = Partial<Omit<Article, "id" | "readingTime">> & {
 
 type ApiArticle = {
   id?: string | number;
+  video_url?: string;
+  author_name?: string;
   title?: string;
   slug?: string;
   excerpt?: string;
@@ -321,11 +323,7 @@ export function getAdminArticleStats() {
 
 export async function getAdminArticleById(id: string) {
   const apiArticle = await fetchAdminApiArticleById(id);
-  if (apiArticle) {
-    return apiArticle;
-  }
-
-  return getPublishedMockArticles().find((article) => article.id === id);
+  return apiArticle ?? undefined;
 }
 
 export function createArticleMock(data: ArticleWriteInput) {
@@ -412,8 +410,9 @@ async function fetchApiArticleBySlug(slug: string) {
   return article;
 }
 
+// Production : aucune donnée fictive. Si le Worker ne répond pas, la liste est vide.
 function mergeWithLocalArticles(apiArticles?: Article[]) {
-  const merged = apiArticles ?? getPublishedMockArticles();
+  const merged = apiArticles ?? [];
   const seen = new Set<string>();
   return merged.filter((article) => {
     if (seen.has(article.slug)) return false;
@@ -532,6 +531,12 @@ function isApiArticle(payload: ApiArticleResponse): payload is ApiArticle {
   return Boolean(candidate.title || candidate.slug || candidate.content || candidate.excerpt);
 }
 
+/** Vidéo intégrable : lecteurs YouTube (sans cookie) ou Vimeo, ou fichier servi par le stockage média. */
+function safeVideoUrl(value?: string) {
+  if (!value) return undefined;
+  return /^https:\/\/(www\.youtube-nocookie\.com\/embed\/|player\.vimeo\.com\/video\/|bobonews-automation\.[\w-]+\.workers\.dev\/media\/)/.test(value) ? value : undefined;
+}
+
 function mapApiArticle(item: ApiArticle): Article {
   const title = item.title?.trim() || "Article sans titre";
   const slug = item.slug || generateSlug(title);
@@ -592,6 +597,8 @@ function mapApiArticle(item: ApiArticle): Article {
     imageKind,
     sourceName: item.source_name,
     sourceUrl: item.source_url,
+    videoUrl: safeVideoUrl(item.video_url),
+    authorName: item.author_name?.trim() || undefined,
     publishedAt: normalizeApiDate(item.published_at ?? item.created_at),
     scheduledAt: normalizeApiDate(item.scheduled_at),
     updatedAt: normalizeApiDate(item.updated_at),

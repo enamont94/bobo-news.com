@@ -16,8 +16,18 @@ export async function POST(request: Request) {
     return NextResponse.json({ ok: true, ignored: "bot" });
   }
 
+  // Visiteur sans cookie : identifiant ephemere calcule cote serveur (adresse
+  // IP tronquee + navigateur + sel du jour), jamais stocke sur l'appareil et
+  // impossible a relier d'un jour a l'autre. Il sert seulement au comptage.
+  const payload = body as Record<string, unknown>;
+  if (!payload.sessionId) {
+    const anonymous = await anonymousVisitorId(request);
+    payload.sessionId = anonymous;
+    payload.visitorId = anonymous;
+  }
+
   const result = await forwardAnalyticsEvent({
-    ...body,
+    ...payload,
     country: request.headers.get("x-vercel-ip-country") ?? undefined,
     region: request.headers.get("x-vercel-ip-country-region") ?? undefined,
     city: decodeHeader(request.headers.get("x-vercel-ip-city")),
@@ -28,6 +38,17 @@ export async function POST(request: Request) {
   }
 
   return NextResponse.json(result ?? { ok: true, queued: true });
+}
+
+async function anonymousVisitorId(request: Request) {
+  const forwarded = request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ?? request.headers.get("x-real-ip") ?? "";
+  // IPv4 tronquee au /24, IPv6 au /48 : l'adresse complete n'est jamais utilisee.
+  const ip = forwarded.includes(":") ? forwarded.split(":").slice(0, 3).join(":") : forwarded.split(".").slice(0, 3).join(".");
+  const day = new Date().toISOString().slice(0, 10);
+  const salt = process.env.ADMIN_SECRET ?? process.env.ADMIN_PASSWORD ?? "bobo-news";
+  const data = new TextEncoder().encode(`${salt}|${day}|${ip}|${request.headers.get("user-agent") ?? ""}`);
+  const digest = await crypto.subtle.digest("SHA-256", data);
+  return `anon_${[...new Uint8Array(digest)].slice(0, 10).map((byte) => byte.toString(16).padStart(2, "0")).join("")}`;
 }
 
 async function readJson(request: Request) {

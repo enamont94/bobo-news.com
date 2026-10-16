@@ -5,10 +5,11 @@ import { AdminShortcuts } from "@/components/admin/admin-shortcuts";
 import { PipelineControlPanel } from "@/components/admin/pipeline-control-panel";
 import { RepairArticlesPanel } from "@/components/admin/repair-articles-panel";
 import { StatCard } from "@/components/admin/stat-card";
+import { DashboardLiveKpis } from "@/components/admin/dashboard-live-kpis";
 import { StatusBadge } from "@/components/admin/status-badge";
 import { categoryLabels, formatAdminDate, getAdminStats, getDailyEditorialStatus, getLatestAdminArticles, getTopScoredAdminArticles } from "@/lib/admin";
 import { getAdminArticles } from "@/services/articles.service";
-import { isArticlePublishable } from "@/lib/editorial-rules";
+import { isArticlePublishable, MIN_PUBLIC_ARTICLE_LENGTH } from "@/lib/editorial-rules";
 import type { CategorySlug } from "@/lib/types";
 
 export default async function AdminDashboardPage() {
@@ -25,7 +26,7 @@ export default async function AdminDashboardPage() {
   const publicConforming = publishedInBase.filter(isArticlePublishable).length;
   const blockedPublic = publishedInBase.filter(a => !isArticlePublishable(a)).length;
 
-  const contenuTropCourt = publishedInBase.filter(a => (a.content ?? "").trim().length < 10000).length;
+  const contenuTropCourt = publishedInBase.filter(a => (a.content ?? "").trim().length < MIN_PUBLIC_ARTICLE_LENGTH).length;
   const imageStock = publishedInBase.filter(a => a.imageKind === "stock").length;
   const imageFallback = publishedInBase.filter(a => a.imageKind === "fallback").length;
   const imageManquante = publishedInBase.filter(a => !a.imageUrl || a.imageUrl.trim() === "").length;
@@ -43,6 +44,7 @@ export default async function AdminDashboardPage() {
           </Link>
         }
       />
+      <DashboardLiveKpis />
       <section aria-label="Chiffres clés" className="grid grid-cols-2 gap-2 sm:gap-4 xl:grid-cols-4">
         <StatCard label="Articles publiés" value={totalPublishedInBase} detail="Tous les articles publiés en base" />
         <StatCard label="Visibles en ligne" value={publicConforming} detail="Conformes aux règles éditoriales" />

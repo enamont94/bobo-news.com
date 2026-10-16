@@ -1,6 +1,7 @@
 import type { NextRequest } from "next/server";
 import { NextResponse } from "next/server";
 import { ADMIN_SESSION_COOKIE, verifyAdminSessionToken } from "@/lib/admin-session";
+import { WRITER_SESSION_COOKIE, verifyWriterSessionToken, writerSessionSecret } from "@/lib/writer-session";
 
 const HOME_MARKDOWN = `# Bobo News
 
@@ -16,7 +17,7 @@ const knownSingleSegmentPaths = new Set([
   "mentions-legales", "politique-confidentialite", "privacy", "search", "publicite", "podcasts",
   "france", "international", "tech", "sport", "politique", "science", "culture",
   "llms.txt", "agent-instructions.md", "robots.txt", "sitemap.xml",
-  "admin", "admin-login",
+  "admin", "admin-login", "redaction",
 ]);
 
 function notFoundResponse() {
@@ -44,6 +45,26 @@ export async function proxy(request: NextRequest) {
   }
   if (path === "/admin-login") {
     // Page de connexion : jamais indexée, jamais mise en cache.
+    const response = NextResponse.next();
+    response.headers.set("X-Robots-Tag", "noindex, nofollow");
+    response.headers.set("Cache-Control", "no-store");
+    return response;
+  }
+  if (path === "/redaction" || path.startsWith("/redaction/") || path.startsWith("/api/writer/")) {
+    // Espace rédacteur : session signée posée par /api/writer-login.
+    const writer = await verifyWriterSessionToken(request.cookies.get(WRITER_SESSION_COOKIE)?.value, writerSessionSecret());
+    if (!writer) {
+      if (path.startsWith("/api/")) {
+        return Response.json({ ok: false, error: "Session expirée, reconnectez-vous." }, { status: 401, headers: { "Cache-Control": "no-store", "X-Robots-Tag": "noindex, nofollow" } });
+      }
+      return NextResponse.redirect(new URL("/admin-login?role=redacteur", request.url), 307);
+    }
+    if (!/^(GET|HEAD|OPTIONS)$/i.test(request.method)) {
+      const origin = request.headers.get("origin");
+      if (origin && new URL(origin).host !== request.nextUrl.host) {
+        return new Response("Origine non autorisée.", { status: 403 });
+      }
+    }
     const response = NextResponse.next();
     response.headers.set("X-Robots-Tag", "noindex, nofollow");
     response.headers.set("Cache-Control", "no-store");
