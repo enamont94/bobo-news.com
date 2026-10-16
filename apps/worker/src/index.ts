@@ -752,7 +752,7 @@ async function purgeExpiredAnalytics(env: Env) {
 const GENERATION_CRON = "35 * * * *";
 /** Un article par heure, soit 24 par jour, reparti equitablement entre les 7 rubriques. */
 const HOURLY_ARTICLES_PER_DAY = 24;
-const HOURLY_MAX_CATEGORY_ATTEMPTS = 2;
+const HOURLY_MAX_CATEGORY_ATTEMPTS = 3;
 
 /**
  * Creneau editorial horaire : publie UN article dans la rubrique la moins
@@ -761,10 +761,24 @@ const HOURLY_MAX_CATEGORY_ATTEMPTS = 2;
  * Si la rubrique n'a aucun sujet exploitable, on passe a la suivante.
  */
 async function runHourlyEditorialSlot(env: Env) {
+  const startedAt = Date.now();
   const today = getTodayParisDateStr();
   const targets = await getMissingEditorialTargets(env, today, 99);
+  const notes: string[] = [];
   if (targets.publishedValidTotal >= HOURLY_ARTICLES_PER_DAY) {
-    return { published: 0, category: null as string | null, source: "daily_target_reached", tried: [] as string[] };
+    return { published: 0, category: null as string | null, source: "daily_target_reached", tried: [] as string[], notes };
+  }
+
+  // 1. Rattrapage : un brouillon recent presque pret (trop court ou refuse pour
+  //    une erreur corrigeable) est complete/corrige puis relu, avant toute
+  //    nouvelle redaction. Les modeles gratuits echouent souvent : ne pas
+  //    jeter un travail deja fait.
+  try {
+    const salvage = await salvageRecentDraft(env);
+    notes.push(`rattrapage: ${salvage.reason}`);
+    if (salvage.published) return { published: 1, category: salvage.category ?? null, source: "salvaged", tried: [] as string[], notes };
+  } catch (error) {
+    notes.push(`rattrapage: erreur ${error instanceof Error ? error.message : String(error)}`.slice(0, 200));
   }
 
   const hour = Number(new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/Paris", hour: "2-digit", hourCycle: "h23" }).format(new Date()));
@@ -773,24 +787,129 @@ async function runHourlyEditorialSlot(env: Env) {
     .sort((a, b) => a.count - b.count || a.rotation - b.rotation)
     .map((entry) => entry.category);
 
+  // 2. Nouvelle redaction : on enchaine les rubriques tant qu'il reste du temps
+  //    (une execution planifiee est limitee a 15 minutes).
   const tried: string[] = [];
   for (const category of order.slice(0, HOURLY_MAX_CATEGORY_ATTEMPTS)) {
+    if (tried.length && Date.now() - startedAt > HOURLY_NEW_ATTEMPT_BUDGET_MS) {
+      notes.push("budget de temps atteint");
+      break;
+    }
     tried.push(category);
     const fromDraft = await autoPublishConformantDrafts(env, 20, { category, maxPublish: 1 });
-    if (fromDraft.published > 0) return { published: 1, category, source: "draft", tried };
+    if (fromDraft.published > 0) return { published: 1, category, source: "draft", tried, notes };
 
     const generated = await runGenerateMissing(env, {
       dryRun: false,
       categories: [category],
       targetPerCategory: (targets.categories[category]?.publishedValid ?? 0) + 1,
     });
-    if (generated.publishedNow > 0) return { published: 1, category, source: "generated", tried };
-    // Le LLM a deja ete sollicite (reussite non publiable ou echec) : on ne
-    // relance pas une seconde redaction dans la meme execution (duree limitee).
-    if ((generated.categories[category]?.generated ?? 0) > 0) break;
+    if (generated.publishedNow > 0) return { published: 1, category, source: "generated", tried, notes };
+    const blocked = (generated.blockedArticles ?? []) as Array<{ reason?: string; contentLength?: number }>;
+    notes.push(`${category}: ${blocked.length ? blocked.map((item) => `${item.reason ?? "?"} (${item.contentLength ?? 0} car.)`).join(" ; ") : (generated.categories[category]?.generated ?? 0) > 0 ? "genere sans publication" : "aucun sujet eligible"}`.slice(0, 400));
+    if (generated.openRouterOutage) break;
   }
 
-  return { published: 0, category: null, source: "nothing_publishable", tried };
+  return { published: 0, category: null, source: "nothing_publishable", tried, notes };
+}
+
+const HOURLY_NEW_ATTEMPT_BUDGET_MS = 5 * 60_000;
+const SALVAGE_MIN_CHARACTERS = 2_500;
+
+/** Complete ou corrige le brouillon recent le plus prometteur, puis le relit et le publie s'il est approuve. */
+async function salvageRecentDraft(env: Env): Promise<{ published: boolean; reason: string; category?: string }> {
+  await ensureGenerationTrackingColumns(env);
+  await ensureColumn(env, "article_drafts", await getTableColumns(env, "article_drafts"), "salvage_attempts", "INTEGER NOT NULL DEFAULT 0");
+  const draft = await env.DB.prepare(`
+    SELECT * FROM article_drafts
+    WHERE status IN ('draft', 'review_rejected')
+      AND created_at >= datetime('now', '-2 days')
+      AND LENGTH(COALESCE(content, '')) >= ?
+      AND image_url IS NOT NULL AND TRIM(image_url) <> ''
+      AND COALESCE(salvage_attempts, 0) < 2
+      AND COALESCE(category, '') <> ''
+    ORDER BY (status = 'review_rejected') ASC, LENGTH(content) DESC, created_at DESC
+    LIMIT 1
+  `).bind(SALVAGE_MIN_CHARACTERS).first<ClusterDraftRow & { status?: string; review_notes?: string | null }>();
+  if (!draft) return { published: false, reason: "aucun brouillon recuperable" };
+
+  const id = Number(draft.id);
+  await env.DB.prepare("UPDATE article_drafts SET salvage_attempts = COALESCE(salvage_attempts, 0) + 1, updated_at = CURRENT_TIMESTAMP WHERE id = ?").bind(id).run();
+  let content = draft.content ?? "";
+  let sectionsJson = (draft as any).sections_json ?? null;
+
+  if (draft.status === "review_rejected" && draft.review_notes) {
+    const corrected = await correctDraftFromReview(env, { ...draft, content }, draft.review_notes);
+    if (!corrected) return { published: false, reason: `#${id} correction impossible` };
+    content = corrected;
+    await saveCorrectedDraft(env, id, content);
+  }
+
+  for (let pass = 0; pass < 2 && content.trim().length < MIN_PUBLISHED_ARTICLE_CHARACTERS; pass++) {
+    const extension = await enrichDraftContent(env, { ...draft, content });
+    if (!extension.ok || !extension.content || extension.content.trim().length <= content.trim().length) break;
+    const addition = extension.content.slice(content.length).trim();
+    content = extension.content;
+    sectionsJson = appendSectionToJson(sectionsJson, pass === 0 ? "Contexte et perspectives" : "Ce qu’il faut suivre", addition);
+    await env.DB.prepare("UPDATE article_drafts SET content = ?, sections_json = ?, content_length = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?")
+      .bind(content, sectionsJson, content.trim().length, id).run();
+  }
+
+  const validation = await validatePublicArticle(env, { id, content, imageUrl: draft.image_url, imageKind: draft.image_kind, sourceTable: "article_drafts" });
+  if (!validation.valid) return { published: false, reason: `#${id} ${validation.reason} (${content.trim().length} car.)` };
+
+  let review = await reviewDraftBeforePublication(env, { ...draft, content });
+  if (review.status === "rejected") {
+    const corrected = await correctDraftFromReview(env, { ...draft, content }, formatReviewNotes(review.result));
+    if (corrected) {
+      content = corrected;
+      await saveCorrectedDraft(env, id, content);
+      review = await reviewDraftBeforePublication(env, { ...draft, content });
+    }
+  }
+  if (review.status !== "approved") {
+    return { published: false, reason: `#${id} relecture ${review.status}${review.status === "rejected" ? ` : ${formatReviewNotes(review.result).slice(0, 160)}` : ""}` };
+  }
+
+  await env.DB.prepare("UPDATE article_drafts SET status = 'published', published_at = CURRENT_TIMESTAMP, publication_blocked_reason = NULL, updated_at = CURRENT_TIMESTAMP WHERE id = ?").bind(id).run();
+  console.log(JSON.stringify({ stage: "scheduled", event: "draft_salvaged", draftId: id, length: content.trim().length }));
+  return { published: true, reason: `#${id} publie apres rattrapage`, category: draft.category ?? undefined };
+}
+
+async function saveCorrectedDraft(env: Env, id: number, content: string) {
+  await env.DB.prepare(`
+    UPDATE article_drafts
+    SET content = ?, content_length = ?, status = 'draft', review_status = NULL, review_notes = NULL,
+        publication_blocked_reason = NULL, updated_at = CURRENT_TIMESTAMP
+    WHERE id = ?
+  `).bind(content, content.trim().length, id).run();
+}
+
+/**
+ * Corrige un brouillon a partir des remarques du relecteur (erreur temporelle,
+ * fait non source, mention d'un media...) sans le raccourcir. Retourne le
+ * texte corrige, ou null si la correction n'est pas exploitable.
+ */
+async function correctDraftFromReview(env: Env, draft: ClusterDraftRow, reviewNotes: string): Promise<string | null> {
+  const original = (draft.content ?? "").trim();
+  if (!original) return null;
+  try {
+    const result = await openRouterChat(env, {
+      systemPrompt: "Tu es secretaire de redaction. Tu corriges un article de presse a partir des remarques d'un relecteur. Tu supprimes ou reformules uniquement les passages fautifs (erreur de date, fonction attribuee a tort, fait ou chiffre non source, mention d'un autre media). Tu ne rajoutes aucun fait nouveau. Tu conserves la longueur, la structure en paragraphes et le ton. Reponds uniquement avec l'article corrige complet, en texte brut, sans titre, sans Markdown, sans commentaire.",
+      userPrompt: `Date du jour : ${getTodayParisDateStr()}. Tes connaissances generales peuvent etre perimees : en cas de doute sur qui occupe une fonction, formule sans nommer le titulaire (« le president americain », « le gouvernement »).\n\nRemarques du relecteur :\n${reviewNotes.slice(0, 1500)}\n\nTitre : ${draft.title}\n\nArticle a corriger :\n${original.slice(0, 16_000)}`,
+      temperature: 0.2,
+      maxTokens: 8_000,
+      timeoutMs: 180_000,
+      stage: "openrouter_correct",
+      ref: draft.id,
+    });
+    const corrected = result.text.replace(/^```[a-z]*\s*|\s*```$/g, "").trim();
+    if (corrected.length < Math.min(original.length * 0.85, MIN_PUBLISHED_ARTICLE_CHARACTERS)) return null;
+    return corrected;
+  } catch (error) {
+    if (isOpenRouterOutage(error)) throw error;
+    return null;
+  }
 }
 
 async function runScheduledAutomation(env: Env, cron: string) {
@@ -916,6 +1035,10 @@ async function runScheduledAutomation(env: Env, cron: string) {
       }));
 
       const slot = await runHourlyEditorialSlot(env);
+      try {
+        await ensureColumn(env, "automation_runs", await getTableColumns(env, "automation_runs"), "details", "TEXT");
+        await env.DB.prepare("UPDATE automation_runs SET details = ? WHERE id = ?").bind(JSON.stringify(slot).slice(0, 4000), runId).run();
+      } catch { /* suivi facultatif */ }
       pubResult = { published: slot.source === "draft" ? slot.published : 0, ignored: 0 };
       generateMissingResult = { publishedNow: slot.source === "generated" ? slot.published : 0, missingAfter: 0, openRouterOutage: null };
       console.log(JSON.stringify({ stage: "scheduled", event: "hourly_slot", runId, ...slot }));
@@ -8004,9 +8127,19 @@ async function runGenerateMissing(env: Env, options: {
                 sourceTable: "article_drafts",
               });
 
-              const review = validation.valid && publishIfValid
+              let review = validation.valid && publishIfValid
                 ? await reviewDraftBeforePublication(env, { ...draft, content: draftContent, excerpt: draftExcerpt })
                 : null;
+              // Un refus pour une erreur ponctuelle (date, fonction, media cite)
+              // declenche une correction ciblee puis une seconde relecture.
+              if (review?.status === "rejected") {
+                const corrected = await correctDraftFromReview(env, { ...draft, content: draftContent }, formatReviewNotes(review.result));
+                if (corrected) {
+                  draftContent = corrected;
+                  await saveCorrectedDraft(env, Number(draft.id), draftContent);
+                  review = await reviewDraftBeforePublication(env, { ...draft, content: draftContent, excerpt: draftExcerpt });
+                }
+              }
 
               if (validation.valid && publishIfValid && review?.status === "approved") {
                 await env.DB.prepare(`

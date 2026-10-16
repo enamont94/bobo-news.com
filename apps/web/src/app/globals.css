@@ -1061,7 +1061,7 @@ p, li { text-wrap: pretty; }
 .actualites-page__section-head { display: flex; align-items: center; justify-content: space-between; gap: 1rem; margin-bottom: 1rem; }
 .actualites-page__section-head h2 { display: flex; align-items: center; gap: .6rem; font-size: clamp(1.4rem, 3vw, 1.9rem); font-weight: 900; letter-spacing: -.02em; }
 .actualites-page__live { display: grid; place-items: center; width: 2rem; height: 2rem; border-radius: 999px; background: #dc2626; color: #fff; animation: flash-info-pulse 1.6s ease-in-out infinite; }
-.actualites-page__count { border-radius: 999px; background: #dc2626; padding: .25rem .7rem; font-size: .8rem; font-weight: 800; color: #fff; font-variant-numeric: tabular-nums; }
+.actualites-page__count { border-radius: 999px; background: #dc2626; padding: .25rem .7rem; font-size: .8rem; font-weight: 800; color: #fff; font-variant-numeric: tabular-nums; white-space: nowrap; flex-shrink: 0; }
 .actualites-page__list { display: grid; gap: 1rem; }
 .actualites-page__list li { display: grid; gap: .35rem; }
 .actualites-page__list time { font-size: .75rem; font-weight: 800; letter-spacing: .04em; text-transform: uppercase; color: #dc2626; }
