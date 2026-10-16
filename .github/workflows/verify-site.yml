@@ -24,3 +24,13 @@ jobs:
             grep -o "Van Gaal[^<\"]*" page.html | head -3 || true
             grep -o "Dernière publication[^<]*" page.html | head -1 || true
           done
+      - name: Assistant de lecture (vraie question au Worker)
+        run: |
+          slug=$(curl -sS -m 30 "https://bobonews-automation.nessimrami123.workers.dev/articles?summary=1&limit=1" | python3 -c 'import json,sys;j=json.load(sys.stdin);a=j if isinstance(j,list) else (j.get("articles") or []);print(a[0]["slug"])')
+          echo "Article : $slug"
+          for i in 1 2; do
+            curl -sS -m 70 -X POST -H "content-type: application/json" -w "\nHTTP %{http_code} en %{time_total}s\n" \
+              -d "{\"slug\":\"$slug\",\"question\":\"Résume l'article en 3 points\"}" \
+              "https://bobonews-automation.nessimrami123.workers.dev/articles/ask" && break
+            sleep 20
+          done

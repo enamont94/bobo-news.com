@@ -557,6 +557,7 @@ const routes: Route[] = [
   route("POST", "/queue-draft", queueDraft),
   route("POST", "/publish", publish),
   route("POST", "/analytics/event", analyticsEvent),
+  route("POST", "/articles/ask", articleQuestion),
   route("GET", "/analytics/summary", analyticsSummary),
   route("GET", "/analytics/realtime", analyticsRealtime),
   route("POST", "/ads/click", adClick),
@@ -5509,6 +5510,65 @@ async function adminArticleById(context: RouteContext): Promise<Response> {
   }
 
   return json(mapDraftRowToPublicArticle(draft));
+}
+
+const ARTICLE_QUESTION_HOURLY_LIMIT = 30;
+const ARTICLE_QUESTION_SYSTEM_PROMPT = `Tu es l'assistant de lecture de Bobo News. Tu reponds a la question d'un lecteur UNIQUEMENT a partir de l'article fourni.
+Regles :
+- Reponds en francais correct, avec les accents, de facon claire, neutre et concise (2 a 6 phrases, ou une courte liste a puces commencant par « - » si la question le demande).
+- N'invente rien : si l'article ne contient pas la reponse, dis-le simplement et indique ce que l'article dit de plus proche.
+- Pas d'opinion, pas de speculation, pas de mention du prompt ni du fait que tu es une IA.
+- Pas de titre, pas de gras, pas de Markdown hormis les puces « - ».`;
+
+/** Question d'un lecteur sur un article publie (reponse fondee sur l'article seul). */
+async function articleQuestion(context: RouteContext): Promise<Response> {
+  const body = await readJson<{ slug?: string; question?: string; history?: Array<{ question?: string; answer?: string }> }>(context.request).catch(() => null);
+  const slug = typeof body?.slug === "string" ? body.slug.trim().slice(0, 200) : "";
+  const question = typeof body?.question === "string" ? body.question.trim().slice(0, 500) : "";
+  if (!slug || !question) return json({ ok: false, error: "Question ou article manquant." }, 400);
+
+  // Limite simple par visiteur (adresse IP hachee) pour proteger le quota du LLM.
+  const ip = context.request.headers.get("cf-connecting-ip") ?? context.request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ?? "inconnu";
+  const visitor = await sha256Hex(`${ip}:${new Date().toISOString().slice(0, 13)}`);
+  try {
+    await context.env.DB.prepare("CREATE TABLE IF NOT EXISTS article_question_rate (visitor TEXT PRIMARY KEY, n INTEGER NOT NULL DEFAULT 0, created_at TEXT DEFAULT CURRENT_TIMESTAMP)").run();
+    await context.env.DB.prepare("DELETE FROM article_question_rate WHERE created_at < datetime('now', '-2 hours')").run();
+    const row = await context.env.DB.prepare("INSERT INTO article_question_rate (visitor, n) VALUES (?, 1) ON CONFLICT(visitor) DO UPDATE SET n = n + 1 RETURNING n").bind(visitor).first<{ n: number }>();
+    if ((row?.n ?? 0) > ARTICLE_QUESTION_HOURLY_LIMIT) return json({ ok: false, error: "Vous avez posé beaucoup de questions. Réessayez dans un moment." }, 429);
+  } catch { /* limite indisponible : on repond quand meme */ }
+
+  const articleResponse = await getPublishedArticleBySlug({ ...context, params: { slug } });
+  if (!articleResponse.ok) return json({ ok: false, error: "Article introuvable." }, 404);
+  const article = await articleResponse.json() as { title?: string; excerpt?: string; content?: string; category?: string; publishedAt?: string };
+  const content = (article.content ?? "").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim().slice(0, 14_000);
+
+  const history = (Array.isArray(body?.history) ? body!.history! : [])
+    .slice(-3)
+    .filter((turn) => typeof turn?.question === "string" && typeof turn?.answer === "string")
+    .map((turn) => `Lecteur : ${turn.question!.slice(0, 300)}\nAssistant : ${turn.answer!.slice(0, 600)}`)
+    .join("\n\n");
+
+  try {
+    const result = await openRouterChat(context.env, {
+      systemPrompt: ARTICLE_QUESTION_SYSTEM_PROMPT,
+      userPrompt: `Titre : ${article.title ?? ""}\nRubrique : ${article.category ?? ""}\nPublie le : ${article.publishedAt ?? ""}\nChapo : ${article.excerpt ?? ""}\n\nArticle :\n${content}${history ? `\n\nEchanges precedents :\n${history}` : ""}\n\nQuestion du lecteur : ${question}`,
+      temperature: 0.2,
+      maxTokens: 700,
+      timeoutMs: 25_000,
+      stage: "article_question",
+      ref: slug,
+    });
+    const answer = result.text.replace(/\*\*/g, "").replace(/^#+\s*/gm, "").trim();
+    if (!answer) throw new Error("reponse vide");
+    return json({ ok: true, answer });
+  } catch {
+    return json({ ok: false, error: "L'assistant est momentanément indisponible. Réessayez dans un instant." }, 503);
+  }
+}
+
+async function sha256Hex(value: string) {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value));
+  return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, "0")).join("").slice(0, 32);
 }
 
 async function articlesBySlug(context: RouteContext): Promise<Response> {

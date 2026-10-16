@@ -1,16 +1,10 @@
 /**
  * Server feature flags.
  *
- * The article assistant is enabled automatically when a server-side
- * OPENROUTER_API_KEY exists. It can still be explicitly enabled or disabled
- * with ENABLE_ARTICLE_ASSISTANT / NEXT_PUBLIC_ENABLE_ARTICLE_ASSISTANT.
+ * The article assistant is enabled by default: answers are produced by the
+ * Worker, which holds the OpenRouter key. It can be explicitly disabled with
+ * ENABLE_ARTICLE_ASSISTANT=false / NEXT_PUBLIC_ENABLE_ARTICLE_ASSISTANT=false.
  */
-function isTruthy(value: string | undefined): boolean {
-  if (!value) return false;
-  const normalized = value.trim().toLowerCase();
-  return normalized === "true" || normalized === "1" || normalized === "yes" || normalized === "on";
-}
-
 function isFalsey(value: string | undefined): boolean {
   if (!value) return false;
   const normalized = value.trim().toLowerCase();
@@ -25,9 +19,5 @@ export function isArticleAssistantEnabled(): boolean {
     return false;
   }
 
-  return (
-    isTruthy(process.env.ENABLE_ARTICLE_ASSISTANT) ||
-    isTruthy(process.env.NEXT_PUBLIC_ENABLE_ARTICLE_ASSISTANT) ||
-    Boolean(process.env.OPENROUTER_API_KEY?.trim())
-  );
+  return true;
 }

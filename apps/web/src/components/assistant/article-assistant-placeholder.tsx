@@ -14,10 +14,9 @@ type ArticleAssistantPlaceholderProps = {
 };
 
 export function ArticleAssistantPlaceholder({ article }: ArticleAssistantPlaceholderProps) {
-  // Feature flag : par défaut l'assistant est désactivé (aucun appel API / OpenRouter).
-  // On n'affiche alors qu'un bouton placeholder inerte.
+  // Assistant actif par défaut ; ENABLE_ARTICLE_ASSISTANT=false n'affiche qu'un bouton inerte.
   if (!isArticleAssistantEnabled()) {
-    return <FloatingArticleAssistantButton disabled />;
+    return <FloatingArticleAssistantButton />;
   }
 
   return <ArticleAssistant article={article} />;
