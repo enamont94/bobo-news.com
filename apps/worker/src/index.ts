@@ -1278,7 +1278,7 @@ async function processQueueJob(env: Env, job: QueueJob) {
         featured_image_media_id: typeof row.featured_image_media_id === "string" ? row.featured_image_media_id : null,
         featured_image_locked: Number(row.featured_image_locked ?? 0),
         image_search_completed: Number(row.image_search_completed ?? 0),
-      }, table, { forceSearch: true, requireApify: job.require_apify === true });
+      }, table, { forceSearch: true, requireApify: job.require_apify === true, purpose: "backfill" });
       console.log("[queue] image backfill completed", { table, articleId, status: result.status, provider: result.provider ?? null });
       return;
     }
@@ -7092,7 +7092,9 @@ async function photoStrategyStatus(context: RouteContext): Promise<Response> {
     FROM article_drafts WHERE image_strategy = 'v2' AND status = 'published'
     ORDER BY updated_at DESC LIMIT 12
   `).all();
-  return json({ ok: true, perRun: PHOTO_UPGRADES_PER_RUN, counts: counts ?? {}, recent: recent.results ?? [] });
+  const { googleQuotaDay, GOOGLE_DAILY_QUERY_LIMIT, GOOGLE_RESERVED_FOR_NEW } = await import("./media/article-image-pipeline");
+  const budget = await context.env.DB.prepare("SELECT used, used_new, used_backfill, exhausted FROM image_google_budget WHERE day = ?").bind(googleQuotaDay()).first<Record<string, number | string>>().catch(() => null);
+  return json({ ok: true, perRun: PHOTO_UPGRADES_PER_RUN, counts: counts ?? {}, recent: recent.results ?? [], google: { day: googleQuotaDay(), limit: GOOGLE_DAILY_QUERY_LIMIT, reservedForNew: GOOGLE_RESERVED_FOR_NEW, used: budget?.used ?? 0, usedNew: budget?.used_new ?? 0, usedBackfill: budget?.used_backfill ?? 0, exhausted: budget?.exhausted ?? "" } });
 }
 
 /** Lance tout de suite un lot de remplacement (sans attendre le passage horaire). */

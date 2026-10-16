@@ -31,3 +31,16 @@ test("crédite la photo sans nommer un média concurrent", () => {
     assert.equal(photoCredit({ sourcePageUrl: "https://www.lemonde.fr/article", sourceDomain: "img.lemde.fr", imageUrl: "https://img.lemde.fr/a.jpg" }), "Photo DR");
     assert.equal(photoCredit({ sourcePageUrl: "https://www.elysee.fr/actualites", sourceDomain: "elysee.fr", imageUrl: "https://elysee.fr/a.jpg" }), "Photo DR / elysee.fr");
   });
+
+test("économie de crédits Google : 26 requêtes toujours réservées aux nouveaux articles", async () => {
+  const { canSpendGoogleQuery, googleQuotaDay } = await import("../src/media/article-image-pipeline");
+  assert.equal(canSpendGoogleQuery(0, "backfill"), true);
+  assert.equal(canSpendGoogleQuery(73, "backfill"), true);
+  assert.equal(canSpendGoogleQuery(74, "backfill"), false);
+  assert.equal(canSpendGoogleQuery(74, "new"), true);
+  assert.equal(canSpendGoogleQuery(99, "new"), true);
+  assert.equal(canSpendGoogleQuery(100, "new"), false);
+  // Le quota Google repart à minuit heure du Pacifique (9 h à Paris en été).
+  assert.equal(googleQuotaDay(new Date("2026-10-16T06:59:00Z")), "2026-10-15");
+  assert.equal(googleQuotaDay(new Date("2026-10-16T07:01:00Z")), "2026-10-16");
+});

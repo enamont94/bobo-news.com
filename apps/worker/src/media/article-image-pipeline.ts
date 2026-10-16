@@ -224,21 +224,27 @@ async function searchApifyImages(env: PipelineEnv, query: string, articleKey: st
  * épuisé chez l'un ne doit jamais faire retomber sur des images génériques.
  */
 async function searchGoogleImages(env: PipelineEnv, query: string, articleKey: string): Promise<ImageCandidate[]> {
-  const providers: Array<[boolean, () => Promise<ImageCandidate[]>]> = [
-    [Boolean(env.SERPER_API_KEY), () => searchSerperImages(env, query)],
-    [Boolean(env.GOOGLE_IMAGE_SEARCH_API_KEY && env.GOOGLE_IMAGE_SEARCH_CX), () => searchGoogleCseImages(env, query)],
-    [Boolean(env.APIFY_API || env.APIFY_API_2), () => searchApifyImages(env, query, articleKey)],
-    [Boolean(env.IMAGE_SCRAPER_SECRET), () => searchGooglePlaywrightImages(env, query)],
-    [Boolean(env.BRIGHT_DATA_API_KEY), () => searchBrightDataImages(env, query)],
+  const providers: Array<[boolean, () => Promise<ImageCandidate[]>, string]> = [
+    [Boolean(env.SERPER_API_KEY), () => searchSerperImages(env, query), "serper"],
+    [Boolean(env.GOOGLE_IMAGE_SEARCH_API_KEY && env.GOOGLE_IMAGE_SEARCH_CX), () => searchGoogleCseImages(env, query), "google-cse"],
+    [Boolean(env.APIFY_API || env.APIFY_API_2), () => searchApifyImages(env, query, articleKey), "apify"],
+    [Boolean(env.IMAGE_SCRAPER_SECRET), () => searchGooglePlaywrightImages(env, query), "scraper"],
+    [Boolean(env.BRIGHT_DATA_API_KEY), () => searchBrightDataImages(env, query), "bright-data"],
   ];
   const errors: string[] = [];
-  for (const [configured, search] of providers) {
-    if (!configured) continue;
+  const exhausted = await exhaustedGoogleProviders(env.DB);
+  for (const [configured, search, name] of providers) {
+    if (!configured || exhausted.has(name)) continue;
     try {
       const candidates = await search();
       if (candidates.length) return candidates;
-      errors.push("NO_RESULT");
-    } catch (error) { errors.push(error instanceof Error ? error.message : String(error)); }
+      errors.push(`${name}: NO_RESULT`);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      errors.push(`${name}: ${message.slice(0, 80)}`);
+      // Quota ou credits epuises : on n'y revient pas avant le lendemain.
+      if (/credit|quota|429|402|limit|insufficient|payment/i.test(message)) await markGoogleProviderExhausted(env.DB, name);
+    }
   }
   throw new Error(errors.length ? errors.join(" ; ").slice(0, 300) : "GOOGLE_IMAGES_NOT_CONFIGURED");
 }
@@ -321,7 +327,7 @@ async function downloadAndConvertCandidate(images: ImagesBinding, candidate: Ima
   throw lastError instanceof Error ? lastError : new Error("IMAGE_DOWNLOAD_FAILED");
 }
 
-export async function resolveAndPersistArticleImage(env: PipelineEnv, article: ArticleInput, table: ArticleTable = "articles", options: { forceSearch?: boolean; requireApify?: boolean; provider?: "apify" | "openverse" } = {}) {
+export async function resolveAndPersistArticleImage(env: PipelineEnv, article: ArticleInput, table: ArticleTable = "articles", options: { forceSearch?: boolean; requireApify?: boolean; provider?: "apify" | "openverse"; purpose?: ImageSearchPurpose } = {}) {
   const start = Date.now(); const id = String(article.id); const lockId = lockKey(table, id); const force = options.forceSearch === true;
   if (!force && (article.image_search_completed || article.image_url?.startsWith("/media/"))) return { status: "already-stored", imageUrl: article.image_url };
   if (article.featured_image_locked && article.featured_image_media_id) return { status: "locked", mediaId: article.featured_image_media_id };
@@ -416,9 +422,13 @@ export async function resolveAndPersistArticleImage(env: PipelineEnv, article: A
         cleanArticleTitleForImageSearch(article.title).split(/\s+/).slice(0, 12).join(" "),
         [plan.exactEntityQuery, plan.contextualQuery].join(" ").split(/\s+/).filter((word, index, all) => all.indexOf(word) === index).slice(0, 6).join(" "),
       ].map((value) => value.trim()).filter((value) => value.length > 3))].slice(0, 2);
-      for (const rawQuery of googleQueries) {
+      const purpose: ImageSearchPurpose = options.purpose ?? "new";
+      // Nouvel article : jusqu'a 2 requetes ; rattrapage : 1 seule pour menager le quota.
+      for (const rawQuery of googleQueries.slice(0, purpose === "new" ? 2 : 1)) {
         if (selected) break;
         const query = appendExcludedTerms(rawQuery, plan.excludedTerms);
+        const allowed = await reserveGoogleQuery(env, purpose);
+        if (!allowed.ok) { trace.push(`google ignoré: ${allowed.reason}`); break; }
         try {
           await usage(env.DB, "request_count");
           const candidates = await searchGoogleImages(env, query, id);
@@ -543,4 +553,64 @@ async function setImageStrategy(db: D1Database, table: ArticleTable, id: string,
     try { await db.prepare(`ALTER TABLE ${table} ADD COLUMN image_search_trace TEXT`).run(); await db.prepare(`UPDATE ${table} SET image_search_trace = ? WHERE id = ?`).bind(trace.slice(0, 900), id).run(); }
     catch { /* suivi facultatif */ }
   }
+}
+
+export type ImageSearchPurpose = "new" | "backfill";
+
+/**
+ * Economie de credits Google Images. Le quota gratuit (100 requetes par jour,
+ * remis a zero a minuit heure du Pacifique) est partage ainsi :
+ *  - GOOGLE_RESERVED_FOR_NEW requetes restent toujours disponibles pour les
+ *    nouveaux articles (1 article par heure = 24 photos par jour) ;
+ *  - le reste sert au remplacement des anciennes photos.
+ */
+export const GOOGLE_DAILY_QUERY_LIMIT = 100;
+export const GOOGLE_RESERVED_FOR_NEW = 26;
+
+export function googleQuotaDay(now = new Date()) {
+  return new Intl.DateTimeFormat("en-CA", { timeZone: "America/Los_Angeles", year: "numeric", month: "2-digit", day: "2-digit" }).format(now);
+}
+
+/** Decision pure : une requete est-elle autorisee pour cet usage ? */
+export function canSpendGoogleQuery(used: number, purpose: ImageSearchPurpose, limit = GOOGLE_DAILY_QUERY_LIMIT, reserved = GOOGLE_RESERVED_FOR_NEW) {
+  if (used >= limit) return false;
+  return purpose === "new" ? true : used < limit - reserved;
+}
+
+async function ensureBudgetSchema(db: D1Database) {
+  await db.prepare("CREATE TABLE IF NOT EXISTS image_google_budget (day TEXT PRIMARY KEY, used INTEGER NOT NULL DEFAULT 0, used_new INTEGER NOT NULL DEFAULT 0, used_backfill INTEGER NOT NULL DEFAULT 0, exhausted TEXT NOT NULL DEFAULT '', updated_at TEXT DEFAULT CURRENT_TIMESTAMP)").run();
+}
+
+async function reserveGoogleQuery(env: PipelineEnv, purpose: ImageSearchPurpose): Promise<{ ok: boolean; reason?: string }> {
+  try {
+    await ensureBudgetSchema(env.DB);
+    const limit = Number(env.IMAGE_SEARCH_DAILY_LIMIT ?? GOOGLE_DAILY_QUERY_LIMIT) || GOOGLE_DAILY_QUERY_LIMIT;
+    const day = googleQuotaDay();
+    await env.DB.prepare("INSERT OR IGNORE INTO image_google_budget (day) VALUES (?)").bind(day).run();
+    const row = await env.DB.prepare("SELECT used FROM image_google_budget WHERE day = ?").bind(day).first<{ used: number }>();
+    if (!canSpendGoogleQuery(row?.used ?? 0, purpose, limit)) return { ok: false, reason: purpose === "new" ? "quota du jour atteint" : `quota rattrapage atteint (${row?.used ?? 0}/${limit - GOOGLE_RESERVED_FOR_NEW})` };
+    const column = purpose === "new" ? "used_new" : "used_backfill";
+    await env.DB.prepare(`UPDATE image_google_budget SET used = used + 1, ${column} = ${column} + 1, updated_at = CURRENT_TIMESTAMP WHERE day = ?`).bind(day).run();
+    return { ok: true };
+  } catch {
+    return { ok: true };
+  }
+}
+
+async function exhaustedGoogleProviders(db: D1Database): Promise<Set<string>> {
+  try {
+    await ensureBudgetSchema(db);
+    const row = await db.prepare("SELECT exhausted FROM image_google_budget WHERE day = ?").bind(googleQuotaDay()).first<{ exhausted: string }>();
+    return new Set((row?.exhausted ?? "").split(",").filter(Boolean));
+  } catch {
+    return new Set();
+  }
+}
+
+async function markGoogleProviderExhausted(db: D1Database, name: string) {
+  try {
+    const day = googleQuotaDay();
+    await db.prepare("INSERT OR IGNORE INTO image_google_budget (day) VALUES (?)").bind(day).run();
+    await db.prepare("UPDATE image_google_budget SET exhausted = CASE WHEN instr(',' || exhausted || ',', ',' || ? || ',') > 0 THEN exhausted ELSE trim(exhausted || ',' || ?, ',') END WHERE day = ?").bind(name, name, day).run();
+  } catch { /* suivi facultatif */ }
 }

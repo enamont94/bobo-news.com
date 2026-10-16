@@ -7,6 +7,7 @@ type StrategyStatus = {
   error?: string;
   perRun?: number;
   counts?: { published?: number; replaced?: number; queued?: number; kept?: number; remaining?: number; without_photo?: number };
+  google?: { day: string; limit: number; reservedForNew: number; used: number; usedNew: number; usedBackfill: number; exhausted: string };
   recent?: Array<{ id: number; title: string; slug: string; image_url: string; image_credit?: string; provider?: string; source_page?: string; updated_at: string }>;
 };
 
@@ -104,6 +105,12 @@ export function PhotoStrategyPanel() {
               <div className="h-full bg-emerald-600 transition-[width]" style={{ width: `${progress}%` }} />
             </div>
           </div>
+          {status.google ? (
+            <p className="mt-3 text-sm text-neutral-700">
+              Crédits Google Images du jour : <strong>{status.google.used} / {status.google.limit}</strong> ({status.google.usedNew} nouveaux articles, {status.google.usedBackfill} rattrapage ; {status.google.reservedForNew} toujours réservés aux nouveaux articles).
+              {status.google.exhausted ? <span className="text-amber-700"> Quota épuisé aujourd’hui : {status.google.exhausted.split(",").join(", ")}.</span> : null}
+            </p>
+          ) : null}
           {(counts.without_photo ?? 0) > 0 ? <p className="mt-3 text-sm font-medium text-red-700">{counts.without_photo} article(s) publié(s) sans photo.</p> : null}
 
           {status.recent?.length ? (
