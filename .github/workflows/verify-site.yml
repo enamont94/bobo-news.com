@@ -1,5 +1,5 @@
 name: Vérification du site public
-# Relance : 12:29
+# Relance : 12:31
 on:
   workflow_dispatch:
   push:
@@ -24,6 +24,7 @@ jobs:
             grep -o "Van Gaal[^<\"]*" page.html | head -3 || true
             grep -o "Dernière publication[^<]*" page.html | head -1 || true
           done
+          for path in / /actualites /podcasts /france; do echo "$(curl -sS -m 40 -A 'Mozilla/5.0' -o /dev/null -w '%{http_code} %{size_download} %{time_total}s' https://bobo-news.com$path) $path"; done
       - name: Assistant de lecture (vraie question au Worker)
         run: |
           slug=$(curl -sS -m 30 "https://bobonews-automation.nessimrami123.workers.dev/articles?summary=1&limit=1" | python3 -c 'import json,sys;j=json.load(sys.stdin);a=j if isinstance(j,list) else (j.get("articles") or []);print(a[0]["slug"])')
@@ -65,4 +66,5 @@ jobs:
           for slug in $(curl -sS -m 30 "$W/articles?summary=1&limit=4" | python3 -c 'import json,sys;j=json.load(sys.stdin);a=j if isinstance(j,list) else (j.get("articles") or []);print("\n".join(x["slug"] for x in a))'); do
             code=$(curl -sS -m 40 -A "Mozilla/5.0" -o page.html -w '%{http_code} %{size_download}' "https://bobo-news.com/articles/$slug")
             echo "$code /articles/$slug | encart=$(grep -c sponsor-inline page.html) pied=$(grep -c sponsor-bobo-prod page.html) titre=$(grep -o '<title>[^<]*' page.html | head -1)"
+            [ "$(echo $code | cut -c1)" = "2" ] || { echo "  corps : $(head -c 300 page.html)"; curl -sS -m 40 -A "Mozilla/5.0" -D - -o /dev/null "https://bobo-news.com/articles/$slug" | grep -i -E "^(x-vercel|server|content-type|x-matched|retry)" ; }
           done
