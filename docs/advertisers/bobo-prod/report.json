@@ -1,0 +1,532 @@
+{
+ "site": "https://bobo-prod.com",
+ "fonts": [
+  [
+   "Poppins",
+   29
+  ],
+  [
+   "inherit",
+   3
+  ],
+  [
+   "var(--bs-font-sans-serif)",
+   3
+  ],
+  [
+   "-apple-system",
+   2
+  ],
+  [
+   "dashicons",
+   2
+  ],
+  [
+   "Ionicons",
+   2
+  ],
+  [
+   "swiper-icons",
+   2
+  ],
+  [
+   "arial",
+   2
+  ],
+  [
+   "flaticon_bobo_prod",
+   1
+  ],
+  [
+   "flaticon_bobo_prod !important",
+   1
+  ],
+  [
+   "var(--bs-font-monospace)",
+   1
+  ],
+  [
+   "var(--bs-font-monospace) !important",
+   1
+  ]
+ ],
+ "font_files": [
+  "\"../fonts/dashicons.ttf?99ac726223c749443b642ce33df8b800\"",
+  "\"../fonts/ionicons.ttf?v=4.5.5\"",
+  "\"../fonts/ionicons.woff2?v=4.5.5\"",
+  "\"../fonts/ionicons.woff?v=4.5.5\"",
+  "\"./flaticon_bobo_prod.ttf?9b76cd704b38af1dca8ce7fcf0a4c819\"",
+  "\"./flaticon_bobo_prod.woff2?9b76cd704b38af1dca8ce7fcf0a4c819\"",
+  "\"./flaticon_bobo_prod.woff?9b76cd704b38af1dca8ce7fcf0a4c819\"",
+  "https://fonts.gstatic.com/s/poppins/v24/pxiByp8kv8JHgFVrLBT5Z11lFc-K.woff2",
+  "https://fonts.gstatic.com/s/poppins/v24/pxiByp8kv8JHgFVrLBT5Z1JlFc-K.woff2",
+  "https://fonts.gstatic.com/s/poppins/v24/pxiByp8kv8JHgFVrLBT5Z1xlFQ.woff2",
+  "https://fonts.gstatic.com/s/poppins/v24/pxiByp8kv8JHgFVrLCz7Z11lFc-K.woff2",
+  "https://fonts.gstatic.com/s/poppins/v24/pxiByp8kv8JHgFVrLCz7Z1JlFc-K.woff2",
+  "https://fonts.gstatic.com/s/poppins/v24/pxiByp8kv8JHgFVrLCz7Z1xlFQ.woff2",
+  "https://fonts.gstatic.com/s/poppins/v24/pxiByp8kv8JHgFVrLDD4Z11lFc-K.woff2",
+  "https://fonts.gstatic.com/s/poppins/v24/pxiByp8kv8JHgFVrLDD4Z1JlFc-K.woff2",
+  "https://fonts.gstatic.com/s/poppins/v24/pxiByp8kv8JHgFVrLDD4Z1xlFQ.woff2",
+  "https://fonts.gstatic.com/s/poppins/v24/pxiByp8kv8JHgFVrLDz8Z11lFc-K.woff2",
+  "https://fonts.gstatic.com/s/poppins/v24/pxiByp8kv8JHgFVrLDz8Z1JlFc-K.woff2",
+  "https://fonts.gstatic.com/s/poppins/v24/pxiByp8kv8JHgFVrLDz8Z1xlFQ.woff2",
+  "https://fonts.gstatic.com/s/poppins/v24/pxiByp8kv8JHgFVrLEj6Z11lFc-K.woff2"
+ ],
+ "google_fonts": [
+  "https://fonts.googleapis.com/css2?family=Poppins%3Awght%40200%3B300%3B400%3B500%3B600%3B700%3B800%3B900&#038;display=swap"
+ ],
+ "colors": [
+  [
+   "#212529",
+   40
+  ],
+  [
+   "#6c757d",
+   35
+  ],
+  [
+   "#0d6efd",
+   34
+  ],
+  [
+   "#dc3545",
+   25
+  ],
+  [
+   "#198754",
+   25
+  ],
+  [
+   "#000000",
+   23
+  ],
+  [
+   "#ec6d05",
+   21
+  ],
+  [
+   "#dee2e6",
+   21
+  ],
+  [
+   "#f8f9fa",
+   20
+  ],
+  [
+   "#ffc107",
+   17
+  ],
+  [
+   "#0dcaf0",
+   17
+  ],
+  [
+   "#052c43",
+   15
+  ],
+  [
+   "#e9ecef",
+   11
+  ],
+  [
+   "#0a58ca",
+   8
+  ],
+  [
+   "#f9fafb",
+   7
+  ],
+  [
+   "#084298",
+   5
+  ],
+  [
+   "#41464b",
+   5
+  ],
+  [
+   "#0f5132",
+   5
+  ],
+  [
+   "#055160",
+   5
+  ],
+  [
+   "#664d03",
+   5
+  ],
+  [
+   "#842029",
+   5
+  ],
+  [
+   "#636464",
+   5
+  ],
+  [
+   "#141619",
+   5
+  ],
+  [
+   "#f5a623",
+   4
+  ],
+  [
+   "#363636",
+   4
+  ]
+ ],
+ "css_variables": [
+  [
+   "--bs-primary",
+   "#0d6efd"
+  ],
+  [
+   "--bs-secondary",
+   "#6c757d"
+  ],
+  [
+   "--bs-table-accent-bg",
+   "var(--bs-table-active-bg)"
+  ],
+  [
+   "--bs-table-accent-bg",
+   "var(--bs-table-hover-bg)"
+  ],
+  [
+   "--bs-table-accent-bg",
+   "var(--bs-table-striped-bg)"
+  ],
+  [
+   "--bs-table-active-color",
+   "#000"
+  ],
+  [
+   "--bs-table-active-color",
+   "#212529"
+  ],
+  [
+   "--bs-table-active-color",
+   "#fff"
+  ],
+  [
+   "--bs-table-hover-color",
+   "#000"
+  ],
+  [
+   "--bs-table-hover-color",
+   "#212529"
+  ],
+  [
+   "--bs-table-hover-color",
+   "#fff"
+  ],
+  [
+   "--bs-table-striped-color",
+   "#000"
+  ],
+  [
+   "--bs-table-striped-color",
+   "#212529"
+  ],
+  [
+   "--bs-table-striped-color",
+   "#fff"
+  ],
+  [
+   "--swiper-preloader-color",
+   "#fff}.swiper-lazy-preloader-black{--swiper-preloader-color:#000}@keyframes swiper-preloader-spin{0%{transform:rotate(0deg)}100%{transform:rotate(360deg)}}.swiper .swiper-notification{position:absolute"
+  ],
+  [
+   "--swiper-theme-color",
+   "#007aff}.swiper{margin-left:auto"
+  ],
+  [
+   "--wp--preset--color--black",
+   "#000000"
+  ],
+  [
+   "--wp--preset--color--cyan-bluish-gray",
+   "#abb8c3"
+  ],
+  [
+   "--wp--preset--color--light-green-cyan",
+   "#7bdcb5"
+  ],
+  [
+   "--wp--preset--color--luminous-vivid-amber",
+   "#fcb900"
+  ],
+  [
+   "--wp--preset--color--luminous-vivid-orange",
+   "#ff6900"
+  ],
+  [
+   "--wp--preset--color--pale-cyan-blue",
+   "#8ed1fc"
+  ],
+  [
+   "--wp--preset--color--pale-pink",
+   "#f78da7"
+  ],
+  [
+   "--wp--preset--color--vivid-cyan-blue",
+   "#0693e3"
+  ],
+  [
+   "--wp--preset--color--vivid-green-cyan",
+   "#00d084"
+  ],
+  [
+   "--wp--preset--color--vivid-purple",
+   "#9b51e0"
+  ],
+  [
+   "--wp--preset--color--vivid-red",
+   "#cf2e2e"
+  ],
+  [
+   "--wp--preset--color--white",
+   "#ffffff"
+  ],
+  [
+   "--wp-admin-theme-color",
+   "#007cba"
+  ],
+  [
+   "--wp-admin-theme-color--rgb",
+   "0,124,186"
+  ],
+  [
+   "--wp-admin-theme-color-darker-10",
+   "#006ba1"
+  ],
+  [
+   "--wp-admin-theme-color-darker-10--rgb",
+   "0,107,160.5"
+  ],
+  [
+   "--wp-admin-theme-color-darker-20",
+   "#005a87"
+  ],
+  [
+   "--wp-admin-theme-color-darker-20--rgb",
+   "0,90,135"
+  ],
+  [
+   "--wp-block-synced-color",
+   "#7a00df"
+  ],
+  [
+   "--wp-block-synced-color--rgb",
+   "122,0,223"
+  ],
+  [
+   "--wp-bound-block-color",
+   "var(--wp-block-synced-color)"
+  ]
+ ],
+ "images": [
+  {
+   "url": "https://bobo-prod.com/wp-content/uploads/2021/08/bobo-logo.png",
+   "alt": "Bobo Prod.",
+   "class": "attachment-full size-full",
+   "file": "docs/advertisers/bobo-prod/images/00-bobo-logo.png",
+   "bytes": 42174,
+   "type": "image/png"
+  },
+  {
+   "url": "https://bobo-prod.com/wp-content/themes/boboprod/img/logo-by-IA.png)",
+   "alt": "Bobo Prod.",
+   "class": "mx-auto",
+   "file": "docs/advertisers/bobo-prod/images/01-logo-by-ia.png",
+   "bytes": 31743,
+   "type": "image/png"
+  },
+  {
+   "url": "https://bobo-prod.com/wp-content/uploads/2022/10/beur-fm.jpg",
+   "alt": "Bobo prod",
+   "class": "",
+   "file": "docs/advertisers/bobo-prod/images/02-beur-fm.jpg",
+   "bytes": 12330,
+   "type": "image/jpeg"
+  },
+  {
+   "url": "https://bobo-prod.com/wp-content/uploads/2022/10/essec.jpg",
+   "alt": "Bobo prod",
+   "class": "",
+   "file": "docs/advertisers/bobo-prod/images/03-essec.jpg",
+   "bytes": 9771,
+   "type": "image/jpeg"
+  },
+  {
+   "url": "https://bobo-prod.com/wp-content/uploads/2023/06/lopp-sider.jpg",
+   "alt": "Bobo prod",
+   "class": "",
+   "file": "docs/advertisers/bobo-prod/images/04-lopp-sider.jpg",
+   "bytes": 25668,
+   "type": "image/jpeg"
+  },
+  {
+   "url": "https://bobo-prod.com/wp-content/uploads/2024/01/TRT.jpg",
+   "alt": "Bobo prod",
+   "class": "",
+   "file": "docs/advertisers/bobo-prod/images/05-trt.jpg",
+   "bytes": 38322,
+   "type": "image/jpeg"
+  },
+  {
+   "url": "https://bobo-prod.com/wp-content/uploads/2024/01/Banijay.jpg",
+   "alt": "Bobo prod",
+   "class": "",
+   "file": "docs/advertisers/bobo-prod/images/06-banijay.jpg",
+   "bytes": 24642,
+   "type": "image/jpeg"
+  },
+  {
+   "url": "https://bobo-prod.com/wp-content/uploads/2022/10/mww.jpg",
+   "alt": "Bobo prod",
+   "class": "",
+   "file": "docs/advertisers/bobo-prod/images/07-mww.jpg",
+   "bytes": 6903,
+   "type": "image/jpeg"
+  },
+  {
+   "url": "https://bobo-prod.com/wp-content/uploads/2022/10/otium.jpg",
+   "alt": "Bobo prod",
+   "class": "",
+   "file": "docs/advertisers/bobo-prod/images/08-otium.jpg",
+   "bytes": 8679,
+   "type": "image/jpeg"
+  },
+  {
+   "url": "https://bobo-prod.com/wp-content/uploads/2023/02/orange.jpg",
+   "alt": "Bobo prod",
+   "class": "",
+   "file": "docs/advertisers/bobo-prod/images/09-orange.jpg",
+   "bytes": 47331,
+   "type": "image/jpeg"
+  },
+  {
+   "url": "https://bobo-prod.com/wp-content/uploads/2023/04/senat.jpeg",
+   "alt": "Bobo prod",
+   "class": "",
+   "file": "docs/advertisers/bobo-prod/images/10-senat.jpg",
+   "bytes": 39091,
+   "type": "image/jpeg"
+  },
+  {
+   "url": "https://bobo-prod.com/wp-content/uploads/2021/08/journaliste.jpg",
+   "alt": "background",
+   "class": "",
+   "file": "docs/advertisers/bobo-prod/images/11-journaliste.jpg",
+   "bytes": 312690,
+   "type": "image/jpeg"
+  },
+  {
+   "url": "https://bobo-prod.com/wp-content/themes/boboprod/img/bg_4.jpg",
+   "alt": "background",
+   "class": "",
+   "file": "docs/advertisers/bobo-prod/images/12-bg-4.jpg",
+   "bytes": 154430,
+   "type": "image/jpeg"
+  },
+  {
+   "url": "https://bobo-prod.com/wp-content/themes/boboprod/img/bg_stat.jpg",
+   "alt": "background",
+   "class": "",
+   "file": "docs/advertisers/bobo-prod/images/13-bg-stat.jpg",
+   "bytes": 340511,
+   "type": "image/jpeg"
+  },
+  {
+   "url": "https://bobo-prod.com/wp-content/uploads/2025/05/Bobo-.png",
+   "alt": "background",
+   "class": "",
+   "file": "docs/advertisers/bobo-prod/images/14-bobo-.png",
+   "bytes": 103559,
+   "type": "image/png"
+  },
+  {
+   "url": "https://bobo-prod.com/wp-content/uploads/2025/05/antoine.jpg",
+   "alt": "background",
+   "class": "",
+   "file": "docs/advertisers/bobo-prod/images/16-antoine.jpg",
+   "bytes": 32946,
+   "type": "image/jpeg"
+  },
+  {
+   "url": "https://bobo-prod.com/wp-content/uploads/2025/05/Sam.png",
+   "alt": "background",
+   "class": "",
+   "file": "docs/advertisers/bobo-prod/images/17-sam.png",
+   "bytes": 88553,
+   "type": "image/png"
+  },
+  {
+   "url": "https://bobo-prod.com/wp-content/uploads/2025/05/Juba.png",
+   "alt": "background",
+   "class": "",
+   "file": "docs/advertisers/bobo-prod/images/18-juba.png",
+   "bytes": 90921,
+   "type": "image/png"
+  },
+  {
+   "url": "https://bobo-prod.com/wp-content/uploads/2025/05/Merwan.png",
+   "alt": "background",
+   "class": "",
+   "file": "docs/advertisers/bobo-prod/images/19-merwan.png",
+   "bytes": 84920,
+   "type": "image/png"
+  },
+  {
+   "url": "https://bobo-prod.com/wp-content/uploads/2025/05/Nathan-.jpeg",
+   "alt": "background",
+   "class": "",
+   "file": "docs/advertisers/bobo-prod/images/20-nathan-.jpg",
+   "bytes": 45706,
+   "type": "image/jpeg"
+  },
+  {
+   "url": "https://bobo-prod.com/wp-content/uploads/2022/10/bg-clients.jpg",
+   "alt": "background",
+   "class": "",
+   "file": "docs/advertisers/bobo-prod/images/21-bg-clients.jpg",
+   "bytes": 77476,
+   "type": "image/jpeg"
+  },
+  {
+   "url": "https://bobo-prod.com/wp-content/themes/boboprod/img/bg_3.jpg",
+   "alt": "background",
+   "class": "",
+   "file": "docs/advertisers/bobo-prod/images/22-bg-3.jpg",
+   "bytes": 389564,
+   "type": "image/jpeg"
+  },
+  {
+   "url": "https://bobo-prod.com/wp-content/uploads/2021/08/cropped-bobo-logo-32x32.png",
+   "alt": "icon",
+   "class": "",
+   "file": "docs/advertisers/bobo-prod/images/24-cropped-bobo-logo-32x32.png",
+   "bytes": 2344,
+   "type": "image/png"
+  },
+  {
+   "url": "https://bobo-prod.com/wp-content/uploads/2021/08/cropped-bobo-logo-192x192.png",
+   "alt": "icon",
+   "class": "",
+   "file": "docs/advertisers/bobo-prod/images/25-cropped-bobo-logo-192x192.png",
+   "bytes": 28658,
+   "type": "image/png"
+  },
+  {
+   "url": "https://bobo-prod.com/wp-content/uploads/2021/08/cropped-bobo-logo-180x180.png",
+   "alt": "icon",
+   "class": "",
+   "file": "docs/advertisers/bobo-prod/images/26-cropped-bobo-logo-180x180.png",
+   "bytes": 34870,
+   "type": "image/png"
+  }
+ ]
+}

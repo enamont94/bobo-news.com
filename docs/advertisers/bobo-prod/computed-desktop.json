@@ -1,0 +1,58 @@
+[
+ {
+  "sel": "body",
+  "font": "Poppins, Arial, sans-serif",
+  "weight": "400",
+  "size": "16px",
+  "color": "rgb(140, 140, 140)",
+  "bg": "rgb(249, 250, 255)"
+ },
+ {
+  "sel": "h1",
+  "font": "Poppins, Arial, sans-serif",
+  "weight": "400",
+  "size": "60px",
+  "color": "rgb(255, 255, 255)",
+  "bg": "rgba(0, 0, 0, 0)"
+ },
+ {
+  "sel": "h2",
+  "font": "Poppins, Arial, sans-serif",
+  "weight": "500",
+  "size": "38px",
+  "color": "rgba(0, 0, 0, 0.8)",
+  "bg": "rgba(0, 0, 0, 0)"
+ },
+ {
+  "sel": "h3",
+  "font": "Poppins, Arial, sans-serif",
+  "weight": "500",
+  "size": "20px",
+  "color": "rgba(0, 0, 0, 0.8)",
+  "bg": "rgba(0, 0, 0, 0)"
+ },
+ {
+  "sel": "nav a",
+  "font": "Poppins, Arial, sans-serif",
+  "weight": "800",
+  "size": "27px",
+  "color": "rgb(0, 0, 0)",
+  "bg": "rgba(0, 0, 0, 0)"
+ },
+ {
+  "sel": "a.wp-block-button__link, .elementor-button, button",
+  "font": "Poppins, Arial, sans-serif",
+  "weight": "400",
+  "size": "16px",
+  "color": "rgba(255, 255, 255, 0.9)",
+  "bg": "rgba(0, 0, 0, 0)"
+ },
+ {
+  "sel": "footer",
+  "font": "Poppins, Arial, sans-serif",
+  "weight": "400",
+  "size": "16px",
+  "color": "rgba(255, 255, 255, 0.9)",
+  "bg": "rgba(0, 0, 0, 0)"
+ }
+]
