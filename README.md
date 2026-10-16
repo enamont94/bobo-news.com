@@ -84,8 +84,19 @@ npm --prefix apps/worker run deploy
   relecture et publication d'**un article par heure** (24 par jour), dans la rubrique la moins
   servie du jour ; à égalité, rotation horaire entre les 7 rubriques pour rester équilibré. Les séparer évite l'erreur « Too many subrequests » qui bloquait
   les appels au LLM après la collecte.
-- Rédaction : `OPENROUTER_MODEL` puis `OPENROUTER_FALLBACK_MODEL` (7 000 tokens de réponse,
-  3 500 si le crédit OpenRouter refuse la réservation).
+- **Moteur IA gratuit, sans crédit à acheter** : Cloudflare Workers AI (liaison `AI` du Worker),
+  inclus dans le compte Cloudflare : 10 000 « neurones » par jour, remis à zéro à 00:00 UTC.
+  Rédaction `WORKERS_AI_MODEL` (Mistral Small 3.1 24B), relecture `WORKERS_AI_REVIEW_MODEL`
+  (Llama 4 Scout, un autre modèle pour un regard indépendant), assistant de lecture : Mistral.
+  Chaque appel est décompté (table `workers_ai_usage`) : un article coûte environ 300 à 400
+  neurones, soit 24 articles par jour dans l'allocation. L'assistant ne consomme que ce qui reste
+  après la réserve des articles à venir dans la journée, et ses réponses aux questions fréquentes
+  sont gardées 7 jours (`article_answer_cache`). Allocation épuisée → la rédaction s'arrête
+  proprement et reprend le lendemain, rien n'est publié sans relecture.
+- OpenRouter et Serper sont **facultatifs** : utilisés seulement si `OPENROUTER_API_KEY` /
+  `SERPER_API_KEY` existent, en second recours. Sans eux, tout fonctionne.
+- Suivi : `GET /admin/ai/status` (consommation du jour et des 7 jours, derniers appels),
+  `POST /admin/ai/test` (appel réel sur chaque niveau).
 - Relecture : un second LLM (`OPENROUTER_REVIEW_MODEL`, sinon le modèle de secours) contrôle
   chaque article avant publication automatique : cohérence temporelle par rapport à la date du
   jour et aux dates des sources, fidélité aux sources, catégorie, cohérence titre/texte. Un
@@ -94,16 +105,10 @@ npm --prefix apps/worker run deploy
 - Un cluster dont la génération a échoué 3 fois ou dont l'article a été refusé n'est plus retenté.
 - Sources : aucun autre média (« confrère ») n'est cité, ni dans le texte (consigne au rédacteur,
   contrôle bloquant du relecteur) ni dans le bloc « Sources » du site (`apps/web/src/lib/source-policy.ts`).
-- Images : archives libres d'abord (Wikimedia Commons, avec auteur et licence en crédit), puis
-  recherche web hors sites de presse, puis Openverse. Les images RSS des médias concurrents ne
-  sont plus reprises. Les images sont déclarées à Google (sitemap image + `ImageObject` JSON-LD).
-
-## Intro animée
-
-`LogoIntro` (layout public) : création animée du logo (~6,6 s) avec effets sonores Web Audio,
-affichée une seule fois par navigateur (`localStorage`), ignorée pour les robots et si
-« réduire les animations » est activé. Si le navigateur bloque le son, il démarre au premier
-clic/touche ou via le bouton « Activer le son ».
+- Images, toutes gratuites : Google (Custom Search, 100 requêtes/jour, dont 26 réservées aux
+  nouveaux articles ; Serper seulement s'il a du crédit), puis la photo du flux RSS et de la page
+  source, puis la photo principale de la page Wikipedia des personnes, lieux et institutions cités,
+  puis Wikimedia Commons (auteur et licence en crédit). Sans photo pertinente, l'article attend.
 - Diagnostic en lecture seule : workflow GitHub « Diagnostic production ».
 
 ## Trafic en temps réel

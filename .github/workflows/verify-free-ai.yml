@@ -1,0 +1,42 @@
+name: Vérification IA gratuite (production)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/verify-free-ai.yml"
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: 914b73d3a3b4fd72cf878708c7f982af
+      WORKER_URL: https://bobonews-automation.nessimrami123.workers.dev
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - name: Assistant de lecture (question réelle)
+        continue-on-error: true
+        run: |
+          SLUG=$(curl -sS -m 30 "$WORKER_URL/articles?summary=1" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const j=JSON.parse(s);const a=Array.isArray(j)?j:(j.articles||j.data||[]);console.log(a[0].slug)})')
+          echo "Article : $SLUG"
+          for i in 1 2; do
+            start=$(date +%s)
+            curl -sS -m 60 -X POST -H "content-type: application/json" -d "{\"slug\":\"$SLUG\",\"question\":\"Résume l’article en 3 points\"}" "$WORKER_URL/articles/ask" | head -c 900; echo
+            echo "-> $(( $(date +%s) - start )) s"
+          done
+      - name: Consommation et appels (D1, lecture seule)
+        working-directory: apps/worker
+        run: |
+          q() { echo; echo "== $1"; npx wrangler d1 execute bobonews-db --remote --command "$2" 2>&1 | grep -v "^\s*$" | head -60 || true; }
+          q "Neurones Workers AI" "SELECT * FROM workers_ai_usage ORDER BY day DESC, neurons DESC LIMIT 20"
+          q "Derniers appels LLM" "SELECT created_at, model, stage, ok, duration_ms, chars, substr(error,1,200) error FROM llm_calls ORDER BY id DESC LIMIT 15"
+          q "Publiés (6 h)" "SELECT id, published_at, category, generation_model, review_model, review_score, LENGTH(content) len, image_search_provider, substr(title,1,80) title FROM article_drafts WHERE status='published' AND published_at >= datetime('now','-6 hours') ORDER BY published_at DESC"
+          q "Brouillons (3 h)" "SELECT id, updated_at, status, generation_model, LENGTH(content) len, review_status, substr(COALESCE(publication_blocked_reason, last_generation_error,''),1,200) why, substr(title,1,60) title FROM article_drafts WHERE COALESCE(updated_at, created_at) >= datetime('now','-3 hours') ORDER BY COALESCE(updated_at, created_at) DESC LIMIT 8"
+          q "Traces photo récentes" "SELECT id, image_strategy, image_search_provider, substr(image_search_trace,1,300) trace FROM article_drafts WHERE image_search_trace IS NOT NULL ORDER BY updated_at DESC LIMIT 6"

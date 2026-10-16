@@ -281,6 +281,37 @@ async function searchWikimediaImages(query: string): Promise<ImageCandidate[]> {
   }).filter((candidate): candidate is ImageCandidate => Boolean(candidate));
 }
 
+/**
+ * Photo principale des pages Wikipedia (fr) liees au sujet : portrait d'une
+ * personnalite, vue d'un lieu, d'un batiment ou d'un evenement. Gratuit,
+ * sous licence libre, avec auteur et licence recuperes sur Wikimedia Commons.
+ */
+async function searchWikipediaLeadImages(query: string): Promise<ImageCandidate[]> {
+  const search = new URL("https://fr.wikipedia.org/w/api.php");
+  search.search = new URLSearchParams({ action: "query", generator: "search", gsrsearch: query.replace(/\s+-\S+/g, "").trim(), gsrlimit: "4", prop: "pageimages", piprop: "name", format: "json", origin: "*" }).toString();
+  const response = await fetch(search, { headers: { accept: "application/json", "user-agent": "BoboNewsImagePipeline/1.0 (https://bobo-news.com)" }, signal: AbortSignal.timeout(10_000) });
+  if (!response.ok) throw new Error(`WIKIPEDIA_HTTP_${response.status}`);
+  const data = await response.json() as { query?: { pages?: Record<string, { title?: string; index?: number; pageimage?: string }> } };
+  const pages = Object.values(data.query?.pages ?? {}).filter((page) => page.pageimage && !/\.svg$/i.test(page.pageimage)).sort((a, b) => (a.index ?? 0) - (b.index ?? 0));
+  if (!pages.length) return [];
+  const files = new URL("https://commons.wikimedia.org/w/api.php");
+  files.search = new URLSearchParams({ action: "query", titles: pages.map((page) => `File:${page.pageimage}`).join("|"), prop: "imageinfo", iiprop: "url|size|extmetadata", iiextmetadatafilter: "Artist|LicenseShortName", iiurlwidth: "1600", format: "json", origin: "*" }).toString();
+  const infoResponse = await fetch(files, { headers: { accept: "application/json", "user-agent": "BoboNewsImagePipeline/1.0 (https://bobo-news.com)" }, signal: AbortSignal.timeout(10_000) });
+  if (!infoResponse.ok) throw new Error(`WIKIMEDIA_HTTP_${infoResponse.status}`);
+  const infoData = await infoResponse.json() as { query?: { normalized?: Array<{ from: string; to: string }>; pages?: Record<string, { title?: string; imageinfo?: Array<{ thumburl?: string; url?: string; thumbwidth?: number; thumbheight?: number; width?: number; height?: number; descriptionurl?: string; extmetadata?: Record<string, { value?: string }> }> }> } };
+  const byFile = new Map(Object.values(infoData.query?.pages ?? {}).map((page) => [(page.title ?? "").replace(/^(File|Fichier):/i, "").replace(/_/g, " "), page]));
+  return pages.map((page, index): ImageCandidate | null => {
+    const file = byFile.get((page.pageimage ?? "").replace(/_/g, " "));
+    const info = file?.imageinfo?.[0];
+    const imageUrl = info?.thumburl ?? info?.url;
+    if (!imageUrl || !/^https:\/\//i.test(imageUrl) || !info?.width || !info?.height) return null;
+    const artist = stripHtml(info.extmetadata?.Artist?.value);
+    const license = stripHtml(info.extmetadata?.LicenseShortName?.value);
+    const credit = [artist, "Wikimedia Commons"].filter(Boolean).join(" / ") + (license ? ` (${license})` : "");
+    return { creator: artist || undefined, credit, title: `${page.title ?? query} ${page.pageimage ?? ""}`, imageUrl, thumbnailUrl: info.url ?? imageUrl, sourcePageUrl: info.descriptionurl ?? `https://fr.wikipedia.org/wiki/${encodeURIComponent((page.title ?? "").replace(/ /g, "_"))}`, sourceDomain: "commons.wikimedia.org", sourceName: "Wikipedia", width: Number(info.width), height: Number(info.height), provider: "wikimedia-commons", providerPosition: index + 1 };
+  }).filter((candidate): candidate is ImageCandidate => Boolean(candidate));
+}
+
 function stripHtml(value?: string) {
   return (value ?? "").replace(/<[^>]*>/g, " ").replace(/&amp;/g, "&").replace(/&quot;/g, '"').replace(/&#0?39;/g, "'").replace(/\s+/g, " ").trim().slice(0, 120);
 }
@@ -455,7 +486,17 @@ export async function resolveAndPersistArticleImage(env: PipelineEnv, article: A
       }
     }
 
-    // 3. Archives Wikimedia Commons : seulement des photos qui citent le sujet.
+    // 3a. Photo principale de la page Wikipedia du sujet (personne, lieu, institution).
+    if (!selected) {
+      const entityQueries = [...new Set([...plan.entities.people, ...plan.entities.locations, ...plan.entities.organizations, ...plan.entities.events].map((value) => value.trim()).filter((value) => value.length > 2))].slice(0, 2);
+      for (const rawQuery of entityQueries) {
+        if (selected) break;
+        try { await tryCandidates(await searchWikipediaLeadImages(rawQuery), rawQuery, 1, true); }
+        catch (error) { lastSearchError = String(error) || "WIKIPEDIA_SEARCH_FAILED"; trace.push(`wikipedia KO: ${lastSearchError.slice(0, 60)}`); }
+      }
+    }
+
+    // 3b. Archives Wikimedia Commons : seulement des photos qui citent le sujet.
     if (!selected) {
       const archiveQueries = [...new Set([plan.exactEntityQuery, plan.entities.mainTopic].map((value) => value.replace(/\s+-\S+/g, "").trim()).filter(Boolean))].slice(0, 2);
       for (const rawQuery of archiveQueries) {

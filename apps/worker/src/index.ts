@@ -1,5 +1,6 @@
 import { normalizeStructuredArticleResponse, type StructuredSection } from "./content/structured-content";
 import { getFreeModelCatalog, getModelStats, rankModels, recordLlmCall } from "./content/model-router";
+import { canSpendNeurons, DEFAULT_ASSIST_MODELS, DEFAULT_REVIEW_MODELS, DEFAULT_WRITE_MODELS, estimateTokens, FREE_DAILY_NEURONS, neuronCost, neuronsUsedToday, recordNeurons, runWorkersAi, tierForStage, usageSummary, WorkersAiError, type AiBinding } from "./content/workers-ai";
 import { buildReviewPrompt, formatReviewNotes, parseReviewResponse, REVIEW_SYSTEM_PROMPT, type ReviewResult } from "./content/editorial-review";
 
 type Env = {
@@ -10,6 +11,11 @@ type Env = {
   OPENROUTER_MODEL?: string;
   OPENROUTER_FALLBACK_MODEL?: string;
   OPENROUTER_REVIEW_MODEL?: string;
+  /** Cloudflare Workers AI : moteur de redaction gratuit, utilise en priorite. */
+  AI?: AiBinding;
+  WORKERS_AI_MODEL?: string;
+  WORKERS_AI_REVIEW_MODEL?: string;
+  WORKERS_AI_DAILY_NEURONS?: string;
   IMAGE_SEARCH_ENABLED?: string;
   MEDIA_BUCKET?: R2Bucket;
   IMAGES?: ImagesBinding;
@@ -621,6 +627,8 @@ const routes: Route[] = [
   route("POST", "/admin/editorial/articles/:id/repair", adminEditorialRepairArticle),
   route("POST", "/admin/editorial/articles/:id/recalculate", adminEditorialRecalculateArticle),
   route("POST", "/admin/editorial/generate-missing", adminEditorialGenerateMissing),
+  route("GET", "/admin/ai/status", adminAiStatus),
+  route("POST", "/admin/ai/test", adminAiTest),
   route("GET", "/admin/editorial/openrouter-diagnostic", adminOpenRouterDiagnostic),
   route("POST", "/admin/editorial/openrouter-diagnostic", adminOpenRouterDiagnostic),
 ];
@@ -1028,7 +1036,7 @@ async function runScheduledAutomation(env: Env, cron: string) {
       // Test actif des modeles gratuits quand aucun n'a reussi recemment.
       try {
         const recentSuccess = await env.DB.prepare("SELECT COUNT(*) AS n FROM llm_calls WHERE ok = 1 AND chars >= 800 AND created_at >= datetime('now', '-3 hours')").first<{ n: number }>().catch(() => null);
-        if (!recentSuccess?.n) await env.NEWS_QUEUE.send({ type: "llm_probe", created_at: new Date().toISOString() });
+        if (!recentSuccess?.n && env.OPENROUTER_API_KEY) await env.NEWS_QUEUE.send({ type: "llm_probe", created_at: new Date().toISOString() });
       } catch { /* facultatif */ }
 
       // Le cron doit rester autonome : la Queue gratuite peut être saturée par
@@ -4584,6 +4592,7 @@ async function openRouterChatOnce(env: Env, model: string, options: OpenRouterCa
  * notes, pour que le classement trouve un modele qui repond reellement.
  */
 async function probeFreeModels(env: Env, count: number) {
+  if (!env.OPENROUTER_API_KEY) return;
   const catalog = await getFreeModelCatalog(env.DB);
   const stats = await getModelStats(env.DB, 24);
   const configured = [getOpenRouterModel(env), getOpenRouterFallbackModel(env), env.OPENROUTER_REVIEW_MODEL?.trim() ?? ""].filter(Boolean);
@@ -4621,7 +4630,94 @@ async function rankedOpenRouterModels(env: Env, configured: string[]): Promise<s
   }
 }
 
+function workersAiModels(env: Env, stage: string): string[] {
+  const tier = tierForStage(stage);
+  const configured = tier === "review" ? env.WORKERS_AI_REVIEW_MODEL?.trim() : tier === "write" ? env.WORKERS_AI_MODEL?.trim() : undefined;
+  const defaults = tier === "review" ? DEFAULT_REVIEW_MODELS : tier === "assist" ? DEFAULT_ASSIST_MODELS : DEFAULT_WRITE_MODELS;
+  return [...new Set([configured, ...defaults].filter((model): model is string => Boolean(model)))];
+}
+
+function workersAiDailyLimit(env: Env) {
+  const value = Number(env.WORKERS_AI_DAILY_NEURONS);
+  return Number.isFinite(value) && value > 0 ? value : FREE_DAILY_NEURONS;
+}
+
+/**
+ * Redaction gratuite via Workers AI (allocation quotidienne du compte
+ * Cloudflare). Retourne null si aucun modele n'a abouti ; `errors` recoit
+ * les raisons, `quotaReached` indique que l'allocation du jour est epuisee.
+ */
+async function workersAiChat(env: Env, options: OpenRouterCallOptions, errors: string[]): Promise<{ result: OpenRouterCallSuccess | null; quotaReached: boolean }> {
+  if (!env.AI) return { result: null, quotaReached: false };
+  const tier = tierForStage(options.stage);
+  const limit = workersAiDailyLimit(env);
+  const maxTokens = Math.min(options.maxTokens ?? 4_000, 8_000);
+  const deadline = Date.now() + Math.round((options.timeoutMs ?? 60_000) * 1.3);
+  for (const model of workersAiModels(env, options.stage)) {
+    const { used, exhausted } = await neuronsUsedToday(env.DB).catch(() => ({ used: 0, exhausted: false }));
+    // Estimation prudente : entree complete + la moitie de la sortie maximale.
+    const estimate = neuronCost(model, estimateTokens(options.systemPrompt + options.userPrompt), Math.min(maxTokens, 3_000) / 2);
+    if (exhausted || !canSpendNeurons(used, estimate, tier, limit)) {
+      errors.push(`Workers AI : allocation gratuite du jour atteinte (${Math.round(used)}/${limit} neurones)`);
+      return { result: null, quotaReached: true };
+    }
+    const remaining = deadline - Date.now();
+    if (remaining < 10_000) break;
+    try {
+      const call = await runWorkersAi(env.AI, model, {
+        systemPrompt: options.systemPrompt,
+        userPrompt: options.userPrompt,
+        maxTokens,
+        temperature: options.temperature ?? 0.5,
+        timeoutMs: Math.min(options.timeoutMs ?? 60_000, remaining),
+      });
+      await recordNeurons(env.DB, options.stage, call.neurons, Boolean(call.text));
+      const ok = call.text.length > 0;
+      await recordLlmCall(env.DB, { model, stage: options.stage, ok, status: 200, durationMs: call.durationMs, chars: call.text.length, error: ok ? null : "reponse vide" });
+      console.log(JSON.stringify({ stage: options.stage, event: "workers_ai_response", ref: options.ref ?? null, model, durationMs: call.durationMs, contentLength: call.text.length, neurons: Math.round(call.neurons) }));
+      if (ok) return { result: { ok: true, text: call.text, model, status: 200, durationMs: call.durationMs }, quotaReached: false };
+      errors.push(`${model} : reponse vide`);
+    } catch (error) {
+      const failure = error instanceof WorkersAiError ? error : new WorkersAiError(error instanceof Error ? error.message : String(error), model);
+      await recordNeurons(env.DB, options.stage, 0, false, failure.exhausted);
+      await recordLlmCall(env.DB, { model, stage: options.stage, ok: false, status: null, durationMs: 0, chars: 0, error: failure.message });
+      console.error(JSON.stringify({ stage: options.stage, event: "workers_ai_error", ref: options.ref ?? null, model, error: failure.message }));
+      errors.push(failure.message);
+      if (failure.exhausted) return { result: null, quotaReached: true };
+    }
+  }
+  return { result: null, quotaReached: false };
+}
+
+/**
+ * Appel LLM unique pour tout le Worker. Ordre :
+ *   1. Cloudflare Workers AI (gratuit, inclus dans le compte) ;
+ *   2. OpenRouter, seulement si une cle est configuree (facultatif).
+ * Sans cle OpenRouter et allocation Workers AI epuisee, l'erreur porte le
+ * statut 402 : la redaction s'arrete proprement et reprend le lendemain.
+ */
 async function openRouterChat(env: Env, options: OpenRouterCallOptions): Promise<OpenRouterCallSuccess> {
+  const freeErrors: string[] = [];
+  const free = await workersAiChat(env, options, freeErrors);
+  if (free.result) return free.result;
+  if (!env.OPENROUTER_API_KEY) {
+    throw new OpenRouterError(
+      freeErrors.length ? `IA gratuite indisponible : ${freeErrors.join(" ; ")}`.slice(0, 900) : "Aucun moteur IA : liaison Workers AI absente et pas de cle OpenRouter",
+      "workers-ai",
+      free.quotaReached ? 402 : 503,
+    );
+  }
+  try {
+    return await openRouterChatPaidOrFree(env, options);
+  } catch (error) {
+    if (error instanceof OpenRouterError && freeErrors.length) {
+      throw new OpenRouterError(`${freeErrors.join(" ; ")} ; ${error.message}`.slice(0, 900), error.model, free.quotaReached ? 402 : error.status);
+    }
+    throw error;
+  }
+}
+
+async function openRouterChatPaidOrFree(env: Env, options: OpenRouterCallOptions): Promise<OpenRouterCallSuccess> {
   const models = await rankedOpenRouterModels(env, options.models ?? [getOpenRouterModel(env), getOpenRouterFallbackModel(env)]);
   const errors: string[] = [];
   let lastError: OpenRouterError | undefined;
@@ -5658,6 +5754,17 @@ async function articleQuestion(context: RouteContext): Promise<Response> {
     .map((turn) => `Lecteur : ${turn.question!.slice(0, 300)}\nAssistant : ${turn.answer!.slice(0, 600)}`)
     .join("\n\n");
 
+  // Les questions suggerees reviennent souvent : la reponse est gardee 7 jours
+  // (sans historique) pour ne pas consommer l'allocation IA a chaque clic.
+  const cacheKey = history ? null : await sha256Hex(`${slug}:${question.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim()}`);
+  if (cacheKey) {
+    try {
+      await context.env.DB.prepare("CREATE TABLE IF NOT EXISTS article_answer_cache (key TEXT PRIMARY KEY, answer TEXT NOT NULL, created_at TEXT DEFAULT CURRENT_TIMESTAMP)").run();
+      const cached = await context.env.DB.prepare("SELECT answer FROM article_answer_cache WHERE key = ? AND created_at >= datetime('now', '-7 days')").bind(cacheKey).first<{ answer: string }>();
+      if (cached?.answer) return json({ ok: true, answer: cached.answer, cached: true });
+    } catch { /* cache facultatif */ }
+  }
+
   try {
     const result = await openRouterChat(context.env, {
       systemPrompt: ARTICLE_QUESTION_SYSTEM_PROMPT,
@@ -5670,6 +5777,9 @@ async function articleQuestion(context: RouteContext): Promise<Response> {
     });
     const answer = result.text.replace(/\*\*/g, "").replace(/^#+\s*/gm, "").trim();
     if (!answer) throw new Error("reponse vide");
+    if (cacheKey) {
+      await context.env.DB.prepare("INSERT OR REPLACE INTO article_answer_cache (key, answer) VALUES (?, ?)").bind(cacheKey, answer).run().catch(() => undefined);
+    }
     return json({ ok: true, answer });
   } catch {
     return json({ ok: false, error: "L'assistant est momentanément indisponible. Réessayez dans un instant." }, 503);
@@ -7951,6 +8061,47 @@ async function runOpenRouterModelTest(env: Env, model: string) {
       error: error instanceof Error ? error.message : "Erreur inconnue",
     };
   }
+}
+
+/** Etat du moteur IA gratuit : consommation du jour et des 7 derniers jours. */
+async function adminAiStatus(context: RouteContext): Promise<Response> {
+  if (!requireAdmin(context.request, context.env)) return json({ ok: false, error: "Unauthorized" }, 401);
+  const env = context.env;
+  const [today, history] = await Promise.all([neuronsUsedToday(env.DB), usageSummary(env.DB, 7)]);
+  const recent = await env.DB.prepare("SELECT model, stage, ok, chars, error, created_at FROM llm_calls ORDER BY id DESC LIMIT 15").all().catch(() => ({ results: [] }));
+  return json({
+    ok: true,
+    engine: env.AI ? "workers-ai" : "aucun",
+    openRouterOptional: Boolean(env.OPENROUTER_API_KEY),
+    serperOptional: Boolean((env as Env & { SERPER_API_KEY?: string }).SERPER_API_KEY),
+    models: { write: workersAiModels(env, "openrouter_generation"), review: workersAiModels(env, "editorial_review"), assist: workersAiModels(env, "article_question") },
+    today: { neurons: Math.round(today.used), limit: workersAiDailyLimit(env), exhausted: today.exhausted },
+    history,
+    recentCalls: recent.results ?? [],
+  });
+}
+
+/** Appel reel court sur chaque niveau (redaction, relecture, assistant). */
+async function adminAiTest(context: RouteContext): Promise<Response> {
+  if (!requireAdmin(context.request, context.env)) return json({ ok: false, error: "Unauthorized" }, 401);
+  const results: Record<string, unknown> = {};
+  for (const stage of ["ai_test_write", "editorial_review", "article_question"]) {
+    const startedAt = Date.now();
+    try {
+      const result = await openRouterChat(context.env, {
+        systemPrompt: "Tu es journaliste. Reponds en francais, en texte brut.",
+        userPrompt: "En deux phrases, explique ce qu'est une election de mi-mandat.",
+        maxTokens: 200,
+        temperature: 0.3,
+        timeoutMs: 40_000,
+        stage,
+      });
+      results[stage] = { ok: true, model: result.model, durationMs: Date.now() - startedAt, text: result.text.slice(0, 300) };
+    } catch (error) {
+      results[stage] = { ok: false, durationMs: Date.now() - startedAt, error: error instanceof Error ? error.message : String(error) };
+    }
+  }
+  return json({ ok: Object.values(results).every((value) => (value as { ok: boolean }).ok), results });
 }
 
 // Route de test dediee : presence des variables, etat de la cle (credits) et
