@@ -22,7 +22,8 @@ export function VideoCarousel({ showName, videos, vertical = false }: VideoCarou
   const scroll = (direction: 1 | -1) => {
     const track = trackRef.current;
     if (!track) return;
-    track.scrollBy({ left: direction * track.clientWidth * 0.85, behavior: "smooth" });
+    const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    track.scrollBy({ left: direction * track.clientWidth * 0.85, behavior: reduceMotion ? "auto" : "smooth" });
   };
 
   if (!videos.length) {
@@ -49,7 +50,7 @@ export function VideoCarousel({ showName, videos, vertical = false }: VideoCarou
               ) : (
                 <button type="button" className="podcast-card__thumb" onClick={() => setPlaying(video.id)} aria-label={`Lire : ${video.title}`}>
                   {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img src={`https://i.ytimg.com/vi/${video.id}/${vertical ? "oar2" : "hqdefault"}.jpg`} alt="" loading="lazy" decoding="async" />
+                  <img src={`https://i.ytimg.com/vi/${video.id}/${vertical ? "oar2" : "hqdefault"}.jpg`} alt="" width={vertical ? 405 : 480} height={vertical ? 720 : 360} loading="lazy" decoding="async" />
                   <span className="podcast-card__play" aria-hidden="true">
                     <Play className="h-5 w-5" fill="currentColor" />
                   </span>

@@ -8,7 +8,7 @@ type StatCardProps = {
 
 export function StatCard({ label, value, detail }: StatCardProps) {
   return (
-    <article className="border border-neutral-200 bg-white p-4 sm:p-5 transition-all duration-300 hover:border-neutral-300">
+    <article className="border border-neutral-200 bg-white p-4 sm:p-5 transition-colors duration-300 hover:border-neutral-300">
       <p className="text-xs font-medium text-neutral-500 sm:text-sm">{label}</p>
       <p className="mt-2 text-2xl font-semibold text-neutral-950 sm:mt-3 sm:text-3xl">
         {typeof value === "number" ? (

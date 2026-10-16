@@ -86,7 +86,7 @@ export function TrafficClient({ initialSummary }: { initialSummary: AnalyticsSum
                 key={r.value}
                 onClick={() => handleRangeChange(r.value)}
                 disabled={isPending}
-                className={`rounded-md px-3 py-1.5 text-xs font-medium transition-all ${
+                className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
                   activeRange === r.value
                     ? "bg-white text-neutral-950 shadow-sm border border-neutral-200"
                     : "text-neutral-500 hover:text-neutral-900 border border-transparent"

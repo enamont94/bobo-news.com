@@ -60,7 +60,7 @@ export function MobileCategoryMenu() {
               Rechercher
             </label>
             <Search aria-hidden="true" className="h-5 w-5 text-neutral-500" />
-            <input id="mobile-menu-search" name="q" type="search" placeholder="Rechercher un sujet" enterKeyHint="search" />
+            <input id="mobile-menu-search" name="q" type="search" placeholder="Rechercher un sujet…" autoComplete="off" enterKeyHint="search" />
           </form>
 
           <Link href={routes.podcasts} className="mobile-menu__podcasts" onClick={close}>

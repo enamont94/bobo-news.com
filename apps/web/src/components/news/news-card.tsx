@@ -15,6 +15,8 @@ export function NewsCard({ article }: NewsCardProps) {
         <img
           src={article.imageUrl ?? findFallbackImage(article.category)}
           alt={article.imageAlt}
+          width={640}
+          height={360}
           className="aspect-[16/9] w-full object-cover"
           loading="lazy"
         />

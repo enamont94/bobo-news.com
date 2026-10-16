@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import { CookieBanner } from "@/components/consent/cookie-banner";
 import "./globals.css";
@@ -17,6 +17,15 @@ const SITE_NAME = "Bobo News";
 const SITE_TAGLINE = "Le média pour tous";
 const SITE_DESCRIPTION = "L'actualité essentielle, fiable et indépendante.";
 const SITE_URL = "https://bobo-news.com";
+
+// viewport-fit=cover : nécessaire pour env(safe-area-inset-*) (encoche, barre d'accueil iOS).
+// Le zoom n'est jamais bloqué (accessibilité).
+export const viewport: Viewport = {
+  width: "device-width",
+  initialScale: 1,
+  viewportFit: "cover",
+  themeColor: "#ffffff",
+};
 
 export const metadata: Metadata = {
   metadataBase: new URL(SITE_URL),

@@ -843,7 +843,7 @@ div {
 .flash-info__label { display: inline-flex; flex: 0 0 auto; align-items: center; gap: .5rem; background: #dc2626; padding: 0 1rem; font-weight: 900; letter-spacing: .08em; text-transform: uppercase; }
 .flash-info__dot { width: .5rem; height: .5rem; border-radius: 999px; background: #fff; animation: flash-info-pulse 1.2s ease-in-out infinite; }
 .flash-info__viewport { position: relative; flex: 1 1 auto; overflow: hidden; display: flex; align-items: center; mask-image: linear-gradient(90deg, transparent, #000 3%, #000 97%, transparent); }
-.flash-info__track { display: flex; min-width: max-content; animation: ticker-scroll 60s linear infinite; }
+.flash-info__track { display: flex; height: 100%; min-width: max-content; animation: ticker-scroll 60s linear infinite; }
 .flash-info:hover .flash-info__track, .flash-info:focus-within .flash-info__track { animation-play-state: paused; }
 .flash-info__item { display: inline-flex; align-items: center; height: 100%; padding: 0 1.4rem; white-space: nowrap; font-weight: 600; color: #e2e8f0; }
 .flash-info__item + .flash-info__item::before { content: ""; width: .35rem; height: .35rem; margin-right: 1.4rem; margin-left: -1.4rem; border-radius: 999px; background: #dc2626; }
@@ -974,4 +974,31 @@ div {
 /* Cibles tactiles : au moins 40 px de haut sur écran tactile. */
 @media (pointer: coarse) {
   .homepage-section__header a, .homepage-read-link, .article-breadcrumb a, .podcast-show__meta a, .podcasts-hero__shows a, .homepage-popular-tags a { display: inline-flex; align-items: center; min-height: 2.5rem; }
+}
+
+/* ══ Responsive & interaction — règles des Web Interface Guidelines (Vercel)
+      et de la skill frontend-design (Anthropic), appliquées à l'identité Bobo News ══ */
+html { -webkit-text-size-adjust: 100%; -webkit-tap-highlight-color: rgba(29, 78, 216, .14); }
+a, button, [role="button"], input, select, textarea, summary, label { touch-action: manipulation; }
+/* Focus clavier toujours visible, uniquement au clavier (pas au clic). */
+:focus-visible { outline: 2px solid #1d4ed8; outline-offset: 2px; }
+.flash-info :focus-visible, .podcasts-page :focus-visible, .site-footer :focus-visible { outline-color: #93c5fd; }
+/* Titres sans mot orphelin, paragraphes équilibrés. */
+h1, h2, h3 { text-wrap: balance; }
+p, li { text-wrap: pretty; }
+/* Les ancres ne passent pas sous l'en-tête collant (desktop). */
+[id] { scroll-margin-top: 1rem; }
+@media (min-width: 1024px) { [id] { scroll-margin-top: 9.5rem; } }
+/* Chiffres alignés pour les durées, compteurs et statistiques. */
+.podcast-card__duration, .podcast-show__meta span, .tabular-nums { font-variant-numeric: tabular-nums; }
+/* Pas de « rebond » qui fait défiler la page derrière un panneau ou un carrousel. */
+.mobile-menu, [role="dialog"] { overscroll-behavior: contain; }
+.podcast-carousel__track, .flash-info__viewport { overscroll-behavior-x: contain; }
+/* Rendu différé des sections hors écran de l'accueil (performance mobile). */
+.homepage-category-section, .homepage-essential { content-visibility: auto; contain-intrinsic-size: auto 900px; }
+/* Textes longs : jamais de débordement horizontal. */
+.homepage-article-row h2, .podcast-card__title, .flash-info__item { overflow-wrap: anywhere; }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { scroll-behavior: auto !important; }
+  .mobile-menu { animation: none; }
 }

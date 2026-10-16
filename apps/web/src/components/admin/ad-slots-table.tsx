@@ -417,7 +417,7 @@ function AdSlotEditorModal({
               />
               <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end">
                 <Field label="URL image">
-                  <input value={draft.mediaUrl ?? ""} onChange={onChange("mediaUrl")} className={inputClassName} placeholder="/ads/banner.webp ou https://..." />
+                  <input value={draft.mediaUrl ?? ""} onChange={onChange("mediaUrl")} className={inputClassName} placeholder="/ads/banner.webp ou https://…" />
                 </Field>
                 <p className="text-sm text-neutral-600">{uploadLabel ? `Fichier : ${uploadLabel}` : "Aucun fichier selectionne."}</p>
               </div>

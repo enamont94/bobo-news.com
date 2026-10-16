@@ -69,7 +69,7 @@ export async function AdSlot({ slot, pagePath, articleSlug, format, label, activ
       {isActive && resolvedMediaUrl ? (
         <div className="absolute inset-0 h-full w-full">
           {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src={resolvedMediaUrl} alt={resolvedAlt} className="h-full w-full object-cover object-center" loading="lazy" />
+          <img src={resolvedMediaUrl} alt={resolvedAlt} width={config.width} height={config.height} className="h-full w-full object-cover object-center" loading="lazy" />
         </div>
       ) : (
         <div className="flex min-h-full w-full items-center justify-center">

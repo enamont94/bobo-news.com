@@ -12,6 +12,8 @@ export function NewsHeroCard({ article }: NewsHeroCardProps) {
     <article className="border border-neutral-200 bg-white">
       <div className="grid lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
         <img
+          width={1200}
+          height={675}
           src={article.imageUrl ?? findFallbackImage(article.category)}
           alt={article.imageAlt}
           className="aspect-[16/9] h-full w-full object-cover"
