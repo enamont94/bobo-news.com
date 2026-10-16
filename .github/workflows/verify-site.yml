@@ -1,5 +1,5 @@
 name: Vérification du site public
-# Relance : 12:31
+# Relance : 12:33
 on:
   workflow_dispatch:
   push:
@@ -67,4 +67,10 @@ jobs:
             code=$(curl -sS -m 40 -A "Mozilla/5.0" -o page.html -w '%{http_code} %{size_download}' "https://bobo-news.com/articles/$slug")
             echo "$code /articles/$slug | encart=$(grep -c sponsor-inline page.html) pied=$(grep -c sponsor-bobo-prod page.html) titre=$(grep -o '<title>[^<]*' page.html | head -1)"
             [ "$(echo $code | cut -c1)" = "2" ] || { echo "  corps : $(head -c 300 page.html)"; curl -sS -m 40 -A "Mozilla/5.0" -D - -o /dev/null "https://bobo-news.com/articles/$slug" | grep -i -E "^(x-vercel|server|content-type|x-matched|retry)" ; }
+          done
+      - name: Temps de réponse du Worker
+        run: |
+          W=https://bobonews-automation.nessimrami123.workers.dev
+          for path in /health "/articles/midterms-comment-fonctionnent-les-elections-de-mi-mandat-americaines-8837" "/articles/van-gaal-attribue-son-licenciement-a-la-fraude-de-manchester-city-les-revelations-qui-font-debat-8870" "/articles?summary=1&limit=5" /ads; do
+            for i in 1 2; do echo "$(curl -sS -m 30 -o /dev/null -w '%{http_code} %{time_total}s' "$W$path") $path"; done
           done
