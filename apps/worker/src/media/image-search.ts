@@ -24,3 +24,7 @@ export function scoreImageCandidate(candidate: { title: string; sourceDomain: st
   return score;
 }
 export function meetsMinimumScore(score: number): boolean { return score >= 25; }
+
+// Banques d'images filigranées et réseaux sociaux : jamais en couverture.
+const STOCK_OR_SOCIAL_DOMAINS = ["shutterstock.com", "alamy.com", "alamyimages.fr", "gettyimages.com", "gettyimages.fr", "istockphoto.com", "stock.adobe.com", "adobestock.com", "dreamstime.com", "depositphotos.com", "123rf.com", "freepik.com", "vecteezy.com", "canstockphoto.com", "bigstockphoto.com", "pond5.com", "agefotostock.com", "youtube.com", "ytimg.com", "instagram.com", "cdninstagram.com", "facebook.com", "fbcdn.net", "x.com", "twitter.com", "twimg.com", "tiktok.com", "linkedin.com", "licdn.com", "reddit.com", "redd.it", "pinterest.com", "pinimg.com", "lookaside.fbsbx.com"];
+export function isStockOrSocialDomain(hostname: string): boolean { const host = (hostname ?? "").toLowerCase(); return Boolean(host) && STOCK_OR_SOCIAL_DOMAINS.some((domain) => host === domain || host.endsWith(`.${domain}`)); }

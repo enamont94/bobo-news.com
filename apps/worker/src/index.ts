@@ -857,6 +857,15 @@ async function runScheduledAutomation(env: Env, cron: string) {
         runId,
       }));
 
+      // Remplacement progressif des photos génériques (Openverse « science »,
+      // « international »…) par une vraie photo au plus près du sujet.
+      try {
+        const upgrade = await enqueuePhotoUpgrades(env, PHOTO_UPGRADES_PER_RUN);
+        console.log(JSON.stringify({ stage: "scheduled", event: "photo_upgrade_queued", runId, ...upgrade }));
+      } catch (error) {
+        console.warn(JSON.stringify({ stage: "scheduled", event: "photo_upgrade_failed", runId, error: error instanceof Error ? error.message : String(error) }));
+      }
+
       // Le cron doit rester autonome : la Queue gratuite peut être saturée par
       // d'anciens jobs de rattrapage d'images. L'ingestion éditoriale ne doit
       // donc pas dépendre d'une nouvelle écriture dans cette Queue.
@@ -1119,6 +1128,7 @@ async function processQueueJob(env: Env, job: QueueJob) {
         category: String(row.category ?? ""),
         tags: typeof row.tags === "string" ? row.tags.split(",").map((tag) => tag.trim()).filter(Boolean) : [],
         excerpt: typeof row.excerpt === "string" ? row.excerpt : null,
+        source_url: typeof row.source_url === "string" ? row.source_url : null,
         image_url: typeof row.image_url === "string" ? row.image_url : null,
         image_alt: typeof row.image_alt === "string" ? row.image_alt : null,
         featured_image_media_id: typeof row.featured_image_media_id === "string" ? row.featured_image_media_id : null,
@@ -1430,6 +1440,33 @@ async function ensureColumn(env: Env, table: string, columns: Set<string>, name:
 }
 
 let mediaLibrarySchemaPromise: Promise<void> | null = null;
+
+const PHOTO_UPGRADES_PER_RUN = 60;
+// Articles illustrés par l'ancien repli générique, ou sans image.
+const PHOTO_UPGRADE_WHERE = "status = 'published' AND COALESCE(image_strategy, '') = '' AND (image_url IS NULL OR TRIM(image_url) = '' OR LOWER(COALESCE(image_search_provider, '')) = 'openverse' OR LOWER(COALESCE(image_source, '')) = 'openverse' OR COALESCE(image_kind, '') IN ('fallback', 'stock', 'placeholder', 'openverse'))";
+
+/** Met en file la recherche d'une vraie photo pour les articles publiés les plus récents encore mal illustrés. */
+async function enqueuePhotoUpgrades(env: Env, limit: number) {
+  for (const table of ["articles", "article_drafts"] as const) {
+    const columns = await getTableColumns(env, table);
+    await ensureColumn(env, table, columns, "image_strategy", "TEXT");
+  }
+  const drafts = (await env.DB.prepare(`SELECT id FROM article_drafts WHERE ${PHOTO_UPGRADE_WHERE} ORDER BY published_at DESC LIMIT ?`).bind(limit).all<{ id: number }>()).results ?? [];
+  const articles = drafts.length < limit
+    ? (await env.DB.prepare(`SELECT id FROM articles WHERE ${PHOTO_UPGRADE_WHERE} ORDER BY published_at DESC LIMIT ?`).bind(limit - drafts.length).all<{ id: string }>()).results ?? []
+    : [];
+  const jobs = [
+    ...drafts.map((row) => ({ table: "article_drafts" as const, id: row.id })),
+    ...articles.map((row) => ({ table: "articles" as const, id: row.id })),
+  ];
+  if (!jobs.length) return { queued: 0, remaining: 0 };
+  await env.NEWS_QUEUE.sendBatch(jobs.map((job) => ({ body: { type: "image_backfill", article_id: job.id, source_table: job.table, created_at: new Date().toISOString() } })));
+  for (const job of jobs) {
+    await env.DB.prepare(`UPDATE ${job.table} SET image_strategy = 'v2-queued' WHERE id = ?`).bind(job.id).run();
+  }
+  const remaining = await env.DB.prepare(`SELECT (SELECT COUNT(*) FROM article_drafts WHERE ${PHOTO_UPGRADE_WHERE}) + (SELECT COUNT(*) FROM articles WHERE ${PHOTO_UPGRADE_WHERE}) AS n`).first<{ n: number }>();
+  return { queued: jobs.length, remaining: remaining?.n ?? 0 };
+}
 
 async function ensureDraftImageSearchColumns(env: Env) {
   await ensureEditorialMediaSchema(env);
