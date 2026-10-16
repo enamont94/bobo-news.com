@@ -1,5 +1,5 @@
 name: Vérification du site public
-# Relance : 11:15
+# Relance : 11:16
 on:
   workflow_dispatch:
   push:
@@ -34,3 +34,14 @@ jobs:
               "https://bobonews-automation.nessimrami123.workers.dev/articles/ask" && break
             sleep 20
           done
+      - name: Version du site déployée (marqueurs des dernières modifications)
+        run: |
+          check() { if curl -sS -m 30 -A "Mozilla/5.0" "https://bobo-news.com$1" | grep -q -- "$2"; then echo "OK      $1 contient « $2 »"; else echo "ABSENT  $1 ne contient pas « $2 »"; fi; }
+          check /podcasts "Objectif Planète Propre"
+          check /podcasts "Ludo l’éboueur"
+          check / "ads/bobo-prod/logo.webp"
+          check / "Une question sur"
+          slug=$(curl -sS -m 30 "https://bobonews-automation.nessimrami123.workers.dev/articles?summary=1&limit=1" | python3 -c 'import json,sys;j=json.load(sys.stdin);a=j if isinstance(j,list) else (j.get("articles") or []);print(a[0]["slug"])')
+          check "/articles/$slug" "article-assistant-fab"
+          check "/articles/$slug" "Poser une question sur cet article"
+          curl -sS -m 30 -I -A "Mozilla/5.0" https://bobo-news.com/ | grep -i -E "^(x-vercel-id|age|x-vercel-cache|date|server):" || true
