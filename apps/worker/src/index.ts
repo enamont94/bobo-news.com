@@ -443,6 +443,13 @@ Regles absolues :
 - N'ajoute pas de fausse precision.
 - Reformule integralement.
 - Le resultat doit ressembler a un vrai article media, pas a une breve.
+- Ne cite et ne nomme JAMAIS un autre media (journal, chaine, radio, site d'information, agence de presse) :
+  pas de « selon Le Monde », « a rapporte BFMTV », « d'apres l'AFP ». Attribue les informations
+  uniquement aux sources primaires : institutions, communiques officiels, personnes ou organisations
+  concernees, documents publics. Si seule une source de presse est disponible, ecris « selon les
+  informations disponibles » sans la nommer.
+- Situe chaque fait dans le temps par rapport a la date de publication des sources : ne presente
+  jamais un evenement passe comme a venir, ni l'inverse.
 
 Longueur obligatoire :
 - Minimum absolu bloquant : 5 000 caracteres.
@@ -3566,23 +3573,11 @@ function getDraftBlockedReason(input: {
   return undefined;
 }
 
-async function selectBestClusterImage(items: ClusterSourceRow[]) {
-  // On ecarte les items dont la source porte systematiquement un bandeau/logo
-  // de la chaine (BFMTV, RFI, France 24, etc.) pour laisser enrichDraftWithResolvedImage
-  // retomber sur une recherche d'image propre (Wikimedia/Openverse/stock).
-  const { isMediaWithLogo } = await import("./media/image-resolver");
-  const imageItem = items.find((item) => isValidImageUrl(item.image_url) && !isMediaWithLogo(item.source_name));
-
-  if (!imageItem?.image_url) {
-    return {};
-  }
-
-  return {
-    imageUrl: imageItem.image_url,
-    imageAlt: imageItem.image_alt?.trim() || imageItem.title?.trim() || "Illustration éditoriale",
-    imageSource: imageItem.image_source?.trim() || imageItem.source_name?.trim() || "RSS",
-    imageKind: normalizeImageKindValue(imageItem.image_kind, Boolean(imageItem.image_url)),
-  };
+async function selectBestClusterImage(_items: ClusterSourceRow[]): Promise<Record<string, unknown>> {
+  // Politique editoriale : on ne reprend plus l'image RSS d'un media concurrent.
+  // L'image est cherchee dans les archives libres (Wikimedia Commons, Openverse)
+  // puis sur le web hors sites de presse, par article-image-pipeline.
+  return {};
 }
 
 async function enrichDraftWithResolvedImage(

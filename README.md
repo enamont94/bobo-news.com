@@ -89,6 +89,18 @@ npm --prefix apps/worker run deploy
   problème bloquant → statut `review_rejected` (non publié) ; relecteur indisponible → la
   publication est différée, jamais forcée. Résultats dans `article_drafts.review_*`.
 - Un cluster dont la génération a échoué 3 fois ou dont l'article a été refusé n'est plus retenté.
+- Sources : aucun autre média (« confrère ») n'est cité, ni dans le texte (consigne au rédacteur,
+  contrôle bloquant du relecteur) ni dans le bloc « Sources » du site (`apps/web/src/lib/source-policy.ts`).
+- Images : archives libres d'abord (Wikimedia Commons, avec auteur et licence en crédit), puis
+  recherche web hors sites de presse, puis Openverse. Les images RSS des médias concurrents ne
+  sont plus reprises. Les images sont déclarées à Google (sitemap image + `ImageObject` JSON-LD).
+
+## Intro animée
+
+`LogoIntro` (layout public) : création animée du logo (~6,6 s) avec effets sonores Web Audio,
+affichée une seule fois par navigateur (`localStorage`), ignorée pour les robots et si
+« réduire les animations » est activé. Si le navigateur bloque le son, il démarre au premier
+clic/touche ou via le bouton « Activer le son ».
 - Diagnostic en lecture seule : workflow GitHub « Diagnostic production ».
 
 ## Trafic en temps réel

@@ -1,4 +1,5 @@
 import { PageViewTracker } from "@/components/analytics/page-view-tracker";
+import { LogoIntro } from "@/components/layout/logo-intro";
 import { SiteFooter } from "@/components/layout/site-footer";
 import { SiteHeader } from "@/components/layout/site-header";
 
@@ -9,6 +10,7 @@ export default function PublicLayout({
 }>) {
   return (
     <div className="flex min-h-screen flex-col">
+      <LogoIntro />
       <PageViewTracker />
       <SiteHeader />
       <main id="main-content" className="flex-1">

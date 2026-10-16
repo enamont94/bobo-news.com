@@ -2,7 +2,14 @@ const BLOCKED_IMAGE_DOMAINS = ["lemonde.fr", "france24.com", "franceinfo.fr", "f
 const BLOCKED_PATTERNS = [/logo/i, /favicon/i, /icon/i, /pixel/i, /tracking/i, /spacer/i, /blank/i, /placeholder/i, /badge/i, /avatar/i, /profile/i, /author/i, /button/i, /sprite/i, /thumbnail/i, /loading/i, /watermark/i, /banner/i, /poster/i, /infographic/i, /screenshot/i, /caption/i, /\.svg(?:$|\?)/i, /\.gif(?:$|\?)/i];
 
 export function isLogoUrl(url?: string): boolean { return Boolean(url && /logo|favicon|icon|avatar|sprite|badge/i.test(url)); }
-export function isBlockedDomain(hostname: string): boolean { const host = hostname.toLowerCase(); return BLOCKED_IMAGE_DOMAINS.some((domain) => host === domain || host.endsWith(`.${domain}`)); }
+// Banques d'images et archives libres : jamais considérées comme des confrères.
+const ARCHIVE_IMAGE_DOMAINS = ["wikimedia.org", "wikipedia.org", "openverse.org", "staticflickr.com", "flickr.com", "unsplash.com", "pexels.com", "pixabay.com", "europeana.eu", "loc.gov", "archives.gov", "nasa.gov", "esa.int"];
+// Politique éditoriale : aucune image reprise d'un média concurrent (« confrère »).
+const PRESS_DOMAIN_PATTERN = /(^|[.-])(news|actu|actualite|journal|presse|press|gazette|tribune|herald|times|courrier|depeche|monde|figaro|parisien|liberation|lexpress|lepoint|nouvelobs|marianne|huffingtonpost|huffpost|lesechos|latribune|challenges|capital|mediapart|humanite|lacroix|reuters|apnews|afp|bbc|cnn|nytimes|washingtonpost|theguardian|lequipe|eurosport|rmc|europe1|rtl|tf1|tf1info|lci|m6|bfm|bfmtv|cnews|francetv|francetvinfo|franceinfo|radiofrance|franceinter|arte|euronews|france24|rfi|tv5monde|numerama|01net|frandroid|clubic|futura-sciences|sciencesetavenir|telerama|premiere|allocine|sofoot|ladepeche|sudouest|letelegramme|nicematin|midilibre|lavoixdunord|dna|estrepublicain|leprogres|ledauphine|lamontagne|20minutes|ouest-france|leparisien|lefigaro|lemonde|liberation|lci|msn|yahoo)([.-]|$)/i;
+
+export function isArchiveDomain(hostname: string): boolean { const host = hostname.toLowerCase(); return ARCHIVE_IMAGE_DOMAINS.some((domain) => host === domain || host.endsWith(`.${domain}`)); }
+export function isPressDomain(hostname: string): boolean { const host = hostname.toLowerCase(); return !isArchiveDomain(host) && PRESS_DOMAIN_PATTERN.test(host); }
+export function isBlockedDomain(hostname: string): boolean { const host = hostname.toLowerCase(); return BLOCKED_IMAGE_DOMAINS.some((domain) => host === domain || host.endsWith(`.${domain}`)) || isPressDomain(host); }
 export function isFromBlockedDomain(url: string): boolean { try { return isBlockedDomain(new URL(url).hostname); } catch { return true; } }
 export function isLikelyNonEditorialImage(candidate: { title?: string; imageUrl?: string; sourcePageUrl?: string }): boolean { return BLOCKED_PATTERNS.some((pattern) => pattern.test(`${candidate.title ?? ""} ${candidate.imageUrl ?? ""} ${candidate.sourcePageUrl ?? ""}`)); }
 

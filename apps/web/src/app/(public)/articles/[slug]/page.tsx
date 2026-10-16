@@ -6,6 +6,7 @@ import { ArticleBody } from "@/components/article/article-body";
 import { ArticleReadingRail } from "@/components/article/article-reading-rail";
 import { ArticleMeta } from "@/components/article/article-meta";
 import { ArticleSource } from "@/components/article/article-source";
+import { isPressSource } from "@/lib/source-policy";
 import { ArticleKeyFacts } from "@/components/article/article-key-facts";
 import { CategoryBadge } from "@/components/article/category-badge";
 import { EditorialBadge } from "@/components/article/editorial-badge";
@@ -110,6 +111,8 @@ export default async function ArticlePage({ params }: { params: Promise<{ slug: 
           </div>
           <section className="article-source-note" aria-label="Source et mise à jour">
             <ArticleSource article={article} />
+            {article.imageCredit && !isPressSource(article.imageCredit, article.imageSource) ? <p className="mt-2 text-xs text-neutral-500">Photo : {article.imageCredit}{/wikimedia/i.test(`${article.imageCredit} ${article.imageSource ?? ""}`) ? " — image d’archive libre de droits" : ""}.</p> : null}
+            <p className="mt-2 text-xs text-neutral-500">Méthode : article rédigé par la rédaction de Bobo News avec l’aide d’outils d’IA, puis relu automatiquement (fidélité aux faits et cohérence des dates) avant publication.</p>
             {article.updatedAt ? <p className="mt-2 text-xs text-neutral-500">Mis à jour le {new Date(article.updatedAt).toLocaleDateString("fr-FR")}</p> : null}
           </section>
           <div className="article-mobile-share lg:hidden"><ShareArticleButton title={article.title} slug={article.slug} excerpt={article.excerpt} /></div>

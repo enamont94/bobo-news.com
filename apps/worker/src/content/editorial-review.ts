@@ -53,6 +53,7 @@ Vérifie, dans cet ordre :
 2. Fidélité aux sources : aucun chiffre, score, citation, nom ou fait absent des sources ne doit être affirmé comme certain.
 3. Catégorie : l'article correspond-il à la catégorie annoncée ?
 4. Cohérence interne : le titre et le chapô reflètent le texte ; pas de contradiction ni de répétition massive.
+5. Politique de sources : l'article ne doit citer ni nommer aucun autre média (journal, chaîne, radio, site d'information, agence de presse) comme source. Toute mention de ce type est "blocking" (type "other").
 
 Sévérité : "blocking" pour une erreur qui tromperait le lecteur (date fausse, fait inventé, événement mal situé dans le temps) ; "minor" pour une maladresse.
 

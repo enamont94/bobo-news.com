@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { isPressSource } from "@/lib/source-policy";
 import type { ArticleImageRatio } from "@/lib/article-image";
 import { isValidArticleImageUrl, getFallbackImageForArticle } from "@/lib/article-image";
 import type { ArticleImageKind, CategorySlug } from "@/lib/types";
@@ -94,7 +95,7 @@ export function ArticleImage({
 
       {showCredit && (
         <figcaption className="mt-2 text-xs leading-5 text-neutral-500">
-          {imageCredit ? `${resolvedAlt} — ${imageCredit}` : resolvedAlt}
+          {imageCredit && !isPressSource(imageCredit) ? `${resolvedAlt} — ${imageCredit}` : resolvedAlt}
         </figcaption>
       )}
     </figure>

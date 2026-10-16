@@ -86,6 +86,8 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
         lastModified: isValidDate(article.updatedAt) ? new Date(article.updatedAt!) : isValidDate(article.publishedAt) ? new Date(article.publishedAt!) : new Date(),
         changeFrequency: "weekly" as const,
         priority: 0.7,
+        // Sitemap image : permet à Google Images d'indexer les photos d'archives des articles.
+        ...(article.imageUrl ? { images: [article.imageUrl.startsWith("/") ? `${SITE_URL}${article.imageUrl}` : article.imageUrl] } : {}),
       }));
   } catch {
     // If articles fetch fails, return static pages only

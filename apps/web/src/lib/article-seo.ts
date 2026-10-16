@@ -63,11 +63,30 @@ export function buildArticleJsonLd(article: Article) {
     mainEntityOfPage: { "@type": "WebPage", "@id": getArticleCanonical(article) },
     url: getArticleCanonical(article),
     articleSection: getCategoryLabel(article.category),
-    ...(article.imageUrl ? { image: [{ "@type": "ImageObject", url: article.imageUrl, caption: article.imageAlt || article.title }] } : {}),
+    ...(article.imageUrl ? { image: [buildImageObject(article)] } : {}),
     ...(article.tags?.length ? { keywords: article.tags.join(", ") } : {}),
     inLanguage: "fr-FR",
     isAccessibleForFree: true,
   };
+}
+
+// Données structurées de l'image pour Google Images : légende, crédit et,
+// pour les archives Wikimedia Commons, la page de licence.
+function buildImageObject(article: Article) {
+  const credit = article.imageCredit?.trim();
+  const isArchive = /wikimedia/i.test(`${credit ?? ""} ${article.imageSource ?? ""}`);
+  return {
+    "@type": "ImageObject",
+    url: absoluteUrl(article.imageUrl ?? ""),
+    contentUrl: absoluteUrl(article.imageUrl ?? ""),
+    caption: article.imageAlt || article.title,
+    ...(credit ? { creditText: credit } : {}),
+    ...(isArchive ? { acquireLicensePage: "https://commons.wikimedia.org/wiki/Commons:Reusing_content_outside_Wikimedia" } : {}),
+  };
+}
+
+function absoluteUrl(value: string) {
+  return value.startsWith("/") ? `${SITE_URL}${value}` : value;
 }
 
 export function isValidDate(value?: string) {
