@@ -5,8 +5,13 @@ import type { MediaStorage } from "./media-storage";
 function id(prefix: string) { return `${prefix}_${crypto.randomUUID().replace(/-/g, "")}`; }
 
 export async function findDuplicateMedia(db: D1Database, sha256: string, sourceUrl: string) {
-  const normalized = sourceUrl.split("?")[0].toLowerCase();
-  return db.prepare("SELECT * FROM media_assets WHERE sha256_hash = ? OR LOWER(original_source_url) = ? LIMIT 1").bind(sha256, normalized).first<any>();
+  // Deux requetes indexees (empreinte, puis adresse) : la version « OR LOWER(...) »
+  // relisait toute la table media_assets a chaque photo candidate.
+  const byHash = await db.prepare("SELECT * FROM media_assets WHERE sha256_hash = ? LIMIT 1").bind(sha256).first<any>();
+  if (byHash) return byHash;
+  const base = sourceUrl.split("?")[0];
+  const variants = [...new Set([sourceUrl, base, base.toLowerCase()])];
+  return db.prepare(`SELECT * FROM media_assets WHERE original_source_url IN (${variants.map(() => "?").join(", ")}) LIMIT 1`).bind(...variants).first<any>();
 }
 
 /** Returns true when the media is already the featured/inline asset of another article. */

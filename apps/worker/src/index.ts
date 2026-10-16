@@ -682,7 +682,7 @@ export default {
   },
 
   scheduled(event: ScheduledController, env: Env, ctx: ExecutionContext): void {
-    ctx.waitUntil(runScheduledAutomation(env, event.cron));
+    ctx.waitUntil(ensurePerformanceIndexes(env).then(() => runScheduledAutomation(env, event.cron)));
   },
 };
 
@@ -1203,7 +1203,7 @@ async function autoPublishConformantDrafts(env: Env, limit = 100, options: { cat
     `SELECT * FROM article_drafts d WHERE d.status = 'draft'
       ${options.category ? "AND LOWER(d.category) = LOWER(?)" : ""}
       AND EXISTS (SELECT 1 FROM cluster_items ci JOIN raw_items r ON r.id = ci.raw_item_id
-        WHERE ci.cluster_id = d.cluster_id AND julianday(r.published_at) >= julianday('now', '-2 days'))
+        WHERE ci.cluster_id = d.cluster_id AND r.published_at >= datetime('now', '-2 days'))
       ORDER BY d.created_at DESC LIMIT ?`
   ).bind(...(options.category ? [options.category] : []), Math.min(Math.max(limit, 1), 2000)).all<ClusterDraftRow>();
 
@@ -2168,7 +2168,10 @@ async function clusterPendingRawItems(env: Env) {
     FROM raw_items
     LEFT JOIN cluster_items ON cluster_items.raw_item_id = raw_items.id
     WHERE cluster_items.raw_item_id IS NULL
-    ORDER BY COALESCE(raw_items.published_at, raw_items.created_at) DESC, raw_items.id DESC
+      -- Seuls les elements recents comptent : sans cette borne, toute la table
+      -- (30 000 lignes) etait relue a chaque collecte.
+      AND raw_items.created_at >= datetime('now', '-3 days')
+    ORDER BY raw_items.created_at DESC, raw_items.id DESC
     LIMIT 250
   `).all<RawItemRow>();
 
@@ -3197,7 +3200,61 @@ async function listPublishedArticles(context: RouteContext): Promise<Response> {
   }
 }
 
-async function readPublishedArticlesList({ env, url }: RouteContext) {
+/**
+ * Index des requetes les plus frequentes. Sans eux, chaque affichage de la
+ * liste des articles relisait toute la table (3 000 lignes) et le quota
+ * gratuit de D1 (5 millions de lignes lues par jour) etait depasse.
+ * Cree une fois par instance ; IF NOT EXISTS ne coute rien ensuite.
+ */
+let performanceIndexesReady = false;
+async function ensurePerformanceIndexes(env: Env) {
+  if (performanceIndexesReady) return;
+  const statements = [
+    "CREATE INDEX IF NOT EXISTS idx_drafts_status_published ON article_drafts(status, published_at)",
+    "CREATE INDEX IF NOT EXISTS idx_drafts_cluster ON article_drafts(cluster_id)",
+    "CREATE INDEX IF NOT EXISTS idx_drafts_status_created ON article_drafts(status, created_at)",
+    "CREATE INDEX IF NOT EXISTS idx_articles_status_published ON articles(status, published_at)",
+    "CREATE INDEX IF NOT EXISTS idx_raw_items_created ON raw_items(created_at)",
+    "CREATE INDEX IF NOT EXISTS idx_raw_items_published ON raw_items(published_at)",
+    "CREATE INDEX IF NOT EXISTS idx_cluster_items_raw ON cluster_items(raw_item_id)",
+    "CREATE INDEX IF NOT EXISTS idx_cluster_items_cluster ON cluster_items(cluster_id)",
+    "CREATE INDEX IF NOT EXISTS idx_clusters_created ON clusters(created_at)",
+    "CREATE INDEX IF NOT EXISTS idx_media_assets_sha ON media_assets(sha256_hash)",
+    "CREATE INDEX IF NOT EXISTS idx_media_assets_source ON media_assets(original_source_url)",
+  ];
+  try {
+    for (const statement of statements) {
+      await env.DB.prepare(statement).run().catch((error) => {
+        // Table absente sur une base neuve : l'index sera cree au prochain passage.
+        if (!/no such table/i.test(String(error))) throw error;
+      });
+    }
+    performanceIndexesReady = true;
+  } catch (error) {
+    console.error(JSON.stringify({ stage: "performance_indexes", error: error instanceof Error ? error.message : String(error) }));
+  }
+}
+
+// Liste publique : gardee 60 s par instance (meme requete pour tous les lecteurs).
+const publishedListCache = new Map<string, { at: number; body: string }>();
+const PUBLISHED_LIST_TTL_MS = 60_000;
+
+async function readPublishedArticlesList(context: RouteContext) {
+  const key = context.url.search;
+  const cached = publishedListCache.get(key);
+  if (cached && Date.now() - cached.at < PUBLISHED_LIST_TTL_MS) {
+    return withCors(new Response(cached.body, { status: 200, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", "x-cache": "hit" } }));
+  }
+  const response = await readPublishedArticlesListFromDb(context);
+  if (response.ok) {
+    const body = await response.clone().text();
+    if (publishedListCache.size > 200) publishedListCache.clear();
+    publishedListCache.set(key, { at: Date.now(), body });
+  }
+  return response;
+}
+
+async function readPublishedArticlesListFromDb({ env, url }: RouteContext) {
 
   const category = url.searchParams.get("category");
   const limit = limitFromUrl(url, 50);
@@ -3215,7 +3272,8 @@ async function readPublishedArticlesList({ env, url }: RouteContext) {
     articleParams.push(normalizedCategory);
   }
 
-  articleQuery += " ORDER BY COALESCE(published_at, created_at) DESC LIMIT ?";
+  // published_at seul (et non COALESCE) : l'index (status, published_at) evite de lire toute la table.
+  articleQuery += " ORDER BY published_at DESC LIMIT ?";
   articleParams.push(limit);
 
   const articleRows = (await env.DB.prepare(articleQuery).bind(...articleParams).all<ArticleRow>()).results ?? [];
@@ -3231,7 +3289,7 @@ async function readPublishedArticlesList({ env, url }: RouteContext) {
     draftParams.push(normalizedCategory);
   }
 
-  draftQuery += " ORDER BY COALESCE(published_at, created_at) DESC LIMIT ?";
+  draftQuery += " ORDER BY published_at DESC LIMIT ?";
   draftParams.push(limit);
 
   const draftRows = (await env.DB.prepare(draftQuery).bind(...draftParams).all<ClusterDraftRow>()).results ?? [];
@@ -8384,8 +8442,8 @@ async function runGenerateMissing(env: Env, options: {
       AND NOT EXISTS (SELECT 1 FROM article_drafts x WHERE x.cluster_id = c.id
         AND (x.status = 'review_rejected' OR COALESCE(x.generation_attempts, 0) >= 3))
       AND EXISTS (SELECT 1 FROM cluster_items ci JOIN raw_items r ON r.id = ci.raw_item_id
-        WHERE ci.cluster_id = c.id AND julianday(r.published_at) >= julianday('now', '-2 days')
-          AND julianday(r.published_at) <= julianday('now', '+1 hour'))
+        WHERE ci.cluster_id = c.id AND r.published_at >= datetime('now', '-2 days')
+          AND r.published_at <= datetime('now', '+1 hour'))
       ORDER BY c.created_at DESC, c.score DESC
       LIMIT ?
     `;

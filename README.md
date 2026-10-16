@@ -95,6 +95,10 @@ npm --prefix apps/worker run deploy
   proprement et reprend le lendemain, rien n'est publié sans relecture.
 - OpenRouter et Serper sont **facultatifs** : utilisés seulement si `OPENROUTER_API_KEY` /
   `SERPER_API_KEY` existent, en second recours. Sans eux, tout fonctionne.
+- Quota gratuit D1 (5 millions de lignes lues par jour) : index créés automatiquement au
+  démarrage des tâches planifiées (`ensurePerformanceIndexes`), liste publique gardée 60 s,
+  requêtes bornées aux éléments récents. Classement des requêtes coûteuses :
+  workflow « D1 - requêtes les plus coûteuses ».
 - Suivi : `GET /admin/ai/status` (consommation du jour et des 7 jours, derniers appels),
   `POST /admin/ai/test` (appel réel sur chaque niveau).
 - Relecture : un second LLM (`OPENROUTER_REVIEW_MODEL`, sinon le modèle de secours) contrôle
