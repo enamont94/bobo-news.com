@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { normalizeStructuredArticleResponse, truncateAtSentence } from "../src/content/structured-content";
+import { hasMalformedStructuredContent, normalizeStructuredArticleResponse, truncateAtSentence } from "../src/content/structured-content";
 
 const fallback = {
   title: "Starship prépare un nouveau vol d’essai",
@@ -48,4 +48,33 @@ test("ne coupe pas un résumé au milieu d’un mot", () => {
   const result = truncateAtSentence("Une phrase complète qui doit rester lisible. Une seconde phrase qui ne doit pas être coupée.", 62);
   assert.ok(!result.endsWith("lisa"));
   assert.ok(!result.endsWith("cou"));
+});
+
+test("un article genere et bien structure n'est pas renvoye en reparation (intertitres ## attendus)", () => {
+  const normalized = normalizeStructuredArticleResponse(JSON.stringify({
+    title: "Le budget 2027 adopte en premiere lecture",
+    excerpt: "Les deputes ont adopte le texte apres trois semaines de debats.",
+    introduction: "Les deputes ont adopte mardi soir le projet de budget pour 2027 en premiere lecture, apres trois semaines de debats.",
+    sections: [
+      { heading: "Un vote serre", content: "Le texte a ete adopte avec une courte majorite, plusieurs groupes s'etant abstenus lors du scrutin solennel." },
+      { heading: "Les prochaines etapes", content: "Le projet de loi part maintenant au Senat, qui doit l'examiner a partir de la semaine prochaine." },
+    ],
+    keyTakeaways: [
+      "Le budget 2027 a ete adopte en premiere lecture par les deputes.",
+      "Plusieurs groupes se sont abstenus lors du scrutin solennel.",
+      "Le Senat examinera le texte a partir de la semaine prochaine.",
+    ],
+    conclusion: "La navette parlementaire se poursuit jusqu'a la fin de l'annee.",
+  }), { title: "Le budget 2027 adopte en premiere lecture", excerpt: "", content: "" });
+  assert.ok(normalized);
+  assert.match(normalized.content, /## Un vote serre/);
+  assert.equal(hasMalformedStructuredContent({
+    title: normalized.data.title,
+    excerpt: normalized.data.excerpt,
+    content: normalized.content,
+    introduction: normalized.data.introduction,
+    sections_json: normalized.sectionsJson,
+    key_takeaways_json: JSON.stringify(normalized.data.keyTakeaways),
+  }), false);
+  assert.equal(hasMalformedStructuredContent({ title: "T", excerpt: "**gras**", content: "x", introduction: "i", sections_json: normalized.sectionsJson, key_takeaways_json: "[]" }), true);
 });

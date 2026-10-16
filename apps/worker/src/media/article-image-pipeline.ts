@@ -242,8 +242,8 @@ async function searchGoogleImages(env: PipelineEnv, query: string, articleKey: s
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       errors.push(`${name}: ${message.slice(0, 80)}`);
-      // Quota ou credits epuises : on n'y revient pas avant le lendemain.
-      if (/credit|quota|429|402|limit|insufficient|payment/i.test(message)) await markGoogleProviderExhausted(env.DB, name);
+      // Quota, credits epuises ou cle refusee : on n'y revient pas avant le lendemain.
+      if (/credit|quota|429|402|401|403|limit|insufficient|payment|unauthori|invalid token|does not have the access/i.test(message)) await markGoogleProviderExhausted(env.DB, name);
     }
   }
   throw new Error(errors.length ? errors.join(" ; ").slice(0, 300) : "GOOGLE_IMAGES_NOT_CONFIGURED");

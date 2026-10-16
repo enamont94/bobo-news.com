@@ -227,3 +227,30 @@ function renderArticleMarkdown(data: StructuredArticleContent) {
 function toLegacySections(data: StructuredArticleContent) {
   return { context: data.introduction, facts: data.keyTakeaways, perspective: data.sections.map((section) => `## ${section.heading}\n\n${section.content}`).join("\n\n"), takeaway: data.keyTakeaways, introduction: data.introduction, sections: data.sections, keyTakeaways: data.keyTakeaways, conclusion: data.conclusion };
 }
+
+/**
+ * Un article stocke a-t-il besoin d'etre restructure ? Le corps (`content`)
+ * contient normalement des intertitres « ## » (rendu de renderArticleMarkdown) :
+ * ils ne sont pas une anomalie. Seuls les restes de Markdown brut (```, **,
+ * liens) ou une structure absente justifient une reprise par le LLM.
+ */
+export function hasMalformedStructuredContent(row: {
+  title?: string | null;
+  excerpt?: string | null;
+  content?: string | null;
+  sections_json?: string | null;
+  introduction?: string | null;
+  key_takeaways_json?: string | null;
+}) {
+  const shortFields = [row.title, row.excerpt, row.introduction, row.key_takeaways_json].filter(Boolean).join("\n");
+  if (/```|#{2,6}\s|\*\*|\[[^\]]+\]\([^\)]+\)/.test(shortFields)) return true;
+  if (/```|\*\*|\[[^\]]+\]\([^\)]+\)/.test(row.content ?? "")) return true;
+  if (!row.sections_json || !row.introduction || !row.key_takeaways_json) return true;
+  try {
+    const parsed = JSON.parse(row.sections_json) as Record<string, unknown>;
+    const takeaways = JSON.parse(row.key_takeaways_json) as unknown;
+    return !Array.isArray(parsed.sections) || !Array.isArray(takeaways) || takeaways.length < 3;
+  } catch {
+    return true;
+  }
+}

@@ -1,6 +1,7 @@
 import { normalizeStructuredArticleResponse, type StructuredSection } from "./content/structured-content";
 import { getFreeModelCatalog, getModelStats, rankModels, recordLlmCall } from "./content/model-router";
 import { canSpendNeurons, DEFAULT_ASSIST_MODELS, DEFAULT_REVIEW_MODELS, DEFAULT_WRITE_MODELS, estimateTokens, FREE_DAILY_NEURONS, neuronCost, neuronsUsedToday, recordNeurons, runWorkersAi, tierForStage, usageSummary, WorkersAiError, type AiBinding } from "./content/workers-ai";
+import { hasMalformedStructuredContent } from "./content/structured-content";
 import { buildReviewPrompt, formatReviewNotes, parseReviewResponse, REVIEW_SYSTEM_PROMPT, type ReviewResult } from "./content/editorial-review";
 
 type Env = {
@@ -7138,25 +7139,6 @@ Retourne uniquement l'objet JSON structuré demandé. Ne recopie pas le titre da
   return normalizeStructuredArticleResponse(raw, article);
 }
 
-function hasMalformedStructuredContent(row: {
-  title?: string | null;
-  excerpt?: string | null;
-  content?: string | null;
-  sections_json?: string | null;
-  introduction?: string | null;
-  key_takeaways_json?: string | null;
-}) {
-  const fields = [row.title, row.excerpt, row.content, row.introduction, row.key_takeaways_json].filter(Boolean).join("\n");
-  if (/```|#{2,6}\s|\*\*|\[[^\]]+\]\([^\)]+\)/.test(fields)) return true;
-  if (!row.sections_json || !row.introduction || !row.key_takeaways_json) return true;
-  try {
-    const parsed = JSON.parse(row.sections_json) as Record<string, unknown>;
-    const takeaways = JSON.parse(row.key_takeaways_json) as unknown;
-    return !Array.isArray(parsed.sections) || !Array.isArray(takeaways) || takeaways.length < 3;
-  } catch {
-    return true;
-  }
-}
 
 async function repairContentLlm(env: Env, article: {
   title: string;
