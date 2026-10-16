@@ -76,6 +76,21 @@ npm --prefix apps/worker run typecheck
 npm --prefix apps/worker run deploy
 ```
 
+## Pipeline éditorial
+
+- Deux tâches planifiées Cloudflare : `:05` collecte RSS et regroupement, `:35` rédaction,
+  relecture et publication. Les séparer évite l'erreur « Too many subrequests » qui bloquait
+  les appels au LLM après la collecte.
+- Rédaction : `OPENROUTER_MODEL` puis `OPENROUTER_FALLBACK_MODEL` (7 000 tokens de réponse,
+  3 500 si le crédit OpenRouter refuse la réservation).
+- Relecture : un second LLM (`OPENROUTER_REVIEW_MODEL`, sinon le modèle de secours) contrôle
+  chaque article avant publication automatique : cohérence temporelle par rapport à la date du
+  jour et aux dates des sources, fidélité aux sources, catégorie, cohérence titre/texte. Un
+  problème bloquant → statut `review_rejected` (non publié) ; relecteur indisponible → la
+  publication est différée, jamais forcée. Résultats dans `article_drafts.review_*`.
+- Un cluster dont la génération a échoué 3 fois ou dont l'article a été refusé n'est plus retenté.
+- Diagnostic en lecture seule : workflow GitHub « Diagnostic production ».
+
 ## Trafic en temps réel
 
 - Page admin : `/admin/traffic`. Le bloc « En direct » se rafraîchit toutes les 10 s, les

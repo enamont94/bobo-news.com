@@ -3,7 +3,8 @@ main = "src/index.ts"
 compatibility_date = "2026-07-03"
 
 [triggers]
-crons = ["0 * * * *"]
+# :05 collecte RSS + regroupement ; :35 redaction, relecture et publication.
+crons = ["5 * * * *", "35 * * * *"]
 
 [[d1_databases]]
 binding = "DB"

@@ -1,4 +1,5 @@
 import { normalizeStructuredArticleResponse, type StructuredSection } from "./content/structured-content";
+import { buildReviewPrompt, formatReviewNotes, parseReviewResponse, REVIEW_SYSTEM_PROMPT, type ReviewResult } from "./content/editorial-review";
 
 type Env = {
   DB: D1Database;
@@ -7,6 +8,7 @@ type Env = {
   OPENROUTER_API_KEY?: string;
   OPENROUTER_MODEL?: string;
   OPENROUTER_FALLBACK_MODEL?: string;
+  OPENROUTER_REVIEW_MODEL?: string;
   IMAGE_SEARCH_ENABLED?: string;
   MEDIA_BUCKET?: R2Bucket;
   IMAGES?: ImagesBinding;
@@ -738,6 +740,8 @@ async function purgeExpiredAnalytics(env: Env) {
   };
 }
 
+const GENERATION_CRON = "35 * * * *";
+
 async function runScheduledAutomation(env: Env, cron: string) {
   const runId = `run-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
   const startedAt = new Date().toISOString();
@@ -775,97 +779,109 @@ async function runScheduledAutomation(env: Env, cron: string) {
 
     await publishDueScheduledArticles(env);
 
-    console.log(JSON.stringify({
-      stage: "scheduled",
-      event: "purge_analytics_start",
-      runId,
-    }));
-    const purgeResult = await purgeExpiredAnalytics(env);
-    console.log(JSON.stringify({
-      stage: "scheduled",
-      event: "purge_analytics_complete",
-      runId,
-      ...purgeResult
-    }));
+    // Deux taches planifiees distinctes : la collecte RSS consomme beaucoup de
+    // requetes sortantes et epuisait le quota Cloudflare par execution avant
+    // les appels au LLM (« Too many subrequests »). Chaque phase a desormais
+    // sa propre execution, donc son propre quota.
+    const isGenerationRun = cron === GENERATION_CRON;
+    let pubResult = { published: 0, ignored: 0 };
+    let generateMissingResult: { publishedNow: number; missingAfter: number; openRouterOutage: string | null } = { publishedNow: 0, missingAfter: 0, openRouterOutage: null };
 
-    console.log(JSON.stringify({
-      stage: "scheduled",
-      event: "ingestion_start",
-      runId,
-    }));
+    if (!isGenerationRun) {
 
-    // Le cron doit rester autonome : la Queue gratuite peut être saturée par
-    // d'anciens jobs de rattrapage d'images. L'ingestion éditoriale ne doit
-    // donc pas dépendre d'une nouvelle écriture dans cette Queue.
-    const ingestResult = await ingestActiveSources(env);
-    console.log(JSON.stringify({
-      stage: "scheduled",
-      event: "ingestion_complete",
-      runId,
-      inserted: ingestResult.inserted,
-      failedSources: ingestResult.failed_source_ids.length,
-    }));
+      console.log(JSON.stringify({
+        stage: "scheduled",
+        event: "purge_analytics_start",
+        runId,
+      }));
+      const purgeResult = await purgeExpiredAnalytics(env);
+      console.log(JSON.stringify({
+        stage: "scheduled",
+        event: "purge_analytics_complete",
+        runId,
+        ...purgeResult
+      }));
 
-    console.log(JSON.stringify({
-      stage: "scheduled",
-      event: "clustering_start",
-      runId,
-    }));
+      console.log(JSON.stringify({
+        stage: "scheduled",
+        event: "ingestion_start",
+        runId,
+      }));
 
-    const clusterResult = await clusterPendingRawItems(env);
-    console.log(JSON.stringify({
-      stage: "scheduled",
-      event: "clustering_complete",
-      runId,
-      clustered: clusterResult.clustered_items,
-    }));
+      // Le cron doit rester autonome : la Queue gratuite peut être saturée par
+      // d'anciens jobs de rattrapage d'images. L'ingestion éditoriale ne doit
+      // donc pas dépendre d'une nouvelle écriture dans cette Queue.
+      const ingestResult = await ingestActiveSources(env);
+      console.log(JSON.stringify({
+        stage: "scheduled",
+        event: "ingestion_complete",
+        runId,
+        inserted: ingestResult.inserted,
+        failedSources: ingestResult.failed_source_ids.length,
+      }));
 
-    console.log(JSON.stringify({
-      stage: "scheduled",
-      event: "draft_generation_start",
-      runId,
-    }));
+      console.log(JSON.stringify({
+        stage: "scheduled",
+        event: "clustering_start",
+        runId,
+      }));
 
-    // La generation est bornee dans runGenerateMissing : traiter 50 anciens
-    // clusters dans le meme cron epuisait le plafond de sous-requetes Worker.
-    console.log(JSON.stringify({
-      stage: "scheduled",
-      event: "draft_generation_complete",
-      runId,
-    }));
+      const clusterResult = await clusterPendingRawItems(env);
+      console.log(JSON.stringify({
+        stage: "scheduled",
+        event: "clustering_complete",
+        runId,
+        clustered: clusterResult.clustered_items,
+      }));
 
-    console.log(JSON.stringify({
-      stage: "scheduled",
-      event: "auto_publish_start",
-      runId,
-    }));
+    } else {
+      console.log(JSON.stringify({
+        stage: "scheduled",
+        event: "draft_generation_start",
+        runId,
+      }));
 
-    const pubResult = await autoPublishConformantDrafts(env);
-    console.log(JSON.stringify({
-      stage: "scheduled",
-      event: "auto_publish_complete",
-      runId,
-      published: pubResult.published,
-      ignored: pubResult.ignored,
-    }));
+      // La generation est bornee dans runGenerateMissing : traiter 50 anciens
+      // clusters dans le meme cron epuisait le plafond de sous-requetes Worker.
+      console.log(JSON.stringify({
+        stage: "scheduled",
+        event: "draft_generation_complete",
+        runId,
+      }));
 
-    // Complete progressivement la cible editoriale du jour (15 articles).
-    console.log(JSON.stringify({
-      stage: "scheduled",
-      event: "generate_missing_start",
-      runId,
-    }));
+      console.log(JSON.stringify({
+        stage: "scheduled",
+        event: "auto_publish_start",
+        runId,
+      }));
 
-    const generateMissingResult = await runGenerateMissing(env, { dryRun: false });
+      pubResult = await autoPublishConformantDrafts(env);
+      console.log(JSON.stringify({
+        stage: "scheduled",
+        event: "auto_publish_complete",
+        runId,
+        published: pubResult.published,
+        ignored: pubResult.ignored,
+      }));
 
-    console.log(JSON.stringify({
-      stage: "scheduled",
-      event: "generate_missing_complete",
-      runId,
-      publishedNow: generateMissingResult.publishedNow,
-      missingAfter: generateMissingResult.missingAfter,
-      openRouterOutage: generateMissingResult.openRouterOutage,
-    }));
+      // Complete progressivement la cible editoriale du jour (15 articles).
+      console.log(JSON.stringify({
+        stage: "scheduled",
+        event: "generate_missing_start",
+        runId,
+      }));
+
+      generateMissingResult = await runGenerateMissing(env, { dryRun: false });
+
+      console.log(JSON.stringify({
+        stage: "scheduled",
+        event: "generate_missing_complete",
+        runId,
+        publishedNow: generateMissingResult.publishedNow,
+        missingAfter: generateMissingResult.missingAfter,
+        openRouterOutage: generateMissingResult.openRouterOutage,
+      }));
+    }
 
     const totalPublished = pubResult.published + generateMissingResult.publishedNow;
 
@@ -956,6 +972,7 @@ async function autoPublishConformantDrafts(env: Env, limit = 100) {
 
   let published = 0;
   let ignored = 0;
+  let reviewsLeft = MAX_REVIEWS_PER_RUN;
   const ignoredReasons: Record<string, string[]> = {};
 
   for (const draft of (drafts.results ?? [])) {
@@ -963,6 +980,16 @@ async function autoPublishConformantDrafts(env: Env, limit = 100) {
     if (remainingToday <= 0 || (remainingByCategory.get(category) ?? 0) <= 0) continue;
     const validation = await validateDraftForPublication(env, draft);
     if (validation.ok) {
+      // Chaque relecture coute un appel externe : on les borne par execution.
+      if (reviewsLeft <= 0) continue;
+      reviewsLeft--;
+      const review = await reviewDraftBeforePublication(env, draft);
+      if (review.status !== "approved") {
+        ignored++;
+        const name = draft.title || draft.slug || `draft #${draft.id}`;
+        (ignoredReasons[name] ??= []).push(review.status === "rejected" ? `relecture refusee : ${formatReviewNotes(review.result)}` : `relecteur indisponible : ${review.error}`);
+        continue;
+      }
       await env.DB.prepare(
         "UPDATE article_drafts SET status = 'published', published_at = CURRENT_TIMESTAMP, publication_blocked_reason = NULL WHERE id = ?"
       ).bind(draft.id).run();
@@ -2935,6 +2962,98 @@ async function publishStatus({ env }: RouteContext) {
   return json({ ok: true, published: published?.count ?? 0 });
 }
 
+function getOpenRouterReviewModels(env: Env) {
+  // Un modele different du redacteur en priorite, pour un regard independant.
+  const review = env.OPENROUTER_REVIEW_MODEL?.trim();
+  return [...new Set([review, getOpenRouterFallbackModel(env), getOpenRouterModel(env)].filter((model): model is string => Boolean(model)))];
+}
+
+type EditorialReviewOutcome =
+  | { status: "approved"; result: ReviewResult; model: string }
+  | { status: "rejected"; result: ReviewResult; model: string }
+  | { status: "unavailable"; error: string };
+
+/**
+ * Fait relire le brouillon par un second LLM (fidelite aux sources, coherence
+ * temporelle, categorie). Un brouillon deja approuve n'est pas relu une seconde fois.
+ * En cas d'indisponibilite du relecteur, la publication est differee, jamais forcee.
+ */
+async function reviewDraftBeforePublication(
+  env: Env,
+  draft: { id?: number | string; cluster_id?: number | null; title?: string; excerpt?: string; content?: string; category?: string },
+): Promise<EditorialReviewOutcome> {
+  await ensureGenerationTrackingColumns(env);
+  const draftId = Number(draft.id);
+
+  const previous = await env.DB.prepare("SELECT review_status, review_score, review_notes, review_model FROM article_drafts WHERE id = ?")
+    .bind(draftId)
+    .first<{ review_status?: string | null; review_score?: number | null; review_notes?: string | null; review_model?: string | null }>();
+  if (previous?.review_status === "approved") {
+    return {
+      status: "approved",
+      model: previous.review_model ?? "cache",
+      result: { approved: true, score: previous.review_score ?? 0, temporalOk: true, factualOk: true, categoryOk: true, issues: [], summary: previous.review_notes ?? "" },
+    };
+  }
+
+  const sources = draft.cluster_id ? await getClusterSourceItems(env, Number(draft.cluster_id)) : [];
+  const prompt = buildReviewPrompt({
+    title: draft.title ?? "",
+    excerpt: draft.excerpt ?? "",
+    content: draft.content ?? "",
+    category: draft.category ?? "",
+    todayIso: getTodayParisDateStr(),
+    sources: sources.map((item) => ({
+      title: item.title,
+      excerpt: item.excerpt ? decodeHtmlEntities(item.excerpt).slice(0, 500) : undefined,
+      publishedAt: item.published_at,
+      sourceName: item.source_name,
+    })),
+  });
+
+  let response: OpenRouterCallSuccess;
+  try {
+    response = await openRouterChat(env, {
+      systemPrompt: REVIEW_SYSTEM_PROMPT,
+      userPrompt: prompt,
+      temperature: 0.1,
+      maxTokens: 1_500,
+      minTokensOn402: 800,
+      timeoutMs: 90_000,
+      stage: "editorial_review",
+      ref: draftId,
+      models: getOpenRouterReviewModels(env),
+    });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "Relecteur indisponible";
+    await env.DB.prepare("UPDATE article_drafts SET review_status = 'unavailable', review_notes = ?, reviewed_at = CURRENT_TIMESTAMP WHERE id = ?")
+      .bind(message.slice(0, 500), draftId).run();
+    return { status: "unavailable", error: message };
+  }
+
+  const result = parseReviewResponse(response.text);
+  if (!result) {
+    await env.DB.prepare("UPDATE article_drafts SET review_status = 'unavailable', review_notes = ?, review_model = ?, reviewed_at = CURRENT_TIMESTAMP WHERE id = ?")
+      .bind("Reponse du relecteur inexploitable", response.model, draftId).run();
+    return { status: "unavailable", error: "Reponse du relecteur inexploitable" };
+  }
+
+  const status: "approved" | "rejected" = result.approved ? "approved" : "rejected";
+  const notes = formatReviewNotes(result);
+  await env.DB.prepare(`
+    UPDATE article_drafts
+    SET review_status = ?, review_score = ?, review_notes = ?, review_model = ?, reviewed_at = CURRENT_TIMESTAMP,
+        status = CASE WHEN ? = 'rejected' AND status <> 'published' THEN 'review_rejected' ELSE status END,
+        publication_blocked_reason = CASE WHEN ? = 'rejected' THEN ? ELSE publication_blocked_reason END
+    WHERE id = ?
+  `).bind(status, result.score, notes, response.model, status, status, `review_rejected: ${notes}`.slice(0, 500), draftId).run();
+
+  console.log(JSON.stringify({ stage: "editorial_review", event: "review_done", ref: draftId, model: response.model, status, score: result.score, issues: result.issues.length }));
+  return result.approved
+    ? { status: "approved", result, model: response.model }
+    : { status: "rejected", result, model: response.model };
+}
+
 async function validateDraftForPublication(env: Env, draft: ClusterDraftRow) {
   const contentLength = (draft.content ?? "").trim().length;
 
@@ -3082,6 +3201,12 @@ async function ensureGenerationTrackingColumns(env: Env) {
   // Tracabilite des publications forcees par l'admin malgre la non-conformite.
   await ensureColumn(env, "article_drafts", draftCols, "forced_publication", "INTEGER DEFAULT 0");
   await ensureColumn(env, "article_drafts", draftCols, "forced_publication_reason", "TEXT");
+  // Relecture par un second LLM avant publication automatique.
+  await ensureColumn(env, "article_drafts", draftCols, "review_status", "TEXT");
+  await ensureColumn(env, "article_drafts", draftCols, "review_score", "INTEGER");
+  await ensureColumn(env, "article_drafts", draftCols, "review_notes", "TEXT");
+  await ensureColumn(env, "article_drafts", draftCols, "review_model", "TEXT");
+  await ensureColumn(env, "article_drafts", draftCols, "reviewed_at", "TEXT");
 
   const articleCols = await getTableColumns(env, "articles");
   await ensureColumn(env, "articles", articleCols, "updated_at", "TEXT");
@@ -3222,11 +3347,13 @@ async function generateLlmDraft(
       systemPrompt: `${STRICT_DRAFT_SYSTEM_PROMPT}\n\n${STRUCTURED_CONTENT_SYSTEM_PROMPT}`,
       userPrompt: buildDraftPrompt(input),
       temperature: 0.5,
-      // Le credit OpenRouter restant peut refuser une pre-autorisation de
-      // 6 000 tokens avant meme l'appel. 1 400 tokens permettent encore de
-      // depasser le seuil editorial de 5 000 caracteres sans bloquer toute
-      // generation quand le compte est proche de sa limite.
-      maxTokens: 1_400,
+      // 1 400 tokens tronquaient le JSON (articles de 900-1 800 caracteres,
+      // « JSON invalide ») : plus aucun article n'etait publiable depuis le
+      // 1er octobre. Un article de 5 000-14 000 caracteres en JSON demande
+      // 3 000 a 6 000 tokens. Si le credit refuse cette reservation (HTTP 402),
+      // openRouterChat retente avec une reservation plus petite.
+      maxTokens: 7_000,
+      minTokensOn402: 3_500,
       // La generation d'un article complet prend regulierement 50-90 s.
       timeoutMs: 150_000,
       stage: "openrouter_generation",
@@ -3972,6 +4099,10 @@ type OpenRouterCallOptions = {
   timeoutMs?: number;
   stage: string;
   ref?: string | number;
+  /** Si le credit refuse la reservation de maxTokens (HTTP 402), nouvel essai avec cette valeur. */
+  minTokensOn402?: number;
+  /** Ordre de modeles explicite (ex. relecteur) ; par defaut principal puis secours. */
+  models?: string[];
 };
 
 type OpenRouterCallSuccess = {
@@ -4099,44 +4230,46 @@ async function openRouterChatOnce(env: Env, model: string, options: OpenRouterCa
 }
 
 async function openRouterChat(env: Env, options: OpenRouterCallOptions): Promise<OpenRouterCallSuccess> {
-  const primaryModel = getOpenRouterModel(env);
-  const fallbackModel = getOpenRouterFallbackModel(env);
+  const models = [...new Set((options.models ?? [getOpenRouterModel(env), getOpenRouterFallbackModel(env)]).filter(Boolean))];
+  const errors: string[] = [];
+  let lastError: OpenRouterError | undefined;
 
-  try {
-    return await openRouterChatOnce(env, primaryModel, options);
-  } catch (error) {
-    if (!(error instanceof OpenRouterError)) {
-      throw error;
+  for (const [index, model] of models.entries()) {
+    if (index > 0) {
+      console.log(JSON.stringify({
+        stage: options.stage,
+        event: "openrouter_fallback_attempt",
+        ref: options.ref ?? null,
+        model,
+        previousError: lastError?.message ?? null,
+      }));
     }
-
-    // Cle invalide : le fallback echouerait avec la meme cle, on remonte l'erreur.
-    if (error.fatalAuth || !fallbackModel || fallbackModel === primaryModel) {
-      throw error;
-    }
-
-    console.log(JSON.stringify({
-      stage: options.stage,
-      event: "openrouter_fallback_attempt",
-      ref: options.ref ?? null,
-      model: fallbackModel,
-      primaryModel,
-      primaryStatus: error.status ?? null,
-      primaryError: error.message,
-    }));
 
     try {
-      return await openRouterChatOnce(env, fallbackModel, options);
-    } catch (fallbackError) {
-      if (fallbackError instanceof OpenRouterError) {
-        throw new OpenRouterError(
-          `Modele principal KO (${error.message}) ; fallback KO (${fallbackError.message})`,
-          fallbackModel,
-          fallbackError.status ?? error.status,
-        );
+      return await openRouterChatOnce(env, model, options);
+    } catch (error) {
+      if (!(error instanceof OpenRouterError)) throw error;
+
+      if (error.status === 402 && options.minTokensOn402 && options.minTokensOn402 < (options.maxTokens ?? 16000)) {
+        try {
+          return await openRouterChatOnce(env, model, { ...options, maxTokens: options.minTokensOn402 });
+        } catch (retryError) {
+          if (!(retryError instanceof OpenRouterError)) throw retryError;
+          error = retryError;
+        }
       }
-      throw fallbackError;
+
+      const failure = error as OpenRouterError;
+      lastError = failure;
+      errors.push(failure.message);
+      // Cle invalide : les autres modeles echoueraient avec la meme cle.
+      if (failure.fatalAuth) throw failure;
     }
   }
+
+  if (!lastError) throw new OpenRouterError("Aucun modele OpenRouter configure", "none");
+  if (errors.length === 1) throw lastError;
+  throw new OpenRouterError(`Tous les modeles ont echoue : ${errors.join(" ; ")}`.slice(0, 900), lastError.model, lastError.status);
 }
 
 function createDraftSlug(title: string, clusterId: number) {
@@ -7520,6 +7653,7 @@ async function validatePublicArticle(env: Env, article: { id?: string | number; 
 // Cible automatique : 3 en France, 2 par autre rubrique, soit 15 par jour.
 const DEFAULT_TARGET_PER_CATEGORY_PER_DAY = 2;
 const MAX_GENERATIONS_PER_RUN = 2;
+const MAX_REVIEWS_PER_RUN = 3;
 
 async function runGenerateMissing(env: Env, options: {
   date?: string;
@@ -7596,6 +7730,8 @@ async function runGenerateMissing(env: Env, options: {
       FROM clusters c
       LEFT JOIN article_drafts d ON d.cluster_id = c.id AND d.status = 'published' AND LENGTH(d.content) >= ? AND d.image_url IS NOT NULL AND d.image_url != '' AND d.image_kind IN (${PUBLIC_IMAGE_KIND_SQL})
       WHERE LOWER(c.category) = LOWER(?) AND d.id IS NULL
+      AND NOT EXISTS (SELECT 1 FROM article_drafts x WHERE x.cluster_id = c.id
+        AND (x.status = 'review_rejected' OR COALESCE(x.generation_attempts, 0) >= 3))
       AND EXISTS (SELECT 1 FROM cluster_items ci JOIN raw_items r ON r.id = ci.raw_item_id
         WHERE ci.cluster_id = c.id AND julianday(r.published_at) >= julianday('now', '-2 days')
           AND julianday(r.published_at) <= julianday('now', '+1 hour'))
@@ -7726,7 +7862,11 @@ async function runGenerateMissing(env: Env, options: {
                 sourceTable: "article_drafts",
               });
 
-              if (validation.valid && publishIfValid) {
+              const review = validation.valid && publishIfValid
+                ? await reviewDraftBeforePublication(env, { ...draft, content: draftContent, excerpt: draftExcerpt })
+                : null;
+
+              if (validation.valid && publishIfValid && review?.status === "approved") {
                 await env.DB.prepare(`
                   UPDATE article_drafts
                   SET status = 'published', published_at = CURRENT_TIMESTAMP, publication_blocked_reason = NULL
@@ -7745,6 +7885,24 @@ async function runGenerateMissing(env: Env, options: {
                   contentLength: validation.contentLength,
                   image_kind: draftImageKind,
                   image_url: draftImageUrl,
+                });
+              } else if (review && review.status !== "approved") {
+                // Refus : statut review_rejected deja pose. Indisponible : le brouillon
+                // reste en draft et sera relu par autoPublishConformantDrafts.
+                const blockedReason = review.status === "rejected"
+                  ? `review_rejected: ${formatReviewNotes(review.result)}`
+                  : `review_unavailable: ${review.error}`;
+                if (review.status === "unavailable") {
+                  await env.DB.prepare("UPDATE article_drafts SET status = 'draft', publication_blocked_reason = ? WHERE id = ?")
+                    .bind(blockedReason.slice(0, 500), Number(draft.id)).run();
+                }
+                catTarget.blocked++;
+                blockedArticlesReport.push({
+                  title: draft.title,
+                  category: categoryName,
+                  reason: blockedReason,
+                  contentLength: validation.contentLength,
+                  image_kind: draftImageKind,
                 });
               } else {
                 const blockedReason = validation.reason || "blocked_by_user";
