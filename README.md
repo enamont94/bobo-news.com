@@ -129,3 +129,21 @@ clic/touche ou via le bouton « Activer le son ».
 1. `npm --prefix apps/worker run deploy` (nouvelles routes et table `ad_slots`, créée
    automatiquement ; migration de référence : `apps/worker/migrations/0014_ad_slots_and_realtime.sql`).
 2. Vérifier `ADMIN_SECRET` et `ADMIN_PASSWORD` dans Vercel, puis déployer le front.
+
+## Podcasts
+
+- Page `/podcasts` (lien dans la navigation et dans le hero de l'accueil) : un carrousel de
+  lecteurs vidéo par créateur — Actu Clap, Long Format, Bobo Prod, Ludo l'éboueur, @ludovicf_off.
+- Configuration : `apps/web/src/data/podcast-shows.ts` (émissions) et
+  `apps/web/src/data/podcast-channels.json` (chaînes YouTube archivées).
+- Archive complète des vidéos : workflow GitHub « Synchronisation podcasts YouTube » (chaque jour,
+  yt-dlp, sans clé d'API) qui met à jour `podcasts.generated.json`. Les nouveautés arrivent aussi
+  en direct via le flux RSS YouTube (rafraîchi toutes les heures).
+- Lecteur `youtube-nocookie` chargé uniquement au clic (vitesse et vie privée).
+
+## Bandeau et publicité
+
+- Bandeau « Flash info » du jour en haut de toutes les pages + « BOBO NEWS — vos informations 7/7 · 24/24 ».
+- Une section publicitaire par page : création de l'annonceur partenaire Bobo Prod
+  (`apps/web/src/components/ads/bobo-prod-sponsor.tsx`). Les emplacements vendus depuis
+  `/admin/ads` s'affichent en plus quand ils sont actifs.
