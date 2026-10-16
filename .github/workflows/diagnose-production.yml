@@ -1,4 +1,5 @@
 name: Diagnostic production (lecture seule)
+# Relance : 2026-10-16T08:12Z
 
 on:
   workflow_dispatch:
