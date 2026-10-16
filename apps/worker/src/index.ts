@@ -3173,9 +3173,18 @@ async function publish({ request, env }: RouteContext) {
   return json({ ok: true, changed: result.meta.changes });
 }
 
-async function listPublishedArticles({ env, url }: RouteContext) {
-  await ensureEditorialMediaSchema(env);
-  await ensureArticlesSchema(env);
+async function listPublishedArticles(context: RouteContext): Promise<Response> {
+  try {
+    return await readPublishedArticlesList(context);
+  } catch (error) {
+    if (!/no such (table|column)/i.test(error instanceof Error ? error.message : String(error))) throw error;
+    await ensureEditorialMediaSchema(context.env);
+    await ensureArticlesSchema(context.env);
+    return readPublishedArticlesList(context);
+  }
+}
+
+async function readPublishedArticlesList({ env, url }: RouteContext) {
 
   const category = url.searchParams.get("category");
   const limit = limitFromUrl(url, 50);
@@ -3242,9 +3251,20 @@ async function listPublishedArticles({ env, url }: RouteContext) {
   return json(articles);
 }
 
-async function getPublishedArticleBySlug({ env, params }: RouteContext) {
-  await ensureEditorialMediaSchema(env);
-  await ensureArticlesSchema(env);
+async function getPublishedArticleBySlug(context: RouteContext): Promise<Response> {
+  // Lecture publique la plus fréquente : on évite les contrôles de schéma (des
+  // dizaines de requêtes) et on ne les lance que si une table manque vraiment.
+  try {
+    return await readPublishedArticleBySlug(context);
+  } catch (error) {
+    if (!/no such (table|column)/i.test(error instanceof Error ? error.message : String(error))) throw error;
+    await ensureEditorialMediaSchema(context.env);
+    await ensureArticlesSchema(context.env);
+    return readPublishedArticleBySlug(context);
+  }
+}
+
+async function readPublishedArticleBySlug({ env, params }: RouteContext) {
 
       const row = await env.DB.prepare(`SELECT * FROM articles WHERE status = 'published' AND slug = ? AND image_url IS NOT NULL AND image_url != '' AND image_kind IN (${PUBLIC_IMAGE_KIND_SQL})`)
     .bind(params.slug)

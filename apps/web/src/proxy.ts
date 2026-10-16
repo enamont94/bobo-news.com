@@ -133,12 +133,12 @@ export async function proxy(request: NextRequest) {
         try {
           const baseUrl = (process.env.BOBONEWS_API_URL ?? process.env.NEXT_PUBLIC_BOBONEWS_API_URL ?? "https://bobonews-automation.nessimrami123.workers.dev").replace(/\/$/, "");
           const upstream = await fetch(`${baseUrl}/articles/${encodeURIComponent(segments[1] ?? "")}`, {
-            signal: AbortSignal.timeout(5000),
+            signal: AbortSignal.timeout(2500),
           });
           if (upstream.status === 404) return notFoundResponse();
-          if (!upstream.ok) return new Response("Service articles momentanément indisponible.", { status: 502, headers: { "cache-control": "no-store" } });
         } catch {
-          return new Response("Service articles momentanément indisponible.", { status: 503, headers: { "cache-control": "no-store" } });
+          // Worker lent ou injoignable : on laisse la page se rendre (elle gère
+          // elle-même l'absence d'article) plutôt que d'afficher une erreur.
         }
       }
     }
