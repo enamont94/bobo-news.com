@@ -1,0 +1,25 @@
+name: Modèles OpenRouter gratuits (liste)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/openrouter-free-models.yml"
+
+jobs:
+  list:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Liste des modèles gratuits
+        run: |
+          curl -sS -m 60 https://openrouter.ai/api/v1/models | python3 -c '
+          import json, sys, datetime
+          data = json.load(sys.stdin)["data"]
+          free = [m for m in data if m["id"].endswith(":free") or m["id"] == "openrouter/free"]
+          print(len(data), "modèles,", len(free), "gratuits")
+          for m in sorted(free, key=lambda m: -(m.get("created") or 0)):
+              top = m.get("top_provider") or {}
+              created = datetime.datetime.utcfromtimestamp(m.get("created") or 0).strftime("%Y-%m-%d")
+              print("FREE", m["id"], "| ctx", m.get("context_length"), "| out", top.get("max_completion_tokens"), "| créé", created, "| params", ",".join((m.get("supported_parameters") or [])[:8]))
+          '
