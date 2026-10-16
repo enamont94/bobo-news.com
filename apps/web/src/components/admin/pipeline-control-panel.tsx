@@ -2,6 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useState, useCallback } from "react";
+import { FreeAiPanel } from "./free-ai-panel";
 
 type ActionId = "ingest" | "cluster" | "draft" | "publish" | "run-all";
 
@@ -49,45 +50,6 @@ export function PipelineControlPanel() {
     message?: string;
   } | null>(null);
 
-  // OpenRouter diagnostic
-  const [openRouterLoading, setOpenRouterLoading] = useState(false);
-  const [openRouterResult, setOpenRouterResult] = useState<{
-    ok: boolean;
-    hasApiKey?: boolean;
-    apiKeyMasked?: string | null;
-    model?: string;
-    fallbackModel?: string;
-    durationMs?: number;
-    keyInfo?: {
-      status?: number | null;
-      valid?: boolean;
-      usage?: number | null;
-      limit?: number | null;
-      limitRemaining?: number | null;
-      isFreeTier?: boolean | null;
-      error?: string;
-    } | null;
-    primaryTest?: {
-      ok: boolean;
-      model: string;
-      status?: number | null;
-      durationMs?: number;
-      contentLength?: number;
-      sample?: string;
-      error?: string;
-    } | null;
-    fallbackTest?: {
-      ok: boolean;
-      model: string;
-      status?: number | null;
-      durationMs?: number;
-      contentLength?: number;
-      sample?: string;
-      error?: string;
-    } | null;
-    message?: string;
-    error?: string;
-  } | null>(null);
   const [isDryRun, setIsDryRun] = useState(true);
   const [isPublishDryRun, setIsPublishDryRun] = useState(true);
 
@@ -318,30 +280,6 @@ export function PipelineControlPanel() {
     }
   }, []);
 
-  const runOpenRouterDiagnostic = useCallback(async () => {
-    setOpenRouterLoading(true);
-    setOpenRouterResult(null);
-    try {
-      const response = await fetch('/api/admin/editorial/openrouter-diagnostic', {
-        method: 'POST',
-        signal: AbortSignal.timeout(70_000),
-      });
-      const data = await response.json().catch(() => null);
-      if (!data) {
-        setOpenRouterResult({ ok: false, error: `Réponse invalide du serveur (HTTP ${response.status}).` });
-        return;
-      }
-      setOpenRouterResult(data);
-    } catch (err) {
-      const isTimeout = err instanceof Error && (err.name === 'TimeoutError' || err.name === 'AbortError');
-      setOpenRouterResult({
-        ok: false,
-        error: isTimeout ? 'Le diagnostic a dépassé 70 secondes (timeout).' : err instanceof Error ? err.message : 'Erreur de connexion',
-      });
-    } finally {
-      setOpenRouterLoading(false);
-    }
-  }, []);
 
 
   return (
@@ -608,50 +546,7 @@ export function PipelineControlPanel() {
           </div>
         )}
 
-        <h3 className="mt-5 text-sm font-semibold text-neutral-900">Diagnostic OpenRouter (génération LLM)</h3>
-        <p className="mt-1 text-[11px] text-neutral-500">
-          Vérifie la clé API côté Worker Cloudflare, l&apos;état des crédits, et fait un vrai appel court sur le modèle principal et le modèle de secours.
-        </p>
-        <button
-          type="button"
-          onClick={runOpenRouterDiagnostic}
-          disabled={isAnyLoading || openRouterLoading}
-          className="mt-2 touch-target px-3 py-2 text-xs font-semibold border border-neutral-200 bg-neutral-50 text-neutral-700 hover:bg-neutral-100 disabled:opacity-50"
-        >
-          {openRouterLoading ? "Test OpenRouter en cours..." : "Tester OpenRouter"}
-        </button>
-        {openRouterResult && (
-          <div className="mt-3 text-xs font-mono bg-neutral-50 p-2.5 border border-neutral-100 rounded space-y-1">
-            <p>OpenRouter fonctionnel : {openRouterResult.ok ? "Oui ✅" : "Non ❌"}</p>
-            {openRouterResult.hasApiKey !== undefined && (
-              <p>Clé API Worker : {openRouterResult.hasApiKey ? `Présente (${openRouterResult.apiKeyMasked ?? "masquée"})` : "Absente ❌"}</p>
-            )}
-            {openRouterResult.keyInfo && (
-              <p>
-                Crédits : {openRouterResult.keyInfo.valid ? "clé valide" : "clé invalide ❌"}
-                {typeof openRouterResult.keyInfo.usage === "number" ? ` — utilisés : $${openRouterResult.keyInfo.usage.toFixed(4)}` : ""}
-                {openRouterResult.keyInfo.limit !== null && openRouterResult.keyInfo.limit !== undefined ? ` — limite : $${openRouterResult.keyInfo.limit}` : ""}
-                {typeof openRouterResult.keyInfo.limitRemaining === "number" ? ` — restant : $${openRouterResult.keyInfo.limitRemaining.toFixed(4)}` : ""}
-              </p>
-            )}
-            {openRouterResult.primaryTest && (
-              <p className={openRouterResult.primaryTest.ok ? "text-emerald-700" : "text-red-600"}>
-                Modèle principal ({openRouterResult.primaryTest.model}) : {openRouterResult.primaryTest.ok
-                  ? `OK ✅ — HTTP ${openRouterResult.primaryTest.status}, ${openRouterResult.primaryTest.durationMs} ms, ${openRouterResult.primaryTest.contentLength} caractères`
-                  : `Échec ❌ — HTTP ${openRouterResult.primaryTest.status ?? "n/a"} : ${openRouterResult.primaryTest.error}`}
-              </p>
-            )}
-            {openRouterResult.fallbackTest && (
-              <p className={openRouterResult.fallbackTest.ok ? "text-emerald-700" : "text-red-600"}>
-                Modèle secours ({openRouterResult.fallbackTest.model}) : {openRouterResult.fallbackTest.ok
-                  ? `OK ✅ — HTTP ${openRouterResult.fallbackTest.status}, ${openRouterResult.fallbackTest.durationMs} ms, ${openRouterResult.fallbackTest.contentLength} caractères`
-                  : `Échec ❌ — HTTP ${openRouterResult.fallbackTest.status ?? "n/a"} : ${openRouterResult.fallbackTest.error}`}
-              </p>
-            )}
-            {typeof openRouterResult.durationMs === "number" && <p>Durée totale : {openRouterResult.durationMs} ms</p>}
-            {openRouterResult.error && <p className="text-red-600 font-sans">Erreur : {openRouterResult.error}</p>}
-          </div>
-        )}
+        <FreeAiPanel />
       </details>
 
       <p className="mt-4 text-[11px] text-neutral-400">

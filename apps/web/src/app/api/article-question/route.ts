@@ -12,7 +12,7 @@ type ArticleQuestionBody = {
 
 /**
  * Question d'un lecteur sur un article. La réponse est produite par le Worker
- * (clé OpenRouter et choix automatique du modèle gratuit le plus fiable),
+ * (moteur IA gratuit Cloudflare Workers AI, OpenRouter en secours facultatif),
  * à partir du seul contenu de l'article publié.
  */
 export async function POST(request: Request) {

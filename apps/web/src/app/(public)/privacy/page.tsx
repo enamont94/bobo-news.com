@@ -58,14 +58,14 @@ export default function PrivacyPage() {
           <ul className="list-disc pl-6 space-y-2 leading-7">
             <li><strong>Vercel :</strong> pour l&apos;hébergement du site web.</li>
             <li><strong>Cloudflare :</strong> pour l&apos;infrastructure réseau, la sécurité et la base de données.</li>
-            <li><strong>OpenRouter :</strong> pour la fourniture du service d&apos;assistant IA (si utilisé).</li>
+            <li><strong>Cloudflare (Workers AI) :</strong> pour l&apos;assistant de lecture. Seuls la question et le texte de l&apos;article sont transmis, sans donnée d&apos;identification.</li>
           </ul>
         </section>
 
         <section className="space-y-4 border-t border-neutral-200 pt-6">
           <h2 className="text-2xl font-bold text-neutral-950">6. Transferts internationaux de données</h2>
           <p className="leading-7">
-            Nos prestataires (Vercel, Cloudflare, OpenRouter) sont basés aux États-Unis. Les transferts de données hors de l&apos;Union Européenne sont encadrés par des garanties appropriées, notamment la signature de clauses contractuelles types de la Commission européenne ou des décisions d&apos;adéquation (ex. Data Privacy Framework).
+            Nos prestataires (Vercel, Cloudflare) sont basés aux États-Unis. Les transferts de données hors de l&apos;Union Européenne sont encadrés par des garanties appropriées, notamment la signature de clauses contractuelles types de la Commission européenne ou des décisions d&apos;adéquation (ex. Data Privacy Framework).
           </p>
         </section>
 
