@@ -1,0 +1,55 @@
+name: Identité visuelle annonceur (Bobo Prod)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/fetch-advertiser-assets.yml"
+      - "scripts/fetch-advertiser-assets.py"
+
+permissions:
+  contents: write
+
+jobs:
+  fetch:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - name: Polices, couleurs, logo et images
+        run: python3 scripts/fetch-advertiser-assets.py https://bobo-prod.com docs/advertisers/bobo-prod
+      - name: Captures d'écran (desktop et mobile)
+        run: |
+          npm install --no-save --no-audit --no-fund playwright@1.54.2 >/dev/null
+          npx playwright install --with-deps chromium >/dev/null
+          node -e '
+          const { chromium } = require("playwright");
+          (async () => {
+            const browser = await chromium.launch();
+            for (const [name, viewport] of [["desktop", { width: 1440, height: 900 }], ["mobile", { width: 390, height: 844 }]]) {
+              const page = await browser.newPage({ viewport });
+              await page.goto("https://bobo-prod.com", { waitUntil: "networkidle", timeout: 60000 });
+              await page.waitForTimeout(2500);
+              await page.screenshot({ path: `docs/advertisers/bobo-prod/screen-${name}.png`, fullPage: false });
+              await page.screenshot({ path: `docs/advertisers/bobo-prod/screen-${name}-full.png`, fullPage: true });
+              const computed = await page.evaluate(() => {
+                const pick = (sel) => { const el = document.querySelector(sel); if (!el) return null; const cs = getComputedStyle(el); return { sel, font: cs.fontFamily, weight: cs.fontWeight, size: cs.fontSize, color: cs.color, bg: cs.backgroundColor }; };
+                return ["body", "h1", "h2", "h3", "header", "nav a", "a.wp-block-button__link, .elementor-button, button", "footer"].map(pick).filter(Boolean);
+              });
+              require("fs").writeFileSync(`docs/advertisers/bobo-prod/computed-${name}.json`, JSON.stringify(computed, null, 1));
+              console.log(name, JSON.stringify(computed));
+            }
+            await browser.close();
+          })();'
+      - name: Commit
+        run: |
+          git add docs/advertisers/bobo-prod
+          if git diff --cached --quiet; then echo "Aucun changement"; exit 0; fi
+          git config user.name "bobo-news-bot"
+          git config user.email "bobo-news-bot@users.noreply.github.com"
+          git commit -m "chore(annonceur): identité visuelle Bobo Prod (polices, couleurs, logo, captures)"
+          for attempt in 1 2 3; do git pull --rebase origin main && git push && exit 0; sleep 5; done
+          exit 1
