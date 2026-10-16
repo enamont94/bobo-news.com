@@ -15,3 +15,5 @@ tmp/
 
 # Secrets et état locaux de wrangler dev
 apps/worker/.dev.vars
+.env.local
+.env*.local

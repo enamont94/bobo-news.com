@@ -76,7 +76,7 @@ export function PhotoStrategyPanel() {
             Photos des articles
           </h2>
           <p className="mt-1 max-w-2xl text-sm text-neutral-600">
-            Chaque article reçoit une vraie photo liée à son sujet : Google Images, puis la photo de l’article source, puis Wikimedia. Les anciennes images génériques sont remplacées automatiquement ({status?.perRun ?? 60} par heure, les plus récentes d’abord).
+            Chaque article reçoit une vraie photo liée à son sujet : Google Images, puis la photo de l’article source, puis Wikimedia. Les anciennes images génériques sont remplacées automatiquement ({status?.perRun ?? 120} par heure, les plus récentes d’abord).
           </p>
         </div>
         <button type="button" onClick={runNow} disabled={running || !status?.ok} className="rounded bg-neutral-950 px-4 py-2 text-sm font-semibold text-white hover:bg-neutral-800 disabled:opacity-50">

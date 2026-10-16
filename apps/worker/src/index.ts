@@ -1626,7 +1626,7 @@ async function ensureColumn(env: Env, table: string, columns: Set<string>, name:
 
 let mediaLibrarySchemaPromise: Promise<void> | null = null;
 
-const PHOTO_UPGRADES_PER_RUN = 60;
+const PHOTO_UPGRADES_PER_RUN = 120;
 // Articles illustrés par l'ancien repli générique, ou sans image.
 const PHOTO_UPGRADE_WHERE = "status = 'published' AND COALESCE(image_strategy, '') = '' AND (image_url IS NULL OR TRIM(image_url) = '' OR LOWER(COALESCE(image_search_provider, '')) = 'openverse' OR LOWER(COALESCE(image_source, '')) = 'openverse' OR COALESCE(image_kind, '') IN ('fallback', 'stock', 'placeholder', 'openverse'))";
 
@@ -2764,8 +2764,12 @@ const AD_SLOT_IDS = new Set([
 ]);
 
 async function listAdSlots({ env }: RouteContext) {
-  await analyticsSchema(env);
-  const rows = await env.DB.prepare("SELECT * FROM ad_slots ORDER BY slot").all<AdSlotRow>();
+  // Lu à chaque page publique : le contrôle de schéma n'est lancé que si la table manque.
+  const rows = await env.DB.prepare("SELECT * FROM ad_slots ORDER BY slot").all<AdSlotRow>().catch(async (error: unknown) => {
+    if (!/no such table/i.test(error instanceof Error ? error.message : String(error))) throw error;
+    await analyticsSchema(env);
+    return env.DB.prepare("SELECT * FROM ad_slots ORDER BY slot").all<AdSlotRow>();
+  });
   return json({
     ok: true,
     slots: (rows.results ?? []).map((row) => ({
