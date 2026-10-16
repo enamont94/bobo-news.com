@@ -1,5 +1,6 @@
 import { PageViewTracker } from "@/components/analytics/page-view-tracker";
 import { BoboProdSponsor } from "@/components/ads/bobo-prod-sponsor";
+import { MobileBottomNav } from "@/components/home/mobile-bottom-nav";
 import { FlashInfoBar } from "@/components/layout/flash-info-bar";
 import { LogoIntro } from "@/components/layout/logo-intro";
 import { SiteFooter } from "@/components/layout/site-footer";
@@ -11,7 +12,7 @@ export default function PublicLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <div className="flex min-h-screen flex-col">
+    <div className="public-shell flex min-h-screen flex-col">
       <LogoIntro />
       <PageViewTracker />
       <FlashInfoBar />
@@ -21,6 +22,7 @@ export default function PublicLayout({
       </main>
       <BoboProdSponsor />
       <SiteFooter />
+      <MobileBottomNav />
     </div>
   );
 }

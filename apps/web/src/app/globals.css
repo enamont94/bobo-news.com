@@ -845,7 +845,7 @@ div {
 .flash-info__viewport { position: relative; flex: 1 1 auto; overflow: hidden; display: flex; align-items: center; mask-image: linear-gradient(90deg, transparent, #000 3%, #000 97%, transparent); }
 .flash-info__track { display: flex; min-width: max-content; animation: ticker-scroll 60s linear infinite; }
 .flash-info:hover .flash-info__track, .flash-info:focus-within .flash-info__track { animation-play-state: paused; }
-.flash-info__item { display: inline-flex; align-items: center; padding: 0 1.4rem; white-space: nowrap; font-weight: 600; color: #e2e8f0; }
+.flash-info__item { display: inline-flex; align-items: center; height: 100%; padding: 0 1.4rem; white-space: nowrap; font-weight: 600; color: #e2e8f0; }
 .flash-info__item + .flash-info__item::before { content: ""; width: .35rem; height: .35rem; margin-right: 1.4rem; margin-left: -1.4rem; border-radius: 999px; background: #dc2626; }
 .flash-info__item:hover { color: #fff; text-decoration: underline; }
 .flash-info__brand { display: none; flex: 0 0 auto; align-items: center; gap: .6rem; margin: 0; padding: 0 1.1rem; background: #1d4ed8; font-size: .75rem; text-transform: uppercase; letter-spacing: .06em; white-space: nowrap; }
@@ -927,3 +927,51 @@ div {
 .homepage-podcasts-cta__icon { display: grid; place-items: center; width: 2.6rem; height: 2.6rem; flex: none; border-radius: 12px; background: #dc2626; }
 .homepage-podcasts-cta strong { display: block; font-size: 1rem; font-weight: 900; letter-spacing: -.01em; }
 .homepage-podcasts-cta small { display: block; font-size: .78rem; color: #a3a3a3; }
+
+/* ══ Optimisations mobile (≤ 1023 px) ══ */
+.mobile-bottom-nav a.is-active { color: #1d4ed8; }
+.mobile-bottom-nav a.is-active svg { stroke-width: 2.4; }
+.mobile-menu { position: fixed; inset: 0; z-index: 70; display: flex; flex-direction: column; gap: 1rem; overflow-y: auto; background: #fff; padding: max(1rem, env(safe-area-inset-top)) 1rem calc(1.5rem + env(safe-area-inset-bottom)); animation: mobile-menu-in .18s ease-out; }
+.mobile-menu__top { display: flex; align-items: center; justify-content: space-between; }
+.mobile-menu__title { font-size: 1.5rem; font-weight: 900; letter-spacing: -.02em; }
+.mobile-menu__close { display: grid; place-items: center; width: 2.75rem; height: 2.75rem; border: 1px solid #e5e5e5; }
+.mobile-menu__search { display: flex; align-items: center; gap: .6rem; border: 1px solid #d4d4d4; background: #fafafa; padding: 0 .9rem; }
+.mobile-menu__search input { flex: 1; min-width: 0; height: 3rem; background: transparent; font-size: 1rem; outline: none; }
+.mobile-menu__podcasts { display: flex; align-items: center; gap: .8rem; border-radius: 14px; background: #0a0a0a; padding: .9rem 1rem; color: #fff; }
+.mobile-menu__podcasts-icon { display: grid; place-items: center; width: 2.5rem; height: 2.5rem; border-radius: 10px; background: #dc2626; }
+.mobile-menu__podcasts strong { display: block; font-size: 1rem; font-weight: 900; }
+.mobile-menu__podcasts small { display: block; font-size: .78rem; color: #a3a3a3; }
+.mobile-menu__links { display: flex; flex-direction: column; border-top: 1px solid #e5e5e5; }
+.mobile-menu__link { display: flex; align-items: center; justify-content: space-between; min-height: 3.5rem; border-bottom: 1px solid #e5e5e5; font-size: 1.15rem; font-weight: 800; color: #0a0a0a; }
+.mobile-menu__link.is-active { color: #1d4ed8; }
+/* Rubrique lisible sur le fond sombre de l'article à la une (toutes tailles). */
+.homepage-hero-new__copy .border-neutral-950 { border-color: rgba(255,255,255,.7); color: #fff; }
+@keyframes mobile-menu-in { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+
+@media (max-width: 1023px) {
+  /* Place pour la barre de navigation fixe du bas. */
+  .public-shell { padding-bottom: calc(4.25rem + env(safe-area-inset-bottom)); }
+  .cookie-banner { bottom: calc(4.25rem + env(safe-area-inset-bottom)); }
+  .homepage-popular-tags { flex-wrap: wrap; }
+  .site-footer__grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 2rem 1.25rem; padding-block: 2.5rem; }
+  .site-footer__brand { grid-column: 1 / -1; }
+  .site-footer__grid a, .site-footer__grid button { display: inline-flex; align-items: center; min-height: 2.25rem; }
+  .sponsor-bobo-prod { margin-top: 2rem; }
+  .sponsor-bobo-prod__cta { justify-self: stretch; }
+}
+@media (max-width: 639px) {
+  .homepage-intro__copy > p:not(.homepage-intro__eyebrow) { margin-top: 1rem; }
+  .flash-info { height: 2.4rem; font-size: .8rem; }
+  .flash-info__label { padding: 0 .7rem; font-size: .7rem; letter-spacing: .05em; }
+  .flash-info__item { padding: 0 1rem; }
+  .cookie-banner > div { padding: .9rem; }
+  .cookie-banner p { font-size: .8rem; line-height: 1.45; }
+  .cookie-banner .flex-wrap { display: grid; grid-template-columns: 1fr 1fr; gap: .5rem; }
+  .cookie-banner .flex-wrap button:first-child { grid-column: 1 / -1; }
+  .podcasts-hero__inner { padding: 2rem 0 1.75rem; }
+  .podcast-show { padding-top: 2rem; }
+}
+/* Cibles tactiles : au moins 40 px de haut sur écran tactile. */
+@media (pointer: coarse) {
+  .homepage-section__header a, .homepage-read-link, .article-breadcrumb a, .podcast-show__meta a, .podcasts-hero__shows a, .homepage-popular-tags a { display: inline-flex; align-items: center; min-height: 2.5rem; }
+}

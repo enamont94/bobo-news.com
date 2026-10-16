@@ -2,79 +2,90 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Menu, X } from "lucide-react";
+import { ChevronRight, Headphones, Menu, Search, X } from "lucide-react";
+import { useEffect, useState } from "react";
 import { categories } from "@/data/mock-categories";
 import { routes } from "@/lib/routes";
 import { cn } from "@/lib/utils";
-import { useState } from "react";
 
+/**
+ * Menu mobile plein écran : recherche, rubriques en grandes cibles tactiles
+ * et accès aux podcasts. Se ferme à la navigation et avec Échap.
+ */
 export function MobileCategoryMenu() {
   const [open, setOpen] = useState(false);
   const pathname = usePathname();
 
+  useEffect(() => {
+    if (!open) return;
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setOpen(false);
+    };
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.body.style.overflow = previousOverflow;
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [open]);
+
+  const close = () => setOpen(false);
+  const links = [{ href: routes.actualites, label: "Actualités" }, ...categories.map((category) => ({ href: routes.category(category.slug), label: category.label }))];
+
   return (
-    <div className="relative lg:hidden">
+    <div className="lg:hidden">
       <button
         type="button"
-        className="touch-target inline-flex items-center justify-center border border-neutral-200 bg-white"
-        aria-label={open ? "Fermer le menu des rubriques" : "Ouvrir le menu des rubriques"}
+        className="touch-target inline-flex h-11 w-11 items-center justify-center border border-neutral-200 bg-white"
+        aria-label="Ouvrir le menu"
         aria-expanded={open}
         aria-controls="mobile-category-menu"
-        onClick={() => setOpen((current) => !current)}
+        onClick={() => setOpen(true)}
       >
-        {open ? <X aria-hidden="true" className="h-6 w-6" /> : <Menu aria-hidden="true" className="h-6 w-6" />}
+        <Menu aria-hidden="true" className="h-6 w-6" />
       </button>
 
       {open ? (
-        <>
-          <div className="fixed inset-0 z-40 bg-black/20" onClick={() => setOpen(false)} aria-hidden="true" />
-          <nav
-            id="mobile-category-menu"
-            aria-label="Rubriques mobiles"
-            className="absolute right-0 top-[calc(100%+0.5rem)] z-50 min-w-[220px] border border-neutral-200 bg-white shadow-lg"
-          >
-            <div className="py-2">
-              <Link
-                href={routes.actualites}
-                className={cn(
-                  "flex min-h-12 items-center border-l-[3px] px-4 text-base font-bold text-neutral-900 hover:bg-neutral-50",
-                  pathname === routes.actualites ? "border-neutral-950 bg-neutral-50" : "border-transparent",
-                )}
-                onClick={() => setOpen(false)}
-              >
-                Actualités
-              </Link>
-              <Link
-                href={routes.podcasts}
-                className={cn(
-                  "flex min-h-12 items-center border-l-[3px] px-4 text-base font-bold text-blue-700 hover:bg-neutral-50",
-                  pathname === routes.podcasts ? "border-blue-700 bg-neutral-50" : "border-transparent",
-                )}
-                onClick={() => setOpen(false)}
-              >
-                Podcasts
-              </Link>
-              {categories.map((category) => {
-                const href = routes.category(category.slug);
-                const active = pathname === href;
+        <div id="mobile-category-menu" className="mobile-menu" role="dialog" aria-modal="true" aria-label="Menu">
+          <div className="mobile-menu__top">
+            <p className="mobile-menu__title">Menu</p>
+            <button type="button" className="mobile-menu__close" aria-label="Fermer le menu" onClick={close}>
+              <X aria-hidden="true" className="h-6 w-6" />
+            </button>
+          </div>
 
-                return (
-                  <Link
-                    key={category.slug}
-                    href={href}
-                    className={cn(
-                      "flex min-h-12 items-center border-l-[3px] px-4 text-base font-bold text-neutral-900 hover:bg-neutral-50",
-                      active ? "border-neutral-950 bg-neutral-50" : "border-transparent",
-                    )}
-                    onClick={() => setOpen(false)}
-                  >
-                    {category.label}
-                  </Link>
-                );
-              })}
-            </div>
+          <form action="/search" role="search" className="mobile-menu__search" onSubmit={close}>
+            <label className="sr-only" htmlFor="mobile-menu-search">
+              Rechercher
+            </label>
+            <Search aria-hidden="true" className="h-5 w-5 text-neutral-500" />
+            <input id="mobile-menu-search" name="q" type="search" placeholder="Rechercher un sujet" enterKeyHint="search" />
+          </form>
+
+          <Link href={routes.podcasts} className="mobile-menu__podcasts" onClick={close}>
+            <span className="mobile-menu__podcasts-icon">
+              <Headphones aria-hidden="true" className="h-5 w-5" />
+            </span>
+            <span>
+              <strong>Nos podcasts</strong>
+              <small>Actu Clap, Long Format, Bobo Prod…</small>
+            </span>
+            <ChevronRight aria-hidden="true" className="ml-auto h-5 w-5" />
+          </Link>
+
+          <nav aria-label="Rubriques" className="mobile-menu__links">
+            {links.map((link) => {
+              const active = pathname === link.href;
+              return (
+                <Link key={link.href} href={link.href} aria-current={active ? "page" : undefined} className={cn("mobile-menu__link", active && "is-active")} onClick={close}>
+                  {link.label}
+                  <ChevronRight aria-hidden="true" className="h-5 w-5" />
+                </Link>
+              );
+            })}
           </nav>
-        </>
+        </div>
       ) : null}
     </div>
   );

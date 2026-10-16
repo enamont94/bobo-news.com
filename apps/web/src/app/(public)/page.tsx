@@ -7,7 +7,6 @@ import { ArticleMeta } from "@/components/article/article-meta";
 import { CategoryBadge } from "@/components/article/category-badge";
 import { HomepageArticleRow } from "@/components/home/homepage-article-row";
 import { HomepageSidebar } from "@/components/home/homepage-sidebar";
-import { MobileBottomNav } from "@/components/home/mobile-bottom-nav";
 import { NewsFeed } from "@/components/news/news-feed";
 import { SearchBox } from "@/components/layout/search-box";
 import { Container } from "@/components/ui/container";
@@ -59,7 +58,6 @@ export default async function HomePage() {
           <NewsFeed />
         </Container>
       </main>
-      <MobileBottomNav />
     </>;
   }
 
@@ -100,6 +98,5 @@ export default async function HomePage() {
         </div>
       </Container>
     </main>
-    <MobileBottomNav />
   </>;
 }

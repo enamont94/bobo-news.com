@@ -35,9 +35,6 @@ export function SiteHeader() {
         </div>
       </div>
       <CategoryNav />
-      <div className="border-b border-neutral-200 px-[var(--container-pad)] py-3 lg:hidden">
-        <SearchBox />
-      </div>
     </header>
   );
 }

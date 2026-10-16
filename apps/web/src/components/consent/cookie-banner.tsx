@@ -73,7 +73,7 @@ export function CookieBanner() {
   return (
     <>
       {!hasChoice ? (
-        <div className="fixed inset-x-0 bottom-0 z-50 px-3 pb-3 sm:px-4 sm:pb-4" aria-live="polite">
+        <div className="cookie-banner fixed inset-x-0 bottom-0 z-50 px-3 pb-3 sm:px-4 sm:pb-4" aria-live="polite">
           <div className="mx-auto max-w-5xl border border-neutral-200 bg-white/98 p-4 shadow-2xl shadow-neutral-950/10 backdrop-blur sm:p-5">
             <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_auto] lg:items-start">
               <div className="space-y-2">
@@ -114,7 +114,7 @@ export function CookieBanner() {
           type="button"
           onClick={() => setIsPanelOpen(true)}
           className={cn(
-            "fixed bottom-4 left-4 z-40 rounded-full border border-neutral-200 bg-white px-4 py-2 text-sm font-semibold text-neutral-950 shadow-lg shadow-neutral-950/10",
+            "fixed bottom-4 left-4 z-40 hidden rounded-full border border-neutral-200 bg-white px-4 py-2 text-sm font-semibold text-neutral-950 shadow-lg shadow-neutral-950/10 lg:block",
             "sm:bottom-5 sm:left-5",
           )}
           aria-label="Gérer mes préférences de cookies"
