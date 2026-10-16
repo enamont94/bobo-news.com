@@ -35,6 +35,11 @@ jobs:
         working-directory: apps/worker
         run: |
           q() { echo; echo "== $1"; npx wrangler d1 execute bobonews-db --remote --command "$2" 2>&1 | tail -n +1 | grep -v "^\s*$" | head -60 || true; }
+          echo "== Secrets configurés (noms uniquement)"; npx wrangler secret list 2>&1 | grep -o '"name": *"[^"]*"' || true
+          q "Fournisseur des images publiées (drafts)" "SELECT COALESCE(image_search_provider,'?') provider, COALESCE(image_source,'?') src, COUNT(*) n FROM article_drafts WHERE status='published' GROUP BY provider, src ORDER BY n DESC LIMIT 20"
+          q "Fournisseur des images publiées (articles)" "SELECT COALESCE(image_search_provider,'?') provider, COALESCE(image_kind,'?') kind, COUNT(*) n FROM articles WHERE status='published' GROUP BY provider, kind ORDER BY n DESC LIMIT 20"
+          q "Échantillon images récentes" "SELECT substr(published_at,1,16) pub, image_search_provider prov, substr(image_query,1,50) q, substr(image_source_page,1,90) page, substr(title,1,60) title FROM article_drafts WHERE status='published' ORDER BY published_at DESC LIMIT 25"
+          q "Usage API images (7 j)" "SELECT * FROM image_api_usage ORDER BY usage_date DESC LIMIT 7"
           q "Images des articles publiés" "SELECT image_kind, substr(image_url,1,60) prefix, COUNT(*) n FROM article_drafts WHERE status='published' GROUP BY image_kind, substr(image_url,1,40) ORDER BY n DESC LIMIT 15"
           q "Publiés (12 h)" "SELECT id, published_at, category, review_score, image_source, substr(image_credit,1,60) credit, substr(title,1,90) title FROM article_drafts WHERE status='published' AND published_at >= datetime('now','-12 hours') ORDER BY published_at DESC LIMIT 20"
           q "Derniers brouillons (détail)" "SELECT id, created_at, updated_at, status, category, generation_model, LENGTH(content) len, quality_score, image_kind, substr(image_url,1,70) img, image_search_status, review_status, substr(publication_blocked_reason,1,160) blocked, substr(title,1,70) title FROM article_drafts ORDER BY COALESCE(updated_at, created_at) DESC LIMIT 6"
