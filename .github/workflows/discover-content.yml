@@ -11,64 +11,31 @@ jobs:
   discover:
     runs-on: ubuntu-latest
     steps:
-      - name: Chaînes YouTube (recherche)
+      - run: pip install --quiet yt-dlp
+      - name: Descriptions des chaînes candidates
         run: |
-          UA="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Safari/537.36"
-          search() {
-            echo; echo "=== Recherche : $1"
-            curl -sL -A "$UA" -H "Accept-Language: fr-FR" "https://www.youtube.com/results?search_query=$(python3 -c 'import urllib.parse,sys;print(urllib.parse.quote(sys.argv[1]))' "$1")&sp=EgIQAg%253D%253D" \
-            | python3 -c '
-          import re,sys,json
-          html=sys.stdin.read()
-          m=re.search(r"var ytInitialData = (\{.*?\});</script>",html)
-          if not m: print("pas de données"); sys.exit()
-          data=json.loads(m.group(1))
-          out=[]
-          def walk(o):
-            if isinstance(o,dict):
-              if "channelRenderer" in o:
-                c=o["channelRenderer"]
-                title=c.get("title",{}).get("simpleText")
-                handle=(c.get("subscriberCountText",{}) or {}).get("simpleText")
-                subs=(c.get("videoCountText",{}) or {}).get("simpleText")
-                url=c.get("navigationEndpoint",{}).get("browseEndpoint",{}).get("canonicalBaseUrl")
-                out.append((title,c.get("channelId"),url,handle,subs))
-              for v in o.values(): walk(v)
-            elif isinstance(o,list):
-              for v in o: walk(v)
-          walk(data)
-          for row in out[:6]: print(" | ".join(str(x) for x in row))
-          '
-          }
-          search "Actu clap"
-          search "Long format"
-          search "Bobo prod"
-          search "Ludo éboueur"
-          search "ludovicf_off"
-      - name: Handles directs
-        run: |
-          UA="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Safari/537.36"
-          for h in ludovicf_off actuclap actu_clap ActuClap longformat bobo-prod boboprod bobo_prod ludoeboueur ludo_eboueur LudoEboueur; do
-            id=$(curl -sL -A "$UA" "https://www.youtube.com/@$h" | grep -o '"externalId":"UC[^"]*"' | head -1)
-            title=$(curl -sL -A "$UA" "https://www.youtube.com/@$h" | grep -o '<meta property="og:title" content="[^"]*"' | head -1)
-            echo "@$h -> ${id:-introuvable} ${title}"
+          for c in UCUdI4aoDuGPeniPJmVrlCSg UC_Q8PUorK6qzydQXL8E_VaQ UCiYRcwTCPC7c12JvMnY1MsQ UC4-zpyjioknqhbaNuaZn4VQ UCyJWZgwk5YRPZpDxkiOvLQQ UCj--qtjUrXbWABX-KWLRu9A; do
+            yt-dlp --skip-download --flat-playlist --playlist-items 0 -J "https://www.youtube.com/channel/$c" 2>/dev/null \
+            | python3 -c 'import json,sys; d=json.load(sys.stdin); print("CHAN", d.get("channel_id"), "|", d.get("channel"), "|", d.get("uploader_id"), "|", d.get("channel_follower_count"), "|", (d.get("description") or "").replace("\n"," ")[:300])' || echo "CHAN $c erreur"
           done
-      - name: Site annonceur bobo-prod.com
+      - name: Recherche Ludo éboueur
         run: |
-          UA="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Safari/537.36"
-          curl -sL -A "$UA" https://bobo-prod.com -o page.html -w "HTTP %{http_code} final=%{url_effective}\n"
-          python3 - <<'PY'
-          import re,html
-          s=open("page.html",encoding="utf-8",errors="ignore").read()
-          def g(p):
-            m=re.search(p,s,re.I|re.S); return html.unescape(m.group(1)).strip() if m else ""
-          print("title:",g(r"<title[^>]*>(.*?)</title>"))
-          for k in ["description","og:title","og:description","og:image","theme-color"]:
-            print(k+":",g(r'<meta[^>]+(?:name|property)=["\']'+re.escape(k)+r'["\'][^>]+content=["\']([^"\']*)'))
-          text=re.sub(r"<script.*?</script>|<style.*?</style>","",s,flags=re.S|re.I)
-          text=re.sub(r"<[^>]+>"," ",text); text=re.sub(r"\s+"," ",html.unescape(text))
-          print("texte:",text[:1500])
-          print("couleurs:",sorted(set(re.findall(r"#[0-9a-fA-F]{6}\b",s)))[:25])
-          print("youtube:",sorted(set(re.findall(r"youtube\.com/[@\w/.-]+",s)))[:10])
-          print("instagram:",sorted(set(re.findall(r"instagram\.com/[\w/.-]+",s)))[:10])
-          PY
+          for q in "ludo eboueur" "ludo l'éboueur" "ludo éboueur youtube" "ludovic éboueur"; do
+            echo "== $q"
+            yt-dlp --flat-playlist -J "ytsearch8:$q" 2>/dev/null | python3 -c 'import json,sys; d=json.load(sys.stdin); [print("  ", e.get("channel"), "|", e.get("channel_id"), "|", e.get("title")) for e in d.get("entries",[])]'
+          done
+      - name: Liste complète des vidéos (JSON)
+        run: |
+          for c in UCUdI4aoDuGPeniPJmVrlCSg UC_Q8PUorK6qzydQXL8E_VaQ UC4-zpyjioknqhbaNuaZn4VQ UCyJWZgwk5YRPZpDxkiOvLQQ; do
+            for tab in videos shorts streams; do
+              yt-dlp --flat-playlist -J "https://www.youtube.com/channel/$c/$tab" 2>/dev/null \
+              | python3 -c '
+          import json,sys
+          tab=sys.argv[1]; c=sys.argv[2]
+          try: d=json.load(sys.stdin)
+          except Exception: print("VIDEOS",c,tab,"[]"); sys.exit()
+          out=[{"id":e.get("id"),"t":e.get("title"),"d":e.get("duration")} for e in d.get("entries",[]) if e.get("id")]
+          print("VIDEOS",c,tab,json.dumps(out,ensure_ascii=False))
+          ' "$tab" "$c"
+            done
+          done
