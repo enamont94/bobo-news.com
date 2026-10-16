@@ -1,4 +1,5 @@
 import { normalizeStructuredArticleResponse, type StructuredSection } from "./content/structured-content";
+import { getFreeModelCatalog, getModelStats, rankModels, recordLlmCall } from "./content/model-router";
 import { buildReviewPrompt, formatReviewNotes, parseReviewResponse, REVIEW_SYSTEM_PROMPT, type ReviewResult } from "./content/editorial-review";
 
 type Env = {
@@ -750,6 +751,8 @@ async function purgeExpiredAnalytics(env: Env) {
 }
 
 const GENERATION_CRON = "35 * * * *";
+// Seconde chance a :50, uniquement si rien n'a ete publie a :35.
+const GENERATION_RETRY_CRON = "50 * * * *";
 /** Un article par heure, soit 24 par jour, reparti equitablement entre les 7 rubriques. */
 const HOURLY_ARTICLES_PER_DAY = 24;
 const HOURLY_MAX_CATEGORY_ATTEMPTS = 3;
@@ -953,7 +956,7 @@ async function runScheduledAutomation(env: Env, cron: string) {
     // requetes sortantes et epuisait le quota Cloudflare par execution avant
     // les appels au LLM (« Too many subrequests »). Chaque phase a desormais
     // sa propre execution, donc son propre quota.
-    const isGenerationRun = cron === GENERATION_CRON;
+    const isGenerationRun = cron === GENERATION_CRON || cron === GENERATION_RETRY_CRON;
     let pubResult = { published: 0, ignored: 0 };
     let generateMissingResult: { publishedNow: number; missingAfter: number; openRouterOutage: string | null } = { publishedNow: 0, missingAfter: 0, openRouterOutage: null };
 
@@ -986,6 +989,12 @@ async function runScheduledAutomation(env: Env, cron: string) {
       } catch (error) {
         console.warn(JSON.stringify({ stage: "scheduled", event: "photo_upgrade_failed", runId, error: error instanceof Error ? error.message : String(error) }));
       }
+
+      // Test actif des modeles gratuits quand aucun n'a reussi recemment.
+      try {
+        const recentSuccess = await env.DB.prepare("SELECT COUNT(*) AS n FROM llm_calls WHERE ok = 1 AND chars >= 800 AND created_at >= datetime('now', '-3 hours')").first<{ n: number }>().catch(() => null);
+        if (!recentSuccess?.n) await env.NEWS_QUEUE.send({ type: "llm_probe", created_at: new Date().toISOString() });
+      } catch { /* facultatif */ }
 
       // Le cron doit rester autonome : la Queue gratuite peut être saturée par
       // d'anciens jobs de rattrapage d'images. L'ingestion éditoriale ne doit
@@ -1034,7 +1043,12 @@ async function runScheduledAutomation(env: Env, cron: string) {
         runId,
       }));
 
-      const slot = await runHourlyEditorialSlot(env);
+      const recentlyPublished = cron === GENERATION_RETRY_CRON
+        ? await env.DB.prepare("SELECT COUNT(*) AS n FROM article_drafts WHERE status = 'published' AND published_at >= datetime('now', '-50 minutes')").first<{ n: number }>()
+        : null;
+      const slot = recentlyPublished?.n
+        ? { published: 0, category: null as string | null, source: "already_published_this_hour", tried: [] as string[], notes: [] as string[] }
+        : await runHourlyEditorialSlot(env);
       try {
         await ensureColumn(env, "automation_runs", await getTableColumns(env, "automation_runs"), "details", "TEXT");
         await env.DB.prepare("UPDATE automation_runs SET details = ? WHERE id = ?").bind(JSON.stringify(slot).slice(0, 4000), runId).run();
@@ -1236,6 +1250,10 @@ async function processQueueJob(env: Env, job: QueueJob) {
         });
       }
 
+      return;
+    }
+    case "llm_probe": {
+      await probeFreeModels(env, 2);
       return;
     }
     case "image_backfill": {
@@ -4448,12 +4466,65 @@ async function openRouterChatOnce(env: Env, model: string, options: OpenRouterCa
   return { ok: true, text, model, status: response.status, durationMs };
 }
 
+/**
+ * Modeles a utiliser, classes par fiabilite recente (journal llm_calls) parmi
+ * les modeles configures et le catalogue gratuit d'OpenRouter.
+ */
+/**
+ * Essaie de courtes redactions sur des modeles gratuits pas encore (ou mal)
+ * notes, pour que le classement trouve un modele qui repond reellement.
+ */
+async function probeFreeModels(env: Env, count: number) {
+  const catalog = await getFreeModelCatalog(env.DB);
+  const stats = await getModelStats(env.DB, 24);
+  const configured = [getOpenRouterModel(env), getOpenRouterFallbackModel(env), env.OPENROUTER_REVIEW_MODEL?.trim() ?? ""].filter(Boolean);
+  const candidates = [...new Set([...configured, ...catalog])]
+    .filter((model) => (stats.get(model)?.success ?? 0) === 0 && (stats.get(model)?.failure ?? 0) < 2)
+    .slice(0, count);
+  for (const model of candidates) {
+    const startedAt = Date.now();
+    try {
+      const result = await openRouterChatOnce(env, model, {
+        systemPrompt: "Tu es journaliste. Reponds en francais, en texte brut.",
+        userPrompt: "Ecris trois paragraphes (environ 250 mots) expliquant ce qu'est une election de mi-mandat, sans citer de nom de personne ni de date.",
+        maxTokens: 900,
+        temperature: 0.4,
+        timeoutMs: 60_000,
+        stage: "llm_probe",
+      });
+      const ok = result.text.trim().length >= 800;
+      await recordLlmCall(env.DB, { model, stage: "llm_probe", ok, status: 200, durationMs: Date.now() - startedAt, chars: result.text.length, error: ok ? null : "reponse trop courte" });
+    } catch (error) {
+      const failure = error instanceof OpenRouterError ? error : null;
+      await recordLlmCall(env.DB, { model, stage: "llm_probe", ok: false, status: failure?.status ?? null, durationMs: Date.now() - startedAt, chars: 0, error: error instanceof Error ? error.message : String(error) });
+    }
+  }
+}
+
+async function rankedOpenRouterModels(env: Env, configured: string[]): Promise<string[]> {
+  const base = [...new Set(configured.filter(Boolean))];
+  try {
+    const [catalog, stats] = await Promise.all([getFreeModelCatalog(env.DB), getModelStats(env.DB)]);
+    const ranked = rankModels(base, catalog, stats, 3);
+    return ranked.length ? ranked : base;
+  } catch {
+    return base;
+  }
+}
+
 async function openRouterChat(env: Env, options: OpenRouterCallOptions): Promise<OpenRouterCallSuccess> {
-  const models = [...new Set((options.models ?? [getOpenRouterModel(env), getOpenRouterFallbackModel(env)]).filter(Boolean))];
+  const models = await rankedOpenRouterModels(env, options.models ?? [getOpenRouterModel(env), getOpenRouterFallbackModel(env)]);
   const errors: string[] = [];
   let lastError: OpenRouterError | undefined;
+  // Budget global : un modele qui expire ne doit pas priver le suivant de temps.
+  const perModelTimeout = options.timeoutMs ?? 60_000;
+  const deadline = Date.now() + Math.round(perModelTimeout * 1.6);
 
   for (const [index, model] of models.entries()) {
+    const remaining = deadline - Date.now();
+    if (index > 0 && remaining < 30_000) break;
+    const attemptOptions = { ...options, timeoutMs: Math.max(30_000, Math.min(perModelTimeout, remaining)) };
+    const attemptStartedAt = Date.now();
     if (index > 0) {
       console.log(JSON.stringify({
         stage: options.stage,
@@ -4465,13 +4536,17 @@ async function openRouterChat(env: Env, options: OpenRouterCallOptions): Promise
     }
 
     try {
-      return await openRouterChatOnce(env, model, options);
+      const success = await openRouterChatOnce(env, model, attemptOptions);
+      await recordLlmCall(env.DB, { model, stage: options.stage, ok: true, status: 200, durationMs: Date.now() - attemptStartedAt, chars: success.text.length });
+      return success;
     } catch (error) {
       if (!(error instanceof OpenRouterError)) throw error;
 
       if (error.status === 402 && options.minTokensOn402 && options.minTokensOn402 < (options.maxTokens ?? 16000)) {
         try {
-          return await openRouterChatOnce(env, model, { ...options, maxTokens: options.minTokensOn402 });
+          const success = await openRouterChatOnce(env, model, { ...attemptOptions, maxTokens: options.minTokensOn402 });
+          await recordLlmCall(env.DB, { model, stage: options.stage, ok: true, status: 200, durationMs: Date.now() - attemptStartedAt, chars: success.text.length });
+          return success;
         } catch (retryError) {
           if (!(retryError instanceof OpenRouterError)) throw retryError;
           error = retryError;
@@ -4479,6 +4554,7 @@ async function openRouterChat(env: Env, options: OpenRouterCallOptions): Promise
       }
 
       const failure = error as OpenRouterError;
+      await recordLlmCall(env.DB, { model, stage: options.stage, ok: false, status: failure.status ?? null, durationMs: Date.now() - attemptStartedAt, chars: 0, error: failure.message });
       lastError = failure;
       errors.push(failure.message);
       // Cle invalide : les autres modeles echoueraient avec la meme cle.

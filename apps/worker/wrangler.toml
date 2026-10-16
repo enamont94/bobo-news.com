@@ -4,7 +4,7 @@ compatibility_date = "2026-07-03"
 
 [triggers]
 # :05 collecte RSS + regroupement ; :35 redaction, relecture et publication.
-crons = ["5 * * * *", "35 * * * *"]
+crons = ["5 * * * *", "35 * * * *", "50 * * * *"]
 
 [[d1_databases]]
 binding = "DB"
@@ -29,10 +29,10 @@ binding = "IMAGES"
 
 [vars]
 # Redacteur : modele rapide sans raisonnement (a produit les articles de juillet-aout).
-OPENROUTER_MODEL = "google/gemma-4-26b-a4b-it:free"
+OPENROUTER_MODEL = "google/gemma-4-31b-it:free"
 OPENROUTER_FALLBACK_MODEL = "openrouter/free"
 # Relecteur : un autre modele que le redacteur, pour un regard independant.
-OPENROUTER_REVIEW_MODEL = "nvidia/nemotron-3-ultra-550b-a55b:free"
+OPENROUTER_REVIEW_MODEL = "google/gemma-4-26b-a4b-it:free"
 MEDIA_PUBLIC_URL = "https://bobonews-automation.nessimrami123.workers.dev/media"
 PUBLIC_SITE_URL = "https://bobo-news.com"
 IMAGE_SEARCH_ENABLED = "true"
