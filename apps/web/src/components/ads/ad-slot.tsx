@@ -15,7 +15,10 @@ type AdSlotProps = {
   imageUrl?: string;
   linkUrl?: string;
   className?: string;
-  /** Que afficher si l'emplacement n'est pas vendu : encart « Annoncez ici » ou rien. */
+  /**
+   * Que afficher si l'emplacement n'est pas vendu. Par défaut rien : la section
+   * publicitaire de chaque page est la création partenaire du layout public.
+   */
   fallback?: "house" | "none";
 };
 
@@ -30,7 +33,7 @@ const formatClassName: Record<AdSlotFormat, string> = {
   sidebar: "min-h-64",
 };
 
-export async function AdSlot({ slot, pagePath, articleSlug, format, label, active, imageUrl, linkUrl, className, fallback = "house" }: AdSlotProps) {
+export async function AdSlot({ slot, pagePath, articleSlug, format, label, active, imageUrl, linkUrl, className, fallback = "none" }: AdSlotProps) {
   const config = await getPublicAdSlot(slot);
   const resolvedFormat = format ?? config.format;
   const resolvedLabel = label ?? config.label;

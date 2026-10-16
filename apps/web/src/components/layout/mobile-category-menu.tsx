@@ -37,12 +37,22 @@ export function MobileCategoryMenu() {
               <Link
                 href={routes.actualites}
                 className={cn(
-                  "flex min-h-11 items-center border-l-2 px-4 text-sm font-semibold text-neutral-900 hover:bg-neutral-50",
+                  "flex min-h-12 items-center border-l-[3px] px-4 text-base font-bold text-neutral-900 hover:bg-neutral-50",
                   pathname === routes.actualites ? "border-neutral-950 bg-neutral-50" : "border-transparent",
                 )}
                 onClick={() => setOpen(false)}
               >
                 Actualités
+              </Link>
+              <Link
+                href={routes.podcasts}
+                className={cn(
+                  "flex min-h-12 items-center border-l-[3px] px-4 text-base font-bold text-blue-700 hover:bg-neutral-50",
+                  pathname === routes.podcasts ? "border-blue-700 bg-neutral-50" : "border-transparent",
+                )}
+                onClick={() => setOpen(false)}
+              >
+                Podcasts
               </Link>
               {categories.map((category) => {
                 const href = routes.category(category.slug);
@@ -53,7 +63,7 @@ export function MobileCategoryMenu() {
                     key={category.slug}
                     href={href}
                     className={cn(
-                      "flex min-h-11 items-center border-l-2 px-4 text-sm font-semibold text-neutral-900 hover:bg-neutral-50",
+                      "flex min-h-12 items-center border-l-[3px] px-4 text-base font-bold text-neutral-900 hover:bg-neutral-50",
                       active ? "border-neutral-950 bg-neutral-50" : "border-transparent",
                     )}
                     onClick={() => setOpen(false)}

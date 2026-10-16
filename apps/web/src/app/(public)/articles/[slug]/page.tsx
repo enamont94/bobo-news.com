@@ -85,7 +85,7 @@ export default async function ArticlePage({ params }: { params: Promise<{ slug: 
             <ArticleReadingTools readingTime={article.readingTime} />
             <ShareArticleButton title={article.title} slug={article.slug} excerpt={article.excerpt} />
           </header>
-          <AdSlot slot="article_top" pagePath={`/articles/${article.slug}`} articleSlug={article.slug} className="my-6 sm:my-8" fallback="none" />
+          <AdSlot slot="article_top" pagePath={`/articles/${article.slug}`} articleSlug={article.slug} className="my-6 sm:my-8" />
           <div className="article-cover article-cover--immersive relative overflow-hidden" aria-label={`Image principale : ${article.title}`}>
             <ArticleImage
               src={article.imageUrl}

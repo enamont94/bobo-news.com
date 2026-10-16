@@ -20,21 +20,21 @@ jobs:
           done
       - name: Recherche Ludo éboueur
         run: |
-          for q in "ludo eboueur" "ludo l'éboueur" "ludo éboueur youtube" "ludovic éboueur"; do
+          for q in "Ludovic Franceschet" "ludovicf_off"; do
             echo "== $q"
-            yt-dlp --flat-playlist -J "ytsearch8:$q" 2>/dev/null | python3 -c 'import json,sys; d=json.load(sys.stdin); [print("  ", e.get("channel"), "|", e.get("channel_id"), "|", e.get("title")) for e in d.get("entries",[])]'
+            yt-dlp --flat-playlist -J "ytsearch10:$q" 2>/dev/null | python3 -c 'import json,sys; d=json.load(sys.stdin); [print("  ", e.get("channel"), "|", e.get("channel_id"), "|", e.get("title")) for e in d.get("entries",[]) if e]' || true
           done
       - name: Liste complète des vidéos (JSON)
         run: |
-          for c in UCUdI4aoDuGPeniPJmVrlCSg UC_Q8PUorK6qzydQXL8E_VaQ UC4-zpyjioknqhbaNuaZn4VQ UCyJWZgwk5YRPZpDxkiOvLQQ; do
-            for tab in videos shorts streams; do
+          for c in UC_Q8PUorK6qzydQXL8E_VaQ UC4-zpyjioknqhbaNuaZn4VQ UCyJWZgwk5YRPZpDxkiOvLQQ UCUdI4aoDuGPeniPJmVrlCSg; do
+            for tab in videos shorts; do
               yt-dlp --flat-playlist -J "https://www.youtube.com/channel/$c/$tab" 2>/dev/null \
               | python3 -c '
           import json,sys
           tab=sys.argv[1]; c=sys.argv[2]
           try: d=json.load(sys.stdin)
           except Exception: print("VIDEOS",c,tab,"[]"); sys.exit()
-          out=[{"id":e.get("id"),"t":e.get("title"),"d":e.get("duration")} for e in d.get("entries",[]) if e.get("id")]
+          out=[{"id":e.get("id"),"t":e.get("title"),"d":e.get("duration")} for e in (d or {}).get("entries",[]) or [] if e and e.get("id")]
           print("VIDEOS",c,tab,json.dumps(out,ensure_ascii=False))
           ' "$tab" "$c"
             done
