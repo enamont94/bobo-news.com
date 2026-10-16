@@ -59,3 +59,8 @@ function formatLongDate(date: Date) {
     year: "numeric",
   }).format(date);
 }
+
+/** Heure courante côté serveur, au moment du rendu de la requête (pages dynamiques). */
+export function currentTimestamp() {
+  return Date.now();
+}

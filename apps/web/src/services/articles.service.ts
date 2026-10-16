@@ -13,7 +13,6 @@ import {
 import type { Article, CategorySlug } from "@/lib/types";
 
 const DEFAULT_API_URL = "https://bobonews-automation.nessimrami123.workers.dev";
-const NOW = Date.now();
 
 const categoryApiLabels: Record<CategorySlug, string> = {
   france: "France",
@@ -251,6 +250,11 @@ export async function getFeaturedArticles(limit = 6) {
     .filter((article) => (article.score ?? 0) >= 70)
     .sort(byScoreThenFreshness)
     .slice(0, limit);
+}
+
+/** Articles publiés depuis moins de `hours` heures, du plus récent au plus ancien. */
+export async function getRecentArticles(hours = 24) {
+  return (await getPublishedArticles()).filter((article) => hoursSince(article) <= hours).sort(byFreshness);
 }
 
 export async function getLatestArticles(limit = 10) {
@@ -700,7 +704,8 @@ function hoursSince(article: Article) {
     return Number.POSITIVE_INFINITY;
   }
 
-  return (NOW - new Date(article.publishedAt).getTime()) / 3_600_000;
+  // Date.now() à chaque appel : une constante de module restait figée au démarrage du serveur.
+  return (Date.now() - new Date(article.publishedAt).getTime()) / 3_600_000;
 }
 
 function byFreshness(a: Article, b: Article) {

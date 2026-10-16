@@ -6,12 +6,12 @@ export default function robots(): MetadataRoute.Robots {
       {
         userAgent: "*",
         allow: "/",
-        disallow: ["/admin/", "/api/"],
+        disallow: ["/admin", "/admin-login", "/api/"],
       },
       {
         userAgent: ["ChatGPT-User", "ClaudeBot", "Google-Extended", "DeepSeekBot"],
         allow: "/",
-        disallow: ["/admin/", "/api/"],
+        disallow: ["/admin", "/admin-login", "/api/"],
       },
     ],
     sitemap: "https://bobo-news.com/sitemap.xml",

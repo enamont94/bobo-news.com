@@ -7,12 +7,12 @@ import { ArticleMeta } from "@/components/article/article-meta";
 import { CategoryBadge } from "@/components/article/category-badge";
 import { HomepageArticleRow } from "@/components/home/homepage-article-row";
 import { HomepageSidebar } from "@/components/home/homepage-sidebar";
-import { NewsFeed } from "@/components/news/news-feed";
+import { Last24hStrip } from "@/components/home/last-24h-strip";
 import { SearchBox } from "@/components/layout/search-box";
 import { Container } from "@/components/ui/container";
 import { OFFICIAL_CATEGORIES } from "@/config/categories";
 import { routes } from "@/lib/routes";
-import { getHomepageData } from "@/services/articles.service";
+import { getHomepageData, getLatestArticles, getRecentArticles } from "@/services/articles.service";
 
 const SITE_NAME = "Bobo News";
 
@@ -44,7 +44,7 @@ async function generateHomeMetadataReference(): Promise<Metadata> {
 void generateHomeMetadataReference;
 
 export default async function HomePage() {
-  const { hero, featured, latest, trending, categoryResults } = await getHomepageData();
+  const [{ hero, featured, latest, trending, categoryResults }, recent24h, latestOverall] = await Promise.all([getHomepageData(), getRecentArticles(24), getLatestArticles(8)]);
 
   if (!hero) {
     return <>
@@ -55,7 +55,8 @@ export default async function HomePage() {
             <h1 id="homepage-fallback-title" className="mt-3 text-4xl font-bold tracking-tight text-neutral-950">L&apos;actualité en clair</h1>
             <p className="mt-5 text-lg leading-8 text-neutral-700">Bobo News rassemble les faits essentiels de France et du monde et les replace dans leur contexte. Retrouvez nos rubriques France, International, Politique, Économie, Tech, Sport, Science et Culture, consultez les dernières publications et utilisez la recherche pour trouver un sujet précis. Notre rédaction distingue les faits confirmés, les réactions et les éléments encore incertains afin de proposer une lecture utile, claire et vérifiable.</p>
           </section>
-          <NewsFeed />
+          <Last24hStrip recent={recent24h} fallback={latestOverall} />
+          <p className="mt-6"><Link href={routes.actualites} className="font-semibold underline">Voir toute l’actualité</Link></p>
         </Container>
       </main>
     </>;
@@ -74,6 +75,8 @@ export default async function HomePage() {
           <div className="homepage-intro__copy"><p className="homepage-intro__eyebrow"><Sparkles aria-hidden="true" /> Le média pour tous</p><h1 id="homepage-title">L’actualité,<br /><em>en clair.</em></h1><p>Les faits, le contexte et les histoires qui méritent votre attention. Une lecture plus simple du monde qui nous entoure.</p><Link href={routes.podcasts} className="homepage-podcasts-cta"><span className="homepage-podcasts-cta__icon"><Headphones aria-hidden="true" className="h-5 w-5" /></span><span><strong>Nos podcasts</strong><small>Actu Clap, Long Format, Bobo Prod, Ludo l’éboueur…</small></span><ArrowRight aria-hidden="true" className="ml-auto h-5 w-5" /></Link></div>
           <div className="homepage-intro__tools"><SearchBox /><p>À la recherche d’un sujet précis ?</p><div className="homepage-popular-tags"><span>Sujets populaires</span>{["France", "International", "Technologie", "Économie"].map((tag) => <Link key={tag} href={`/search?q=${encodeURIComponent(tag)}`}>{tag}</Link>)}</div></div>
         </section>
+
+        <Last24hStrip recent={recent24h} fallback={latestOverall} />
 
         <AdSlot slot="homepage_top" pagePath="/" className="homepage-ad homepage-ad--top" />
 

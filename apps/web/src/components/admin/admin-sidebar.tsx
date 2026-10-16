@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { cn } from "@/lib/utils";
+import { LogOut } from "lucide-react";
 import { adminNavItems, adminQuickLinks, getActiveAdminItem } from "@/components/admin/admin-nav";
 
 type AdminSidebarProps = {
@@ -55,6 +56,15 @@ export function AdminNavList({ onNavigate }: AdminSidebarProps) {
             </Link>
           );
         })}
+        <form action="/api/admin-logout" method="post" className="mt-2">
+          <button
+            type="submit"
+            className="flex w-full items-center gap-3 rounded-lg border border-neutral-700 px-3 py-2 text-sm font-medium text-neutral-200 transition-colors hover:bg-red-950 hover:text-white"
+          >
+            <LogOut className="h-4 w-4 shrink-0" aria-hidden="true" />
+            <span>Déconnexion</span>
+          </button>
+        </form>
       </div>
     </nav>
   );

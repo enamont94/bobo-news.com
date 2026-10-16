@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { Volume2 } from "lucide-react";
 
 const STORAGE_KEY = "bobo-logo-intro-v1";
 const INTRO_DURATION_MS = 6_600;
@@ -16,9 +17,10 @@ const BOT_USER_AGENT = /bot|crawl|spider|slurp|preview|headless|lighthouse/i;
  */
 export function LogoIntro() {
   const [visible, setVisible] = useState(false);
+  const [playing, setPlaying] = useState(false);
   const [leaving, setLeaving] = useState(false);
-  const [soundBlocked, setSoundBlocked] = useState(false);
   const audioRef = useRef<IntroAudio | null>(null);
+  const timers = useRef<number[]>([]);
 
   useEffect(() => {
     let seen = true;
@@ -36,39 +38,47 @@ export function LogoIntro() {
     setVisible(true);
   }, []);
 
+  const start = async () => {
+    const audio = audioRef.current;
+    const withSound = audio ? await audio.start() : false;
+    if (!withSound && audio) return false;
+    setPlaying(true);
+    timers.current.push(
+      window.setTimeout(() => setLeaving(true), INTRO_DURATION_MS - EXIT_DURATION_MS),
+      window.setTimeout(() => setVisible(false), INTRO_DURATION_MS),
+    );
+    return true;
+  };
+
   useEffect(() => {
     if (!visible) return;
-
     const previousOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
-
-    const audio = createIntroAudio();
-    audioRef.current = audio;
-    if (audio) {
-      void audio.start().then((playing) => setSoundBlocked(!playing));
-    }
-
-    const unlock = () => {
-      if (audio && !audio.isRunning()) void audio.start().then((playing) => setSoundBlocked(!playing));
-    };
-    window.addEventListener("pointerdown", unlock, { once: true });
-    window.addEventListener("keydown", unlock, { once: true });
-
-    const exitTimer = window.setTimeout(() => setLeaving(true), INTRO_DURATION_MS - EXIT_DURATION_MS);
-    const endTimer = window.setTimeout(() => setVisible(false), INTRO_DURATION_MS);
+    audioRef.current = createIntroAudio();
+    // Si le navigateur autorise déjà le son, l'animation démarre seule ;
+    // sinon l'écran d'entrée attend un geste qui débloque le son.
+    void start();
+    const pending = timers.current;
 
     return () => {
       document.body.style.overflow = previousOverflow;
-      window.clearTimeout(exitTimer);
-      window.clearTimeout(endTimer);
-      window.removeEventListener("pointerdown", unlock);
-      window.removeEventListener("keydown", unlock);
-      audio?.close();
+      pending.forEach((timer) => window.clearTimeout(timer));
+      audioRef.current?.close();
       audioRef.current = null;
     };
   }, [visible]);
 
   if (!visible) return null;
+
+  const enter = () => {
+    void audioRef.current?.start().then(() => {
+      setPlaying(true);
+      timers.current.push(
+        window.setTimeout(() => setLeaving(true), INTRO_DURATION_MS - EXIT_DURATION_MS),
+        window.setTimeout(() => setVisible(false), INTRO_DURATION_MS),
+      );
+    });
+  };
 
   const skip = () => {
     setLeaving(true);
@@ -76,8 +86,8 @@ export function LogoIntro() {
   };
 
   return (
-    <div className={`logo-intro${leaving ? " logo-intro--leaving" : ""}`} role="presentation" aria-hidden="true">
-      <div className="logo-intro__stage">
+    <div className={`logo-intro${playing ? " logo-intro--playing" : ""}${leaving ? " logo-intro--leaving" : ""}`} role="presentation">
+      <div className="logo-intro__stage" aria-hidden="true">
         <svg className="logo-intro__hex" viewBox="0 0 100 110" aria-hidden="true">
           <defs>
             <linearGradient id="logo-intro-fill" x1="0" y1="0" x2="1" y2="1">
@@ -92,21 +102,26 @@ export function LogoIntro() {
         <img className="logo-intro__logo" src="/logo-mark.png" alt="" width={363} height={400} />
         <span className="logo-intro__shine" />
       </div>
-      <p className="logo-intro__word">
+      <p className="logo-intro__word" aria-hidden="true">
         {"BOBO NEWS".split("").map((letter, index) => (
           <span key={index} style={{ animationDelay: `${3.6 + index * 0.06}s` }}>
-            {letter === " " ? " " : letter}
+            {letter === " " ? "\u00a0" : letter}
           </span>
         ))}
       </p>
-      <p className="logo-intro__tagline">L’actualité, en clair.</p>
+      <p className="logo-intro__tagline" aria-hidden="true">L’actualité, en clair.</p>
+
+      {!playing ? (
+        <div className="logo-intro__gate">
+          <button type="button" className="logo-intro__enter" onClick={enter} autoFocus>
+            <Volume2 aria-hidden="true" className="h-5 w-5" />
+            Entrer sur Bobo News
+          </button>
+          <p>Avec le son pour l’expérience complète.</p>
+        </div>
+      ) : null}
 
       <div className="logo-intro__controls">
-        {soundBlocked ? (
-          <button type="button" onClick={() => void audioRef.current?.start().then((playing) => setSoundBlocked(!playing))}>
-            Activer le son
-          </button>
-        ) : null}
         <button type="button" onClick={skip}>
           Passer
         </button>
@@ -126,7 +141,6 @@ function createIntroAudio(): IntroAudio | null {
   if (!AudioContextClass) return null;
 
   const context = new AudioContextClass();
-  const createdAt = performance.now();
   let scheduled = false;
 
   const master = context.createGain();
@@ -138,12 +152,12 @@ function createIntroAudio(): IntroAudio | null {
   const schedule = () => {
     if (scheduled) return;
     scheduled = true;
-    const elapsed = (performance.now() - createdAt) / 1000;
-    const at = (seconds: number) => context.currentTime + Math.max(0, seconds - elapsed);
-    if (elapsed < 1.6) whoosh(context, master, at(0.2), 1.5);
-    if (elapsed < 2.6) thump(context, master, at(2.45));
-    if (elapsed < 3.5) chime(context, master, at(3.35));
-    if (elapsed < 4.6) sparkle(context, master, at(3.7));
+    // Les effets sont calés sur le démarrage de l'animation (classe --playing).
+    const at = (seconds: number) => context.currentTime + seconds;
+    whoosh(context, master, at(0.2), 1.5);
+    thump(context, master, at(2.45));
+    chime(context, master, at(3.35));
+    sparkle(context, master, at(3.7));
   };
 
   return {

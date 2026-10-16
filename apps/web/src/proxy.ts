@@ -1,5 +1,6 @@
 import type { NextRequest } from "next/server";
 import { NextResponse } from "next/server";
+import { ADMIN_SESSION_COOKIE, verifyAdminSessionToken } from "@/lib/admin-session";
 
 const HOME_MARKDOWN = `# Bobo News
 
@@ -15,7 +16,7 @@ const knownSingleSegmentPaths = new Set([
   "mentions-legales", "politique-confidentialite", "privacy", "search", "publicite", "podcasts",
   "france", "international", "tech", "sport", "politique", "science", "culture",
   "llms.txt", "agent-instructions.md", "robots.txt", "sitemap.xml",
-  "admin",
+  "admin", "admin-login",
 ]);
 
 function notFoundResponse() {
@@ -41,19 +42,27 @@ export async function proxy(request: NextRequest) {
     canonical.pathname = `/${categoryAlias[1]}`;
     return NextResponse.redirect(canonical, 308);
   }
+  if (path === "/admin-login") {
+    // Page de connexion : jamais indexée, jamais mise en cache.
+    const response = NextResponse.next();
+    response.headers.set("X-Robots-Tag", "noindex, nofollow");
+    response.headers.set("Cache-Control", "no-store");
+    return response;
+  }
   if (path === "/admin" || path.startsWith("/admin/") || path.startsWith("/api/admin/")) {
     const secret = process.env.ADMIN_PASSWORD;
-    const user = process.env.ADMIN_USER ?? "admin";
     if (!secret) {
-      return new Response("Administration indisponible : identifiants non configurés.", { status: 503 });
+      return new Response("Administration indisponible : ADMIN_PASSWORD n'est pas configuré.", { status: 503, headers: { "X-Robots-Tag": "noindex, nofollow" } });
     }
-    const authorization = request.headers.get("authorization");
-    const expected = `Basic ${btoa(`${user}:${secret}`)}`;
-    if (!authorization || !(await equalCredentials(authorization, expected))) {
-      return new Response("Authentification requise.", {
-        status: 401,
-        headers: { "WWW-Authenticate": 'Basic realm="Bobo News Admin", charset="UTF-8"', "Cache-Control": "no-store" },
-      });
+    // Accès par mot de passe seul : session signée posée par /api/admin-login.
+    const authenticated = await verifyAdminSessionToken(request.cookies.get(ADMIN_SESSION_COOKIE)?.value, secret);
+    if (!authenticated) {
+      if (path.startsWith("/api/")) {
+        return Response.json({ ok: false, error: "Session administrateur requise." }, { status: 401, headers: { "Cache-Control": "no-store", "X-Robots-Tag": "noindex, nofollow" } });
+      }
+      const login = new URL("/admin-login", request.url);
+      login.searchParams.set("next", `${path}${request.nextUrl.search}`);
+      return NextResponse.redirect(login, 307);
     }
     if (!/^(GET|HEAD|OPTIONS)$/i.test(request.method)) {
       const origin = request.headers.get("origin");
@@ -61,7 +70,12 @@ export async function proxy(request: NextRequest) {
         return new Response("Origine non autorisée.", { status: 403 });
       }
     }
+    const response = NextResponse.next();
+    response.headers.set("X-Robots-Tag", "noindex, nofollow");
+    response.headers.set("Cache-Control", "no-store");
+    return response;
   }
+
   const acceptsMarkdown = request.headers.get("accept")?.toLowerCase().includes("text/markdown");
   if (request.method === "GET" && request.nextUrl.pathname === "/" && acceptsMarkdown) {
     return new Response(HOME_MARKDOWN, {
@@ -110,18 +124,6 @@ export async function proxy(request: NextRequest) {
   }
 }
 
-async function equalCredentials(actual: string, expected: string) {
-  const encoder = new TextEncoder();
-  const [actualHash, expectedHash] = await Promise.all([
-    crypto.subtle.digest("SHA-256", encoder.encode(actual)),
-    crypto.subtle.digest("SHA-256", encoder.encode(expected)),
-  ]);
-  const a = new Uint8Array(actualHash);
-  const b = new Uint8Array(expectedHash);
-  let difference = 0;
-  for (let i = 0; i < a.length; i++) difference |= a[i] ^ b[i];
-  return difference === 0;
-}
 
 export const config = {
   matcher: ["/:path*"],
