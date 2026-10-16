@@ -748,6 +748,48 @@ async function purgeExpiredAnalytics(env: Env) {
 }
 
 const GENERATION_CRON = "35 * * * *";
+/** Un article par heure, soit 24 par jour, reparti equitablement entre les 7 rubriques. */
+const HOURLY_ARTICLES_PER_DAY = 24;
+const HOURLY_MAX_CATEGORY_ATTEMPTS = 2;
+
+/**
+ * Creneau editorial horaire : publie UN article dans la rubrique la moins
+ * servie du jour (a egalite, rotation selon l'heure pour alterner les themes).
+ * On tente d'abord un brouillon recent deja pret, sinon on en redige un.
+ * Si la rubrique n'a aucun sujet exploitable, on passe a la suivante.
+ */
+async function runHourlyEditorialSlot(env: Env) {
+  const today = getTodayParisDateStr();
+  const targets = await getMissingEditorialTargets(env, today, 99);
+  if (targets.publishedValidTotal >= HOURLY_ARTICLES_PER_DAY) {
+    return { published: 0, category: null as string | null, source: "daily_target_reached", tried: [] as string[] };
+  }
+
+  const hour = Number(new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/Paris", hour: "2-digit", hourCycle: "h23" }).format(new Date()));
+  const order = allowedCategories
+    .map((category, index) => ({ category, count: targets.categories[category]?.publishedValid ?? 0, rotation: (((index - hour) % 7) + 7) % 7 }))
+    .sort((a, b) => a.count - b.count || a.rotation - b.rotation)
+    .map((entry) => entry.category);
+
+  const tried: string[] = [];
+  for (const category of order.slice(0, HOURLY_MAX_CATEGORY_ATTEMPTS)) {
+    tried.push(category);
+    const fromDraft = await autoPublishConformantDrafts(env, 20, { category, maxPublish: 1 });
+    if (fromDraft.published > 0) return { published: 1, category, source: "draft", tried };
+
+    const generated = await runGenerateMissing(env, {
+      dryRun: false,
+      categories: [category],
+      targetPerCategory: (targets.categories[category]?.publishedValid ?? 0) + 1,
+    });
+    if (generated.publishedNow > 0) return { published: 1, category, source: "generated", tried };
+    // Le LLM a deja ete sollicite (reussite non publiable ou echec) : on ne
+    // relance pas une seconde redaction dans la meme execution (duree limitee).
+    if ((generated.categories[category]?.generated ?? 0) > 0) break;
+  }
+
+  return { published: 0, category: null, source: "nothing_publishable", tried };
+}
 
 async function runScheduledAutomation(env: Env, cron: string) {
   const runId = `run-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
@@ -862,23 +904,10 @@ async function runScheduledAutomation(env: Env, cron: string) {
         runId,
       }));
 
-      pubResult = await autoPublishConformantDrafts(env);
-      console.log(JSON.stringify({
-        stage: "scheduled",
-        event: "auto_publish_complete",
-        runId,
-        published: pubResult.published,
-        ignored: pubResult.ignored,
-      }));
-
-      // Complete progressivement la cible editoriale du jour (15 articles).
-      console.log(JSON.stringify({
-        stage: "scheduled",
-        event: "generate_missing_start",
-        runId,
-      }));
-
-      generateMissingResult = await runGenerateMissing(env, { dryRun: false });
+      const slot = await runHourlyEditorialSlot(env);
+      pubResult = { published: slot.source === "draft" ? slot.published : 0, ignored: 0 };
+      generateMissingResult = { publishedNow: slot.source === "generated" ? slot.published : 0, missingAfter: 0, openRouterOutage: null };
+      console.log(JSON.stringify({ stage: "scheduled", event: "hourly_slot", runId, ...slot }));
 
       console.log(JSON.stringify({
         stage: "scheduled",
@@ -966,16 +995,25 @@ async function runAutoDraft(env: Env) {
   console.log("[autoDraft] termine", { processed: clusterIds.length, generated, failed });
 }
 
-async function autoPublishConformantDrafts(env: Env, limit = 100) {
-  const targets = await getMissingEditorialTargets(env, getTodayParisDateStr(), 2);
-  let remainingToday = Math.max(0, 15 - targets.publishedValidTotal);
-  const remainingByCategory = new Map(Object.entries(targets.categories).map(([category, entry]) => [category.toLowerCase(), entry.missing]));
+async function autoPublishConformantDrafts(env: Env, limit = 100, options: { category?: string; maxPublish?: number } = {}) {
+  let remainingToday: number;
+  let remainingByCategory: Map<string, number>;
+  if (options.category) {
+    // Creneau horaire : une seule categorie, quota fixe (cf. runHourlyEditorialSlot).
+    remainingToday = options.maxPublish ?? 1;
+    remainingByCategory = new Map([[options.category.toLowerCase(), remainingToday]]);
+  } else {
+    const targets = await getMissingEditorialTargets(env, getTodayParisDateStr(), 2);
+    remainingToday = Math.max(0, 15 - targets.publishedValidTotal);
+    remainingByCategory = new Map(Object.entries(targets.categories).map(([category, entry]) => [category.toLowerCase(), entry.missing]));
+  }
   const drafts = await env.DB.prepare(
     `SELECT * FROM article_drafts d WHERE d.status = 'draft'
+      ${options.category ? "AND LOWER(d.category) = LOWER(?)" : ""}
       AND EXISTS (SELECT 1 FROM cluster_items ci JOIN raw_items r ON r.id = ci.raw_item_id
         WHERE ci.cluster_id = d.cluster_id AND julianday(r.published_at) >= julianday('now', '-2 days'))
       ORDER BY d.created_at DESC LIMIT ?`
-  ).bind(Math.min(Math.max(limit, 1), 2000)).all<ClusterDraftRow>();
+  ).bind(...(options.category ? [options.category] : []), Math.min(Math.max(limit, 1), 2000)).all<ClusterDraftRow>();
 
   let published = 0;
   let ignored = 0;
@@ -3024,8 +3062,8 @@ async function reviewDraftBeforePublication(
       systemPrompt: REVIEW_SYSTEM_PROMPT,
       userPrompt: prompt,
       temperature: 0.1,
-      maxTokens: 1_500,
-      minTokensOn402: 800,
+      maxTokens: 3_000,
+      minTokensOn402: 1_200,
       timeoutMs: 90_000,
       stage: "editorial_review",
       ref: draftId,
@@ -3359,10 +3397,10 @@ async function generateLlmDraft(
       // 1er octobre. Un article de 5 000-14 000 caracteres en JSON demande
       // 3 000 a 6 000 tokens. Si le credit refuse cette reservation (HTTP 402),
       // openRouterChat retente avec une reservation plus petite.
-      maxTokens: 7_000,
+      maxTokens: 8_000,
       minTokensOn402: 3_500,
-      // La generation d'un article complet prend regulierement 50-90 s.
-      timeoutMs: 150_000,
+      // Les modeles gratuits sont lents : 150 s coupaient la reponse en cours.
+      timeoutMs: 210_000,
       stage: "openrouter_generation",
       ref: input.clusterId,
     });
@@ -4136,6 +4174,10 @@ async function openRouterChatOnce(env: Env, model: string, options: OpenRouterCa
         model,
         temperature: options.temperature ?? 0.5,
         max_tokens: options.maxTokens ?? 16000,
+        // Les modeles « a raisonnement » (ex. nemotron) consommaient tout le
+        // budget en reflexion et renvoyaient un contenu vide : on limite l'effort
+        // et on n'exige que la reponse finale. Ignore par les autres modeles.
+        reasoning: { effort: "low", exclude: true },
         messages: [
           { role: "system", content: options.systemPrompt },
           { role: "user", content: options.userPrompt },

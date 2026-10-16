@@ -79,7 +79,8 @@ npm --prefix apps/worker run deploy
 ## Pipeline éditorial
 
 - Deux tâches planifiées Cloudflare : `:05` collecte RSS et regroupement, `:35` rédaction,
-  relecture et publication. Les séparer évite l'erreur « Too many subrequests » qui bloquait
+  relecture et publication d'**un article par heure** (24 par jour), dans la rubrique la moins
+  servie du jour ; à égalité, rotation horaire entre les 7 rubriques pour rester équilibré. Les séparer évite l'erreur « Too many subrequests » qui bloquait
   les appels au LLM après la collecte.
 - Rédaction : `OPENROUTER_MODEL` puis `OPENROUTER_FALLBACK_MODEL` (7 000 tokens de réponse,
   3 500 si le crédit OpenRouter refuse la réservation).
