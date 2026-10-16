@@ -35,6 +35,7 @@ jobs:
         working-directory: apps/worker
         run: |
           q() { echo; echo "== $1"; npx wrangler d1 execute bobonews-db --remote --command "$2" 2>&1 | tail -n +1 | grep -v "^\s*$" | head -60 || true; }
+          q "Images des articles publiés" "SELECT image_kind, substr(image_url,1,60) prefix, COUNT(*) n FROM article_drafts WHERE status='published' GROUP BY image_kind, substr(image_url,1,40) ORDER BY n DESC LIMIT 15"
           q "Publiés (12 h)" "SELECT id, published_at, category, review_score, image_source, substr(image_credit,1,60) credit, substr(title,1,90) title FROM article_drafts WHERE status='published' AND published_at >= datetime('now','-12 hours') ORDER BY published_at DESC LIMIT 20"
           q "Derniers brouillons (détail)" "SELECT id, created_at, updated_at, status, category, generation_model, LENGTH(content) len, quality_score, image_kind, substr(image_url,1,70) img, image_search_status, review_status, substr(publication_blocked_reason,1,160) blocked, substr(title,1,70) title FROM article_drafts ORDER BY COALESCE(updated_at, created_at) DESC LIMIT 6"
           q "Statuts des brouillons récents (12 h)" "SELECT status, COUNT(*) n FROM article_drafts WHERE COALESCE(updated_at, created_at) >= datetime('now','-12 hours') GROUP BY status"
@@ -51,3 +52,11 @@ jobs:
           q "Relecture LLM (7 j)" "SELECT review_status, COUNT(*) n, ROUND(AVG(review_score)) avg_score FROM article_drafts WHERE reviewed_at >= datetime('now','-7 days') GROUP BY review_status"
           q "Dernières relectures" "SELECT id, reviewed_at, review_status, review_score, review_model, substr(title,1,80) title, substr(review_notes,1,300) notes FROM article_drafts WHERE reviewed_at IS NOT NULL ORDER BY reviewed_at DESC LIMIT 10"
           q "Clusters récents éligibles (2 j) par catégorie" "SELECT LOWER(c.category) cat, COUNT(DISTINCT c.id) n FROM clusters c JOIN cluster_items ci ON ci.cluster_id = c.id JOIN raw_items r ON r.id = ci.raw_item_id WHERE julianday(r.published_at) >= julianday('now','-2 days') GROUP BY cat"
+      - name: Accès aux images publiques
+        continue-on-error: true
+        run: |
+          for path in $(curl -sS -m 30 "$WORKER_URL/articles?summary=1&limit=12" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const j=JSON.parse(s);const a=Array.isArray(j)?j:(j.articles||[]);a.forEach(x=>console.log(x.imageUrl||x.image_url||x.image||""))})' | sort -u | head -8); do
+            case "$path" in http*) url="$path";; /*) url="https://bobo-news.com$path";; *) continue;; esac
+            echo "$(curl -s -o /dev/null -w '%{http_code} %{content_type}' -m 15 "$url") $url"
+            case "$path" in /*) echo "  via worker: $(curl -s -o /dev/null -w '%{http_code} %{content_type}' -m 15 "$WORKER_URL$path")";; esac
+          done
