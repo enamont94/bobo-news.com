@@ -1,0 +1,42 @@
+name: Modèles Workers AI disponibles
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/workers-ai-models.yml"
+
+jobs:
+  models:
+    runs-on: ubuntu-latest
+    env:
+      CF: https://api.cloudflare.com/client/v4/accounts/914b73d3a3b4fd72cf878708c7f982af
+    steps:
+      - name: Liste des modèles de génération de texte
+        run: |
+          curl -sS -H "Authorization: Bearer ${{ secrets.CLOUDFLARE_API_TOKEN }}" "$CF/ai/models/search?task=Text%20Generation&per_page=100" | python3 -c '
+          import json,sys
+          d=json.load(sys.stdin)
+          if not d.get("success"): print("ERREUR", d.get("errors")); sys.exit(0)
+          for m in sorted(d["result"], key=lambda m: m["name"]):
+              props={p["property_id"]:p["value"] for p in m.get("properties",[])}
+              print(m["name"], "| contexte", props.get("context_window") or props.get("max_input_tokens"), "| déprécié" if props.get("planned_deprecation_date") else "")
+          '
+      - name: Essai d'écriture en français
+        run: |
+          for model in "@cf/mistralai/mistral-small-3.1-24b-instruct" "@cf/meta/llama-3.3-70b-instruct-fp8-fast" "@cf/google/gemma-3-12b-it" "@cf/meta/llama-4-scout-17b-16e-instruct"; do
+            start=$(date +%s)
+            curl -sS -m 120 -H "Authorization: Bearer ${{ secrets.CLOUDFLARE_API_TOKEN }}" -H "content-type: application/json" \
+              -d '{"messages":[{"role":"system","content":"Tu es journaliste. Réponds en français, en texte brut."},{"role":"user","content":"Écris quatre paragraphes (environ 400 mots) expliquant le fonctionnement des élections de mi-mandat américaines, sans nommer de personne."}],"max_tokens":1200,"temperature":0.4}' \
+              "$CF/ai/run/$model" > out.json
+            python3 - "$model" "$(( $(date +%s) - start ))" <<'PY'
+          import json,sys
+          d=json.load(open("out.json"))
+          r=d.get("result") or {}
+          text=r.get("response") or ((r.get("choices") or [{}])[0].get("message") or {}).get("content") or ""
+          if isinstance(text, dict): text=json.dumps(text)
+          print("==", sys.argv[1], "|", sys.argv[2], "s |", "ok" if d.get("success") else d.get("errors"), "|", len(text), "caractères | usage", r.get("usage"))
+          print("  ", text[:300].replace("\n"," "))
+          PY
+          done
