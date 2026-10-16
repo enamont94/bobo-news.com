@@ -26,7 +26,7 @@ jobs:
       - run: pip install --quiet yt-dlp
       - name: Descriptions des chaînes
         run: |
-          for c in $(python3 -c 'import json;print(" ".join(c["id"] for c in json.load(open("apps/web/src/data/podcast-channels.json"))["channels"]))') UCiYRcwTCPC7c12JvMnY1MsQ UC9KDmZlqK0MeNfvk1msATRg UCeYqrGCjgs5HqoJAJl3EhGQ; do
+          for c in $(python3 -c 'import json;print(" ".join(c["id"] for c in json.load(open("apps/web/src/data/podcast-channels.json"))["channels"]))') ; do
             yt-dlp --skip-download --flat-playlist --playlist-items 0 -J "https://www.youtube.com/channel/$c" 2>/dev/null \
             | python3 -c 'import json,sys; d=json.load(sys.stdin) or {}; print("CHAN", d.get("channel_id"), "|", d.get("channel"), "|", d.get("uploader_id"), "|", d.get("channel_follower_count"), "|", (d.get("description") or "").replace("\n"," ")[:400])' || echo "CHAN $c erreur"
           done
@@ -39,4 +39,6 @@ jobs:
           git config user.email "bobo-news-bot@users.noreply.github.com"
           git add apps/web/src/data/podcasts.generated.json
           git commit -m "chore(podcasts): synchronisation des vidéos YouTube"
-          git push
+          # Un commit peut arriver pendant la synchronisation : on rejoue par-dessus.
+          for attempt in 1 2 3; do git pull --rebase origin main && git push && exit 0; sleep 5; done
+          exit 1
