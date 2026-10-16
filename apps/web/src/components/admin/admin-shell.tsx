@@ -2,11 +2,19 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { Menu, X } from "lucide-react";
+import { BarChart3, Files, GalleryHorizontalEnd, LayoutDashboard, Menu, Newspaper, X } from "lucide-react";
 import { usePathname } from "next/navigation";
 import { AdminNavList, AdminSidebar } from "@/components/admin/admin-sidebar";
 import { getActiveAdminItem } from "@/components/admin/admin-nav";
 import { cn } from "@/lib/utils";
+
+const MOBILE_TABS = [
+  { href: "/admin", label: "Accueil", icon: LayoutDashboard },
+  { href: "/admin/editorial", label: "Éditorial", icon: Newspaper },
+  { href: "/admin/articles", label: "Articles", icon: Files },
+  { href: "/admin/media", label: "Médias", icon: GalleryHorizontalEnd },
+  { href: "/admin/traffic", label: "Trafic", icon: BarChart3 },
+];
 
 export function AdminShell({ children }: { children: React.ReactNode }) {
   const [mobileMenuOpenForPath, setMobileMenuOpenForPath] = useState<string | null>(null);
@@ -43,7 +51,7 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
       <AdminSidebar />
 
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="sticky top-0 z-40 border-b border-neutral-200 bg-neutral-50/95 px-4 py-3 backdrop-blur lg:hidden">
+        <header className="sticky top-0 z-40 border-b border-neutral-200 bg-neutral-50/95 px-4 pb-2 pt-[max(0.5rem,env(safe-area-inset-top))] backdrop-blur lg:hidden">
           <div className="flex items-center justify-between gap-3">
             <button
               type="button"
@@ -51,33 +59,46 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
               aria-haspopup="dialog"
               aria-expanded={mobileMenuOpen}
               aria-controls="admin-mobile-drawer"
-              className="touch-target inline-flex items-center gap-2 rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm font-medium text-neutral-900 shadow-sm"
+              aria-label="Ouvrir le menu"
+              className="touch-target inline-flex h-11 w-11 items-center justify-center rounded-lg border border-neutral-300 bg-white text-neutral-900"
             >
-              <Menu className="h-4 w-4" aria-hidden="true" />
-              Menu
+              <Menu className="h-5 w-5" aria-hidden="true" />
             </button>
 
-            <Link href="/admin" className="min-w-0 truncate text-sm font-semibold uppercase tracking-[0.2em] text-neutral-900">
-              Bobo News
+            <Link href="/admin" className="min-w-0 truncate text-center">
+              <span className="block text-sm font-semibold text-neutral-950">Bobo News</span>
+              <span className="block truncate text-xs text-neutral-500">{currentSection}</span>
             </Link>
 
             <Link
               href="/"
-              className="touch-target inline-flex items-center gap-2 rounded-lg border border-neutral-200 bg-white px-3 py-2 text-sm font-medium text-neutral-700 shadow-sm"
+              className="touch-target inline-flex h-11 items-center rounded-lg border border-neutral-200 bg-white px-3 text-sm font-medium text-neutral-700"
             >
               Site
             </Link>
           </div>
-
-          <div className="mt-3 flex items-center justify-between gap-3">
-            <p className="truncate text-xs font-medium uppercase tracking-[0.24em] text-neutral-500">
-              {currentSection}
-            </p>
-            <p className="hidden text-xs text-neutral-500 sm:block">Glisse verticalement pour lire</p>
-          </div>
         </header>
 
-        <main className="min-w-0 flex-1 px-4 py-6 sm:px-6 lg:px-10 lg:py-8 lg:min-h-0">{children}</main>
+        <main className="min-w-0 flex-1 px-4 pb-[calc(5.5rem+env(safe-area-inset-bottom))] pt-5 sm:px-6 lg:min-h-0 lg:px-10 lg:py-8">{children}</main>
+
+        {/* Barre d'onglets mobile : les sections les plus utilisées à portée de pouce. */}
+        <nav aria-label="Navigation rapide" className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-5 border-t border-neutral-200 bg-white/95 pb-[env(safe-area-inset-bottom)] backdrop-blur lg:hidden">
+          {MOBILE_TABS.map((tab) => {
+            const Icon = tab.icon;
+            const active = activeItem?.href === tab.href;
+            return (
+              <Link
+                key={tab.href}
+                href={tab.href}
+                aria-current={active ? "page" : undefined}
+                className={cn("flex min-h-14 flex-col items-center justify-center gap-0.5 text-[11px] font-medium", active ? "text-neutral-950" : "text-neutral-500")}
+              >
+                <Icon className={cn("h-5 w-5", active && "stroke-[2.4]")} aria-hidden="true" />
+                {tab.label}
+              </Link>
+            );
+          })}
+        </nav>
       </div>
 
       <div

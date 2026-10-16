@@ -362,13 +362,13 @@ export function PipelineControlPanel() {
         <p className="mt-1 text-xs text-neutral-500">
           Génère les articles manquants. Vous pouvez lancer une simulation (Dry Run) ou une génération réelle contrôlée.
         </p>
-        <div className="mt-3 flex flex-wrap items-center gap-3">
+        <div className="mt-3 grid gap-2 sm:flex sm:flex-wrap sm:items-center sm:gap-3">
           <button
             type="button"
             onClick={() => handleGenerateMissing(false)}
             disabled={isAnyLoading}
             aria-busy={generationLoading}
-            className={`touch-target px-5 py-3 text-sm font-bold text-white transition bg-neutral-900 hover:bg-neutral-800 disabled:opacity-50 disabled:cursor-not-allowed`}
+            className={`touch-target w-full px-5 py-3 text-sm font-bold text-white transition sm:w-auto bg-neutral-900 hover:bg-neutral-800 disabled:opacity-50 disabled:cursor-not-allowed`}
           >
             {generationLoading ? "Génération en cours…" : isDryRun ? "Simuler les articles manquants" : "Générer les articles manquants"}
           </button>
@@ -377,12 +377,12 @@ export function PipelineControlPanel() {
             type="button"
             onClick={() => handleGenerateMissing(true)}
             disabled={isAnyLoading}
-            className={`touch-target px-5 py-3 text-sm font-bold text-white transition bg-emerald-700 hover:bg-emerald-800 disabled:opacity-50 disabled:cursor-not-allowed`}
+            className={`touch-target w-full px-5 py-3 text-sm font-bold text-white transition sm:w-auto bg-emerald-700 hover:bg-emerald-800 disabled:opacity-50 disabled:cursor-not-allowed`}
           >
             {generationLoading ? "Génération en cours…" : "Génération réelle limitée (1/catégorie)"}
           </button>
           
-          <label className="flex items-center gap-2 text-xs font-semibold text-neutral-700 cursor-pointer">
+          <label className="flex min-h-11 cursor-pointer items-center gap-2 text-xs font-semibold text-neutral-700">
             <input
               type="checkbox"
               checked={isDryRun}
@@ -396,11 +396,11 @@ export function PipelineControlPanel() {
           type="button"
           onClick={() => handlePublishReady(false)}
           disabled={isAnyLoading}
-          className={`touch-target px-5 py-3 text-sm font-bold text-white transition bg-indigo-700 hover:bg-indigo-800 disabled:opacity-50 disabled:cursor-not-allowed`}
+          className={`touch-target w-full px-5 py-3 text-sm font-bold text-white transition sm:w-auto bg-indigo-700 hover:bg-indigo-800 disabled:opacity-50 disabled:cursor-not-allowed`}
         >
           {publishLoading ? "Publication en cours…" : "Publier les articles conformes"}
         </button>
-        <label className="flex items-center gap-2 text-xs font-semibold text-neutral-700 cursor-pointer">
+        <label className="flex min-h-11 cursor-pointer items-center gap-2 text-xs font-semibold text-neutral-700">
           <input
             type="checkbox"
             checked={isPublishDryRun}
@@ -542,19 +542,19 @@ export function PipelineControlPanel() {
         )}
       </div>
 
-      <div className="mt-4 flex flex-wrap items-center gap-3">
+      <div className="mt-4 grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:items-start sm:gap-3">
         {ACTIONS.map((action) => {
           const state = states[action.id];
           const isRunAll = action.id === "run-all";
 
           return (
-            <div key={action.id} className="space-y-1">
+            <div key={action.id} className={`min-w-0 space-y-1 ${isRunAll ? "col-span-2" : ""}`}>
               <button
                 type="button"
                 onClick={() => runAction(action.id, action.endpoint)}
                 disabled={isAnyLoading}
                 aria-busy={state.loading}
-                className={`touch-target px-4 py-2.5 text-sm font-semibold disabled:cursor-not-allowed disabled:opacity-50 ${
+                className={`touch-target h-full w-full px-3 py-2.5 text-sm font-semibold disabled:cursor-not-allowed sm:w-auto sm:px-4 disabled:opacity-50 ${
                   state.feedback?.kind === "error"
                     ? "border border-red-200 bg-red-50 text-red-800"
                     : state.feedback?.kind === "success"
@@ -584,8 +584,12 @@ export function PipelineControlPanel() {
         })}
       </div>
 
-      <div className="mt-6 border-t border-neutral-100 pt-4">
-        <h3 className="text-sm font-semibold text-neutral-900">Diagnostic de connexion</h3>
+      <details className="group mt-6 border-t border-neutral-100 pt-4">
+        <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between text-sm font-semibold text-neutral-900">
+          Diagnostics techniques
+          <span className="text-neutral-500 transition-transform group-open:rotate-180" aria-hidden="true">▾</span>
+        </summary>
+        <h3 className="mt-2 text-sm font-semibold text-neutral-900">Diagnostic de connexion</h3>
         <button
           type="button"
           onClick={runDiagnostic}
@@ -648,7 +652,7 @@ export function PipelineControlPanel() {
             {openRouterResult.error && <p className="text-red-600 font-sans">Erreur : {openRouterResult.error}</p>}
           </div>
         )}
-      </div>
+      </details>
 
       <p className="mt-4 text-[11px] text-neutral-400">
         Seuls les articles conformes aux règles éditoriales seront publiés par le Worker.

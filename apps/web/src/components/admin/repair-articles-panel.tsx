@@ -142,7 +142,7 @@ export function RepairArticlesPanel() {
         <button
           type="button"
           onClick={() => setIsOpen(true)}
-          className="touch-target border border-neutral-950 bg-neutral-950 px-4 py-2.5 text-sm font-semibold text-white hover:bg-neutral-800"
+          className="touch-target w-full border border-neutral-950 sm:w-auto bg-neutral-950 px-4 py-2.5 text-sm font-semibold text-white hover:bg-neutral-800"
         >
           Ouvrir l&apos;outil de réparation
         </button>
