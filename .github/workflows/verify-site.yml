@@ -1,0 +1,26 @@
+name: Vérification du site public
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/verify-site.yml"
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Derniers articles (Worker et site)
+        run: |
+          echo "== Worker /articles"
+          curl -sS -m 30 "https://bobonews-automation.nessimrami123.workers.dev/articles?summary=1&limit=5" | python3 -c '
+          import json,sys
+          j=json.load(sys.stdin); a=j if isinstance(j,list) else (j.get("articles") or j.get("data") or [])
+          for x in a[:5]: print(x.get("published_at") or x.get("publishedAt"), "|", x.get("category"), "|", x.get("title"), "|", x.get("image_url") or x.get("imageUrl"))'
+          for path in / /actualites; do
+            echo "== bobo-news.com$path"
+            curl -sS -m 30 -A "Mozilla/5.0" "https://bobo-news.com$path" -o page.html -w "HTTP %{http_code}\n"
+            grep -o "Van Gaal[^<\"]*" page.html | head -3 || true
+            grep -o "Dernière publication[^<]*" page.html | head -1 || true
+          done
