@@ -1,0 +1,24 @@
+name: Identifiants des chaînes YouTube
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/resolve-youtube-channels.yml"
+
+jobs:
+  resolve:
+    runs-on: ubuntu-latest
+    steps:
+      - run: pip install --quiet yt-dlp
+      - name: Résolution des @handles
+        run: |
+          for h in RizlaineSellika TheGrizzlyShow mathiasleboeuf achille1603; do
+            yt-dlp --skip-download --flat-playlist --playlist-items 0 -J "https://www.youtube.com/@$h" 2>/dev/null \
+            | python3 -c 'import json,sys; d=json.load(sys.stdin) or {}; print("CHAN", sys.argv[1], "|", d.get("channel_id"), "|", d.get("channel"), "|", d.get("channel_follower_count"), "|", (d.get("description") or "").replace("\n"," ")[:300])' "$h" || echo "CHAN $h erreur"
+            for tab in videos shorts streams; do
+              n=$(yt-dlp --flat-playlist -J "https://www.youtube.com/@$h/$tab" 2>/dev/null | python3 -c 'import json,sys; d=json.load(sys.stdin) or {}; print(len(d.get("entries") or []))' 2>/dev/null || echo 0)
+              echo "  $h/$tab : $n"
+            done
+          done
