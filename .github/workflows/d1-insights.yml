@@ -1,0 +1,33 @@
+name: D1 - requêtes les plus coûteuses
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/d1-insights.yml"
+
+jobs:
+  insights:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Requêtes D1 classées par lignes lues (24 h)
+        env:
+          TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          SINCE=$(date -u -d '-24 hours' +%Y-%m-%dT%H:%M:%SZ); UNTIL=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+          cat > q.json <<JSON
+          {"query":"query(\$a:String!,\$s:Time!,\$u:Time!){viewer{accounts(filter:{accountTag:\$a}){d1QueriesAdaptiveGroups(limit:40,filter:{datetime_geq:\$s,datetime_leq:\$u},orderBy:[sum_rowsRead_DESC]){count sum{rowsRead rowsWritten queryDurationMs} dimensions{query}} d1AnalyticsAdaptiveGroups(limit:30,filter:{date_geq:\"$(date -u -d '-6 days' +%F)\"},orderBy:[date_DESC]){sum{rowsRead rowsWritten readQueries} dimensions{date}}}}}","variables":{"a":"914b73d3a3b4fd72cf878708c7f982af","s":"$SINCE","u":"$UNTIL"}}
+          JSON
+          curl -sS -H "Authorization: Bearer $TOKEN" -H "content-type: application/json" --data @q.json https://api.cloudflare.com/client/v4/graphql > out.json
+          python3 - <<'PY'
+          import json
+          d=json.load(open("out.json"))
+          if d.get("errors"): print("ERREURS", json.dumps(d["errors"])[:1500])
+          acc=((d.get("data") or {}).get("viewer") or {}).get("accounts") or [{}]
+          for g in acc[0].get("d1AnalyticsAdaptiveGroups") or []:
+              print("JOUR", g["dimensions"]["date"], g["sum"])
+          print()
+          for g in acc[0].get("d1QueriesAdaptiveGroups") or []:
+              s=g["sum"]; print(f'{s["rowsRead"]:>12} lignes | {g["count"]:>7} appels | {s["rowsRead"]//max(g["count"],1):>7}/appel | {g["dimensions"]["query"][:400]}')
+          PY
