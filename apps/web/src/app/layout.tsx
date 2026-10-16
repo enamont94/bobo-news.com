@@ -30,7 +30,7 @@ export const viewport: Viewport = {
 export const metadata: Metadata = {
   metadataBase: new URL(SITE_URL),
   title: {
-    template: `%s | ${SITE_NAME}`,
+    template: `%s – ${SITE_NAME}`,
     default: `${SITE_NAME} — ${SITE_TAGLINE}`,
   },
   description: SITE_DESCRIPTION,
@@ -55,10 +55,9 @@ export const metadata: Metadata = {
     siteName: SITE_NAME,
     title: `${SITE_NAME} — ${SITE_TAGLINE}`,
     description: SITE_DESCRIPTION,
-    url: SITE_URL,
     images: [
       {
-        url: "/og/bobo-news-og.svg",
+        url: "/partage/image?title=L%E2%80%99actualit%C3%A9%2C%20en%20clair",
         width: 1200,
         height: 630,
         alt: `${SITE_NAME} — ${SITE_TAGLINE}`,
@@ -69,7 +68,7 @@ export const metadata: Metadata = {
     card: "summary_large_image",
     title: `${SITE_NAME} — ${SITE_TAGLINE}`,
     description: SITE_DESCRIPTION,
-    images: ["/og/bobo-news-og.svg"],
+    images: ["/partage/image?title=L%E2%80%99actualit%C3%A9%2C%20en%20clair"],
   },
   icons: {
     icon: "/logo-mark.png",

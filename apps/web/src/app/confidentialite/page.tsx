@@ -1,19 +1,10 @@
+import { buildPageMetadata } from "@/lib/page-metadata";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { CookiePreferencesForm } from "@/components/consent/cookie-preferences-form";
 import { Container } from "@/components/ui/container";
 
-export const metadata: Metadata = {
-  title: "Politique relative aux cookies - Bobo News",
-  description:
-    "Informations sur les cookies et traceurs utilisés par Bobo News, et gestion de vos préférences.",
-  openGraph: {
-    title: "Politique relative aux cookies - Bobo News",
-    description:
-      "Informations sur les cookies et traceurs utilisés par Bobo News.",
-  },
-  robots: { index: true, follow: true },
-};
+export const metadata: Metadata = buildPageMetadata({ title: "Politique relative aux cookies", description: "Informations sur les cookies et traceurs utilisés par Bobo News, et gestion de vos préférences.", path: "/confidentialite", kicker: "Cookies" });
 
 export default function ConfidentialitePage() {
   return (

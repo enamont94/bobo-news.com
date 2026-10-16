@@ -1,14 +1,11 @@
+import { buildPageMetadata } from "@/lib/page-metadata";
 import type { Metadata } from "next";
 import { BarChart3, LayoutTemplate, Mail, ShieldCheck } from "lucide-react";
 import { Container } from "@/components/ui/container";
 import { adSlotsList } from "@/data/ad-slots";
 import type { AdSlotName } from "@/lib/types";
 
-export const metadata: Metadata = {
-  title: "Annoncer sur Bobo News - Publicité",
-  description: "Emplacements publicitaires sur Bobo News : formats, positions et mesure d'audience first-party. Contactez la régie.",
-  alternates: { canonical: "https://bobo-news.com/publicite" },
-};
+export const metadata: Metadata = buildPageMetadata({ title: "Annoncer sur Bobo News", description: "Emplacements publicitaires sur Bobo News : formats, positions et mesure d'audience first-party. Contactez la régie.", path: "/publicite", kicker: "Publicité", accent: "#31cdcf" });
 
 const placements: Record<AdSlotName, { title: string; description: string }> = {
   homepage_top: { title: "Bannière d'accueil", description: "Premier écran de la page d'accueil, juste avant la une." },

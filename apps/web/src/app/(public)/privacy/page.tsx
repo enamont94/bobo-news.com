@@ -1,9 +1,10 @@
+import { buildPageMetadata } from "@/lib/page-metadata";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { CookiePreferencesForm } from "@/components/consent/cookie-preferences-form";
 import { Container } from "@/components/ui/container";
 
-export const metadata: Metadata = { title: "Politique de confidentialité - Bobo News", description: "La politique de confidentialité et de gestion des données personnelles de Bobo News, conformément au RGPD." };
+export const metadata: Metadata = buildPageMetadata({ title: "Politique de confidentialité", description: "La politique de confidentialité et de gestion des données personnelles de Bobo News, conformément au RGPD.", path: "/privacy", kicker: "Vos données" });
 
 export default function PrivacyPage() {
   return (

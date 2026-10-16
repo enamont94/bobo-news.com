@@ -1,3 +1,4 @@
+import { buildPageMetadata } from "@/lib/page-metadata";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Search } from "lucide-react";
@@ -12,18 +13,11 @@ export async function generateMetadata({ searchParams }: { searchParams: Promise
   const query = Array.isArray(params.q) ? params.q[0] : params.q;
 
   if (!query) {
-    return {
-      title: "Recherche - Bobo News",
-      description: "Rechercher une actualité sur Bobo News.",
-    };
+    return buildPageMetadata({ title: "Recherche", description: "Rechercher une actualité sur Bobo News.", path: "/search", kicker: "Rechercher" });
   }
 
   const safeQuery = query.slice(0, MAX_QUERY_LENGTH);
-  return {
-    title: `Recherche : "${safeQuery}" - Bobo News`,
-    description: `Résultats de recherche pour "${safeQuery}" sur Bobo News.`,
-    robots: { index: false, follow: true },
-  };
+  return buildPageMetadata({ title: `Recherche : « ${safeQuery} »`, description: `Résultats de recherche pour « ${safeQuery} » sur Bobo News.`, path: `/search?q=${encodeURIComponent(safeQuery)}`, kicker: "Recherche", noIndex: true });
 }
 
 export default async function SearchPage({

@@ -1,3 +1,4 @@
+import { buildPageMetadata } from "@/lib/page-metadata";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { ArrowRight, Clock3, Headphones, Sparkles } from "lucide-react";
@@ -16,18 +17,12 @@ import { getHomepageData, getLatestArticles, getRecentArticles } from "@/service
 
 const SITE_NAME = "Bobo News";
 
-export const metadata: Metadata = {
-  title: `${SITE_NAME} - L'actualité en clair`,
+export const metadata: Metadata = buildPageMetadata({
+  title: "L’actualité en clair",
   description: "L'actualité essentielle, fiable et indépendante. France, international, politique, tech, sport, science et culture.",
-  alternates: { canonical: "https://bobo-news.com/" },
-  openGraph: {
-    type: "website",
-    url: "https://bobo-news.com/",
-    title: SITE_NAME,
-    description: "L'actualité essentielle, fiable et indépendante.",
-    images: [{ url: "/og/bobo-news-og.svg", width: 1200, height: 630, alt: "Bobo News" }],
-  },
-};
+  path: "/",
+  kicker: "Vos informations 7/7 · 24/24",
+});
 
 export const dynamic = "force-dynamic";
 

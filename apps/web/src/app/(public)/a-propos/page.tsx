@@ -1,8 +1,7 @@
+import { buildPageMetadata } from "@/lib/page-metadata";
 import { Container } from "@/components/ui/container";
 
-export const metadata = {
-  title: "À propos - Bobo News",
-};
+export const metadata = buildPageMetadata({ title: "À propos", description: "La mission, la méthode et les engagements éditoriaux de Bobo News.", path: "/a-propos", kicker: "La rédaction" });
 
 export default function AboutPage() {
   return (

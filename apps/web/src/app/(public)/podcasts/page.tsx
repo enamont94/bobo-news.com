@@ -1,14 +1,11 @@
+import { buildPageMetadata } from "@/lib/page-metadata";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { ArrowUpRight, Headphones, Radio } from "lucide-react";
 import { VideoCarousel } from "@/components/podcasts/video-carousel";
 import { getPodcastShows } from "@/services/podcasts.service";
 
-export const metadata: Metadata = {
-  title: "Nos podcasts - Bobo News",
-  description: "Les podcasts et émissions vidéo de Bobo News : Actu Clap, Long Format, Bobo Prod, Ludo l’éboueur et @ludovicf_off.",
-  alternates: { canonical: "https://bobo-news.com/podcasts" },
-};
+export const metadata: Metadata = buildPageMetadata({ title: "Nos podcasts", description: "Les podcasts et émissions vidéo de Bobo News : Actu Clap, Long Format, Bobo Prod, Ludo l’éboueur et @ludovicf_off.", path: "/podcasts", kicker: "Bobo News Podcasts" });
 
 export const revalidate = 3600;
 

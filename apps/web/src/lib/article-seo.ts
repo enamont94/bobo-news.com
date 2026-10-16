@@ -1,3 +1,4 @@
+import { shareImageUrl } from "@/lib/page-metadata";
 import type { Metadata } from "next";
 import { getCategoryLabel } from "@/config/categories";
 import type { Article } from "@/lib/types";
@@ -22,13 +23,21 @@ export function buildArticleMetadata(article: Article): Metadata {
   const publishedAt = isValidDate(article.publishedAt) ? article.publishedAt : undefined;
   const modifiedAt = isValidDate(article.updatedAt) ? article.updatedAt : publishedAt;
 
+  // Le titre SEO peut déjà finir par « - Bobo News » : on ne répète pas la marque.
+  const headline = (article.seoTitle?.trim() || article.title).replace(/\s*[-–—|]\s*Bobo News\s*$/i, "");
+  const shareTitle = `${headline} – ${PUBLISHER_NAME}`;
+  // Photo de l'article d'abord, puis une carte PNG générée (titre + rubrique) en secours
+  // pour les plateformes qui n'acceptent pas le format de la photo.
+  const generated = { url: shareImageUrl(headline, category), width: 1200, height: 630, alt: shareTitle, type: "image/png" };
+  const images = article.imageUrl ? [{ url: article.imageUrl, alt: article.imageAlt || article.title }, generated] : [generated];
+
   return {
-    title: article.seoTitle?.trim() || article.title,
+    title: { absolute: shareTitle },
     description,
     alternates: { canonical },
     keywords,
     openGraph: {
-      title: article.seoTitle?.trim() || article.title,
+      title: shareTitle,
       description,
       url: canonical,
       type: "article",
@@ -37,12 +46,13 @@ export function buildArticleMetadata(article: Article): Metadata {
       ...(publishedAt ? { publishedTime: publishedAt } : {}),
       ...(modifiedAt ? { modifiedTime: modifiedAt } : {}),
       tags: article.tags?.filter(Boolean),
-      ...(article.imageUrl ? { images: [{ url: article.imageUrl, alt: article.imageAlt || article.title }] } : {}),
+      images,
     },
     twitter: {
-      card: article.imageUrl ? "summary_large_image" : "summary",
-      title: article.seoTitle?.trim() || article.title,
+      card: "summary_large_image",
+      title: shareTitle,
       description,
+      images: images.map((image) => image.url),
     },
   };
 }

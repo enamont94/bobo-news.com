@@ -1,3 +1,4 @@
+import { buildPageMetadata } from "@/lib/page-metadata";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -16,15 +17,12 @@ export async function generateMetadata({ params, searchParams }: { params: Promi
     return {};
   }
 
-  return {
-    title: `Actualité ${category.label} - Bobo News`,
+  return buildPageMetadata({
+    title: `Actualité ${category.label}`,
     description: category.description,
-    alternates: { canonical: `https://bobo-news.com/${category.slug}${page && Number(page) > 1 ? `?page=${encodeURIComponent(page)}` : ""}` },
-    openGraph: {
-      title: `Actualité ${category.label}`,
-      description: category.description,
-    },
-  };
+    path: `/${category.slug}${page && Number(page) > 1 ? `?page=${encodeURIComponent(page)}` : ""}`,
+    kicker: category.label,
+  });
 }
 
 export const dynamic = "force-dynamic";

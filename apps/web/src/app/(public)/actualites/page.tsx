@@ -1,3 +1,4 @@
+import { buildPageMetadata } from "@/lib/page-metadata";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Radio } from "lucide-react";
@@ -10,11 +11,7 @@ import { currentTimestamp } from "@/lib/date-utils";
 
 export const dynamic = "force-dynamic";
 
-export const metadata: Metadata = {
-  title: "Actualités des dernières 24 heures - Bobo News",
-  description: "Toute l’actualité publiée par Bobo News : les dernières 24 heures en premier, puis les articles précédents, par rubrique.",
-  alternates: { canonical: "https://bobo-news.com/actualites" },
-};
+export const metadata: Metadata = buildPageMetadata({ title: "Actualités des dernières 24 heures", description: "Toute l’actualité publiée par Bobo News : les dernières 24 heures en premier, puis les articles précédents, par rubrique.", path: "/actualites", kicker: "En direct" });
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 

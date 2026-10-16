@@ -1,6 +1,10 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
+  // La police des images de partage est lue sur disque : on l'embarque dans la fonction.
+  outputFileTracingIncludes: {
+    "/partage/image": ["./assets/fonts/**"],
+  },
   async headers() {
     return [
       {

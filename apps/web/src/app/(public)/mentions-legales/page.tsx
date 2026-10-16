@@ -1,10 +1,8 @@
+import { buildPageMetadata } from "@/lib/page-metadata";
 import { Container } from "@/components/ui/container";
 import Link from "next/link";
 
-export const metadata = {
-  title: "Mentions légales - Bobo News",
-  description: "Mentions légales et informations juridiques du site Bobo News.",
-};
+export const metadata = buildPageMetadata({ title: "Mentions légales", description: "Mentions légales et informations juridiques du site Bobo News.", path: "/mentions-legales", kicker: "Informations légales" });
 
 export default function MentionsLegalesPage() {
   return (
