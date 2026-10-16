@@ -1,0 +1,38 @@
+name: Latence du Worker
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/worker-latency.yml"
+
+jobs:
+  latency:
+    runs-on: ubuntu-latest
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: 914b73d3a3b4fd72cf878708c7f982af
+    steps:
+      - name: Temps de réponse
+        continue-on-error: true
+        run: |
+          W=https://bobonews-automation.nessimrami123.workers.dev
+          for path in /health "/articles/midterms-comment-fonctionnent-les-elections-de-mi-mandat-americaines-8837" "/articles?summary=1&limit=5" /ads; do
+            for i in 1 2; do echo "$(curl -sS -m 60 -o /tmp/body -w '%{http_code} %{time_total}s' "$W$path") $path | $(head -c 160 /tmp/body)"; done
+          done
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - name: Charge de la base D1
+        continue-on-error: true
+        working-directory: apps/worker
+        run: |
+          npm install --no-save --no-audit --no-fund wrangler@4 >/dev/null 2>&1
+          q() { echo "== $1"; npx wrangler d1 execute bobonews-db --remote --command "$2" 2>&1 | grep -E '"[a-z_]+":' | head -40; }
+          q "Événements d'audience (60 min)" "SELECT event_type, COUNT(*) n FROM traffic_events WHERE created_at >= datetime('now','-60 minutes') GROUP BY event_type"
+          q "Événements pub (60 min)" "SELECT event_type, COUNT(*) n FROM ad_events WHERE created_at >= datetime('now','-60 minutes') GROUP BY event_type"
+          q "Taille des tables" "SELECT (SELECT COUNT(*) FROM traffic_events) traffic, (SELECT COUNT(*) FROM ad_events) ads, (SELECT COUNT(*) FROM article_drafts) drafts, (SELECT COUNT(*) FROM llm_calls) llm, (SELECT COUNT(*) FROM queue_events) queue"
+          q "File d'attente (30 min)" "SELECT job_type, COUNT(*) n FROM queue_events WHERE created_at >= datetime('now','-30 minutes') GROUP BY job_type"
+          q "Index traffic_events" "SELECT name FROM sqlite_master WHERE type='index' AND tbl_name IN ('traffic_events','ad_events','article_drafts')"
