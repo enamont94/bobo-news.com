@@ -829,7 +829,6 @@ async function salvageRecentDraft(env: Env): Promise<{ published: boolean; reaso
     WHERE status IN ('draft', 'review_rejected')
       AND created_at >= datetime('now', '-2 days')
       AND LENGTH(COALESCE(content, '')) >= ?
-      AND image_url IS NOT NULL AND TRIM(image_url) <> ''
       AND COALESCE(salvage_attempts, 0) < 2
       AND COALESCE(category, '') <> ''
     ORDER BY (status = 'review_rejected') ASC, LENGTH(content) DESC, created_at DESC
@@ -840,6 +839,20 @@ async function salvageRecentDraft(env: Env): Promise<{ published: boolean; reaso
   const id = Number(draft.id);
   await env.DB.prepare("UPDATE article_drafts SET salvage_attempts = COALESCE(salvage_attempts, 0) + 1, updated_at = CURRENT_TIMESTAMP WHERE id = ?").bind(id).run();
   let content = draft.content ?? "";
+
+  // Brouillon pret mais sans photo : nouvelle recherche avant tout le reste.
+  if (!draft.image_url?.trim() || ["fallback", "stock", "placeholder"].includes(String(draft.image_kind ?? ""))) {
+    const image = await repairImageForArticle(env, {
+      id,
+      title: draft.title ?? "",
+      category: draft.category ?? "",
+      tags: typeof draft.tags === "string" ? draft.tags.split(",").map((tag: string) => tag.trim()).filter(Boolean) : [],
+      clusterId: draft.cluster_id ?? undefined,
+    });
+    if (!image?.imageUrl) return { published: false, reason: `#${id} toujours sans photo` };
+    draft.image_url = image.imageUrl;
+    draft.image_kind = image.imageKind;
+  }
   let sectionsJson = (draft as any).sections_json ?? null;
 
   if (draft.status === "review_rejected" && draft.review_notes) {
@@ -990,6 +1003,13 @@ async function runScheduledAutomation(env: Env, cron: string) {
       } catch (error) {
         console.warn(JSON.stringify({ stage: "scheduled", event: "photo_upgrade_failed", runId, error: error instanceof Error ? error.message : String(error) }));
       }
+
+      // Rattrapage hors horaire : si rien n'est sorti depuis une heure, un
+      // brouillon pret (texte, photo, relecture) est publie sans attendre :35.
+      try {
+        const lastHour = await env.DB.prepare("SELECT COUNT(*) AS n FROM article_drafts WHERE status = 'published' AND published_at >= datetime('now', '-60 minutes')").first<{ n: number }>();
+        if (!lastHour?.n) await env.NEWS_QUEUE.send({ type: "salvage_draft", created_at: new Date().toISOString() });
+      } catch { /* facultatif */ }
 
       // Test actif des modeles gratuits quand aucun n'a reussi recemment.
       try {
@@ -1251,6 +1271,13 @@ async function processQueueJob(env: Env, job: QueueJob) {
         });
       }
 
+      return;
+    }
+    case "salvage_draft": {
+      const recent = await env.DB.prepare("SELECT COUNT(*) AS n FROM article_drafts WHERE status = 'published' AND published_at >= datetime('now', '-55 minutes')").first<{ n: number }>();
+      if (recent?.n) return;
+      const result = await salvageRecentDraft(env);
+      console.log(JSON.stringify({ stage: "queue", event: "salvage_draft", ...result }));
       return;
     }
     case "llm_probe": {

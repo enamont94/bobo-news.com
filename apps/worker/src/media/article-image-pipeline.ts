@@ -391,8 +391,8 @@ export async function resolveAndPersistArticleImage(env: PipelineEnv, article: A
     // n'est pas publié et la recherche est relancée plus tard.
     const terms = relevanceTerms(article.title, plan.entities);
     const trace: string[] = [];
-    const tryCandidates = async (candidates: ImageCandidate[], query: string, minRelevance: number) => {
-      const usable = candidates.filter((candidate) => isUsablePhoto(candidate));
+    const tryCandidates = async (candidates: ImageCandidate[], query: string, minRelevance: number, relaxed = false) => {
+      const usable = candidates.filter((candidate) => isUsablePhoto(candidate, relaxed));
       const scored = usable.map((candidate) => ({ candidate, relevance: relevanceOf(candidate, terms), score: scoreImageCandidate(candidate, query.split(/\s+/)) }));
       const relevant = scored.filter(({ relevance }) => relevance >= minRelevance);
       trace.push(`${candidates[0]?.provider ?? "?"}: ${candidates.length} res, ${usable.length} photos, ${relevant.length} pertinentes`);
@@ -404,8 +404,10 @@ export async function resolveAndPersistArticleImage(env: PipelineEnv, article: A
         try {
           await mark(env.DB, table, id, "downloading", false);
           const optimized = await downloadAndConvertCandidate(env.IMAGES!, candidate);
-          if (optimized.width && optimized.width < 600) throw new Error("IMAGE_TOO_SMALL");
-          if (optimized.width && optimized.height && (optimized.width / optimized.height < 1.1 || optimized.width / optimized.height > 2.4)) throw new Error("IMAGE_NOT_LANDSCAPE");
+          const minWidth = relaxed ? 480 : 600;
+          const [minRatio, maxRatio] = relaxed ? [0.95, 2.6] : [1.1, 2.4];
+          if (optimized.width && optimized.width < minWidth) throw new Error("IMAGE_TOO_SMALL");
+          if (optimized.width && optimized.height && (optimized.width / optimized.height < minRatio || optimized.width / optimized.height > maxRatio)) throw new Error("IMAGE_NOT_LANDSCAPE");
           const duplicate = await findDuplicateMedia(env.DB, optimized.sha256, candidate.imageUrl);
           if (duplicate && await isMediaAssignedToAnotherArticle(env.DB, duplicate.id, lockKey(table, id))) throw new Error("MEDIA_ALREADY_ASSIGNED_TO_ANOTHER_ARTICLE");
           const credit = candidate.credit ?? photoCredit(candidate);
@@ -441,11 +443,15 @@ export async function resolveAndPersistArticleImage(env: PipelineEnv, article: A
 
     // 2. Photo de l'article source (celle choisie par la rédaction d'origine).
     if (!selected && !forceOpenverse) {
+      // 2a. Photo deja fournie par le flux RSS de la source (aucun appel externe).
+      const feedImages = await articleFeedImages(env.DB, table, id, article.title);
+      if (feedImages.length) await tryCandidates(feedImages, article.title, 0, true);
+      // 2b. Photo de la page source (og:image / JSON-LD).
       const sourceUrls = await articleSourceUrls(env.DB, table, id, article);
       for (const sourceUrl of sourceUrls.slice(0, 3)) {
         if (selected) break;
         const candidate = await extractSourceArticleImage(sourceUrl, article.title);
-        if (candidate) await tryCandidates([candidate], article.title, 0);
+        if (candidate) await tryCandidates([candidate], article.title, 0, true);
       }
     }
 
@@ -454,7 +460,7 @@ export async function resolveAndPersistArticleImage(env: PipelineEnv, article: A
       const archiveQueries = [...new Set([plan.exactEntityQuery, plan.entities.mainTopic].map((value) => value.replace(/\s+-\S+/g, "").trim()).filter(Boolean))].slice(0, 2);
       for (const rawQuery of archiveQueries) {
         if (selected) break;
-        try { await tryCandidates(await searchWikimediaImages(rawQuery), rawQuery, 2); }
+        try { await tryCandidates(await searchWikimediaImages(rawQuery), rawQuery, (options.purpose ?? "new") === "new" ? 1 : 2); }
         catch (error) { lastSearchError = String(error) || "WIKIMEDIA_SEARCH_FAILED"; log("search_failed", { articleId: id, query: rawQuery, provider: "wikimedia-commons", reason: lastSearchError }); }
       }
     }
@@ -507,16 +513,16 @@ export function relevanceOf(candidate: Pick<ImageCandidate, "title" | "sourcePag
 }
 
 /** Vraie photo exploitable en couverture : pas de logo, d'illustration, de banque d'images filigranée ni de réseau social. */
-export function isUsablePhoto(candidate: Pick<ImageCandidate, "imageUrl" | "sourcePageUrl" | "title" | "width" | "height" | "sourceDomain">): boolean {
+export function isUsablePhoto(candidate: Pick<ImageCandidate, "imageUrl" | "sourcePageUrl" | "title" | "width" | "height" | "sourceDomain">, relaxed = false): boolean {
   const url = candidate.imageUrl.toLowerCase();
   if (!/^https:\/\//.test(url) || /\.(svg|gif|ico)(?:$|[?#])/.test(url) || /\.(svg|png|pdf|tiff?)$/i.test(candidate.title ?? "")) return false;
   if (/logo|favicon|icon|avatar|sprite|badge|placeholder|default[-_]?image|banner|infographi|carte[-_]|map[-_]|blason|coat[-_]of[-_]arms|flag[-_]of|drapeau|diagram|chart|graph|schema|clipart|vector|illustration|cartoon|dessin|meme/.test(`${url} ${normalizeText(candidate.title ?? "")}`)) return false;
   if (isStockOrSocialDomain(candidate.sourceDomain) || isStockOrSocialDomain(hostOf(candidate.sourcePageUrl)) || isStockOrSocialDomain(hostOf(candidate.imageUrl))) return false;
-  if (candidate.width > 0 && candidate.width < 600) return false;
-  if (candidate.height > 0 && candidate.height < 320) return false;
+  if (candidate.width > 0 && candidate.width < (relaxed ? 480 : 600)) return false;
+  if (candidate.height > 0 && candidate.height < (relaxed ? 260 : 320)) return false;
   if (candidate.width > 0 && candidate.height > 0) {
     const ratio = candidate.width / candidate.height;
-    if (ratio < 1.1 || ratio > 2.4) return false;
+    if (ratio < (relaxed ? 0.95 : 1.1) || ratio > (relaxed ? 2.6 : 2.4)) return false;
   }
   return true;
 }
@@ -613,4 +619,32 @@ async function markGoogleProviderExhausted(db: D1Database, name: string) {
     await db.prepare("INSERT OR IGNORE INTO image_google_budget (day) VALUES (?)").bind(day).run();
     await db.prepare("UPDATE image_google_budget SET exhausted = CASE WHEN instr(',' || exhausted || ',', ',' || ? || ',') > 0 THEN exhausted ELSE trim(exhausted || ',' || ?, ',') END WHERE day = ?").bind(name, name, day).run();
   } catch { /* suivi facultatif */ }
+}
+
+/** Photos fournies par les flux RSS des articles sources du cluster. */
+async function articleFeedImages(db: D1Database, table: ArticleTable, id: string, title: string): Promise<ImageCandidate[]> {
+  if (table !== "article_drafts") return [];
+  try {
+    const rows = await db.prepare(`
+      SELECT r.url, r.image_url FROM article_drafts d
+      JOIN cluster_items ci ON ci.cluster_id = d.cluster_id
+      JOIN raw_items r ON r.id = ci.raw_item_id
+      WHERE d.id = ? AND r.image_url IS NOT NULL AND r.image_url LIKE 'https://%'
+      ORDER BY r.published_at DESC LIMIT 4
+    `).bind(Number(id)).all<{ url: string; image_url: string }>();
+    return (rows.results ?? []).map((row, index) => ({
+      title,
+      imageUrl: row.image_url,
+      thumbnailUrl: row.image_url,
+      sourcePageUrl: row.url,
+      sourceDomain: hostOf(row.image_url),
+      sourceName: "Article source",
+      width: 0,
+      height: 0,
+      provider: "article-source" as const,
+      providerPosition: index + 1,
+    }));
+  } catch {
+    return [];
+  }
 }
