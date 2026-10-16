@@ -1,5 +1,5 @@
 name: Vérification du site public
-# Relance : 11:16
+# Relance : 12:26
 on:
   workflow_dispatch:
   push:
@@ -45,3 +45,17 @@ jobs:
           check "/articles/$slug" "article-assistant-fab"
           check "/articles/$slug" "Poser une question sur cet article"
           curl -sS -m 30 -I -A "Mozilla/5.0" https://bobo-news.com/ | grep -i -E "^(x-vercel-id|age|x-vercel-cache|date|server):" || true
+      - name: Production (espace rédacteur, partenaire, mesure d'audience)
+        run: |
+          W=https://bobonews-automation.nessimrami123.workers.dev
+          check() { if curl -sS -m 30 -A "Mozilla/5.0" "https://bobo-news.com$1" | grep -q -- "$2"; then echo "OK      $1 contient « $2 »"; else echo "ABSENT  $1 ne contient pas « $2 »"; fi; }
+          check /admin-login "Rédacteur"
+          slug=$(curl -sS -m 30 "$W/articles?summary=1&limit=1" | python3 -c 'import json,sys;j=json.load(sys.stdin);a=j if isinstance(j,list) else (j.get("articles") or []);print(a[0]["slug"])')
+          check "/articles/$slug" "sponsor-inline"
+          check "/articles/$slug" "sponsor-bobo-prod"
+          echo "redirection partenaire : $(curl -sS -o /dev/null -w '%{http_code} %{redirect_url}' -A 'Mozilla/5.0 (Verification)' 'https://bobo-news.com/api/ads/partner?partner=bobo-prod&placement=verification')"
+          echo "événement d'audience : $(curl -sS -m 20 -X POST -A 'Mozilla/5.0 (Verification)' -H 'content-type: application/json' -d '{"eventType":"page_view","pagePath":"/verification-production"}' https://bobo-news.com/api/analytics/event)"
+          echo "stats Worker sans clé : $(curl -sS -o /dev/null -w '%{http_code}' $W/analytics/realtime) (401 attendu)"
+          echo "redaction sans session : $(curl -sS -o /dev/null -w '%{http_code} %{redirect_url}' https://bobo-news.com/redaction)"
+          echo "API rédacteur sans session : $(curl -sS -o /dev/null -w '%{http_code}' https://bobo-news.com/api/writer/submissions) (401 attendu)"
+          echo "connexion rédacteur inconnue : $(curl -sS -o /dev/null -w '%{http_code} %{redirect_url}' -X POST -F email=inconnu@example.fr -F password=x https://bobo-news.com/api/writer-login)"
