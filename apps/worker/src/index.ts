@@ -3442,17 +3442,30 @@ async function generateLlmDraft(
   }
 }
 
+/** Ajoute une section au JSON structure de l'article (pour que le complement soit affiche). */
+function appendSectionToJson(sectionsJson: string | null | undefined, heading: string, content: string) {
+  if (!content) return sectionsJson ?? null;
+  try {
+    const sections = sectionsJson ? (JSON.parse(sectionsJson) as unknown) : [];
+    if (!Array.isArray(sections)) return sectionsJson ?? null;
+    return JSON.stringify([...sections, { heading, content }]);
+  } catch {
+    return sectionsJson ?? null;
+  }
+}
+
 async function enrichDraftContent(env: Env, draft: ClusterDraftRow): Promise<{ ok: boolean; content?: string; qualityScore?: number; error?: string }> {
   const currentLength = (draft.content ?? "").trim().length;
   if (currentLength >= MIN_PUBLISHED_ARTICLE_CHARACTERS) return { ok: true, content: draft.content, qualityScore: draft.quality_score ?? 70 };
 
   try {
     const result = await openRouterChat(env, {
-      systemPrompt: "Tu es un redacteur qui complete des articles de presse. Continue l'article fourni sans repeter le debut. Ajoute des developpements, analyses, contexte, et perspectives. Produis un texte fluide et coherent.",
+      systemPrompt: "Tu es un redacteur qui complete des articles de presse. Continue l'article fourni sans repeter le debut. Ajoute du contexte, des antecedents, les enjeux et ce qu'il faut suivre, sans inventer de fait, de chiffre, de date ni de citation. Ne cite et ne nomme jamais un autre media. Respecte la chronologie : ne presente pas un evenement passe comme a venir. Produis un texte fluide et coherent, en paragraphes, sans titre ni Markdown.",
       userPrompt: `Complete cet article pour qu'il atteigne au moins ${MIN_PUBLISHED_ARTICLE_CHARACTERS} caracteres.\n\nTitre: ${draft.title}\n\nArticle actuel (${currentLength} caracteres):\n${draft.content}\n\nRetourne uniquement la suite de l'article (pas le debut), en texte brut, sans JSON.`,
       temperature: 0.5,
-      maxTokens: 8_000,
-      timeoutMs: 40_000,
+      maxTokens: 6_000,
+      // Les modeles gratuits mettent souvent plus d'une minute a repondre.
+      timeoutMs: 150_000,
       stage: "openrouter_enrich",
       ref: draft.id,
     });
@@ -7889,6 +7902,21 @@ async function runGenerateMissing(env: Env, options: {
                     WHERE id = ?
                   `).bind(draftImageUrl, draftImageKind, draftImageAlt, draftImageCredit, draftImageSource, Number(draft.id)).run();
                 }
+              }
+
+              // Les modeles gratuits ecrivent souvent 2 000 a 4 000 caracteres :
+              // on fait completer l'article (2 passes max) avant de le juger trop court.
+              for (let pass = 0; pass < 2 && draftContent.trim().length < MIN_PUBLISHED_ARTICLE_CHARACTERS; pass++) {
+                const extension = await enrichDraftContent(env, { ...draft, content: draftContent });
+                if (!extension.ok || !extension.content || extension.content.trim().length <= draftContent.trim().length) break;
+                const addition = extension.content.slice(draftContent.length).trim();
+                draftContent = extension.content;
+                draftSectionsJson = appendSectionToJson(draftSectionsJson, pass === 0 ? "Contexte et perspectives" : "Ce qu’il faut suivre", addition);
+                await env.DB.prepare(`
+                  UPDATE article_drafts
+                  SET content = ?, sections_json = ?, content_length = ?, quality_score = MAX(COALESCE(quality_score, 0), ?), updated_at = CURRENT_TIMESTAMP
+                  WHERE id = ?
+                `).bind(draftContent, draftSectionsJson, draftContent.trim().length, extension.qualityScore ?? 45, Number(draft.id)).run();
               }
 
               const validation = await validatePublicArticle(env, {
