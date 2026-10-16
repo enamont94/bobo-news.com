@@ -57,7 +57,7 @@ jobs:
           echo "IMG=$IMG" >> "$GITHUB_ENV"
           echo "== Photo servie : $(curl -sS -o /dev/null -w '%{http_code} %{content_type}' "$IMG")"
           echo "== Envoi en relecture : $(curl -sS -b $J -X POST $SITE/api/writer/submissions/$ID/submit | python3 -c 'import json,sys;d=json.load(sys.stdin);print(d.get("ok"),d.get("submission",{}).get("status"),d.get("error"))')"
-          echo "== Modification bloquée : $(curl -sS -b $J -X PATCH -H 'content-type: application/json' -d '{"title":"x"}' $SITE/api/writer/submissions/$ID | python3 -c 'import json,sys;print(json.load(sys.stdin).get("error"))')"
+          echo "== Modification bloquée (après envoi) : $(curl -sS -b $J -X PATCH -H 'content-type: application/json' -d '{"title":"x"}' $SITE/api/writer/submissions/$ID | python3 -c 'import json,sys;print(json.load(sys.stdin).get("error"))')"
           echo "== Liste : $(curl -sS -b $J $SITE/api/writer/submissions | python3 -c 'import json,sys;print([(s["title"][:30],s["status"]) for s in json.load(sys.stdin)["submissions"]])')"
           echo "== Déconnexion : $(curl -sS -b $J -c $J -o /dev/null -w '%{http_code}' -X POST $SITE/api/writer-logout) puis API : $(curl -sS -b $J -o /dev/null -w '%{http_code}' $SITE/api/writer/submissions)"
       - name: Nettoyage (compte, article et photo de test)

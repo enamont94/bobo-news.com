@@ -8,7 +8,9 @@ const DEFAULT_API_URL = "https://bobonews-automation.nessimrami123.workers.dev";
 export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
   const session = await getWriterSession();
   if (!session) return NextResponse.json({ ok: false, error: "Session expirée, reconnectez-vous." }, { status: 401 });
-  const secret = process.env.ADMIN_SECRET;
+  // Espaces ou retour à la ligne parasites dans la variable d'environnement :
+  // le Worker signe avec la valeur nettoyée, on fait de même.
+  const secret = process.env.ADMIN_SECRET?.trim();
   if (!secret) return NextResponse.json({ ok: false, error: "Envoi de fichiers indisponible (configuration serveur)." }, { status: 503 });
   const { id } = await params;
   const body = (await request.json().catch(() => ({}))) as { kind?: string };

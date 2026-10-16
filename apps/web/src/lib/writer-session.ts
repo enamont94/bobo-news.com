@@ -13,7 +13,7 @@ export type WriterSession = { id: string; name: string; email: string; exp: numb
 const encoder = new TextEncoder();
 
 export function writerSessionSecret() {
-  const base = process.env.ADMIN_SECRET ?? process.env.ADMIN_PASSWORD;
+  const base = (process.env.ADMIN_SECRET ?? process.env.ADMIN_PASSWORD)?.trim();
   return base ? `${base}:redaction` : undefined;
 }
 

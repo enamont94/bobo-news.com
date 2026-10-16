@@ -8877,8 +8877,9 @@ async function submissionReview(context: RouteContext, action: "publish" | "requ
 
 async function verifyUploadToken(env: Env, token: string) {
   const [payload, signature] = token.split("~");
-  if (!payload || !signature || !env.ADMIN_SECRET) return null;
-  const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(env.ADMIN_SECRET), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  const secret = env.ADMIN_SECRET?.trim();
+  if (!payload || !signature || !secret) return null;
+  const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
   const expected = base64Url(await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(payload)));
   if (!constantTimeEqual(expected, signature)) return null;
   const [writerId, submissionId, kind, expires] = payload.split(".");
