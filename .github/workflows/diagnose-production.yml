@@ -1,0 +1,46 @@
+name: Diagnostic production (lecture seule)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/diagnose-production.yml"
+
+jobs:
+  diagnose:
+    runs-on: ubuntu-latest
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: 914b73d3a3b4fd72cf878708c7f982af
+      WORKER_URL: https://bobonews-automation.nessimrami123.workers.dev
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+
+      - name: Endpoints publics du Worker
+        continue-on-error: true
+        run: |
+          echo "== /pipeline/health"; curl -sS -m 30 "$WORKER_URL/pipeline/health" | head -c 4000; echo
+          echo "== /articles?summary=1 (nombre)"; curl -sS -m 30 "$WORKER_URL/articles?summary=1" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{const j=JSON.parse(s);const a=Array.isArray(j)?j:(j.articles||j.data||j.value||[]);console.log("articles:",a.length);console.log(a.slice(0,5).map(x=>[x.published_at||x.publishedAt,x.category,x.title].join(" | ")).join("\n"))}catch(e){console.log("non JSON:",s.slice(0,500))}})'
+          for c in france international tech sport politique science culture; do
+            printf "%s: " $c; curl -sS -m 30 "$WORKER_URL/articles?category=$c&summary=1" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{const j=JSON.parse(s);const a=Array.isArray(j)?j:(j.articles||j.data||j.value||[]);console.log(a.length)}catch{console.log("?")}})'
+          done
+
+      - name: Base D1 (requêtes SELECT uniquement)
+        working-directory: apps/worker
+        run: |
+          q() { echo; echo "== $1"; npx wrangler d1 execute bobonews-db --remote --command "$2" 2>&1 | tail -n +1 | grep -v "^\s*$" | head -60 || true; }
+          q "Dernières exécutions automatiques" "SELECT id, status, started_at, completed_at, articles_published, substr(error_message,1,200) AS err FROM automation_runs ORDER BY started_at DESC LIMIT 12"
+          q "Table articles par statut" "SELECT status, COUNT(*) n, MAX(published_at) last_pub FROM articles GROUP BY status"
+          q "Table article_drafts par statut" "SELECT status, COUNT(*) n, MAX(published_at) last_pub, MAX(created_at) last_created FROM article_drafts GROUP BY status"
+          q "Publications par jour (articles)" "SELECT substr(published_at,1,10) day, COUNT(*) n FROM articles WHERE status='published' GROUP BY day ORDER BY day DESC LIMIT 10"
+          q "Publications par jour (drafts)" "SELECT substr(published_at,1,10) day, COUNT(*) n FROM article_drafts WHERE status='published' GROUP BY day ORDER BY day DESC LIMIT 10"
+          q "Brouillons bloqués (7 j) par raison" "SELECT substr(COALESCE(publication_blocked_reason,'(aucune)'),1,160) reason, COUNT(*) n FROM article_drafts WHERE created_at >= datetime('now','-7 days') AND status <> 'published' GROUP BY reason ORDER BY n DESC LIMIT 15"
+          q "Ingestion RSS (raw_items)" "SELECT COUNT(*) total, SUM(CASE WHEN created_at >= datetime('now','-24 hours') THEN 1 ELSE 0 END) last24h, MAX(created_at) last_created FROM raw_items"
+          q "Clusters récents" "SELECT COUNT(*) total, MAX(created_at) last_created FROM clusters"
+          q "Derniers événements Worker" "SELECT * FROM worker_events ORDER BY rowid DESC LIMIT 15"
