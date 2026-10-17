@@ -21,7 +21,7 @@ export const FREE_DAILY_NEURONS = 10_000;
 /** Marge de securite : on s'arrete avant la limite reelle. */
 export const SAFETY_MARGIN = 300;
 /** Cout moyen observe d'un article complet (redaction + relecture), en neurones. */
-export const NEURONS_PER_ARTICLE = 380;
+export const NEURONS_PER_ARTICLE = 300;
 
 export const DEFAULT_WRITE_MODELS = ["@cf/mistralai/mistral-small-3.1-24b-instruct", "@cf/meta/llama-4-scout-17b-16e-instruct"];
 // Relecteur : un autre modele que le redacteur, pour un regard independant.

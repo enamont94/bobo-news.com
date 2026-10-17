@@ -3223,7 +3223,11 @@ async function ensurePerformanceIndexes(env: Env) {
     "CREATE INDEX IF NOT EXISTS idx_media_assets_source ON media_assets(original_source_url)",
   ];
   try {
+    // On ne relance que les index absents : un CREATE INDEX relit toute la table.
+    const existing = new Set(((await env.DB.prepare("SELECT name FROM sqlite_master WHERE type = 'index'").all<{ name: string }>()).results ?? []).map((row) => row.name));
     for (const statement of statements) {
+      const name = statement.match(/EXISTS (\w+)/)?.[1];
+      if (name && existing.has(name)) continue;
       await env.DB.prepare(statement).run().catch((error) => {
         // Table absente sur une base neuve : l'index sera cree au prochain passage.
         if (!/no such table/i.test(String(error))) throw error;
@@ -3870,6 +3874,7 @@ Consignes editoriales :
 - si le sujet est sportif et semble termine, privilegie un angle bilan ou analyse
 - n'invente jamais de score si les articles ne le donnent pas
 - si les informations sont vraiment insuffisantes pour 5000 caracteres sans inventer, retourne un draft non publiable avec quality_score=45
+- le texte de l'article est UNIQUEMENT dans introduction, sections et conclusion (pas de champ "content" : il est reconstruit automatiquement) ; au moins 6 sections, introduction + sections + conclusion = 6000 caracteres minimum
 
 Articles du cluster :
 ${itemsText}
@@ -3882,7 +3887,6 @@ Retourne uniquement un JSON valide de la forme :
   "sections": [{"heading": "Faits principaux", "content": "contenu complet"}, {"heading": "Contexte", "content": "contenu complet"}],
   "keyTakeaways": ["point complet 1", "point complet 2", "point complet 3"],
   "conclusion": "conclusion ou null",
-  "content": "article developpe genere a partir des champs structures",
   "tags": ["tag1", "tag2", "tag3"],
   "image_query": "requete image concise et exploitable",
   "image_prompt": "prompt image editorial sans texte, sans logo, sans watermark",

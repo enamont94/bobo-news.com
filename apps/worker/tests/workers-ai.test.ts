@@ -14,8 +14,8 @@ test("la redaction peut utiliser toute l'allocation, marge de securite comprise"
 test("l'assistant laisse de quoi publier les articles restants du jour", () => {
   const morning = new Date("2026-10-16T02:00:00Z");
   const night = new Date("2026-10-16T23:00:00Z");
-  assert.equal(editorialReserve(morning), 22 * 380);
-  assert.equal(canSpendNeurons(2_000, 20, "assist", 10_000, morning), false);
+  assert.equal(editorialReserve(morning), 22 * 300);
+  assert.equal(canSpendNeurons(3_200, 20, "assist", 10_000, morning), false);
   assert.equal(canSpendNeurons(500, 20, "assist", 10_000, morning), true);
   assert.equal(canSpendNeurons(8_000, 20, "assist", 10_000, night), true);
 });
