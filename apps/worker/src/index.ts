@@ -3220,7 +3220,6 @@ async function ensurePerformanceIndexes(env: Env) {
     "CREATE INDEX IF NOT EXISTS idx_cluster_items_cluster ON cluster_items(cluster_id)",
     "CREATE INDEX IF NOT EXISTS idx_clusters_created ON clusters(created_at)",
     "CREATE INDEX IF NOT EXISTS idx_media_assets_sha ON media_assets(sha256_hash)",
-    "CREATE INDEX IF NOT EXISTS idx_media_assets_source ON media_assets(original_source_url)",
   ];
   try {
     // On ne relance que les index absents : un CREATE INDEX relit toute la table.
