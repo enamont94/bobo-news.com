@@ -1,5 +1,5 @@
 name: Vérification IA gratuite (production)
-# Relance : 00:51
+# Relance : 01:46
 
 on:
   workflow_dispatch:
