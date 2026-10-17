@@ -15,7 +15,7 @@ jobs:
         env:
           TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
         run: |
-          SINCE=$(date -u -d '-24 hours' +%Y-%m-%dT%H:%M:%SZ); UNTIL=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+          SINCE=$(date -u +%Y-%m-%dT00:00:00Z); UNTIL=$(date -u +%Y-%m-%dT%H:%M:%SZ)
           cat > q.json <<JSON
           {"query":"query(\$a:String!,\$s:Time!,\$u:Time!){viewer{accounts(filter:{accountTag:\$a}){d1QueriesAdaptiveGroups(limit:40,filter:{datetime_geq:\$s,datetime_leq:\$u},orderBy:[sum_rowsRead_DESC]){count sum{rowsRead rowsWritten queryDurationMs} dimensions{query}} d1AnalyticsAdaptiveGroups(limit:30,filter:{date_geq:\"$(date -u -d '-6 days' +%F)\"},orderBy:[date_DESC]){sum{rowsRead rowsWritten readQueries} dimensions{date}}}}}","variables":{"a":"914b73d3a3b4fd72cf878708c7f982af","s":"$SINCE","u":"$UNTIL"}}
           JSON

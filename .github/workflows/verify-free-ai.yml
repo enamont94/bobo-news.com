@@ -1,5 +1,5 @@
 name: Vérification IA gratuite (production)
-# Relance : 18:46
+# Relance : 00:51
 
 on:
   workflow_dispatch:
@@ -36,6 +36,7 @@ jobs:
         working-directory: apps/worker
         run: |
           q() { echo; echo "== $1"; npx wrangler d1 execute bobonews-db --remote --command "$2" 2>&1 | grep -v "^\s*$" | head -60 || true; }
+          q "Index de performance" "SELECT name FROM sqlite_master WHERE type='index' AND name IN ('idx_drafts_status_published','idx_raw_items_created','idx_media_assets_sha','idx_cluster_items_raw','idx_articles_status_published')"
           q "Neurones Workers AI" "SELECT * FROM workers_ai_usage ORDER BY day DESC, neurons DESC LIMIT 20"
           q "Derniers appels LLM" "SELECT created_at, model, stage, ok, duration_ms, chars, substr(error,1,200) error FROM llm_calls ORDER BY id DESC LIMIT 15"
           q "Publiés (6 h)" "SELECT id, published_at, category, generation_model, review_model, review_score, LENGTH(content) len, image_search_provider, substr(title,1,80) title FROM article_drafts WHERE status='published' AND published_at >= datetime('now','-6 hours') ORDER BY published_at DESC"
