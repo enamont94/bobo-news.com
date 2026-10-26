@@ -51,3 +51,12 @@ test("intertitres de plan composés retirés, intertitres informatifs gardés", 
     assert.ok(!isGenericHeading(heading), heading);
   }
 });
+
+test("titres : typographie française", async () => {
+  const { frenchTitleCase } = await import("../src/lib/editorial-text");
+  assert.equal(frenchTitleCase("Rodri : Une Carrière Exemplaire"), "Rodri : une carrière exemplaire");
+  assert.equal(frenchTitleCase("Incendie de la mairie de Limoges : Une mobilisation exceptionnelle"), "Incendie de la mairie de Limoges : une mobilisation exceptionnelle");
+  assert.equal(frenchTitleCase("Guillaume de Tonquédec : « La maladie nous vole nos parents ! »"), "Guillaume de Tonquédec : « La maladie nous vole nos parents ! »");
+  assert.equal(frenchTitleCase("Real Madrid : Vinicius absent contre le Barça"), "Real Madrid : Vinicius absent contre le Barça");
+  assert.equal(frenchTitleCase("Marine Le Pen prône un gouvernement d’union nationale"), "Marine Le Pen prône un gouvernement d’union nationale");
+});

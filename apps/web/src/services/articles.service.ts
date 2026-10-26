@@ -1,6 +1,6 @@
 import { articlesMock } from "@/data/articles.mock";
 import { articleLongForm } from "@/data/articles-content";
-import { cleanEditorialMarkdown } from "@/lib/editorial-text";
+import { cleanEditorialMarkdown, frenchTitleCase } from "@/lib/editorial-text";
 import { getArticleImage, getUniqueArticleImages, isValidArticleImageUrl, normalizeArticleImageKind, normalizeArticleImageUrl } from "@/lib/article-image";
 import { isArticleLongEnough, isArticlePublishable, isArticleVisible } from "@/lib/editorial-rules";
 import {
@@ -540,8 +540,9 @@ function safeVideoUrl(value?: string) {
 }
 
 function mapApiArticle(item: ApiArticle): Article {
-  const title = item.title?.trim() || "Article sans titre";
-  const slug = item.slug || generateSlug(title);
+  const rawTitle = item.title?.trim() || "Article sans titre";
+  const slug = item.slug || generateSlug(rawTitle);
+  const title = frenchTitleCase(rawTitle);
 
   // Le corps rédigé par le Worker (chapô à part, paragraphes et intertitres)
   // fait foi. L'ancienne reconstruction à partir des sections mettait bout à

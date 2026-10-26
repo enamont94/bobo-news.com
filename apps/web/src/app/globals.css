@@ -1446,3 +1446,9 @@ p, li { text-wrap: pretty; }
 
 /* Comptes officiels dans le menu mobile */
 .mobile-menu__follow { margin-top: 1.25rem; border-top: 1px solid var(--bn-line); padding-top: 1rem; }
+
+/* Accueil : bandeau 24 h, une et flash info en bleu marine (plus de quasi-noir) */
+.last24 { background: linear-gradient(135deg, #0a1f4f 0%, var(--bn-navy) 100%); }
+.homepage-hero-new { background: var(--bn-navy); }
+.flash-info { background: #0a1f4f; }
+.ad-house__cta { background: var(--bn-navy); }

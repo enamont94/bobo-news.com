@@ -158,3 +158,31 @@ export function cleanEditorialMarkdown(markdown: string) {
   const compact = paragraphs.filter((block, index) => !(/^#/.test(block) && (index === paragraphs.length - 1 || /^#/.test(paragraphs[index + 1] ?? ""))));
   return compact.join("\n\n").trim();
 }
+
+// Mots qui ne prennent pas de majuscule après « : » dans un titre français.
+const LOWER_AFTER_COLON = new Set(["un", "une", "le", "la", "les", "l", "des", "du", "de", "d", "ce", "cet", "cette", "ces", "son", "sa", "ses", "leur", "leurs",
+  "quand", "comment", "pourquoi", "ce", "qui", "quoi", "où", "ou", "et", "mais", "entre", "après", "avant", "vers", "pour", "sans", "avec", "face", "nouvelle", "nouveau", "nouvelles", "nouveaux"]);
+
+/**
+ * Typographie française des titres : pas de « Title Case » à l'anglaise
+ * (« Une Carrière Exemplaire » → « une carrière exemplaire ») ni de majuscule
+ * de convenance après les deux-points. Les noms propres placés avant « : »
+ * ne sont jamais touchés.
+ */
+export function frenchTitleCase(title: string) {
+  const match = title.match(/^(.*?\S)\s*:\s+(.+)$/u);
+  const head = match ? match[1] : "";
+  let tail = match ? match[2] : title;
+  const words = tail.split(/\s+/);
+  const capitalized = words.filter((word) => /^\p{Lu}\p{Ll}/u.test(word)).length;
+  // Toute la seconde partie en majuscules initiales : titre à l'anglaise.
+  if (words.length >= 3 && capitalized === words.length) {
+    tail = words.map((word, index) => (index === 0 && !match ? word : word.toLocaleLowerCase("fr-FR"))).join(" ");
+  }
+  if (!match) return tail;
+  const first = tail.match(/^(\p{L}+)([’']?)/u);
+  if (first && LOWER_AFTER_COLON.has(first[1].toLocaleLowerCase("fr-FR"))) {
+    tail = tail.charAt(0).toLocaleLowerCase("fr-FR") + tail.slice(1);
+  }
+  return `${head} : ${tail}`;
+}
