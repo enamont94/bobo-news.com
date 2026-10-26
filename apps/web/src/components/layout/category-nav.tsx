@@ -42,7 +42,7 @@ export function CategoryNav() {
         <Link
           href={routes.podcasts}
           className={cn(
-            "ml-2 flex h-10 min-w-fit items-center gap-2 rounded-full bg-neutral-950 px-5 text-base font-bold text-white transition-colors hover:bg-blue-700",
+            "ml-2 flex h-10 min-w-fit items-center gap-2 rounded-full bg-[#0b2f8a] px-5 text-base font-bold text-white transition-colors hover:bg-blue-700",
             pathname === routes.podcasts && "bg-blue-700",
           )}
         >

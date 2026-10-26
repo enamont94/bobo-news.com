@@ -1,43 +1,61 @@
 import type { Article, ArticleSource as ArticleSourceItem } from "@/lib/types";
-import { isPressSource } from "@/lib/source-policy";
 
 type ArticleSourceProps = {
   article: Article;
 };
 
-const METHOD_NOTE = "informations publiques recoupées par la rédaction";
+function hostLabel(url?: string) {
+  if (!url) return undefined;
+  try {
+    return new URL(url).hostname.replace(/^www\./, "");
+  } catch {
+    return undefined;
+  }
+}
 
 /**
- * Affiche les sources primaires de l'article. Les autres médias (« confrères »)
- * ne sont jamais cités : sans source primaire, une mention de méthode les remplace.
+ * Sources de l'article : chaque information reprise est attribuée à son
+ * origine (média, institution, communiqué), avec un lien vers le document
+ * d'origine. Les doublons (même média) sont regroupés.
  */
 export function ArticleSource({ article }: ArticleSourceProps) {
   if (article.sourceDisplay === "hidden") {
     return null;
   }
 
-  const primarySources: ArticleSourceItem[] = (article.sources ?? []).filter((source) => !isPressSource(source.sourceName, source.title, source.url));
-  if (!article.sources?.length && article.sourceName && !isPressSource(article.sourceName, article.sourceUrl)) {
-    primarySources.push({ sourceName: article.sourceName, url: article.sourceUrl });
+  const candidates: ArticleSourceItem[] = [...(article.sources ?? [])];
+  if (!candidates.length && (article.sourceName || article.sourceUrl)) {
+    candidates.push({ sourceName: article.sourceName, url: article.sourceUrl });
   }
 
-  if (!primarySources.length) {
-    return <p className="text-xs font-medium text-neutral-500">Sources : {METHOD_NOTE}.</p>;
+  const byName = new Map<string, ArticleSourceItem & { label: string }>();
+  for (const source of candidates) {
+    const label = (source.sourceName ?? hostLabel(source.url) ?? source.title ?? "").trim();
+    if (!label) continue;
+    const key = label.toLocaleLowerCase("fr-FR");
+    if (!byName.has(key)) byName.set(key, { ...source, label });
+  }
+  const sources = [...byName.values()].slice(0, 6);
+
+  if (!sources.length) {
+    return <p className="article-sources">Sources : informations publiques recoupées par la rédaction.</p>;
   }
 
   return (
-    <div className="flex flex-wrap gap-x-2 gap-y-1 text-xs font-medium text-neutral-500">
-      <span>Sources :</span>
-      {primarySources.map((source) => {
-        const label = source.sourceName ?? source.title ?? "Source";
-        return source.url ? (
-          <a key={source.url} href={source.url} rel="noopener" className="hover:text-neutral-900">
-            {label}
-          </a>
-        ) : (
-          <span key={label}>{label}</span>
-        );
-      })}
-    </div>
+    <p className="article-sources">
+      <span>Sources : </span>
+      {sources.map((source, index) => (
+        <span key={source.label}>
+          {source.url && /^https?:\/\//.test(source.url) ? (
+            <a href={source.url} rel="noopener noreferrer" target="_blank">
+              {source.label}
+            </a>
+          ) : (
+            source.label
+          )}
+          {index < sources.length - 1 ? ", " : "."}
+        </span>
+      ))}
+    </p>
   );
 }

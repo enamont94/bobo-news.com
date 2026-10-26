@@ -23,7 +23,12 @@ export async function GET(request: Request) {
   const title = clean(searchParams.get("title"), 110) || "L’actualité, en clair";
   const kicker = clean(searchParams.get("kicker"), 40) || "Bobo News";
   const accent = /^#[0-9a-f]{6}$/i.test(searchParams.get("accent") ?? "") ? (searchParams.get("accent") as string) : "#dc2626";
-  const fontSize = title.length > 70 ? 58 : title.length > 40 ? 68 : 80;
+  // Formats : lien (1200×630), carré Instagram/LinkedIn (1080×1080), story Instagram/TikTok (1080×1920).
+  const format = searchParams.get("format");
+  const size = format === "story" ? { width: 1080, height: 1920 } : format === "square" ? { width: 1080, height: 1080 } : { width: 1200, height: 630 };
+  const tall = size.height > size.width;
+  const base = tall ? 104 : size.height === size.width ? 82 : 80;
+  const fontSize = title.length > 70 ? Math.round(base * 0.75) : title.length > 40 ? Math.round(base * 0.86) : base;
 
   return new ImageResponse(
     (
@@ -34,7 +39,7 @@ export async function GET(request: Request) {
           display: "flex",
           flexDirection: "column",
           justifyContent: "space-between",
-          padding: "64px 72px",
+          padding: tall ? "140px 88px" : "64px 72px",
           background: "linear-gradient(135deg, #0b1220 0%, #0b2f8a 100%)",
           color: "#ffffff",
           fontFamily: font ? "Instrument Sans" : "sans-serif",
@@ -60,8 +65,7 @@ export async function GET(request: Request) {
       </div>
     ),
     {
-      width: 1200,
-      height: 630,
+      ...size,
       ...(font ? { fonts: [{ name: "Instrument Sans", data: font, weight: 700 as const, style: "normal" as const }] } : {}),
       headers: { "Cache-Control": "public, max-age=86400, s-maxage=604800, stale-while-revalidate=86400" },
     },

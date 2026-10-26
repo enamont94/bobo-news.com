@@ -1,8 +1,6 @@
 import { ArticleMarkdown } from "./article-markdown";
 import type { Article } from "@/lib/types";
 import { buildArticleMarkdown } from "@/lib/markdown";
-import { extractArticleTakeaway } from "@/lib/article-insights";
-import { ArticleTimeline } from "./article-timeline";
 
 /** Coupe le texte au milieu, juste avant un intertitre (ou un paragraphe), pour y insérer un encart. */
 function splitMarkdownMiddle(markdown: string): [string, string] {
@@ -17,8 +15,6 @@ function splitMarkdownMiddle(markdown: string): [string, string] {
 export function ArticleBody({ article, midContent }: { article: Article; midContent?: React.ReactNode }) {
   const markdown = buildArticleMarkdown(article);
   const [firstHalf, secondHalf] = midContent ? splitMarkdownMiddle(markdown) : [markdown, ""];
-  const extracted = extractArticleTakeaway(article);
-  const takeaway = extracted.length ? extracted : [article.excerpt];
 
   return (
     <div className="@container">
@@ -27,11 +23,6 @@ export function ArticleBody({ article, midContent }: { article: Article; midCont
         {midContent && secondHalf ? <div className="not-prose">{midContent}</div> : null}
         {secondHalf ? <ArticleMarkdown content={secondHalf} /> : null}
         {midContent && !secondHalf ? <div className="not-prose">{midContent}</div> : null}
-        <ArticleTimeline article={article} />
-        <aside id="section-a-retenir" className="article-takeaway" aria-labelledby="article-takeaway-title">
-          <h2 id="article-takeaway-title">À retenir</h2>
-          <ul>{takeaway.slice(0, 5).map((item) => <li key={item}>{item}</li>)}</ul>
-        </aside>
       </div>
     </div>
   );

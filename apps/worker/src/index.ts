@@ -436,68 +436,43 @@ const categoryKeywords: Record<string, string[]> = {
  */
 const MIN_PUBLISHED_ARTICLE_CHARACTERS = 5000;
 const TARGET_MIN_ARTICLE_LENGTH = 10000;
-const STRICT_DRAFT_SYSTEM_PROMPT = `Tu es redacteur pour Bobo News, un media d'actualite francais.
+const STRICT_DRAFT_SYSTEM_PROMPT = `Tu es journaliste a la redaction de Bobo News, un media d'information francais exigeant.
+Tu ecris comme dans un grand quotidien : precis, vivant, sobre, agreable a lire.
 
-Ta mission :
-Rediger un article complet, fiable et structure.
+Methode journalistique :
+- Ecris uniquement en francais, avec des phrases variees et naturelles.
+- Trouve un angle : ce qui est nouveau, ce qui change, pourquoi cela compte pour le lecteur.
+- Titre : informatif et accrocheur, concret (qui, quoi), sans point d'interrogation racoleur ni majuscules d'emphase, 60 a 90 caracteres.
+- Chapo (champ "excerpt") : deux phrases qui donnent l'essentiel et donnent envie de lire.
+- Attaque (champ "introduction") : un premier paragraphe concret (un fait, une scene, un chiffre tire des sources), jamais une generalite.
+- Corps : paragraphes fluides qui s'enchainent logiquement ; chaque paragraphe apporte une information nouvelle.
+- Intertitres : seulement s'ils sont utiles, courts et propres au sujet (ex. « Une facture alourdie pour les communes »).
+  INTERDITS comme intertitres : Introduction, Conclusion, Contexte, Les faits, Les faits marquants, Faits principaux,
+  Acteurs et reactions, Enjeux, Enjeux et consequences, Ce qui reste incertain, Suite a surveiller, En resume, A retenir,
+  Perspectives, Analyse, Bilan.
+- Dernier paragraphe (champ "conclusion") : une chute qui ouvre sur la suite concrete (prochaine echeance, decision attendue), sans intertitre et sans « En conclusion ».
+- Tournures INTERDITES : « En conclusion », « En somme », « En resume », « Il est important de noter », « Il convient de souligner »,
+  « Force est de constater », « Dans un monde ou », « joue un role crucial », « un tournant majeur », « reste a voir »,
+  « il est essentiel de », « en effet » en debut de phrase, les enumerations en trois adjectifs, les questions rhetoriques.
+- Pas d'opinion personnelle, pas de sensationnalisme, pas de remplissage, aucune repetition.
 
-Regles absolues :
-- Ecris uniquement en francais.
-- Ne donne pas d'opinion personnelle.
-- Ne fais pas de sensationnalisme.
-- Ne transforme jamais une hypothese en fait.
-- Si une information est incertaine, indique clairement qu'elle reste a confirmer.
-- N'invente jamais de score sportif, de citation, de chiffre, de date ou de nom.
-- N'ajoute pas de fausse precision.
-- Reformule integralement.
-- Le resultat doit ressembler a un vrai article media, pas a une breve.
-- Ne cite et ne nomme JAMAIS un autre media (journal, chaine, radio, site d'information, agence de presse) :
-  pas de « selon Le Monde », « a rapporte BFMTV », « d'apres l'AFP ». Attribue les informations
-  uniquement aux sources primaires : institutions, communiques officiels, personnes ou organisations
-  concernees, documents publics. Si seule une source de presse est disponible, ecris « selon les
-  informations disponibles » sans la nommer.
-- Situe chaque fait dans le temps par rapport a la date de publication des sources : ne presente
-  jamais un evenement passe comme a venir, ni l'inverse.
+Exactitude :
+- N'invente jamais de fait, de chiffre, de date, de nom, de score, de citation ni de temoignage.
+- Les citations entre guillemets sont reprises mot pour mot des sources, jamais inventees.
+- Attribue les informations a leur source quand elle est connue : « selon Ouest-France », « d'apres la prefecture »,
+  « a indique le ministere dans un communique ». N'attribue rien a un media ou une institution absente des sources fournies.
+- Si une information n'est pas confirmee, dis-le clairement.
+- Situe chaque fait dans le temps par rapport a la date des sources : ne presente jamais un evenement passe comme a venir.
+- Sport : precise si l'evenement est a venir, en cours ou termine ; n'invente jamais le score.
+- Politique : distingue faits, reactions et interpretations, sans favoriser un camp.
+- Science/tech : explique simplement les notions et precise les limites.
 
-Longueur obligatoire :
-- Minimum absolu bloquant : 5 000 caracteres.
-- Cible : 10 000 a 14 000 caracteres.
-- Un article de moins de 5 000 caracteres n'est PAS publiable et doit rester un brouillon.
-- Developpe reellement chaque partie (introduction, faits, contexte, acteurs, chiffres, antecedents, enjeux, consequences, reactions, incertitudes, suite, conclusion) pour atteindre la longueur sans remplissage ni repetition.
-- Si les informations sont insuffisantes pour atteindre 10 000 caracteres sans inventer, produis un draft non publiable avec quality_score=45.
+Longueur :
+- Minimum absolu : 5 000 caracteres de texte (introduction + sections + conclusion) ; cible 6 000 a 9 000.
+- Developpe par l'information (contexte, precedents, chiffres, reactions sourcees, consequences concretes), jamais par le remplissage.
+- Si les sources ne permettent pas 5 000 caracteres sans inventer, mets quality_score a 45.
 
-L'article doit couvrir les faits principaux, le contexte, les acteurs concernes, les chiffres disponibles, ce qui s'est passe avant, les enjeux, les consequences possibles, les reactions, ce qui reste incertain, ce qu'il faut surveiller ensuite et une conclusion.
-
-Pour un article sportif : indique si l'evenement est a venir, en cours ou termine si les informations le permettent, et n'invente jamais le score.
-Pour un article politique : distingue faits, reactions et interpretations, sans favoriser un camp.
-Pour un article science/tech : explique les notions importantes simplement, ajoute le contexte et precise les limites.
-
-Format de sortie JSON strict :
-{
-  "title": "...",
-  "slug": "...",
-  "excerpt": "...",
-  "content": "...",
-  "category": "...",
-  "tags": ["..."],
-  "image_query": "...",
-  "image_prompt": "...",
-  "image_alt": "...",
-  "quality_score": 70
-}
-
-Regles qualite :
-- Si content < 5000 caracteres : quality_score doit etre 45.
-- Si les informations sont insuffisantes : quality_score doit etre 45.
-- Si l'article est un simple resume : quality_score doit etre 45.
-- Si l'article est complet, structure et superieur a 5000 caracteres : quality_score peut etre 70.
-- Si l'article est complet, structure et superieur a 10000 caracteres : quality_score doit etre 70.
-
-Regles image_prompt :
-- Scene editoriale coherente avec le sujet.
-- Pas de texte dans l'image, pas de logo, pas de watermark.
-- Evite les fausses photos realistes de personnes publiques reconnaissables si ce n'est pas necessaire.
-- Cadrage horizontal, style presse moderne.`;
+Regles image_prompt : scene editoriale coherente avec le sujet, sans texte, logo ni watermark, cadrage horizontal.`;
 const STRUCTURED_CONTENT_SYSTEM_PROMPT = `
 Tu dois retourner uniquement un objet JSON valide, sans bloc de code, sans Markdown et sans commentaire.
 Structure obligatoire :
@@ -3349,13 +3324,28 @@ async function readPublishedArticleBySlug({ env, params }: RouteContext) {
   }
 
   const article = await env.DB.prepare(`
-    SELECT id, title, slug, excerpt, content, tags, category, quality_score, created_at, published_at, image_url, image_alt, image_credit, image_source, image_query, image_prompt, image_kind, content_length, publication_blocked_reason
+    SELECT id, cluster_id, title, slug, excerpt, content, tags, category, quality_score, created_at, published_at, image_url, image_alt, image_credit, image_source, image_query, image_prompt, image_kind, content_length, publication_blocked_reason
     FROM article_drafts
         WHERE status = 'published' AND slug = ? AND image_url IS NOT NULL AND image_url != '' AND image_kind IN (${PUBLIC_IMAGE_KIND_SQL})
   `).bind(params.slug).first<ClusterDraftRow>();
 
   if (article) {
-    return json(mapDraftRowToPublicArticle(article));
+    // Sources de l'article (articles RSS du regroupement) : affichees aux lecteurs.
+    let sources: Array<{ title: string | null; url: string | null; source_name: string | null; published_at: string | null }> = [];
+    if (article.cluster_id) {
+      try {
+        sources = (await env.DB.prepare(`
+          SELECT r.title, r.url, s.name AS source_name, r.published_at
+          FROM cluster_items ci
+          JOIN raw_items r ON r.id = ci.raw_item_id
+          LEFT JOIN sources s ON s.id = r.source_id
+          WHERE ci.cluster_id = ?
+          ORDER BY r.published_at DESC
+          LIMIT 6
+        `).bind(Number(article.cluster_id)).all<{ title: string | null; url: string | null; source_name: string | null; published_at: string | null }>()).results ?? [];
+      } catch { /* sources facultatives */ }
+    }
+    return json({ ...mapDraftRowToPublicArticle(article), sources });
   }
 
   return json({ error: "Article not found or does not meet quality requirements (valid image required)" }, 404);
@@ -3849,7 +3839,8 @@ function buildDraftPrompt(input: { clusterId: number; category: string; clusterT
     .map((item, index) => {
       const excerpt = item.excerpt ? `Extrait : ${item.excerpt}` : "Extrait : non fourni";
       const url = item.url ? `URL : ${item.url}` : "URL : non fournie";
-      return `${index + 1}. Titre : ${item.title}\n${excerpt}\n${url}`;
+      const source = item.source_name ? `Source : ${item.source_name}\n` : "";
+      return `${index + 1}. Titre : ${item.title}\n${source}${excerpt}\n${url}`;
     })
     .join("\n\n");
 
@@ -3865,15 +3856,15 @@ ATTENTION, connaissances datees : tes connaissances generales peuvent etre perim
 - En cas de doute, formule sans nommer le titulaire actuel (« le gouvernement americain »).
 
 Consignes editoriales :
-- minimum absolu bloquant 5000 caracteres (environ 750 mots francais)
-- cible 10000 a 14000 caracteres
-- article complet, utile, neutre, dense et structure
-- Structure OBLIGATOIRE : Introduction (1-2 paragraphes) > Faits principaux (2-3 paragraphes) > Contexte et antecedents (2-3 paragraphes) > Acteurs et reactions (2-3 paragraphes) > Enjeux et consequences (2-3 paragraphes) > Ce qui reste incertain (1 paragraphe) > Suite a surveiller (1 paragraphe) > Conclusion (1 paragraphe)
-- DEVELOPPE chaque section en plusieurs paragraphes detailles et argumentes
+- article de presse complet : titre, chapo (excerpt), attaque (introduction), 4 a 6 sections, chute (conclusion)
+- au moins 5 000 caracteres de texte au total (introduction + sections + conclusion), cible 6 000 a 9 000
+- chaque section : un intertitre court et propre au sujet, puis 2 ou 3 paragraphes developpes
+- aucun intertitre generique (Contexte, Faits principaux, Enjeux, Conclusion, A retenir...)
+- le texte n'est QUE dans introduction, sections et conclusion (pas de champ "content")
+- attribue les informations a leurs sources (nom du media ou de l'institution d'origine)
 - si le sujet est sportif et semble termine, privilegie un angle bilan ou analyse
-- n'invente jamais de score si les articles ne le donnent pas
-- si les informations sont vraiment insuffisantes pour 5000 caracteres sans inventer, retourne un draft non publiable avec quality_score=45
-- le texte de l'article est UNIQUEMENT dans introduction, sections et conclusion (pas de champ "content" : il est reconstruit automatiquement) ; au moins 6 sections, introduction + sections + conclusion = 6000 caracteres minimum
+- n'invente jamais de score, de citation ni de temoignage
+- si les informations sont vraiment insuffisantes pour 5000 caracteres sans inventer, quality_score=45
 
 Articles du cluster :
 ${itemsText}
@@ -3883,7 +3874,7 @@ Retourne uniquement un JSON valide de la forme :
   "title": "titre propre",
   "excerpt": "2 phrases maximum",
   "introduction": "introduction courte et autonome",
-  "sections": [{"heading": "Faits principaux", "content": "contenu complet"}, {"heading": "Contexte", "content": "contenu complet"}],
+  "sections": [{"heading": "intertitre court propre au sujet", "content": "2 ou 3 paragraphes developpes"}, {"heading": "autre intertitre propre au sujet", "content": "2 ou 3 paragraphes developpes"}],
   "keyTakeaways": ["point complet 1", "point complet 2", "point complet 3"],
   "conclusion": "conclusion ou null",
   "tags": ["tag1", "tag2", "tag3"],

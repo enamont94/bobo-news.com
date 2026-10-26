@@ -29,7 +29,8 @@ export function buildArticleMetadata(article: Article): Metadata {
   // Photo de l'article d'abord, puis une carte PNG générée (titre + rubrique) en secours
   // pour les plateformes qui n'acceptent pas le format de la photo.
   const generated = { url: shareImageUrl(headline, category), width: 1200, height: 630, alt: shareTitle, type: "image/png" };
-  const images = article.imageUrl ? [{ url: article.imageUrl, alt: article.imageAlt || article.title }, generated] : [generated];
+  // Les photos sont stockées en 1200×675 (16:9) : dimensions déclarées pour un aperçu immédiat.
+  const images = article.imageUrl ? [{ url: article.imageUrl, width: 1200, height: 675, alt: article.imageAlt || article.title }, generated] : [generated];
 
   return {
     title: { absolute: shareTitle },

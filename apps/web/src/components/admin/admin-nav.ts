@@ -10,6 +10,7 @@ import {
   Newspaper,
   PenLine,
   Settings,
+  Share2,
 } from "lucide-react";
 
 export type AdminNavItem = {
@@ -24,6 +25,7 @@ export const adminNavItems: AdminNavItem[] = [
   { href: "/admin/articles", label: "Articles", icon: Files },
   { href: "/admin/articles/new", label: "Nouvel article", icon: FilePlus2 },
   { href: "/admin/redaction", label: "Rédaction", icon: PenLine },
+  { href: "/admin/diffusion", label: "Diffusion", icon: Share2 },
   { href: "/admin/media", label: "Medias", icon: GalleryHorizontalEnd },
   { href: "/admin/ads", label: "Publicites", icon: Megaphone },
   { href: "/admin/traffic", label: "Traffic", icon: BarChart3 },

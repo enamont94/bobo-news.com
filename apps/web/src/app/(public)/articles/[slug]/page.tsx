@@ -7,11 +7,11 @@ import { ArticleReadingRail } from "@/components/article/article-reading-rail";
 import { ArticleMeta } from "@/components/article/article-meta";
 import { ArticleSource } from "@/components/article/article-source";
 import { isPressSource } from "@/lib/source-policy";
-import { ArticleKeyFacts } from "@/components/article/article-key-facts";
 import { CategoryBadge } from "@/components/article/category-badge";
 import { EditorialBadge } from "@/components/article/editorial-badge";
 import { RelatedArticles } from "@/components/article/related-articles";
-import { ShareArticleButton } from "@/components/article/share-article-button";
+import { ShareLinks } from "@/components/social/share-links";
+import { FollowLinks } from "@/components/social/follow-links";
 import { ArticleAssistantPlaceholder } from "@/components/assistant/article-assistant-placeholder";
 import { ArticleImage } from "@/components/media/article-image";
 import { ReadingProgress } from "@/components/article/reading-progress";
@@ -19,9 +19,9 @@ import { ArticleReadingTools } from "@/components/article/article-reading-tools"
 import { Container } from "@/components/ui/container";
 import { getCategoryLabel } from "@/config/categories";
 import { getArticleDisplayIntro } from "@/lib/article-utils";
-import { buildArticleJsonLd, buildArticleMetadata } from "@/lib/article-seo";
+import { buildArticleJsonLd, buildArticleMetadata, getArticleCanonical } from "@/lib/article-seo";
 import { buildArticleMarkdown, getArticleOutline } from "@/lib/markdown";
-import { extractArticleLocation, extractArticleTakeaway } from "@/lib/article-insights";
+import { extractArticleLocation } from "@/lib/article-insights";
 import { getUniqueArticleImages } from "@/lib/article-image";
 import { getAllArticles, getArticleBySlug, getRelatedArticles } from "@/services/articles.service";
 
@@ -58,10 +58,8 @@ export default async function ArticlePage({ params }: { params: Promise<{ slug: 
     if (unique) Object.assign(item, unique);
   }
   const outline = getArticleOutline(buildArticleMarkdown(article));
-  if (extractArticleTakeaway(article).length && !outline.includes("À retenir")) outline.push("À retenir");
   const location = extractArticleLocation(article);
   const readingOutline = [...new Set(outline)];
-  if (article.sections?.takeaway?.length) outline.push("À retenir");
 
   return (
     <>
@@ -83,7 +81,7 @@ export default async function ArticlePage({ params }: { params: Promise<{ slug: 
               <span className="text-xs font-medium text-neutral-600">{article.authorName ? `Par ${article.authorName}, pour Bobo News` : "Par la rédaction de Bobo News"}</span>
             </div>
             <ArticleReadingTools readingTime={article.readingTime} />
-            <ShareArticleButton title={article.title} slug={article.slug} excerpt={article.excerpt} />
+            <ShareLinks canonical={getArticleCanonical(article)} title={article.title} excerpt={article.excerpt} />
           </header>
           <AdSlot slot="article_top" pagePath={`/articles/${article.slug}`} articleSlug={article.slug} className="my-6 sm:my-8" />
           <div className="article-cover article-cover--immersive relative overflow-hidden" aria-label={`Image principale : ${article.title}`}>
@@ -113,7 +111,6 @@ export default async function ArticlePage({ params }: { params: Promise<{ slug: 
               )}
             </figure>
           ) : null}
-          <ArticleKeyFacts article={article} />
           <div className="article-layout mt-10 sm:mt-14">
             <ArticleReadingRail title={article.title} slug={article.slug} excerpt={article.excerpt} readingTime={article.readingTime} sections={readingOutline} latestArticles={latest} trendingArticles={trending} />
             <div className="article-column"><ArticleBody article={article} midContent={<AdSlot slot="article_middle" pagePath={`/articles/${article.slug}`} articleSlug={article.slug} fallback="partner" />} /></div>
@@ -124,7 +121,10 @@ export default async function ArticlePage({ params }: { params: Promise<{ slug: 
             <p className="mt-2 text-xs text-neutral-500">{article.authorName ? `Méthode : article écrit par ${article.authorName} et validé par la rédaction en chef de Bobo News avant publication.` : "Méthode : article rédigé par la rédaction de Bobo News avec l’aide d’outils d’IA, puis relu automatiquement (fidélité aux faits et cohérence des dates) avant publication."}</p>
             {article.updatedAt ? <p className="mt-2 text-xs text-neutral-500">Mis à jour le {new Date(article.updatedAt).toLocaleDateString("fr-FR")}</p> : null}
           </section>
-          <div className="article-mobile-share lg:hidden"><ShareArticleButton title={article.title} slug={article.slug} excerpt={article.excerpt} /></div>
+          <section className="article-share-end" aria-label="Partager et suivre Bobo News">
+            <ShareLinks canonical={getArticleCanonical(article)} title={article.title} excerpt={article.excerpt} />
+            <FollowLinks title="Suivez Bobo News" />
+          </section>
           <section className="article-author-card" aria-label="Auteur de l’article"><div className="article-author-card__avatar" aria-hidden="true">BN</div><div><p className="article-rail__label">Rédaction</p><h2>Bobo News</h2><p>Une rédaction indépendante qui privilégie les faits, le contexte et la clarté.</p></div></section>
           <RelatedArticles articles={related} />
           <AdSlot slot="article_bottom" pagePath={`/articles/${article.slug}`} articleSlug={article.slug} className="mt-8 sm:mt-10" />

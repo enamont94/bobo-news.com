@@ -1316,3 +1316,130 @@ p, li { text-wrap: pretty; }
 .article-video video, .article-video iframe { display: block; width: 100%; aspect-ratio: 16 / 9; border: 0; }
 .prose-news .sponsor-inline a, .sponsor-inline a, .sponsor-inline__title { text-decoration: none; color: #fff; }
 .prose-news .sponsor-inline img { margin: 0; }
+
+/* ══════════════════════════════════════════════════════════════════════
+   Charte Bobo News : bleu et blanc (octobre 2026)
+   Remplace le thème sombre de la rubrique Podcast et harmonise les éléments
+   partagés (boutons, puces, encarts) sur le bleu de la marque.
+   ══════════════════════════════════════════════════════════════════════ */
+:root {
+  --bn-navy: #0b2f8a;
+  --bn-blue: #1d4ed8;
+  --bn-blue-600: #2563eb;
+  --bn-blue-100: #dbeafe;
+  --bn-blue-50: #eff6ff;
+  --bn-ink: #0f172a;
+  --bn-text: #334155;
+  --bn-muted: #64748b;
+  --bn-line: #e2e8f0;
+  --bn-surface: #f8fafc;
+}
+
+/* Rubrique Podcast : lumineuse, cartes blanches, accents bleus */
+.podcasts-page { background: var(--bn-surface); color: var(--bn-ink); }
+.podcasts-hero { background: radial-gradient(circle at 85% 0%, rgba(37, 99, 235, .14), transparent 50%), linear-gradient(180deg, #fff 0%, var(--bn-blue-50) 100%); border-bottom: 1px solid var(--bn-line); }
+.podcasts-hero__eyebrow { border-left-color: var(--bn-blue); color: var(--bn-blue); }
+.podcasts-hero h1 { color: var(--bn-navy); }
+.podcasts-hero__copy > p { color: var(--bn-text); }
+.podcasts-hero__shows a { border-color: var(--bn-blue-100); background: #fff; color: var(--bn-navy); box-shadow: 0 1px 2px rgba(15, 23, 42, .05); }
+.podcasts-hero__shows a:hover { border-color: var(--bn-blue); background: var(--bn-blue-50); }
+.podcasts-hero__label { color: var(--bn-muted); }
+.podcasts-hero__player { background: var(--bn-ink); box-shadow: 0 30px 60px -30px rgba(11, 47, 138, .45); border-radius: 14px; }
+.podcasts-hero__title { color: var(--bn-ink); }
+.podcast-show { margin-top: 1.5rem; padding: 1.5rem 1.25rem 1.25rem; border: 1px solid var(--bn-line); border-radius: 18px; background: #fff; box-shadow: 0 10px 30px -22px rgba(15, 23, 42, .35); }
+.podcast-show__header { border-top: 0; padding-top: 0; }
+.podcast-show__header > div:first-child { border-left: 4px solid var(--show-accent, var(--bn-blue)); padding-left: .85rem; }
+.podcast-show__kicker { color: var(--bn-blue); }
+.podcast-show h2 { color: var(--bn-ink); }
+.podcast-show__tagline, .podcast-show__meta, .podcast-card__date { color: var(--bn-muted); }
+.podcast-show__meta a { color: var(--bn-blue); }
+.podcast-show__meta a:hover { color: var(--bn-navy); }
+.podcast-card__player { background: var(--bn-blue-50); }
+.podcast-card__play { background: var(--bn-blue); box-shadow: 0 6px 18px rgba(29, 78, 216, .35); }
+.podcast-card__duration { color: #fff; }
+.podcast-card__title { color: var(--bn-ink); }
+.podcast-carousel__arrow { background: #fff; color: var(--bn-navy); box-shadow: 0 8px 20px -6px rgba(15, 23, 42, .3); }
+.podcast-empty { border-color: var(--bn-blue-100); background: var(--bn-blue-50); color: var(--bn-text); }
+.podcast-coverflow .podcast-card__player { box-shadow: 0 20px 40px -22px rgba(15, 23, 42, .45), 0 0 0 1px var(--bn-line); -webkit-box-reflect: unset; }
+.podcast-coverflow .podcast-card__player::after { background: #fff; }
+.podcast-coverflow .podcast-card.is-active .podcast-card__player { box-shadow: 0 26px 50px -24px rgba(29, 78, 216, .55), 0 0 0 2px var(--bn-blue); }
+.podcast-coverflow__arrow { background: var(--bn-blue-50); color: var(--bn-navy); border: 1px solid var(--bn-blue-100); }
+.podcast-coverflow__arrow:hover:not(:disabled) { background: var(--bn-blue); color: #fff; }
+.podcasts-page :focus-visible { outline-color: var(--bn-blue); }
+@media (max-width: 639px) { .podcast-show { padding: 1.1rem .9rem 1rem; border-radius: 14px; } }
+
+/* Raccourcis Podcast (accueil, menu mobile) : bleu marine au lieu du noir */
+.homepage-podcasts-cta, .mobile-menu__podcasts { background: linear-gradient(135deg, var(--bn-navy), var(--bn-blue)); }
+.homepage-podcasts-cta__icon, .mobile-menu__podcasts-icon { background: rgba(255, 255, 255, .16); }
+.homepage-podcasts-cta small, .mobile-menu__podcasts small { color: #dbeafe; }
+
+/* Éléments actifs et boutons principaux harmonisés */
+.actualites-page__filters a[aria-current="page"] { border-color: var(--bn-navy); background: var(--bn-navy); }
+.actualites-page__filters a:hover { border-color: var(--bn-blue); color: var(--bn-blue); }
+.admin-login__card button { background: var(--bn-navy); }
+
+/* Pied de page bleu marine */
+.site-footer { background: #0a1f4f !important; border-top-color: #0a1f4f !important; }
+.site-footer .border-neutral-800 { border-color: rgba(255, 255, 255, .12); }
+.site-footer .text-neutral-400, .site-footer .text-neutral-500 { color: #bfd0f5; }
+.site-footer a:hover { color: #fff; }
+
+/* Sources et partage en fin d'article */
+.article-sources { display: block; font-size: .8rem; line-height: 1.6; color: var(--bn-muted); }
+.article-sources a { color: var(--bn-blue); font-weight: 600; text-decoration: underline; text-underline-offset: 2px; }
+.article-sources a:hover { color: var(--bn-navy); }
+
+/* Partage des articles */
+.share-links { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem .75rem; }
+.share-links__label { font-size: .72rem; font-weight: 800; letter-spacing: .12em; text-transform: uppercase; color: var(--bn-muted); }
+.share-links ul { display: flex; flex-wrap: wrap; gap: .4rem; }
+.share-links__btn { display: inline-flex; align-items: center; gap: .45rem; min-height: 2.5rem; border: 1px solid var(--bn-line); border-radius: 999px; background: #fff; padding: 0 .9rem; font-size: .85rem; font-weight: 700; color: var(--bn-ink); transition: border-color .15s ease, background-color .15s ease, color .15s ease; }
+.share-links__btn svg { width: 1rem; height: 1rem; flex: none; }
+.share-links__btn:hover { border-color: var(--bn-blue); background: var(--bn-blue-50); color: var(--bn-navy); }
+.share-links__btn--facebook svg { color: #1877f2; }
+.share-links__btn--linkedin svg { color: #0a66c2; }
+.share-links__btn--whatsapp svg { color: #1fa855; }
+.share-links__btn--x svg { color: #0f172a; }
+.share-links--compact .share-links__btn { width: 2.5rem; justify-content: center; padding: 0; }
+@media (min-width: 1024px) { .share-links__native { display: none; } }
+@media (max-width: 639px) { .share-links__btn span { display: none; } .share-links__btn { width: 2.75rem; min-height: 2.75rem; justify-content: center; padding: 0; } }
+.article-share-end { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 1rem; margin-top: 2rem; border: 1px solid var(--bn-line); border-radius: 16px; background: var(--bn-blue-50); padding: 1rem 1.25rem; }
+
+/* Comptes officiels */
+.follow-links { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem .8rem; }
+.follow-links__title { font-size: .72rem; font-weight: 800; letter-spacing: .12em; text-transform: uppercase; }
+.follow-links ul { display: flex; flex-wrap: wrap; gap: .4rem; }
+.follow-links a { display: grid; width: 2.5rem; height: 2.5rem; place-items: center; border-radius: 999px; transition: background-color .15s ease, color .15s ease; }
+.follow-links svg { width: 1.05rem; height: 1.05rem; }
+.follow-links--light .follow-links__title { color: var(--bn-muted); }
+.follow-links--light a { border: 1px solid var(--bn-blue-100); background: #fff; color: var(--bn-navy); }
+.follow-links--light a:hover { background: var(--bn-blue); color: #fff; }
+.follow-links--dark .follow-links__title { color: #bfd0f5; }
+.follow-links--dark a { border: 1px solid rgba(255, 255, 255, .25); color: #fff; }
+.follow-links--dark a:hover { background: #fff; color: var(--bn-navy); }
+
+/* Administration : kit de diffusion */
+.social-kit__intro { display: grid; gap: .6rem; margin-bottom: 1.25rem; border: 1px solid var(--bn-blue-100); border-radius: 14px; background: var(--bn-blue-50); padding: 1rem 1.1rem; font-size: .88rem; line-height: 1.55; color: var(--bn-text); }
+.social-kit__intro a { color: var(--bn-blue); font-weight: 700; text-decoration: underline; }
+.social-kit { display: grid; gap: 1rem; }
+.social-kit__item { border: 1px solid var(--bn-line); border-radius: 16px; background: #fff; padding: 1rem 1.1rem; }
+.social-kit__item header p { font-size: .75rem; font-weight: 700; color: var(--bn-muted); }
+.social-kit__item header h2 { margin-top: .2rem; font-size: 1.05rem; font-weight: 800; line-height: 1.3; color: var(--bn-ink); }
+.social-kit__item header a { display: inline-flex; align-items: center; gap: .3rem; margin-top: .3rem; font-size: .82rem; font-weight: 700; color: var(--bn-blue); }
+.social-kit__item header a svg, .social-kit__visuals svg, .social-kit__caption button svg { width: .9rem; height: .9rem; }
+.social-kit__visuals { display: flex; flex-wrap: wrap; gap: .4rem; margin-top: .8rem; }
+.social-kit__visuals a { display: inline-flex; align-items: center; gap: .35rem; min-height: 2.25rem; border: 1px solid var(--bn-blue-100); border-radius: 999px; padding: 0 .8rem; font-size: .8rem; font-weight: 700; color: var(--bn-navy); }
+.social-kit__visuals a:hover { background: var(--bn-blue-50); }
+.social-kit__captions { display: grid; gap: .6rem; margin-top: .9rem; }
+@media (min-width: 900px) { .social-kit__captions { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.social-kit__caption { display: grid; gap: .45rem; border: 1px solid var(--bn-line); border-radius: 12px; background: var(--bn-surface); padding: .75rem; }
+.social-kit__caption > div { display: flex; align-items: baseline; justify-content: space-between; gap: .5rem; }
+.social-kit__caption strong { font-size: .85rem; color: var(--bn-ink); }
+.social-kit__caption span { font-size: .72rem; color: var(--bn-muted); }
+.social-kit__caption p { white-space: pre-line; font-size: .82rem; line-height: 1.5; color: var(--bn-text); overflow-wrap: anywhere; }
+.social-kit__caption button { justify-self: start; display: inline-flex; align-items: center; gap: .35rem; min-height: 2.25rem; border-radius: 999px; background: var(--bn-navy); padding: 0 .9rem; font-size: .8rem; font-weight: 700; color: #fff; }
+.social-kit__caption button:hover { background: var(--bn-blue); }
+.social-kit__empty { color: var(--bn-muted); }
+
+.article-assistant-fab { background: var(--bn-navy); box-shadow: 0 10px 30px -10px rgba(11, 47, 138, .55); }
+.article-assistant-fab:hover { background: var(--bn-blue); }

@@ -1,5 +1,6 @@
 import { articlesMock } from "@/data/articles.mock";
 import { articleLongForm } from "@/data/articles-content";
+import { cleanEditorialMarkdown } from "@/lib/editorial-text";
 import { getArticleImage, getUniqueArticleImages, isValidArticleImageUrl, normalizeArticleImageKind, normalizeArticleImageUrl } from "@/lib/article-image";
 import { isArticleLongEnough, isArticlePublishable, isArticleVisible } from "@/lib/editorial-rules";
 import {
@@ -42,6 +43,7 @@ type ApiArticle = {
   excerpt?: string;
   content?: string;
   sections?: unknown;
+  sources?: Array<{ title?: string; url?: string; source_name?: string; sourceName?: string; published_at?: string }>;
   image_url?: string;
   imageUrl?: string;
   thumbnail?: string;
@@ -541,11 +543,15 @@ function mapApiArticle(item: ApiArticle): Article {
   const title = item.title?.trim() || "Article sans titre";
   const slug = item.slug || generateSlug(title);
 
-  // Fallback to articleLongForm first to ensure seeded articles get their high-quality long content,
-  // otherwise reconstruct from apiSections, otherwise use content
+  // Le corps rédigé par le Worker (chapô à part, paragraphes et intertitres)
+  // fait foi. L'ancienne reconstruction à partir des sections mettait bout à
+  // bout introduction, points clés, sections puis encore les points clés :
+  // texte répétitif et intertitres scolaires. Elle ne sert plus que de
+  // secours quand le corps est vide, ou pour les articles de démonstration.
   const apiSections = item.sections;
-  const longForm = articleLongForm[slug] || apiSections;
-  let content = item.content?.trim() || item.excerpt?.trim() || "";
+  const apiContent = item.content?.trim() ?? "";
+  const longForm = articleLongForm[slug] || (apiContent ? undefined : apiSections) as typeof articleLongForm[string] | undefined;
+  let content = apiContent || item.excerpt?.trim() || "";
 
   if (longForm && typeof longForm === "object") {
     const parts = [
@@ -558,6 +564,7 @@ function mapApiArticle(item: ApiArticle): Article {
       content = parts.join("\n\n");
     }
   }
+  content = cleanEditorialMarkdown(content);
 
   const category = mapApiCategory(item.category);
   const rawImageUrl = item.thumbnail ?? item.image ?? item.ogImage ?? item.og_image ?? item.image_url ?? item.imageUrl;
@@ -597,6 +604,11 @@ function mapApiArticle(item: ApiArticle): Article {
     imageKind,
     sourceName: item.source_name,
     sourceUrl: item.source_url,
+    sources: Array.isArray(item.sources)
+      ? item.sources
+        .map((source) => ({ title: source.title, url: source.url, sourceName: source.source_name ?? source.sourceName, publishedAt: source.published_at }))
+        .filter((source) => source.sourceName || source.url)
+      : undefined,
     videoUrl: safeVideoUrl(item.video_url),
     authorName: item.author_name?.trim() || undefined,
     publishedAt: normalizeApiDate(item.published_at ?? item.created_at),

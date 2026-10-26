@@ -1,27 +1,19 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
-import { AtSign, Globe2, MessageCircle } from "lucide-react";
 import { categories } from "@/data/mock-categories";
 import { routes } from "@/lib/routes";
 import { SiteLogo } from "./site-logo";
 import { ManageCookiesButton } from "../consent/manage-cookies-button";
+import { FollowLinks } from "../social/follow-links";
 
 export function SiteFooter() {
-  const configuredSocials: Array<{ url?: string; label: string; icon: ReactNode }> = [
-    { url: process.env.NEXT_PUBLIC_INSTAGRAM_URL, label: "Instagram", icon: <Globe2 aria-hidden="true" /> },
-    { url: process.env.NEXT_PUBLIC_LINKEDIN_URL, label: "LinkedIn", icon: <MessageCircle aria-hidden="true" /> },
-    { url: process.env.NEXT_PUBLIC_X_URL, label: "X", icon: <AtSign aria-hidden="true" /> },
-  ];
-  const socials = configuredSocials.filter((social): social is { url: string; label: string; icon: ReactNode } => Boolean(social.url && /^https:\/\//.test(social.url)));
   return (
     <footer className="site-footer mt-16 border-t border-neutral-200 bg-neutral-950 text-white">
       <div className="site-footer__grid mx-auto grid max-w-[1500px] gap-10 px-[var(--container-pad)] py-16 sm:grid-cols-2 lg:grid-cols-[1.4fr_repeat(4,1fr)]">
         <div className="site-footer__brand">
           <SiteLogo variant="footer" />
           <p className="mt-5 max-w-xs text-sm leading-6 text-neutral-400">L’actualité essentielle, fiable et indépendante. Une rédaction qui privilégie les faits et le contexte.</p>
-          {socials.length ? <div className="site-footer__socials mt-6 flex gap-2">
-            {socials.map(social => <a key={social.label} href={social.url} aria-label={social.label} rel="me noopener noreferrer">{social.icon}</a>)}
-          </div> : null}
+          <div className="mt-6"><FollowLinks variant="dark" title="Suivez Bobo News" /></div>
         </div>
         <FooterColumn title="Entreprise"><Link href="/a-propos">À propos</Link><Link href="/contact">Contact</Link><Link href="/a-propos">Notre rédaction</Link><Link href="/podcasts">Podcasts</Link><Link href="/publicite">Publicité</Link></FooterColumn>
         <FooterColumn title="Catégories">{categories.map((category) => <Link key={category.slug} href={routes.category(category.slug)}>{category.label}</Link>)}</FooterColumn>

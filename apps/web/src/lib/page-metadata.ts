@@ -19,10 +19,11 @@ type PageMetadataInput = {
 };
 
 /** URL de l'image de partage générée (PNG 1200×630) pour un titre donné. */
-export function shareImageUrl(title: string, kicker?: string, accent?: string) {
+export function shareImageUrl(title: string, kicker?: string, accent?: string, format?: "story" | "square") {
   const params = new URLSearchParams({ title });
   if (kicker) params.set("kicker", kicker);
   if (accent) params.set("accent", accent);
+  if (format) params.set("format", format);
   return `/partage/image?${params.toString()}`;
 }
 

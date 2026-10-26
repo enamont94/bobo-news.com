@@ -45,6 +45,12 @@ export function cleanParagraph(value: unknown): string {
     .trim();
 }
 
+/** Comme cleanParagraph, mais garde les sauts de paragraphe (texte des sections). */
+export function cleanBody(value: unknown): string {
+  if (typeof value !== "string") return "";
+  return value.replace(/\r/g, "").split(/\n\s*\n|\n(?=\S)/).map(cleanParagraph).filter(Boolean).join("\n\n");
+}
+
 export function cleanExcerpt(value: unknown, fallback: string): string {
   const source = cleanParagraph(value) || cleanParagraph(fallback);
   return truncateAtSentence(source, 320);
@@ -126,13 +132,13 @@ export function normalizeStructuredArticleResponse(
       if (!section || typeof section !== "object") return null;
       const record = section as Record<string, unknown>;
       const heading = cleanHeading(record.heading);
-      const content = cleanParagraph(record.content);
+      const content = cleanBody(record.content);
       return heading && content ? { heading, content } : null;
     })
     .filter((section): section is StructuredSection => Boolean(section));
 
   const legacy = sections.length === 0 ? parseLegacyContent(sourceContent) : null;
-  const introduction = cleanParagraph(parsed.introduction) || legacy?.introduction || firstParagraph(sourceContent);
+  const introduction = cleanBody(parsed.introduction) || legacy?.introduction || firstParagraph(sourceContent);
   const normalizedSections = sections.length >= 2 ? sections : legacy?.sections ?? buildFallbackSections(sourceContent, introduction);
   const rawTakeaways = Array.isArray(parsed.keyTakeaways) ? parsed.keyTakeaways : [];
   const keyTakeaways = uniqueTakeaways(rawTakeaways.map(cleanTakeaway), title, introduction);
@@ -143,7 +149,7 @@ export function normalizeStructuredArticleResponse(
     introduction,
   );
   const finalTakeaways = (keyTakeaways.length >= 3 ? keyTakeaways : fallbackTakeaways).slice(0, 5);
-  const conclusion = cleanParagraph(parsed.conclusion) || legacy?.conclusion || null;
+  const conclusion = cleanBody(parsed.conclusion) || legacy?.conclusion || null;
   const excerpt = cleanExcerpt(parsed.excerpt, fallback.excerpt || introduction);
 
   if (!title || !excerpt || !introduction || normalizedSections.length < 2 || finalTakeaways.length < 3) return null;
@@ -219,8 +225,54 @@ function hasForbiddenStructure(title: string, excerpt: string, introduction: str
   return fields.some((field) => /#{3,}|<\/?[a-z][^>]*>|```|\{\s*"/.test(field));
 }
 
+// Intertitres « scolaires » : jamais affiches (le texte de la section reste).
+const GENERIC_HEADINGS = new Set([
+  "introduction", "conclusion", "en conclusion", "pour conclure", "en resume", "resume", "en bref", "synthese", "bilan",
+  "l essentiel", "a retenir", "ce qu il faut retenir", "points cles", "les faits", "faits", "les faits marquants",
+  "faits marquants", "faits principaux", "les faits principaux", "contexte", "le contexte", "contexte et antecedents",
+  "antecedents", "acteurs et reactions", "les acteurs", "reactions", "les reactions", "enjeux", "les enjeux",
+  "enjeux et consequences", "consequences", "ce qui reste incertain", "incertitudes", "suite a surveiller",
+  "a surveiller", "la suite", "et maintenant", "prochaines etapes", "les prochaines etapes", "perspective", "perspectives", "analyse",
+]);
+
+export function isGenericHeading(value: string) {
+  const key = value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/^[\s\d.)\-–—:]+/, "").replace(/[’'`]/g, " ")
+    .replace(/[^a-z0-9 ]+/gi, " ").replace(/\s+/g, " ").trim().toLowerCase();
+  return GENERIC_HEADINGS.has(key);
+}
+
+const OPENING_TICS: RegExp[] = [
+  /^(?:en conclusion|pour conclure|en somme|en résumé|en resume|en définitive|en definitive|au final|en fin de compte|pour résumer|pour resumer|in fine)\s*,\s*/i,
+  /^(?:il est (?:important|essentiel|crucial|intéressant|interessant) de (?:noter|souligner|rappeler|préciser|preciser|mentionner) que)\s+/i,
+  /^(?:il convient de (?:noter|souligner|rappeler|préciser|preciser) que)\s+/i,
+  /^(?:il est à noter que|il est a noter que|force est de constater que|notons que|soulignons que|rappelons que)\s+/i,
+  /^(?:dans l'ensemble|dans l’ensemble|globalement)\s*,\s*/i,
+];
+
+/** Retire les tics d'ecriture automatique en debut de phrase (« En conclusion, », « Il est important de noter que »). */
+export function removeOpeningTics(paragraph: string) {
+  return paragraph.split(/(?<=[.!?…])\s+(?=\S)/u).map((sentence) => {
+    let result = sentence;
+    for (const pattern of OPENING_TICS) {
+      if (pattern.test(result)) {
+        result = result.replace(pattern, "").replace(/^(\s*[«"“(]?\s*)(\p{Ll})/u, (_, prefix: string, letter: string) => `${prefix}${letter.toLocaleUpperCase("fr-FR")}`);
+      }
+    }
+    return result;
+  }).join(" ");
+}
+
+function renderParagraphs(value: string) {
+  return value.split(/\n{2,}/).map((paragraph) => removeOpeningTics(paragraph.trim())).filter(Boolean).join("\n\n");
+}
+
 function renderArticleMarkdown(data: StructuredArticleContent) {
-  const parts = [data.introduction, ...data.sections.flatMap((section) => [`## ${section.heading}`, section.content]), data.conclusion ? `## Conclusion\n\n${data.conclusion}` : ""];
+  const parts = [
+    renderParagraphs(data.introduction),
+    ...data.sections.flatMap((section) => [isGenericHeading(section.heading) ? "" : `## ${section.heading}`, renderParagraphs(section.content)]),
+    // La chute se lit a la suite, sans intertitre « Conclusion ».
+    data.conclusion ? renderParagraphs(data.conclusion) : "",
+  ];
   return parts.filter(Boolean).join("\n\n").trim();
 }
 

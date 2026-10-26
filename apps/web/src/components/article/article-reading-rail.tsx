@@ -3,7 +3,7 @@
 import { Bookmark, Check, Clock3, Share2 } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { ShareArticleButton } from "./share-article-button";
+import { ShareLinks } from "@/components/social/share-links";
 import type { Article } from "@/lib/types";
 
 type Props = { title: string; slug: string; excerpt: string; readingTime: number; sections: string[]; latestArticles: Article[]; trendingArticles: Article[] };
@@ -33,14 +33,16 @@ export function ArticleReadingRail({ title, slug, excerpt, readingTime, sections
         <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.12em] text-neutral-500"><Clock3 className="h-4 w-4" aria-hidden="true" />Lecture · {readingTime} min</div>
         <div className="article-rail__progress" aria-hidden="true"><span style={{ width: `${progress * 100}%` }} /></div>
       </div>
-      <div className="article-rail__block">
-        <p className="article-rail__label">À retenir dans cet article</p>
-        {sections.length ? <nav aria-label="Sommaire"><ol className="space-y-2 text-sm leading-5 text-neutral-600">{sections.map((section, index) => <li key={section}><a className="inline-flex gap-2 hover:text-neutral-950" href={`#${sectionId(section)}`}><span className="text-neutral-400">0{index + 1}</span>{section}</a></li>)}</ol></nav> : <p className="text-sm text-neutral-500">Lecture libre</p>}
-      </div>
+      {sections.length >= 2 ? (
+        <div className="article-rail__block">
+          <p className="article-rail__label">Dans cet article</p>
+          <nav aria-label="Sommaire"><ol className="space-y-2 text-sm leading-5 text-neutral-600">{sections.map((section, index) => <li key={section}><a className="inline-flex gap-2 hover:text-neutral-950" href={`#${sectionId(section)}`}><span className="text-neutral-400">0{index + 1}</span>{section}</a></li>)}</ol></nav>
+        </div>
+      ) : null}
       {latestArticles.length ? <RailList title="Dernières nouvelles" articles={latestArticles} /> : null}
       {trendingArticles.length ? <RailList title="Les plus lus" articles={trendingArticles} /> : null}
       <div className="article-rail__block flex flex-wrap gap-2">
-        <ShareArticleButton title={title} slug={slug} excerpt={excerpt} />
+        <ShareLinks canonical={`https://bobo-news.com/articles/${encodeURIComponent(slug)}`} title={title} excerpt={excerpt} compact />
         <button type="button" className={`touch-target inline-flex items-center gap-2 border px-3 py-2 text-sm font-semibold transition-colors ${saved ? "border-neutral-950 bg-neutral-950 text-white" : "border-neutral-300 bg-white text-neutral-800 hover:border-neutral-950"}`} onClick={() => setSaved((value) => !value)} aria-pressed={saved}><Bookmark className="h-4 w-4" fill={saved ? "currentColor" : "none"} aria-hidden="true" />{saved ? "Enregistré" : "Garder"}</button>
         <button type="button" className="touch-target inline-flex items-center gap-2 border border-neutral-300 bg-white px-3 py-2 text-sm font-semibold text-neutral-800 hover:border-neutral-950" onClick={copyLink}>{copied ? <Check className="h-4 w-4" aria-hidden="true" /> : <Share2 className="h-4 w-4" aria-hidden="true" />}{copied ? "Copié" : "Copier"}</button>
       </div>

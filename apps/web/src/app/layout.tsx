@@ -1,4 +1,5 @@
 import type { Metadata, Viewport } from "next";
+import { getSocialAccounts } from "@/lib/social";
 import { Geist, Geist_Mono } from "next/font/google";
 import { CookieBanner } from "@/components/consent/cookie-banner";
 import "./globals.css";
@@ -38,6 +39,7 @@ export const metadata: Metadata = {
   authors: [{ name: SITE_NAME }],
   creator: SITE_NAME,
   publisher: SITE_NAME,
+  alternates: { types: { "application/rss+xml": [{ url: "/rss.xml", title: "Bobo News — derniers articles" }] } },
   robots: {
     index: true,
     follow: true,
@@ -100,6 +102,7 @@ export default function RootLayout({
               description: SITE_DESCRIPTION,
               url: SITE_URL,
               logo: `${SITE_URL}/logo-mark.png`,
+              ...(getSocialAccounts().length ? { sameAs: getSocialAccounts().map((account) => account.url) } : {}),
               contactPoint: {
                 "@type": "ContactPoint",
                 email: "contact@bobo-news.com",

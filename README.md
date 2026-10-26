@@ -181,3 +181,25 @@ npm --prefix apps/worker run deploy
 - **Partenaire Bobo Prod** : encart au milieu de chaque article et création en pied de
   page ; impressions comptées quand l'encart est vu, clics comptés puis redirigés vers
   bobo-prod.com (`/api/ads/partner`, UTM par emplacement).
+
+## Écriture journalistique, charte bleu/blanc et réseaux sociaux (octobre 2026)
+
+- **Affichage des articles** (`apps/web/src/lib/editorial-text.ts`), appliqué à tous les articles :
+  intertitres scolaires retirés (Introduction, Conclusion, Contexte, Les faits marquants, En résumé…),
+  encadrés « À retenir » supprimés, tournures automatiques retirées en début de phrase, paragraphes
+  trop longs découpés, chapô non répété. Le corps rédigé par le Worker fait foi (plus de
+  reconstruction « introduction + points clés + sections + points clés »). Tests :
+  `npm run test:editorial-text` (web) et `npm test` (worker).
+- **Rédaction automatique** : prompt de journaliste (titre, chapô, attaque, intertitres propres au
+  sujet, chute sans « Conclusion », sources attribuées, citations jamais inventées), rendu sans
+  intertitre générique, paragraphes conservés. Le relecteur bloque toute attribution ou citation
+  absente des sources.
+- **Sources** : chaque article affiche ses sources (médias et institutions d'origine) avec lien.
+- **Charte** : rubrique Podcast claire (fond blanc/bleu très clair, cartes blanches, accents bleus),
+  pied de page bleu marine, boutons et éléments actifs en bleu (`--bn-*` dans `globals.css`).
+- **Réseaux sociaux** : comptes officiels via `NEXT_PUBLIC_FACEBOOK_URL`, `_INSTAGRAM_URL`,
+  `_TIKTOK_URL`, `_LINKEDIN_URL`, `_X_URL`, `_YOUTUBE_URL` (rien n'est affiché sans variable, ni
+  pour une adresse d'un autre domaine). Partage Facebook, X, LinkedIn, WhatsApp, copie du lien et
+  partage natif, liens marqués `utm_source`. Flux `/rss.xml` pour la publication automatique.
+  Visuels `/partage/image?format=square|story`. Page admin **Diffusion** : textes prêts à publier
+  par réseau et visuels.

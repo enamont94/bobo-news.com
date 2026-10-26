@@ -78,3 +78,28 @@ test("un article genere et bien structure n'est pas renvoye en reparation (inter
   }), false);
   assert.equal(hasMalformedStructuredContent({ title: "T", excerpt: "**gras**", content: "x", introduction: "i", sections_json: normalized.sectionsJson, key_takeaways_json: "[]" }), true);
 });
+
+test("rendu journalistique : pas d'intertitre generique, pas de « Conclusion », paragraphes conserves, tics retires", () => {
+  const normalized = normalizeStructuredArticleResponse(JSON.stringify({
+    title: "Les communes face a la hausse des factures d'energie",
+    excerpt: "Les maires alertent sur des budgets sous tension. La prefecture promet un accompagnement.",
+    introduction: "A Nevers, la facture de chauffage des ecoles a double en un an, selon la mairie.",
+    sections: [
+      { heading: "Contexte", content: "La hausse touche toutes les communes du departement depuis le printemps dernier.\n\nLes contrats signes en 2025 arrivent a echeance et les nouveaux tarifs sont plus eleves." },
+      { heading: "Une facture alourdie pour les ecoles", content: "Il est important de noter que les ecoles sont les premiers postes de depense. Les elus cherchent des economies rapides." },
+    ],
+    keyTakeaways: [
+      "La facture de chauffage des ecoles de Nevers a double en un an.",
+      "Les contrats d'energie signes en 2025 arrivent a echeance.",
+      "La prefecture promet un accompagnement des communes concernees.",
+    ],
+    conclusion: "En conclusion, la prefecture doit presenter son plan d'aide en novembre.",
+  }), { title: "Les communes face a la hausse des factures d'energie", excerpt: "", content: "" });
+  assert.ok(normalized);
+  assert.doesNotMatch(normalized.content, /## (Contexte|Conclusion)/);
+  assert.match(normalized.content, /## Une facture alourdie pour les ecoles/);
+  assert.match(normalized.content, /printemps dernier\.\n\nLes contrats/);
+  assert.match(normalized.content, /Les ecoles sont les premiers postes/);
+  assert.match(normalized.content, /La prefecture doit presenter son plan/);
+  assert.doesNotMatch(normalized.content, /En conclusion|Il est important de noter/);
+});

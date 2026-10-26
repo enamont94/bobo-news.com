@@ -1,3 +1,5 @@
+import { cleanEditorialMarkdown } from "./editorial-text";
+
 const IMAGE_PATTERN = /^!\[([^\]]*)\]\((\S+?)(?:\s+["']([^"']*)["'])?\)$/;
 
 export function normalizeArticleMarkdown(markdown: string, articleTitle?: string) {
@@ -60,14 +62,18 @@ export function normalizeArticleMarkdown(markdown: string, articleTitle?: string
   return output.join("\n").replace(/\n{3,}/g, "\n\n").trim();
 }
 
-export function buildArticleMarkdown(article: { title: string; content: string; sections?: { context?: string; facts?: string[]; perspective?: string } }) {
-  if (!article.sections) return normalizeArticleMarkdown(article.content, article.title);
-  const sections = [
-    article.sections.context ? `## Contexte\n\n${article.sections.context}` : "",
-    article.sections.facts?.length ? `## Les faits\n\n${article.sections.facts.map((fact) => `- ${fact}`).join("\n")}` : "",
-    article.sections.perspective ? `## Perspective\n\n${article.sections.perspective}` : "",
-  ].filter(Boolean).join("\n\n");
-  return normalizeArticleMarkdown(sections || article.content, article.title);
+export function buildArticleMarkdown(article: { title: string; content: string; excerpt?: string; chapo?: string; sections?: { context?: string; facts?: string[]; perspective?: string } }) {
+  // Le corps de l'article fait foi ; plus d'intertitres génériques
+  // (« Contexte », « Les faits », « Perspective ») ajoutés à l'affichage.
+  const body = article.content?.trim()
+    ? article.content
+    : [article.sections?.context, article.sections?.facts?.join("\n\n"), article.sections?.perspective].filter(Boolean).join("\n\n");
+  const markdown = normalizeArticleMarkdown(cleanEditorialMarkdown(body), article.title);
+  // Le chapô est affiché sous le titre : on ne le répète pas en tête du texte.
+  const chapo = normalizeComparable(article.chapo ?? article.excerpt ?? "");
+  const [first, ...rest] = markdown.split(/\n{2,}/);
+  if (chapo.length > 40 && rest.length && normalizeComparable(first) === chapo) return rest.join("\n\n");
+  return markdown;
 }
 
 export function getArticleOutline(markdown: string) {
