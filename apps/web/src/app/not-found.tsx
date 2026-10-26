@@ -37,7 +37,7 @@ export default function NotFound() {
             />
             <button
               type="submit"
-              className="touch-target flex h-12 w-12 shrink-0 items-center justify-center border-l border-neutral-300 bg-neutral-950 text-white"
+              className="touch-target flex h-12 w-12 shrink-0 items-center justify-center border-l border-neutral-300 bg-[#0b2f8a] text-white"
               aria-label="Rechercher"
             >
               <Search aria-hidden="true" className="h-5 w-5" />
@@ -48,7 +48,7 @@ export default function NotFound() {
         <div className="mt-8 flex flex-wrap items-center justify-center gap-3">
           <Link
             href="/"
-            className="touch-target inline-flex items-center border border-neutral-950 bg-neutral-950 px-5 py-2.5 text-sm font-semibold text-white hover:bg-neutral-800"
+            className="touch-target inline-flex items-center border border-[#0b2f8a] bg-[#0b2f8a] px-5 py-2.5 text-sm font-semibold text-white hover:bg-blue-700"
           >
             Retour à l&apos;accueil
           </Link>

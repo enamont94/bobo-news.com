@@ -1443,3 +1443,6 @@ p, li { text-wrap: pretty; }
 
 .article-assistant-fab { background: var(--bn-navy); box-shadow: 0 10px 30px -10px rgba(11, 47, 138, .55); }
 .article-assistant-fab:hover { background: var(--bn-blue); }
+
+/* Comptes officiels dans le menu mobile */
+.mobile-menu__follow { margin-top: 1.25rem; border-top: 1px solid var(--bn-line); padding-top: 1rem; }

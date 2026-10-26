@@ -7,6 +7,7 @@ import { useEffect, useState } from "react";
 import { categories } from "@/data/mock-categories";
 import { routes } from "@/lib/routes";
 import { cn } from "@/lib/utils";
+import { FollowLinks } from "@/components/social/follow-links";
 
 /**
  * Menu mobile plein écran : recherche, rubriques en grandes cibles tactiles
@@ -85,6 +86,8 @@ export function MobileCategoryMenu() {
               );
             })}
           </nav>
+
+          <div className="mobile-menu__follow"><FollowLinks title="Suivez Bobo News" /></div>
         </div>
       ) : null}
     </div>

@@ -43,7 +43,7 @@ export function ArticleReadingRail({ title, slug, excerpt, readingTime, sections
       {trendingArticles.length ? <RailList title="Les plus lus" articles={trendingArticles} /> : null}
       <div className="article-rail__block flex flex-wrap gap-2">
         <ShareLinks canonical={`https://bobo-news.com/articles/${encodeURIComponent(slug)}`} title={title} excerpt={excerpt} compact />
-        <button type="button" className={`touch-target inline-flex items-center gap-2 border px-3 py-2 text-sm font-semibold transition-colors ${saved ? "border-neutral-950 bg-neutral-950 text-white" : "border-neutral-300 bg-white text-neutral-800 hover:border-neutral-950"}`} onClick={() => setSaved((value) => !value)} aria-pressed={saved}><Bookmark className="h-4 w-4" fill={saved ? "currentColor" : "none"} aria-hidden="true" />{saved ? "Enregistré" : "Garder"}</button>
+        <button type="button" className={`touch-target inline-flex items-center gap-2 border px-3 py-2 text-sm font-semibold transition-colors ${saved ? "border-[#0b2f8a] bg-[#0b2f8a] text-white" : "border-neutral-300 bg-white text-neutral-800 hover:border-neutral-950"}`} onClick={() => setSaved((value) => !value)} aria-pressed={saved}><Bookmark className="h-4 w-4" fill={saved ? "currentColor" : "none"} aria-hidden="true" />{saved ? "Enregistré" : "Garder"}</button>
         <button type="button" className="touch-target inline-flex items-center gap-2 border border-neutral-300 bg-white px-3 py-2 text-sm font-semibold text-neutral-800 hover:border-neutral-950" onClick={copyLink}>{copied ? <Check className="h-4 w-4" aria-hidden="true" /> : <Share2 className="h-4 w-4" aria-hidden="true" />}{copied ? "Copié" : "Copier"}</button>
       </div>
     </aside>

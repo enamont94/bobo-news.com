@@ -43,7 +43,7 @@ export function NewsHeroCard({ article }: NewsHeroCardProps) {
             href={article.url}
             target="_blank"
             rel="noopener noreferrer nofollow"
-            className="inline-flex items-center gap-2 border border-neutral-950 bg-neutral-950 px-4 py-2 text-sm font-semibold text-white hover:bg-neutral-800"
+            className="inline-flex items-center gap-2 border border-[#0b2f8a] bg-[#0b2f8a] px-4 py-2 text-sm font-semibold text-white hover:bg-blue-700"
           >
             Lire l&apos;article
             <ArrowUpRight aria-hidden="true" className="h-4 w-4" />

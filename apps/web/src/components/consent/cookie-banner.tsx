@@ -87,7 +87,7 @@ export function CookieBanner() {
                 <button
                   type="button"
                   onClick={() => handleSave({ analytics: true, adsMeasurement: true })}
-                  className="touch-target border border-neutral-950 bg-neutral-950 px-4 py-2 text-sm font-semibold text-white"
+                  className="touch-target border border-[#0b2f8a] bg-[#0b2f8a] px-4 py-2 text-sm font-semibold text-white"
                 >
                   Tout accepter
                 </button>

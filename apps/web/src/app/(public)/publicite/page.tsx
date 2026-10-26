@@ -37,7 +37,7 @@ export default async function AdvertisePage({ searchParams }: { searchParams: Pr
           <p className="text-lg leading-8">
             Bobo News propose des emplacements publicitaires visibles et clairement identifiés, sur la page d&apos;accueil, dans les rubriques et au fil des articles.
           </p>
-          <a href={`mailto:contact@bobo-news.com?subject=${subject}`} className="inline-flex items-center gap-2 rounded-full bg-neutral-950 px-5 py-3 text-sm font-semibold text-white hover:bg-blue-700">
+          <a href={`mailto:contact@bobo-news.com?subject=${subject}`} className="inline-flex items-center gap-2 rounded-full bg-[#0b2f8a] px-5 py-3 text-sm font-semibold text-white hover:bg-blue-700">
             <Mail aria-hidden="true" className="h-4 w-4" /> Demander une offre
           </a>
         </header>
@@ -75,7 +75,7 @@ export default async function AdvertisePage({ searchParams }: { searchParams: Pr
           </div>
         </section>
 
-        <section className="rounded-3xl bg-neutral-950 px-6 py-10 text-white md:px-10">
+        <section className="rounded-3xl bg-[#0b2f8a] px-6 py-10 text-white md:px-10">
           <h2 className="text-2xl font-bold">Parlons de votre campagne</h2>
           <p className="mt-3 max-w-2xl leading-7 text-neutral-300">
             Indiquez l&apos;emplacement souhaité, vos dates et votre lien de destination. Nous revenons vers vous avec une proposition et des statistiques d&apos;audience récentes.

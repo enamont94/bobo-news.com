@@ -42,3 +42,12 @@ test("le chapô n'est pas répété en tête du corps", () => {
   const out = buildArticleMarkdown({ title: "T", excerpt: chapo, content: `${chapo}\n\nLe deuxième paragraphe apporte une information nouvelle et sourcée.` });
   assert.equal(out, "Le deuxième paragraphe apporte une information nouvelle et sourcée.");
 });
+
+test("intertitres de plan composés retirés, intertitres informatifs gardés", () => {
+  for (const heading of ["Introduction et Contexte", "Synthèse et Conclusion générale", "Perspectives et points à surveiller", "Contexte et perspectives", "Ce qu’il faut suivre", "Réactions des acteurs officiels et du public", "Conséquences à court et long terme"]) {
+    assert.ok(isGenericHeading(heading), heading);
+  }
+  for (const heading of ["Une facture alourdie pour les écoles", "Le Sénat freine la réforme", "Les suites judiciaires"]) {
+    assert.ok(!isGenericHeading(heading), heading);
+  }
+});

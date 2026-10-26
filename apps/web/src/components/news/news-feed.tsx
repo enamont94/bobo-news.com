@@ -165,7 +165,7 @@ export function NewsFeed() {
           ) : null}
           <button
             type="submit"
-            className="touch-target inline-flex h-12 w-14 shrink-0 items-center justify-center border-l border-neutral-300 border-neutral-950 bg-neutral-950 text-white"
+            className="touch-target inline-flex h-12 w-14 shrink-0 items-center justify-center border-l border-[#0b2f8a] bg-[#0b2f8a] text-white"
             aria-label="Rechercher"
           >
             <Search aria-hidden="true" className="h-5 w-5" />
@@ -184,7 +184,7 @@ export function NewsFeed() {
                 className={cn(
                   "touch-target inline-flex items-center border px-3 py-2 text-sm font-semibold transition-colors",
                   active
-                    ? "border-neutral-950 bg-neutral-950 text-white"
+                    ? "border-[#0b2f8a] bg-[#0b2f8a] text-white"
                     : "border-neutral-300 bg-white text-neutral-900 hover:border-neutral-950",
                 )}
               >

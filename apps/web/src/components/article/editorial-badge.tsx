@@ -10,7 +10,7 @@ const badgeStyles: Record<EditorialBadgeType, string> = {
   Nouveau: "border-neutral-300 bg-white text-neutral-800",
   "Mis à jour": "border-neutral-300 bg-neutral-50 text-neutral-800",
   "En direct": "border-red-700 bg-red-700 text-white",
-  Analyse: "border-neutral-950 bg-neutral-950 text-white",
+  Analyse: "border-[#0b2f8a] bg-[#0b2f8a] text-white",
   Flash: "border-red-700 bg-white text-red-700",
   Vidéo: "border-neutral-300 bg-neutral-100 text-neutral-900",
 };

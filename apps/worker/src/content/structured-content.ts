@@ -235,10 +235,23 @@ const GENERIC_HEADINGS = new Set([
   "a surveiller", "la suite", "et maintenant", "prochaines etapes", "les prochaines etapes", "perspective", "perspectives", "analyse",
 ]);
 
+// Intertitre composé uniquement de mots « de plan » (« Introduction et contexte »,
+// « Synthèse et conclusion générale », « Perspectives et points à surveiller »…).
+const OUTLINE_WORDS = new Set(("introduction intro contexte conclusion conclure generale general synthese resume bref bilan essentiel retenir "
+  + "faits fait principaux principales marquants details detail cles cle chiffres analyse decryptage enjeux enjeu consequences consequence "
+  + "impact impacts court long moyen terme reactions reaction acteurs officiels officielles public perspectives perspective points point "
+  + "surveiller suivre suite prochaines etapes antecedents historique situation actuelle incertitudes incertain reste savoir "
+  + "ce qu il faut quoi et ou les le la l des du de d a en pour aller plus loin").split(" "));
+
+function isOutlineKey(key: string) {
+  const words = key.split(" ").filter(Boolean);
+  return words.length > 0 && words.length <= 8 && words.every((word) => OUTLINE_WORDS.has(word));
+}
+
 export function isGenericHeading(value: string) {
   const key = value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/^[\s\d.)\-–—:]+/, "").replace(/[’'`]/g, " ")
     .replace(/[^a-z0-9 ]+/gi, " ").replace(/\s+/g, " ").trim().toLowerCase();
-  return GENERIC_HEADINGS.has(key);
+  return GENERIC_HEADINGS.has(key) || isOutlineKey(key);
 }
 
 const OPENING_TICS: RegExp[] = [

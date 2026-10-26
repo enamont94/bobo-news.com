@@ -24,6 +24,19 @@ const GENERIC_HEADINGS = new Set([
   "perspective", "perspectives", "analyse", "notre analyse", "decryptage", "details", "les details", "informations cles", "en savoir plus",
 ]);
 
+// Intertitre composé uniquement de mots « de plan » (« Introduction et contexte »,
+// « Synthèse et conclusion générale », « Perspectives et points à surveiller »…).
+const OUTLINE_WORDS = new Set(("introduction intro contexte conclusion conclure generale general synthese resume bref bilan essentiel retenir "
+  + "faits fait principaux principales marquants details detail cles cle chiffres analyse decryptage enjeux enjeu consequences consequence "
+  + "impact impacts court long moyen terme reactions reaction acteurs officiels officielles public perspectives perspective points point "
+  + "surveiller suivre suite prochaines etapes antecedents historique situation actuelle incertitudes incertain reste savoir "
+  + "ce qu il faut quoi et ou les le la l des du de d a en pour aller plus loin").split(" "));
+
+function isOutlineKey(key: string) {
+  const words = key.split(" ").filter(Boolean);
+  return words.length > 0 && words.length <= 8 && words.every((word) => OUTLINE_WORDS.has(word));
+}
+
 /** Libellés retirés lorsqu'ils ouvrent un paragraphe (« Conclusion : … »). */
 const INLINE_LABELS = new Set(["introduction", "conclusion", "en conclusion", "en resume", "resume", "contexte", "le contexte", "a retenir", "en bref", "synthese"]);
 
@@ -52,7 +65,8 @@ export function normalizeHeadingKey(value: string) {
 }
 
 export function isGenericHeading(value: string) {
-  return GENERIC_HEADINGS.has(normalizeHeadingKey(value));
+  const key = normalizeHeadingKey(value);
+  return GENERIC_HEADINGS.has(key) || isOutlineKey(key);
 }
 
 function capitalizeFirst(value: string) {
@@ -111,7 +125,7 @@ export function cleanEditorialMarkdown(markdown: string) {
     if (heading) {
       const key = normalizeHeadingKey(heading[1]);
       dropping = DROPPED_BLOCKS.has(key);
-      if (GENERIC_HEADINGS.has(key)) continue;
+      if (GENERIC_HEADINGS.has(key) || isOutlineKey(key)) continue;
       output.push(rawLine);
       continue;
     }

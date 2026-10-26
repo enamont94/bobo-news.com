@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { hasMalformedStructuredContent, normalizeStructuredArticleResponse, truncateAtSentence } from "../src/content/structured-content";
+import { hasMalformedStructuredContent, isGenericHeading, normalizeStructuredArticleResponse, truncateAtSentence } from "../src/content/structured-content";
 
 const fallback = {
   title: "Starship prépare un nouveau vol d’essai",
@@ -102,4 +102,11 @@ test("rendu journalistique : pas d'intertitre generique, pas de « Conclusion »
   assert.match(normalized.content, /Les ecoles sont les premiers postes/);
   assert.match(normalized.content, /La prefecture doit presenter son plan/);
   assert.doesNotMatch(normalized.content, /En conclusion|Il est important de noter/);
+});
+
+test("intertitres de plan reconnus comme génériques", () => {
+  assert.ok(isGenericHeading("Contexte et perspectives"));
+  assert.ok(isGenericHeading("Ce qu’il faut suivre"));
+  assert.ok(isGenericHeading("Synthèse et Conclusion générale"));
+  assert.ok(!isGenericHeading("Une facture alourdie pour les communes"));
 });

@@ -3792,11 +3792,17 @@ async function generateLlmDraft(
 }
 
 /** Ajoute une section au JSON structure de l'article (pour que le complement soit affiche). */
+// Le complement prolonge la derniere section : pas d'intertitre de plan
+// (« Contexte et perspectives ») ajoute artificiellement.
 function appendSectionToJson(sectionsJson: string | null | undefined, heading: string, content: string) {
   if (!content) return sectionsJson ?? null;
   try {
     const sections = sectionsJson ? (JSON.parse(sectionsJson) as unknown) : [];
     if (!Array.isArray(sections)) return sectionsJson ?? null;
+    const last = sections[sections.length - 1] as { heading?: unknown; content?: unknown } | undefined;
+    if (last && typeof last.content === "string") {
+      return JSON.stringify([...sections.slice(0, -1), { ...last, content: `${last.content.trim()}\n\n${content}` }]);
+    }
     return JSON.stringify([...sections, { heading, content }]);
   } catch {
     return sectionsJson ?? null;
@@ -3809,7 +3815,7 @@ async function enrichDraftContent(env: Env, draft: ClusterDraftRow): Promise<{ o
 
   try {
     const result = await openRouterChat(env, {
-      systemPrompt: "Tu es un redacteur qui complete des articles de presse. Continue l'article fourni sans repeter le debut. Ajoute du contexte, des antecedents, les enjeux et ce qu'il faut suivre, sans inventer de fait, de chiffre, de date ni de citation. Ne cite et ne nomme jamais un autre media. Respecte la chronologie : ne presente pas un evenement passe comme a venir. Produis un texte fluide et coherent, en paragraphes, sans titre ni Markdown.",
+      systemPrompt: "Tu es journaliste a Bobo News. Tu prolonges un article de presse sans repeter le debut, dans le meme ton : precis, sobre, agreable a lire. Chaque paragraphe apporte une information nouvelle (precedent, explication d'un mecanisme, consequence concrete) ; aucun remplissage. N'invente jamais de fait, de chiffre, de date, de nom ni de citation. Ne cite et ne nomme jamais un autre media. Respecte la chronologie : ne presente pas un evenement passe comme a venir. Texte en paragraphes, sans titre, sans intertitre ni Markdown. Tournures interdites : « En conclusion », « En somme », « En resume », « Il est important de noter », « Il convient de souligner », « Force est de constater », « joue un role crucial », « reste a voir », les questions rhetoriques.",
       userPrompt: `Date du jour : ${getTodayParisDateStr()}. Tes connaissances generales peuvent etre perimees : n'affirme jamais qui occupe actuellement une fonction (president, ministre...) si l'article ne le dit pas deja.\n\nComplete cet article pour qu'il atteigne au moins ${MIN_PUBLISHED_ARTICLE_CHARACTERS} caracteres.\n\nTitre: ${draft.title}\n\nArticle actuel (${currentLength} caracteres):\n${draft.content}\n\nRetourne uniquement la suite de l'article (pas le debut), en texte brut, sans JSON.`,
       temperature: 0.5,
       maxTokens: 6_000,
@@ -7192,89 +7198,6 @@ Retourne uniquement l'objet JSON structuré demandé. Ne recopie pas le titre da
 }
 
 
-async function repairContentLlm(env: Env, article: {
-  title: string;
-  category: string;
-  excerpt: string;
-  content: string;
-}, options?: { deadlineAt?: number; ref?: string | number }): Promise<string> {
-  const deadlineAt = options?.deadlineAt ?? Number.POSITIVE_INFINITY;
-  const ref = options?.ref;
-  const parts = [
-    { name: "Introduction et Contexte", instruction: "Rédige l'introduction et le contexte historique ou situationnel global de ce sujet. Explique pourquoi cette actualité est importante." },
-    { name: "Faits principaux et Détails", instruction: "Décris en grand détail les faits récents, les événements marquants, les chiffres précis et les données clés." },
-    { name: "Analyse et Enjeux", instruction: "Propose une analyse approfondie des mécanismes sous-jacents, des enjeux économiques, politiques ou sociétaux." },
-    { name: "Conséquences à court et long terme", instruction: "Analyse l'impact immédiat et futur de ces événements sur les différents acteurs concernés." },
-    { name: "Réactions des acteurs officiels et du public", instruction: "Présente les déclarations officielles, les prises de position politiques, et les réactions du public ou des experts." },
-    { name: "Perspectives et points à surveiller", instruction: "Détaille ce qu'il faut surveiller dans les semaines ou mois à venir. Quelles sont les inconnues ?" },
-    { name: "Synthèse et Conclusion générale", instruction: "Rédige une conclusion journalistique de haut niveau synthétisant l'ensemble de l'article." },
-  ];
-
-  let combinedContent = "";
-
-  const systemPrompt = `Tu es rédacteur en chef pour Bobo News, un média d'actualité français exigeant. Tu rédiges un article de presse extrêmement complet, neutre, fluide et documenté. Tu dois écrire en français.`;
-
-  for (const part of parts) {
-    // Budget temps : on s'arrete proprement au lieu de laisser la requete pendre.
-    if (Date.now() > deadlineAt) {
-      console.log(JSON.stringify({ stage: "repair_articles", event: "repair_content_deadline", ref: ref ?? null, completedParts: combinedContent.length > 0 }));
-      break;
-    }
-
-    const userPrompt = `Titre : ${article.title}
-Catégorie : ${article.category}
-Résumé/Chapeau : ${article.excerpt}
-
-Consignes pour la section : "${part.name}"
-${part.instruction}
-
-Rédige un développement substantiel, fluide, de plus de 1500 caractères, sans répéter les autres sections.
-Retourne UNIQUEMENT le texte rédigé de cette partie en français, sans introduction de ta part, sans formatage markdown complexe ni JSON.`;
-
-    try {
-      const partText = await callOpenRouter(env, systemPrompt, userPrompt, 6000, "repair_articles", ref);
-      if (partText && partText.trim().length > 100) {
-        combinedContent += `## ${part.name}\n\n${partText.trim()}\n\n`;
-      }
-    } catch (err) {
-      // Cle invalide ou credits epuises : toutes les autres sections echoueraient
-      // pareil, on remonte l'erreur pour couper court.
-      if (isOpenRouterOutage(err)) {
-        throw err;
-      }
-      console.error(`Error generating part ${part.name}:`, err);
-    }
-  }
-
-  if (combinedContent.trim().length >= MIN_PUBLISHED_ARTICLE_CHARACTERS) {
-    return combinedContent.trim();
-  }
-
-  if (combinedContent.trim().length < MIN_PUBLISHED_ARTICLE_CHARACTERS && Date.now() <= deadlineAt) {
-    const retryUserPrompt = `Rédige un article complet et extrêmement long (au moins ${MIN_PUBLISHED_ARTICLE_CHARACTERS} caractères) sur le sujet suivant :
-Titre : ${article.title}
-Catégorie : ${article.category}
-Résumé : ${article.excerpt}
-
-Ancien contenu incomplet :
-${article.content}
-
-L'article doit être long et structuré en plusieurs parties. Retourne uniquement l'article complet en français.`;
-    try {
-      const retryText = await callOpenRouter(env, systemPrompt, retryUserPrompt, 12000, "repair_articles", ref);
-      if (retryText && retryText.trim().length >= MIN_PUBLISHED_ARTICLE_CHARACTERS) {
-        return retryText.trim();
-      }
-    } catch (retryErr) {
-      if (isOpenRouterOutage(retryErr)) {
-        throw retryErr;
-      }
-      console.error("Retry generation failed:", retryErr);
-    }
-  }
-
-  return combinedContent.trim();
-}
 
 async function fetchOpenGraphImage(url: string): Promise<{ imageUrl: string; imageAlt?: string } | null> {
   try {
