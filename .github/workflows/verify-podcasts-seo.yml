@@ -1,0 +1,49 @@
+name: Vérification production (podcasts, partage)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/verify-podcasts-seo.yml"
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    env:
+      SITE: https://bobo-news.com
+      W: https://bobonews-automation.nessimrami123.workers.dev
+    steps:
+      - name: Attendre les déploiements (Worker et site)
+        run: |
+          for i in $(seq 1 45); do
+            w=$(curl -s -o /dev/null -w '%{http_code}' "$W/podcast-episodes")
+            s=$(curl -s -o /dev/null -w '%{http_code}' "$SITE/podcast")
+            echo "worker=$w site=$s"; [ "$w" = 200 ] && [ "$s" = 308 ] && exit 0; sleep 20
+          done; exit 1
+      - name: Contrôles (lecture seule)
+        run: |
+          code() { printf "%-60s %s\n" "$1" "$(curl -s -o /dev/null -w '%{http_code} %{content_type} %{redirect_url}' "${@:2}")"; }
+          echo "== Worker"
+          curl -s "$W/podcast-episodes" | head -c 300; echo
+          code "admin sans jeton (401)" "$W/admin/podcast-episodes"
+          code "envoi sans jeton (401)" -X PUT -H "content-type: audio/mpeg" --data-binary "ID3" "$W/podcast-uploads?token=x"
+          code "SEO article public" "$W/article-seo/test"
+          echo "== Site"
+          code "/podcasts" "$SITE/podcasts"
+          code "/podcast (308 vers /podcasts)" "$SITE/podcast"
+          code "/admin/podcasts sans session (307 login)" "$SITE/admin/podcasts"
+          code "/api/admin/podcasts sans session (401)" "$SITE/api/admin/podcasts"
+          code "/api/admin/share-preview sans session (401)" "$SITE/api/admin/share-preview?title=x"
+          SLUG=$(curl -s "$W/articles?summary=1&limit=1" | python3 -c "import json,sys;print(json.load(sys.stdin)[0]['slug'])")
+          echo "== Article $SLUG (agents de partage)"
+          for ua in "facebookexternalhit/1.1" "TelegramBot (like TwitterBot)" "WhatsApp/2.23" "LinkedInBot/1.0" "Mozilla/5.0 (iPhone)"; do
+            curl -s -A "$ua" "$SITE/articles/$SLUG" | python3 -c "
+          import sys,re
+          h=sys.stdin.read().split('</head>')[0]
+          g=lambda p:(re.search(r'<meta[^>]+(?:property|name)=\"'+p+r'\"[^>]+content=\"([^\"]*)\"',h) or [None,None])[1]
+          print('$ua'.ljust(32),'| og:title',bool(g('og:title')),'| og:image',g('og:image'),'| twitter',g('twitter:card'),'| canonical',bool(re.search(r'rel=\"canonical\"',h)))"
+          done
+          curl -s -o card.png -w "carte article : %{http_code} %{content_type} %{size_download} octets\n" "$SITE/partage/article/$SLUG"
+          python3 -c "import struct;d=open('card.png','rb').read(24);print('dimensions :',struct.unpack('>II',d[16:24]))"
+          echo "== Sitemap"; curl -s "$SITE/sitemap.xml" | grep -c "<url>"
