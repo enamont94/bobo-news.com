@@ -2,6 +2,7 @@ import type { MetadataRoute } from "next";
 import { OFFICIAL_CATEGORIES } from "@/config/categories";
 import { getPublishedArticles } from "@/services/articles.service";
 import { isValidDate } from "@/lib/article-seo";
+import { getPublishedPodcastEpisodes } from "@/services/podcast-episodes.service";
 
 const SITE_URL = "https://bobo-news.com";
 
@@ -99,5 +100,13 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     // If articles fetch fails, return static pages only
   }
 
-  return [...staticPages, ...categoryPages, ...articlePages];
+  const podcastPages: MetadataRoute.Sitemap = (await getPublishedPodcastEpisodes()).map((episode) => ({
+    url: `${SITE_URL}/podcasts/${episode.slug}`,
+    lastModified: isValidDate(episode.updatedAt) ? new Date(episode.updatedAt) : new Date(),
+    changeFrequency: "monthly" as const,
+    priority: 0.5,
+    ...(episode.coverUrl ? { images: [episode.coverUrl] } : {}),
+  }));
+
+  return [...staticPages, ...categoryPages, ...articlePages, ...podcastPages];
 }

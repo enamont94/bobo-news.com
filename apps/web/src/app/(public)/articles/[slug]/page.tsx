@@ -12,6 +12,7 @@ import { EditorialBadge } from "@/components/article/editorial-badge";
 import { RelatedArticles } from "@/components/article/related-articles";
 import { ShareLinks } from "@/components/social/share-links";
 import { FollowLinks } from "@/components/social/follow-links";
+import { getArticleSeoOverride } from "@/services/article-seo.service";
 import { ArticleAssistantPlaceholder } from "@/components/assistant/article-assistant-placeholder";
 import { ArticleImage } from "@/components/media/article-image";
 import { ReadingProgress } from "@/components/article/reading-progress";
@@ -37,7 +38,14 @@ export async function generateMetadata({ params }: { params: Promise<{ slug: str
     notFound();
   }
 
-  return buildArticleMetadata(article);
+  // Réglages de partage saisis dans l'administration (vides : générés depuis le contenu).
+  const seo = await getArticleSeoOverride(slug);
+  return buildArticleMetadata({
+    ...article,
+    ...(seo?.seoTitle ? { seoTitle: seo.seoTitle } : {}),
+    ...(seo?.seoDescription ? { seoDescription: seo.seoDescription } : {}),
+    ...(seo?.seoImageUrl ? { seoImageUrl: seo.seoImageUrl } : {}),
+  });
 }
 
 export default async function ArticlePage({ params }: { params: Promise<{ slug: string }> }) {

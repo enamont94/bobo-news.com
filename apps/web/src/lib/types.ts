@@ -91,6 +91,8 @@ export type Article = {
   tags?: string[];
   seoTitle?: string;
   seoDescription?: string;
+  /** Image de partage choisie dans l'administration (sinon carte générée). */
+  seoImageUrl?: string;
   relatedArticles?: string[];
   isVideo?: boolean;
   /** Vidéo de l’article (lecteur YouTube/Vimeo ou fichier). */

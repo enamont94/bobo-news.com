@@ -1,7 +1,10 @@
 import { notFound } from "next/navigation";
 import { AdminHeader } from "@/components/admin/admin-header";
 import { ArticleForm } from "@/components/admin/article-form";
+import { ArticleSharePanel } from "@/components/admin/article-share-panel";
+import { getCategoryLabel } from "@/config/categories";
 import { getAdminArticleById } from "@/lib/admin";
+import { getArticleSeoOverride } from "@/services/article-seo.service";
 
 export default async function EditAdminArticlePage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -15,6 +18,14 @@ export default async function EditAdminArticlePage({ params }: { params: Promise
     <>
       <AdminHeader title="Modifier l'article" description="Formulaire pre-rempli depuis les donnees du back-office." />
       <ArticleForm mode="edit" article={article} />
+      <ArticleSharePanel
+        slug={article.slug}
+        title={article.title}
+        excerpt={article.excerpt}
+        categoryLabel={getCategoryLabel(article.category)}
+        imageUrl={article.imageUrl}
+        initial={await getArticleSeoOverride(article.slug)}
+      />
     </>
   );
 }

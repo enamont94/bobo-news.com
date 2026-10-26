@@ -3,6 +3,19 @@ import { getFreeModelCatalog, getModelStats, rankModels, recordLlmCall } from ".
 import { canSpendNeurons, DEFAULT_ASSIST_MODELS, DEFAULT_REVIEW_MODELS, DEFAULT_WRITE_MODELS, estimateTokens, FREE_DAILY_NEURONS, neuronCost, neuronsUsedToday, recordNeurons, runWorkersAi, tierForStage, usageSummary, WorkersAiError, type AiBinding } from "./content/workers-ai";
 import { hasMalformedStructuredContent } from "./content/structured-content";
 import { buildReviewPrompt, formatReviewNotes, parseReviewResponse, REVIEW_SYSTEM_PROMPT, type ReviewResult } from "./content/editorial-review";
+import {
+  adminCreatePodcastEpisode,
+  adminDeletePodcastEpisode,
+  adminGetPodcastEpisode,
+  adminListPodcastEpisodes,
+  adminReorderPodcastEpisodes,
+  adminUpdatePodcastEpisode,
+  getPublicPodcastEpisode,
+  listPublicPodcastEpisodes,
+  recordPodcastPlay,
+  uploadPodcastMedia,
+} from "./podcasts";
+import { getArticleSeo, saveArticleSeo } from "./article-seo";
 
 type Env = {
   DB: D1Database;
@@ -560,6 +573,18 @@ const routes: Route[] = [
   route("GET", "/ads", listAdSlots),
   route("PUT", "/ads/:slot", saveAdSlot),
   route("POST", "/ads/:slot/media", uploadAdMedia),
+  route("GET", "/podcast-episodes", listPublicPodcastEpisodes),
+  route("GET", "/podcast-episodes/:slug", getPublicPodcastEpisode),
+  route("POST", "/podcast-episodes/:slug/play", recordPodcastPlay),
+  route("GET", "/admin/podcast-episodes", adminListPodcastEpisodes),
+  route("POST", "/admin/podcast-episodes", adminCreatePodcastEpisode),
+  route("POST", "/admin/podcast-episodes/reorder", adminReorderPodcastEpisodes),
+  route("GET", "/admin/podcast-episodes/:id", adminGetPodcastEpisode),
+  route("PATCH", "/admin/podcast-episodes/:id", adminUpdatePodcastEpisode),
+  route("DELETE", "/admin/podcast-episodes/:id", adminDeletePodcastEpisode),
+  route("PUT", "/podcast-uploads", uploadPodcastMedia),
+  route("GET", "/article-seo/:slug", getArticleSeo),
+  route("PUT", "/admin/article-seo/:slug", saveArticleSeo),
   route("GET", "/articles", articlesList),
   route("GET", "/articles/admin", adminArticlesList),
   route("GET", "/articles/admin/stats", adminArticleStats),

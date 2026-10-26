@@ -4,13 +4,17 @@ import Link from "next/link";
 import { ArrowUpRight, Headphones, Radio } from "lucide-react";
 import { VideoCarousel } from "@/components/podcasts/video-carousel";
 import { getPodcastShows } from "@/services/podcasts.service";
+import { PodcastEpisodesSection, PodcastsEmptyState } from "@/components/podcasts/podcast-episodes";
+import { getApiBaseUrl, getPublishedPodcastEpisodes } from "@/services/podcast-episodes.service";
 
 export const metadata: Metadata = buildPageMetadata({ title: "Nos podcasts", description: "Les podcasts et émissions vidéo de Bobo News : Actu Clap, Long Format, Bobo Prod, Objectif Planète Propre, Rizlaine Sellika, The Grizzly Show, Grenade et Hors Jeux.", path: "/podcasts", kicker: "Bobo News Podcasts" });
 
 export const revalidate = 3600;
 
 export default async function PodcastsPage() {
-  const shows = await getPodcastShows();
+  const [shows, episodes] = await Promise.all([getPodcastShows(), getPublishedPodcastEpisodes()]);
+  const apiBase = getApiBaseUrl();
+  const playUrl = (slug: string) => `${apiBase}/podcast-episodes/${encodeURIComponent(slug)}/play`;
   const featuredShow = shows.find((show) => show.videos.length && show.kind === "videos") ?? shows.find((show) => show.videos.length);
   const featured = featuredShow?.videos[0];
 
@@ -52,6 +56,8 @@ export default async function PodcastsPage() {
       </section>
 
       <div className="podcasts-sections">
+        <PodcastEpisodesSection episodes={episodes} playUrl={playUrl} />
+        {!episodes.length && !shows.some((show) => show.videos.length) ? <PodcastsEmptyState /> : null}
         {shows.map((show) => (
           <section key={show.slug} id={show.slug} className="podcast-show" aria-labelledby={`${show.slug}-title`} style={{ ["--show-accent" as string]: show.accent }}>
             <header className="podcast-show__header">

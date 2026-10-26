@@ -192,12 +192,18 @@ export function ArticleForm({ article, mode }: ArticleFormProps) {
         <section className="border border-neutral-200 bg-white p-4 sm:p-5">
           <h2 className="text-lg font-semibold text-neutral-950">SEO</h2>
           <div className="mt-5 grid gap-4">
-            <Field label="Meta title">
-              <input name="seoTitle" defaultValue={article?.seoTitle ?? article?.title} className={inputClassName} />
-            </Field>
-            <Field label="Meta description">
-              <textarea name="seoDescription" defaultValue={article?.seoDescription ?? article?.excerpt} rows={3} className={textareaClassName} />
-            </Field>
+            {mode === "create" ? (
+              <>
+                <Field label="Meta title">
+                  <input name="seoTitle" defaultValue={article?.seoTitle ?? article?.title} className={inputClassName} />
+                </Field>
+                <Field label="Meta description">
+                  <textarea name="seoDescription" defaultValue={article?.seoDescription ?? article?.excerpt} rows={3} className={textareaClassName} />
+                </Field>
+              </>
+            ) : (
+              <p className="text-sm text-neutral-600">Titre SEO, description et image de partage : panneau « Partage et référencement » sous le formulaire.</p>
+            )}
             <Field label="Tags">
               <input name="tags" defaultValue={article?.tags?.join(", ")} placeholder="France, Sante, Meteo" className={inputClassName} />
             </Field>

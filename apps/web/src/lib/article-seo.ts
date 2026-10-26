@@ -1,4 +1,3 @@
-import { shareImageUrl } from "@/lib/page-metadata";
 import type { Metadata } from "next";
 import { getCategoryLabel } from "@/config/categories";
 import type { Article } from "@/lib/types";
@@ -26,11 +25,12 @@ export function buildArticleMetadata(article: Article): Metadata {
   // Le titre SEO peut déjà finir par « - Bobo News » : on ne répète pas la marque.
   const headline = (article.seoTitle?.trim() || article.title).replace(/\s*[-–—|]\s*Bobo News\s*$/i, "");
   const shareTitle = `${headline} – ${PUBLISHER_NAME}`;
-  // Photo de l'article d'abord, puis une carte PNG générée (titre + rubrique) en secours
-  // pour les plateformes qui n'acceptent pas le format de la photo.
-  const generated = { url: shareImageUrl(headline, category), width: 1200, height: 630, alt: shareTitle, type: "image/png" };
+  // Image de partage choisie dans l'administration, sinon la carte 1200×630
+  // (photo de l'article, titre et signature Bobo News), puis la photo seule.
+  const card = { url: `/partage/article/${encodeURIComponent(article.slug)}`, width: 1200, height: 630, alt: shareTitle, type: "image/png" };
   // Les photos sont stockées en 1200×675 (16:9) : dimensions déclarées pour un aperçu immédiat.
-  const images = article.imageUrl ? [{ url: article.imageUrl, width: 1200, height: 675, alt: article.imageAlt || article.title }, generated] : [generated];
+  const photo = article.imageUrl ? [{ url: article.imageUrl, width: 1200, height: 675, alt: article.imageAlt || article.title }] : [];
+  const images = article.seoImageUrl ? [{ url: article.seoImageUrl, alt: shareTitle }, card] : [card, ...photo];
 
   return {
     title: { absolute: shareTitle },

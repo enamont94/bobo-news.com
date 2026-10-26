@@ -1,9 +1,16 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
+  // Métadonnées (title, Open Graph, X) toujours écrites dans le <head> du HTML
+  // initial : Telegram, Pinterest, Viber, Mastodon… ne figurent pas dans la
+  // liste par défaut des robots et recevraient sinon des métadonnées streamées.
+  htmlLimitedBots: /.*/,
   // La police des images de partage est lue sur disque : on l'embarque dans la fonction.
   outputFileTracingIncludes: {
     "/partage/image": ["./assets/fonts/**"],
+    "/partage/article/[slug]": ["./assets/fonts/**"],
+    "/partage/podcast/[slug]": ["./assets/fonts/**"],
+    "/api/admin/share-preview": ["./assets/fonts/**"],
   },
   async headers() {
     return [

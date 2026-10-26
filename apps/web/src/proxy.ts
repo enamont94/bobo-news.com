@@ -34,6 +34,9 @@ export async function proxy(request: NextRequest) {
     return NextResponse.redirect(canonical, 308);
   }
   const path = request.nextUrl.pathname;
+  if (path === "/podcast" || path === "/podcast/") {
+    return NextResponse.redirect(new URL("/podcasts", request.url), 308);
+  }
   if (path === "/politique-confidentialite") {
     return NextResponse.redirect(new URL("/privacy", request.url), 308);
   }
