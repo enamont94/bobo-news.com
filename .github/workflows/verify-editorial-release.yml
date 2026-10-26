@@ -1,0 +1,48 @@
+name: Vérification production (écriture, charte, partage)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/verify-editorial-release.yml"
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    env:
+      SITE: https://bobo-news.com
+      W: https://bobonews-automation.nessimrami123.workers.dev
+    steps:
+      - name: Attendre le déploiement Vercel (boutons de partage présents)
+        run: |
+          SLUG=$(curl -sS -m 30 "$W/articles?summary=1&limit=1" | python3 -c "import json,sys;print(json.load(sys.stdin)[0]['slug'])")
+          echo "SLUG=$SLUG" >> $GITHUB_ENV
+          for i in $(seq 1 40); do
+            if curl -sS -m 30 "$SITE/articles/$SLUG" | grep -q "share-links"; then echo "déployé"; exit 0; fi
+            sleep 20
+          done
+          echo "nouvelle version non détectée"; exit 1
+      - name: Contrôles
+        run: |
+          curl -sS -m 30 "$SITE/articles/$SLUG" > page.html
+          echo "== Article $SLUG"
+          python3 - <<'PY'
+          import re,html
+          s=open("page.html",encoding="utf-8").read()
+          heads=[html.unescape(re.sub("<[^>]+>","",h)) for h in re.findall(r"<h2[^>]*>(.*?)</h2>",s)]
+          print("Intertitres h2 :", heads)
+          for bad in ["Faits principaux","Contexte et antecedents","Conclusion","A retenir tout de suite","À retenir","Le deroulement des faits"]:
+              print(f"  '{bad}' présent :", bad in heads)
+          for k in ["facebook.com/sharer","x.com/intent","linkedin.com/sharing","wa.me/?text","article-sources","og:image","twitter:card"]:
+              print(f"  {k} :", k in s)
+          print("  sources :", re.sub("<[^>]+>","",(re.search(r'class="article-sources"[^>]*>(.*?)</p>',s,re.S) or [None,""])[1])[:300])
+          PY
+          echo "== Sources côté Worker"
+          curl -sS -m 30 "$W/articles/$SLUG" | python3 -c "import json,sys;d=json.load(sys.stdin);print([ (x.get('source_name'), (x.get('url') or '')[:60]) for x in d.get('sources',[])])"
+          echo "== Pages"
+          for p in / /podcasts /actualites /international /rss.xml "/partage/image?title=Test&format=story" "/partage/image?title=Test&format=square" /admin/diffusion; do
+            printf "%-45s %s\n" "$p" "$(curl -sS -m 60 -o /dev/null -w '%{http_code} %{content_type}' "$SITE$p")"
+          done
+          echo "== RSS"; curl -sS -m 30 "$SITE/rss.xml" | grep -c "<item>"
+          echo "== Podcasts (fond clair)"; curl -sS -m 30 "$SITE/podcasts" | grep -o "podcasts-page" | head -1
