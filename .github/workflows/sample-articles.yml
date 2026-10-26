@@ -1,0 +1,24 @@
+name: Échantillon d'articles (tests locaux)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/sample-articles.yml"
+
+jobs:
+  sample:
+    runs-on: ubuntu-latest
+    env:
+      W: https://bobonews-automation.nessimrami123.workers.dev
+    steps:
+      - name: Articles publics (lecture seule)
+        run: |
+          mkdir s && cd s
+          curl -sS -m 30 "$W/articles?summary=1&limit=12" > list.json
+          for slug in $(python3 -c "import json;print(' '.join(a['slug'] for a in json.load(open('list.json'))[:3]))"); do curl -sS -m 30 "$W/articles/$slug" > "a-$slug.json"; done
+          curl -sS -m 30 "$W/ads/slots" > slots.json || true
+          tar czf - . | base64 -w0 > ../b64.txt
+          echo "LONGUEUR $(wc -c < ../b64.txt)"
+          echo "DEBUT_ECHANTILLON"; fold -w 4000 ../b64.txt; echo; echo "FIN_ECHANTILLON"
