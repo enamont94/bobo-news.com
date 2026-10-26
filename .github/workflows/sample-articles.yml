@@ -8,7 +8,7 @@ on:
       - ".github/workflows/sample-articles.yml"
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   sample:
@@ -16,13 +16,17 @@ jobs:
     env:
       W: https://bobonews-automation.nessimrami123.workers.dev
     steps:
-      - name: Articles publics vers la branche echantillon-tests (jamais fusionnée)
+      - name: Articles publics (échantillon)
         run: |
           mkdir s && cd s
           curl -sS -m 30 "$W/articles?summary=1&limit=12" > list.json
           curl -sS -m 30 "$W/articles?limit=12" > list-full.json
           for slug in $(python3 -c "import json;print(' '.join(a['slug'] for a in json.load(open('list.json'))[:4]))"); do curl -sS -m 30 "$W/articles/$slug" > "a-$slug.json"; done
           curl -sS -m 30 "$W/ads/slots" > slots.json || true
-          git init -q -b echantillon-tests && git add . && git -c user.name=ci -c user.email=ci@bobo-news.com commit -qm "Échantillon d'articles publics (tests locaux)"
-          git push -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" echantillon-tests
-# Relance : 1
+      # Artefact plutôt que branche : une branche poussée déclenchait un
+      # déploiement Vercel refusé (auteur du commit hors de l'équipe).
+      - uses: actions/upload-artifact@v4
+        with:
+          name: echantillon-articles
+          path: s
+          retention-days: 7
