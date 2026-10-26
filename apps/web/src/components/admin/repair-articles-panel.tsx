@@ -288,7 +288,7 @@ export function RepairArticlesPanel() {
                   )}
                   {result.openRouterOutage && (
                     <div className="rounded border border-red-200 bg-red-50 p-3 text-xs text-red-800">
-                      <strong>OpenRouter indisponible pendant la réparation :</strong> {result.openRouterOutage}
+                      <strong>Service de rédaction indisponible pendant la réparation :</strong> {result.openRouterOutage}
                     </div>
                   )}
 
@@ -346,7 +346,7 @@ export function RepairArticlesPanel() {
                           <th className="p-3">Longueur (Avant → Après)</th>
                           <th className="p-3">Image URL (Après)</th>
                           <th className="p-3">Image Kind</th>
-                          <th className="p-3">Status</th>
+                          <th className="p-3">Statut</th>
                           <th className="p-3">Raison Blocage</th>
                         </tr>
                       </thead>
@@ -411,7 +411,7 @@ export function RepairArticlesPanel() {
 
             {/* Footer */}
             <div className="flex justify-between border-t border-neutral-200 bg-neutral-50 px-5 py-4 text-xs text-neutral-500">
-              <span>Règle stricte publique : longueur minimale 10 000 caractères, pas de fallback/stock.</span>
+              <span>Règle de publication : au moins 10 000 caractères et une vraie photo.</span>
               <button
                 type="button"
                 onClick={() => setIsOpen(false)}

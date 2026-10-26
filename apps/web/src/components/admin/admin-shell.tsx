@@ -13,7 +13,7 @@ const MOBILE_TABS = [
   { href: "/admin/editorial", label: "Éditorial", icon: Newspaper },
   { href: "/admin/articles", label: "Articles", icon: Files },
   { href: "/admin/media", label: "Médias", icon: GalleryHorizontalEnd },
-  { href: "/admin/traffic", label: "Trafic", icon: BarChart3 },
+  { href: "/admin/traffic", label: "Audience", icon: BarChart3 },
 ];
 
 export function AdminShell({ children }: { children: React.ReactNode }) {

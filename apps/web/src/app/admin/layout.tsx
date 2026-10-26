@@ -3,7 +3,7 @@ import { AdminShell } from "@/components/admin/admin-shell";
 
 export const metadata: Metadata = {
   title: "Administration - Bobo News",
-  description: "Back-office de Bobo News.",
+  description: "Administration de Bobo News.",
   robots: { index: false, follow: false, nocache: true, googleBot: { index: false, follow: false } },
 };
 

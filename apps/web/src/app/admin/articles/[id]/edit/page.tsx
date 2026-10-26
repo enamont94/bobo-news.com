@@ -16,7 +16,7 @@ export default async function EditAdminArticlePage({ params }: { params: Promise
 
   return (
     <>
-      <AdminHeader title="Modifier l'article" description="Formulaire pre-rempli depuis les donnees du back-office." />
+      <AdminHeader title="Modifier l'article" description="Modifiez le texte, la photo ou le partage, puis enregistrez." />
       <ArticleForm mode="edit" article={article} />
       <ArticleSharePanel
         slug={article.slug}

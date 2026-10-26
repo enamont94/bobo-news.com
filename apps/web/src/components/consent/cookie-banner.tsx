@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { usePathname } from "next/navigation";
 import { useEffect, useId, useState } from "react";
 import { CookiePreferencesForm } from "./cookie-preferences-form";
 import { hasStoredConsentChoice, readConsentPreferences, writeConsentPreferences } from "@/lib/consent";
@@ -17,6 +18,7 @@ export function CookieBanner() {
   const [isPanelOpen, setIsPanelOpen] = useState(false);
   const [preferences, setPreferences] = useState<ConsentPreferences>(() => readConsentPreferences());
   const panelId = useId();
+  const pathname = usePathname();
 
   useEffect(() => {
     const timeout = window.setTimeout(() => {
@@ -66,7 +68,8 @@ export function CookieBanner() {
     sendAnalyticsEvent({ eventType: "consent" });
   };
 
-  if (!ready) {
+  // Espaces de travail (administration, rédaction) : pas de bandeau qui masque l'écran.
+  if (!ready || /^\/(admin|admin-login|redaction)(\/|$)/.test(pathname ?? "")) {
     return null;
   }
 

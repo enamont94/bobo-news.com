@@ -13,7 +13,7 @@ export function buildPodcastMetadata(episode: PodcastEpisode): Metadata {
   const headline = (episode.seoTitle?.trim() || episode.title).replace(/\s*[-–—|]\s*Bobo News\s*$/i, "");
   const title = `${headline} – Bobo News Podcasts`;
   const description = podcastSummary(episode);
-  const card = { url: `/partage/podcast/${encodeURIComponent(episode.slug)}`, width: 1200, height: 630, alt: headline, type: "image/png" };
+  const card = { url: `/partage/podcast/${encodeURIComponent(episode.slug)}`, width: 1200, height: 630, alt: headline, type: "image/jpeg" };
   const images = episode.seoImageUrl ? [{ url: episode.seoImageUrl, alt: headline }, card] : [card];
   return {
     title: { absolute: title },

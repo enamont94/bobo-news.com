@@ -352,7 +352,7 @@ export function PipelineControlPanel() {
 
         {generateError && (
           <div className="mt-3 rounded border border-red-200 bg-red-50 p-3 text-xs text-red-800 font-mono">
-            <strong>Erreur du Worker :</strong> {generateError}
+            <strong>Erreur du serveur :</strong> {generateError}
           </div>
         )}
 

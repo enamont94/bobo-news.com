@@ -17,8 +17,8 @@ export default async function EditorialDraftPreviewPage({ params }: { params: Pr
       return (
         <>
           <AdminHeader
-            title="Previsualisation de draft"
-            description="Lecture serveur d'un draft interne via la route admin securisee du Worker."
+            title="Aperçu du brouillon"
+            description="Le brouillon tel qu’il apparaîtra une fois publié."
             action={
               <Link href="/admin/editorial" className="inline-flex border border-neutral-200 bg-white px-4 py-3 text-sm font-semibold text-neutral-950">
                 Retour au cockpit editorial
@@ -46,8 +46,8 @@ export default async function EditorialDraftPreviewPage({ params }: { params: Pr
   return (
     <>
       <AdminHeader
-        title="Previsualisation de draft"
-        description="Lecture serveur d'un draft interne via la route admin securisee du Worker."
+        title="Aperçu du brouillon"
+        description="Le brouillon tel qu’il apparaîtra une fois publié."
         action={
           <Link href="/admin/editorial" className="inline-flex border border-neutral-200 bg-white px-4 py-3 text-sm font-semibold text-neutral-950">
             Retour au cockpit editorial
@@ -64,11 +64,11 @@ export default async function EditorialDraftPreviewPage({ params }: { params: Pr
       <section className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,320px)]">
         <article className="border border-neutral-200 bg-white p-4 sm:p-6">
           <div className="flex flex-wrap items-center gap-2 text-xs font-semibold uppercase tracking-[0.08em] text-neutral-500">
-            <span>{draft.category ?? "Categorie inconnue"}</span>
-            <span>Score {draft.quality_score ?? "-"}</span>
-            <span>{draft.status ?? "draft"}</span>
-            <span>Cluster {draft.cluster_id ?? "-"}</span>
-            <span>Longueur {contentLength} caracteres</span>
+            <span>{draft.category ?? "Rubrique inconnue"}</span>
+            <span>Qualité {draft.quality_score ?? "-"}/100</span>
+            <span>{draft.status === "published" ? "Publié" : "Brouillon"}</span>
+            <span>Sujet n° {draft.cluster_id ?? "-"}</span>
+            <span>Longueur {contentLength} caractères</span>
           </div>
 
           <h1 className="mt-4 text-3xl font-semibold text-neutral-950">{draft.title ?? "Draft sans titre"}</h1>
@@ -79,16 +79,16 @@ export default async function EditorialDraftPreviewPage({ params }: { params: Pr
           </div>
 
           <dl className="mt-6 grid gap-4 text-sm text-neutral-600 md:grid-cols-3">
-            <MetaCell label="Slug" value={draft.slug ?? "-"} />
+            <MetaCell label="Adresse de la page" value={draft.slug ?? "-"} />
             <MetaCell label="Cree le" value={formatDate(draft.created_at)} />
             <MetaCell label="Mis a jour" value={formatDate(draft.updated_at)} />
           </dl>
 
           <section className="mt-8 border border-neutral-200 bg-white p-5">
-            <h2 className="text-lg font-semibold text-neutral-950">Qualite editoriale</h2>
+            <h2 className="text-lg font-semibold text-neutral-950">Qualité du texte</h2>
             <dl className="mt-4 grid gap-4 text-sm text-neutral-700 md:grid-cols-2">
-              <MetaCell label="Longueur" value={`${contentLength} caracteres`} />
-              <MetaCell label="Minimum requis" value="10 000 caracteres" />
+              <MetaCell label="Longueur" value={`${contentLength} caractères`} />
+              <MetaCell label="Minimum requis" value="10 000 caractères" />
               <MetaCell label="Statut longueur" value={lengthIsOk ? "OK" : "Trop court"} />
               <MetaCell label="Quality score" value={String(draft.quality_score ?? "-")} />
               <MetaCell label="Image presente" value={draft.image_url ? "oui" : "non"} />
@@ -121,10 +121,10 @@ export default async function EditorialDraftPreviewPage({ params }: { params: Pr
           <section className="mt-6 border border-neutral-200 bg-white p-5">
             <h2 className="text-lg font-semibold text-neutral-950">Checklist avant publication</h2>
             <ul className="mt-4 space-y-3 text-sm text-neutral-700">
-              <ChecklistItem checked={lengthIsOk} label="Article superieur a 10 000 caracteres" />
+              <ChecklistItem checked={lengthIsOk} label="Article superieur a 10 000 caractères" />
               <ChecklistItem checked={usableImage} label="Image coherente" />
               <ChecklistItem checked={Boolean(draft.category)} label="Categorie correcte" />
-              <ChecklistItem checked={(draft.quality_score ?? 0) !== 45} label="Pas de fallback extractif" />
+              <ChecklistItem checked={(draft.quality_score ?? 0) !== 45} label="Texte complet" />
               <ChecklistItem checked={Boolean(draft.title?.trim())} label="Titre clair" />
               <ChecklistItem checked={Boolean(draft.excerpt?.trim())} label="Extrait clair" />
               <ChecklistItem checked={Boolean(draft.published_at || draft.status === "draft")} label="Date de publication correcte" />
@@ -225,7 +225,7 @@ function getBlockedReason({
   }
 
   if (contentLength < MIN_PUBLISHABLE_ARTICLE_CHARACTERS) {
-    return `Article trop court : ${contentLength} caracteres. Minimum requis : 10 000 caracteres.`;
+    return `Article trop court : ${contentLength} caractères. Minimum requis : 10 000 caractères.`;
   }
 
   if (!usableImage) {

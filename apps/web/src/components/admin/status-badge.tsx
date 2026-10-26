@@ -43,10 +43,10 @@ export function StatusBadge({ status, article, detailed = false }: { status?: Ar
       <dl className="grid gap-1 text-xs text-neutral-600 sm:grid-cols-2">
         <Meta label="Raison" value={compliance.reasons.join(", ") || article.publicationBlockedReason || "Article conforme, pret a publier."} strong={!compliance.isConform} />
         <Meta label="Caracteres" value={compliance.contentLength.toLocaleString("fr-FR")} />
-        <Meta label="Score" value={`${article.score ?? 0}/100`} strong={(article.score ?? 0) < 70} />
+        <Meta label="Qualité" value={`${article.score ?? 0}/100`} strong={(article.score ?? 0) < 70} />
         <Meta label="Image" value={`${compliance.imageStatus}${article.imageKind ? ` (${article.imageKind})` : ""}`} strong={compliance.imageStatus !== "conforme"} />
-        <Meta label="Generation" value={formatAdminDate(article.publishedAt ?? article.updatedAt)} />
-        <Meta label="Modele" value={article.generationModel ?? article.sourceName ?? "n/a"} />
+        <Meta label="Date" value={formatAdminDate(article.publishedAt ?? article.updatedAt)} />
+        <Meta label="Rédigé par" value={article.generationModel ?? article.sourceName ?? "n/a"} />
       </dl>
     </div>
   );

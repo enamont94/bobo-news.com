@@ -10,8 +10,8 @@ export default async function AdminAdsPage() {
   return (
     <>
       <AdminHeader
-        title="Publicites"
-        description="Pilotage local des emplacements publicitaires internes, sans regie tierce ni diffusion externe."
+        title="Publicités"
+        description="Choisissez les encarts publicitaires affichés sur le site et leur contenu."
       />
       <AdSlotsTable slots={slots} />
     </>

@@ -36,8 +36,8 @@ export default async function AdminDashboardPage() {
   return (
     <>
       <AdminHeader
-        title="Dashboard"
-        description="Vue de pilotage éditoriale pour suivre la production, les brouillons et les articles conformes."
+        title="Accueil"
+        description="Vue d’ensemble : articles publiés, brouillons à relire et activité du jour."
         action={
           <Link href="/admin/articles/new" className="touch-target inline-flex bg-neutral-950 px-4 py-3 text-sm font-semibold text-white">
             Nouvel article

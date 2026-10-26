@@ -27,7 +27,7 @@ export function buildArticleMetadata(article: Article): Metadata {
   const shareTitle = `${headline} – ${PUBLISHER_NAME}`;
   // Image de partage choisie dans l'administration, sinon la carte 1200×630
   // (photo de l'article, titre et signature Bobo News), puis la photo seule.
-  const card = { url: `/partage/article/${encodeURIComponent(article.slug)}`, width: 1200, height: 630, alt: shareTitle, type: "image/png" };
+  const card = { url: `/partage/article/${encodeURIComponent(article.slug)}`, width: 1200, height: 630, alt: shareTitle, type: "image/jpeg" };
   // Les photos sont stockées en 1200×675 (16:9) : dimensions déclarées pour un aperçu immédiat.
   const photo = article.imageUrl ? [{ url: article.imageUrl, width: 1200, height: 675, alt: article.imageAlt || article.title }] : [];
   const images = article.seoImageUrl ? [{ url: article.seoImageUrl, alt: shareTitle }, card] : [card, ...photo];

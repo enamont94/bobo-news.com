@@ -24,8 +24,8 @@ export default async function AdminTrafficPage() {
   return (
     <>
       <AdminHeader
-        title="Traffic"
-        description="Audience en temps réel et agrégats first-party : pages vues, sessions, articles et emplacements partenaires. Mesure soumise au consentement cookies, sans profilage."
+        title="Audience"
+        description="Visiteurs en direct, pages vues et articles les plus lus. Mesure anonyme, soumise au consentement."
       />
 
       {/* Partie interactive gérant les filtres et les animations */}

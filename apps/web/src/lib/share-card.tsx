@@ -44,7 +44,20 @@ function clean(value: string, max: number) {
   return text.length > max ? `${text.slice(0, max - 1).trimEnd()}…` : text;
 }
 
-export async function renderShareCard({ title, kicker, photo, label }: { title: string; kicker: string; photo: string | null; label?: string }) {
+/**
+ * Carte rendue en JPEG optimisé : WhatsApp n'affiche pas l'aperçu d'une image
+ * de plus de ~300 Ko, alors qu'un PNG avec photo dépasse 1 Mo.
+ */
+export async function renderShareCard(input: { title: string; kicker: string; photo: string | null; label?: string }) {
+  const png = Buffer.from(await (await buildShareCardImage(input)).arrayBuffer());
+  const sharp = (await import("sharp")).default;
+  const jpeg = await sharp(png).jpeg({ quality: 80, mozjpeg: true }).toBuffer();
+  return new Response(new Uint8Array(jpeg), {
+    headers: { "Content-Type": "image/jpeg", "Cache-Control": "public, max-age=3600, s-maxage=86400, stale-while-revalidate=604800" },
+  });
+}
+
+async function buildShareCardImage({ title, kicker, photo, label }: { title: string; kicker: string; photo: string | null; label?: string }) {
   const font = await loadBoldFont();
   const heading = clean(title, 120);
   const fontSize = heading.length > 90 ? 50 : heading.length > 60 ? 58 : heading.length > 35 ? 66 : 76;
@@ -80,7 +93,6 @@ export async function renderShareCard({ title, kicker, photo, label }: { title: 
     {
       ...SIZE,
       ...(font ? { fonts: [{ name: "Instrument Sans", data: font, weight: 700 as const, style: "normal" as const }] } : {}),
-      headers: { "Cache-Control": "public, max-age=3600, s-maxage=86400, stale-while-revalidate=604800" },
     },
   );
 }

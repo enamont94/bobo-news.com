@@ -14,8 +14,8 @@ export default async function EditorialAdminPage() {
   return (
     <>
       <AdminHeader
-        title="Cockpit editorial"
-        description="Voir les articles exposes, previsualiser les drafts, publier les contenus LLM validables et relancer un fallback de maniere unitaire via des appels serveur securises."
+        title="Éditorial"
+        description="Relisez les brouillons, publiez les articles prêts et corrigez ceux qui posent problème."
       />
 
       {data.errors.length ? (
@@ -30,15 +30,15 @@ export default async function EditorialAdminPage() {
       ) : null}
 
       <section className="grid gap-3 sm:grid-cols-2 sm:gap-4 xl:grid-cols-4">
-        <StatCard label="Articles publies" value={data.articles.length} detail="Disponibles sur le site public" />
-        <StatCard label="Drafts LLM publiables" value={data.publishableDrafts.length} detail="Score 70, 10 000 caracteres, image" />
-        <StatCard label="Fallbacks a regenerer" value={data.fallbackDrafts.length} detail="Score 45, regeneration unitaire" />
-        <StatCard label="Clusters ouverts" value={data.pendingClusters.length} detail="Suivi de pipeline en attente" />
+        <StatCard label="Articles publiés" value={data.articles.length} detail="En ligne sur le site" />
+        <StatCard label="Brouillons prêts" value={data.publishableDrafts.length} detail="Relus, complets et illustrés" />
+        <StatCard label="Brouillons à réécrire" value={data.fallbackDrafts.length} detail="Trop courts ou incomplets" />
+        <StatCard label="Sujets en attente" value={data.pendingClusters.length} detail="Actualités repérées, pas encore rédigées" />
       </section>
 
       <EditorialPanel
-        title="Couverture editoriale"
-        description="Objectif : minimum 5 articles publies par categorie existante. Le bouton demande un seul nouveau draft, sans publication automatique."
+        title="Articles par rubrique"
+        description="Objectif : au moins 5 articles publiés par rubrique. Le bouton rédige un brouillon, qui n’est pas publié sans votre accord."
       >
         <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
           {buildDailyTargets(data).map((entry) => (
@@ -46,7 +46,7 @@ export default async function EditorialAdminPage() {
               <div className="flex items-start justify-between gap-3">
                 <div>
                   <h3 className="text-base font-semibold text-neutral-950">{entry.label}</h3>
-                  <p className="mt-1 text-sm text-neutral-600">Publies : {entry.published}/5</p>
+                  <p className="mt-1 text-sm text-neutral-600">Publiés : {entry.published}/5</p>
                 </div>
                 <span className="text-xs font-semibold uppercase tracking-[0.08em] text-neutral-500">
                   {entry.missing} à produire
@@ -54,19 +54,19 @@ export default async function EditorialAdminPage() {
               </div>
 
               <div className="mt-4 grid grid-cols-2 gap-3 text-sm">
-                <MiniStat label="Drafts prêts" value={String(entry.readyDrafts)} />
-                <MiniStat label="Fallbacks" value={String(entry.fallbacks)} />
-                <MiniStat label="Clusters" value={String(entry.clustersAvailable)} />
+                <MiniStat label="Brouillons prêts" value={String(entry.readyDrafts)} />
+                <MiniStat label="À réécrire" value={String(entry.fallbacks)} />
+                <MiniStat label="Sujets" value={String(entry.clustersAvailable)} />
                 <MiniStat label="Manque" value={String(entry.missing)} />
               </div>
 
               <div className="mt-4 flex items-center justify-between gap-3">
-                <p className="text-xs leading-5 text-neutral-500">Objectif cible : 5 articles publies par categorie.</p>
+                <p className="text-xs leading-5 text-neutral-500">Objectif : 5 articles publiés par rubrique.</p>
                 <EditorialActionButton
                   endpoint="/api/admin/generate-draft"
                   payload={{ category: entry.label, limit: 1 }}
-                  idleLabel="Générer 1 draft"
-                  loadingLabel="Generation..."
+                  idleLabel="Rédiger un brouillon"
+                  loadingLabel="Rédaction…"
                   disabled={!entry.canGenerate}
                 />
               </div>
@@ -77,15 +77,15 @@ export default async function EditorialAdminPage() {
 
       <div className="mt-8 grid gap-6 2xl:grid-cols-2">
         <EditorialPanel
-          title="Articles publies"
-          description="Inventaire des articles actuellement retournes par l'API publique."
+          title="Articles publiés"
+          description="Les articles actuellement en ligne."
         >
-          {data.articles.length ? <PublishedArticlesTable articles={data.articles} /> : <EmptyState message="Aucun article publie retourne par l'API." />}
+          {data.articles.length ? <PublishedArticlesTable articles={data.articles} /> : <EmptyState message="Aucun article en ligne pour le moment." />}
         </EditorialPanel>
 
         <EditorialPanel
-          title="Etat du pipeline"
-          description="Sante des endpoints internes et clusters restant a traiter."
+          title="Rédaction automatique"
+          description="Fonctionnement de la rédaction automatique et sujets restant à traiter."
         >
           <PipelinePanel statuses={data.statuses} pendingClusters={data.pendingClusters} />
         </EditorialPanel>
@@ -93,8 +93,8 @@ export default async function EditorialAdminPage() {
 
       <div className="mt-6 grid gap-6 2xl:grid-cols-2">
         <EditorialPanel
-          title="Drafts LLM publiables"
-          description="Drafts en statut draft avec un quality score de 70. Chaque publication reste volontaire et unitaire."
+          title="Brouillons prêts à publier"
+          description="Relisez-les puis publiez-les un par un."
         >
           {data.publishableDrafts.length ? (
             <div className="divide-y divide-neutral-200">
@@ -103,13 +103,13 @@ export default async function EditorialAdminPage() {
               ))}
             </div>
           ) : (
-            <EmptyState message="Aucun draft LLM publiable pour le moment." />
+            <EmptyState message="Aucun brouillon prêt pour le moment." />
           )}
         </EditorialPanel>
 
         <EditorialPanel
-          title="Fallbacks a regenerer"
-          description="Drafts fallback avec quality score 45. La relance LLM passe uniquement par une route serveur Next.js securisee."
+          title="Brouillons à réécrire"
+          description="Textes trop courts ou incomplets : relancez la rédaction en un clic."
         >
           {data.fallbackDrafts.length ? (
             <div className="divide-y divide-neutral-200">
@@ -118,7 +118,7 @@ export default async function EditorialAdminPage() {
               ))}
             </div>
           ) : (
-            <EmptyState message="Aucun fallback a regenerer." />
+            <EmptyState message="Aucun brouillon à réécrire." />
           )}
         </EditorialPanel>
       </div>
@@ -217,7 +217,7 @@ function PublishedArticlesTable({ articles }: { articles: WorkerArticle[] }) {
           <tr className="text-xs uppercase text-neutral-500">
             <th className="py-3 pr-4 font-semibold">Titre</th>
             <th className="px-4 py-3 font-semibold">Categorie</th>
-            <th className="px-4 py-3 font-semibold">Slug</th>
+            <th className="px-4 py-3 font-semibold">Adresse</th>
             <th className="px-4 py-3 font-semibold">Publication</th>
             <th className="px-4 py-3 font-semibold">Score</th>
             <th className="py-3 pl-4 font-semibold">Article</th>
@@ -285,7 +285,7 @@ function PipelinePanel({
 
       <section className="border border-neutral-200 p-4">
         <div className="flex items-center justify-between gap-3">
-          <h3 className="font-semibold text-neutral-950">Clusters en attente</h3>
+          <h3 className="font-semibold text-neutral-950">Sujets en attente</h3>
           <span className="text-sm text-neutral-500">{pendingClusters.length}</span>
         </div>
         {pendingClusters.length ? (
@@ -294,13 +294,13 @@ function PipelinePanel({
               <div key={String(cluster.id ?? cluster.title)} className="py-3 text-sm">
                 <p className="font-semibold text-neutral-950">{cluster.title ?? `Cluster ${cluster.id ?? "-"}`}</p>
                 <p className="mt-1 text-neutral-600">
-                  {cluster.category ?? "Categorie inconnue"} · {String(cluster.status ?? "open")} · {formatDate(cluster.created_at)}
+                  {cluster.category ?? "Rubrique inconnue"} · {String(cluster.status ?? "open")} · {formatDate(cluster.created_at)}
                 </p>
               </div>
             ))}
           </div>
         ) : (
-          <p className="mt-4 text-sm text-neutral-600">Aucun cluster en attente detecte.</p>
+          <p className="mt-4 text-sm text-neutral-600">Aucun sujet en attente.</p>
         )}
       </section>
     </div>
@@ -315,10 +315,10 @@ function PublishableDraftRow({ draft }: { draft: WorkerDraft }) {
   return (
     <article className="space-y-4 py-4">
       <div className="flex flex-wrap items-center gap-2 text-xs font-semibold text-neutral-500">
-        <span>{draft.category ?? "Categorie inconnue"}</span>
-        <span>Cluster {draft.cluster_id ?? "-"}</span>
-        <span>Score {draft.quality_score ?? "-"}</span>
-        <span>{draft.status ?? "draft"}</span>
+        <span>{draft.category ?? "Rubrique inconnue"}</span>
+        <span>Sujet n° {draft.cluster_id ?? "-"}</span>
+        <span>Qualité {draft.quality_score ?? "-"}/100</span>
+        <span>{draft.status === "published" ? "Publié" : "Brouillon"}</span>
       </div>
 
       <div>
@@ -328,7 +328,7 @@ function PublishableDraftRow({ draft }: { draft: WorkerDraft }) {
 
       <p className="text-sm leading-6 text-neutral-700">{draft.excerpt ?? "Aucun extrait disponible."}</p>
       <p className="text-xs uppercase tracking-[0.08em] text-neutral-500">
-        Longueur {contentLength} caracteres
+        Longueur {contentLength} caractères
       </p>
 
       <div className="flex flex-wrap items-start gap-3">
@@ -337,7 +337,7 @@ function PublishableDraftRow({ draft }: { draft: WorkerDraft }) {
             Previsualiser
           </Link>
         ) : (
-          <span className="inline-flex border border-neutral-200 bg-neutral-50 px-3 py-2 text-sm text-neutral-500">Previsualisation indisponible</span>
+          <span className="inline-flex border border-neutral-200 bg-neutral-50 px-3 py-2 text-sm text-neutral-500">Aperçu indisponible</span>
         )}
 
         <EditorialActionButton
@@ -363,19 +363,19 @@ function FallbackDraftRow({ draft }: { draft: WorkerDraft }) {
   return (
     <article className="space-y-4 py-4">
       <div className="flex flex-wrap items-center gap-2 text-xs font-semibold text-neutral-500">
-        <span>{draft.category ?? "Categorie inconnue"}</span>
-        <span>Cluster {clusterId ?? "-"}</span>
-        <span>Score {draft.quality_score ?? "-"}</span>
-        <span>{draft.status ?? "draft"}</span>
+        <span>{draft.category ?? "Rubrique inconnue"}</span>
+        <span>Sujet n° {clusterId ?? "-"}</span>
+        <span>Qualité {draft.quality_score ?? "-"}/100</span>
+        <span>{draft.status === "published" ? "Publié" : "Brouillon"}</span>
       </div>
 
       <div>
         <h3 className="text-lg font-semibold text-neutral-950">{draft.title ?? "Fallback sans titre"}</h3>
-        <p className="mt-1 text-sm text-neutral-600">Raison : fallback extractif.</p>
+        <p className="mt-1 text-sm text-neutral-600">Raison : texte incomplet.</p>
       </div>
 
       <p className="text-sm leading-6 text-neutral-700">{draft.excerpt ?? "Aucun extrait disponible."}</p>
-      <p className="text-xs uppercase tracking-[0.08em] text-neutral-500">Longueur {contentLength} caracteres</p>
+      <p className="text-xs uppercase tracking-[0.08em] text-neutral-500">Longueur {contentLength} caractères</p>
 
       <div className="flex flex-wrap items-start gap-3">
         {draft.id ? (

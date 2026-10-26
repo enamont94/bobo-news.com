@@ -72,7 +72,7 @@ export function FreeAiPanel() {
 
   return (
     <section className="mt-5">
-      <h3 className="text-sm font-semibold text-neutral-900">Moteur IA gratuit (Cloudflare Workers AI)</h3>
+      <h3 className="text-sm font-semibold text-neutral-900">Rédaction par IA (gratuite)</h3>
       <p className="mt-1 text-[11px] text-neutral-500">
         Rédaction, relecture et assistant sans crédit ni abonnement : allocation gratuite du compte Cloudflare, remise à zéro chaque jour à 2 h (heure de Paris).
         OpenRouter et Serper ne sont utilisés que s&apos;ils sont configurés.

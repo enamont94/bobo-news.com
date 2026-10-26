@@ -10,7 +10,7 @@ export default async function AdminPodcastsPage() {
     <>
       <AdminHeader
         title="Podcasts"
-        description="Ajoutez, modifiez, publiez et ordonnez les épisodes. Chaque enregistrement met à jour la page publique /podcasts immédiatement."
+        description="Ajoutez un épisode, publiez-le en un clic : la page Podcasts du site se met à jour aussitôt."
       />
       <PodcastManager initialEpisodes={episodes} loadError={error} />
     </>

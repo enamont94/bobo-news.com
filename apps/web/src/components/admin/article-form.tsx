@@ -159,12 +159,12 @@ export function ArticleForm({ article, mode }: ArticleFormProps) {
     <form ref={formRef} onSubmit={handleSubmit} className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,320px)]">
       <div className="space-y-6">
         <section className="border border-neutral-200 bg-white p-4 sm:p-5">
-          <h2 className="text-lg font-semibold text-neutral-950">Contenu editorial</h2>
+          <h2 className="text-lg font-semibold text-neutral-950">Contenu</h2>
           <div className="mt-4 grid gap-4 sm:mt-5">
             <Field label="Titre">
               <input name="title" defaultValue={article?.title} className={inputClassName} />
             </Field>
-            <Field label="Slug">
+            <Field label="Adresse de la page">
               <input name="slug" defaultValue={article?.slug} placeholder="titre-editorial-propre" className={inputClassName} />
             </Field>
             <Field label="Chapo / resume">
@@ -180,7 +180,7 @@ export function ArticleForm({ article, mode }: ArticleFormProps) {
                 className={textareaClassName}
               />
               <p className={`mt-1 text-xs font-medium ${contentTooShort ? "text-amber-700" : "text-emerald-700"}`}>
-                {contentLength.toLocaleString("fr-FR")} / {MIN_PUBLISHED_ARTICLE_CHARACTERS.toLocaleString("fr-FR")} caracteres
+                {contentLength.toLocaleString("fr-FR")} / {MIN_PUBLISHED_ARTICLE_CHARACTERS.toLocaleString("fr-FR")} caractères
                 {contentTooShort
                   ? ` — encore ${(MIN_PUBLISHED_ARTICLE_CHARACTERS - contentLength).toLocaleString("fr-FR")} avant publication.`
                   : " — longueur minimale atteinte."}
@@ -194,10 +194,10 @@ export function ArticleForm({ article, mode }: ArticleFormProps) {
           <div className="mt-5 grid gap-4">
             {mode === "create" ? (
               <>
-                <Field label="Meta title">
+                <Field label="Titre SEO">
                   <input name="seoTitle" defaultValue={article?.seoTitle ?? article?.title} className={inputClassName} />
                 </Field>
-                <Field label="Meta description">
+                <Field label="Description SEO">
                   <textarea name="seoDescription" defaultValue={article?.seoDescription ?? article?.excerpt} rows={3} className={textareaClassName} />
                 </Field>
               </>
@@ -234,7 +234,7 @@ export function ArticleForm({ article, mode }: ArticleFormProps) {
               </select>
               {blockPublish ? (
                 <p className="mt-1 text-xs font-medium text-red-700">
-                  Publication bloquee : article trop court ({contentLength.toLocaleString("fr-FR")} / {MIN_PUBLISHED_ARTICLE_CHARACTERS.toLocaleString("fr-FR")} caracteres).
+                  Publication bloquee : article trop court ({contentLength.toLocaleString("fr-FR")} / {MIN_PUBLISHED_ARTICLE_CHARACTERS.toLocaleString("fr-FR")} caractères).
                 </p>
               ) : null}
             </Field>
@@ -332,7 +332,7 @@ export function ArticleForm({ article, mode }: ArticleFormProps) {
           {blockPublish ? (
             <p className="mt-4 text-sm leading-6 text-red-700">
               {mode === "create" ? "Creation" : "Enregistrement"} impossible en publie : l&apos;article doit contenir au moins{" "}
-              {MIN_PUBLISHED_ARTICLE_CHARACTERS.toLocaleString("fr-FR")} caracteres. Passez en brouillon pour sauvegarder.
+              {MIN_PUBLISHED_ARTICLE_CHARACTERS.toLocaleString("fr-FR")} caractères. Passez en brouillon pour sauvegarder.
             </p>
           ) : null}
           <button type="submit" disabled={pending || blockPublish} className="mt-2 w-full bg-neutral-950 px-4 py-3 text-sm font-semibold text-white touch-target disabled:opacity-60">

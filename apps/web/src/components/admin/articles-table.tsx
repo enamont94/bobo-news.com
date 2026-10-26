@@ -21,7 +21,7 @@ export function ArticlesTable({ articles }: { articles: Article[] }) {
               <th className="px-4 py-3">Statut et conformite</th>
               <th className="px-4 py-3">Publication</th>
               <th className="px-4 py-3">Longueur</th>
-              <th className="px-4 py-3">Score</th>
+              <th className="px-4 py-3">Qualité</th>
               <th className="px-4 py-3">Source</th>
               <th className="px-4 py-3 text-right">Actions rapides</th>
             </tr>
@@ -49,7 +49,7 @@ export function ArticlesTable({ articles }: { articles: Article[] }) {
                       {missingImage ? (
                         <span
                           className="inline-flex items-center gap-1 rounded-full border border-orange-300 bg-orange-50 px-2 py-0.5 text-[11px] font-semibold text-orange-800"
-                          title="Image manquante ou fallback editorial."
+                          title="Photo manquante ou image par défaut."
                         >
                           <ImageOff className="h-3 w-3" /> Image
                         </span>
