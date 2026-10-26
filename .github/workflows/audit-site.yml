@@ -1,0 +1,39 @@
+name: Audit visuel et éditorial (mobile + ordinateur)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/audit-site.yml"
+      - ".github/scripts/audit-site.mjs"
+
+permissions:
+  contents: write
+
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: .github/scripts
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Playwright
+        run: npm i --no-save playwright@1.56.1 && npx playwright install --with-deps chromium
+      - name: Attendre la version en ligne du commit
+        if: github.event_name == 'push'
+        run: sleep 150
+      - name: Audit
+        run: node .github/scripts/audit-site.mjs
+      # Les captures vont sur une branche orpheline qui désactive elle-même
+      # le déploiement Vercel (son vercel.json fait foi pour ce commit).
+      - name: Captures vers la branche audit-captures
+        run: |
+          cd captures
+          echo '{ "git": { "deploymentEnabled": false } }' > vercel.json
+          git init -q -b audit-captures && git add .
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -qm "Captures d'audit $(date -u +%FT%H:%M)"
+          git push -fq "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" audit-captures
