@@ -12,6 +12,8 @@ import {
   PenLine,
   Settings,
   Share2,
+  Sparkles,
+  Users,
 } from "lucide-react";
 
 export type AdminNavItem = {
@@ -22,10 +24,12 @@ export type AdminNavItem = {
 
 export const adminNavItems: AdminNavItem[] = [
   { href: "/admin", label: "Accueil", icon: LayoutDashboard },
+  { href: "/admin/pilotage", label: "Pilotage", icon: Sparkles },
   { href: "/admin/editorial", label: "Éditorial", icon: Newspaper },
   { href: "/admin/articles", label: "Articles", icon: Files },
   { href: "/admin/articles/new", label: "Nouvel article", icon: FilePlus2 },
   { href: "/admin/redaction", label: "Rédaction", icon: PenLine },
+  { href: "/admin/redacteurs", label: "Rédacteurs", icon: Users },
   { href: "/admin/podcasts", label: "Podcasts", icon: Headphones },
   { href: "/admin/diffusion", label: "Diffusion", icon: Share2 },
   { href: "/admin/media", label: "Médias", icon: GalleryHorizontalEnd },

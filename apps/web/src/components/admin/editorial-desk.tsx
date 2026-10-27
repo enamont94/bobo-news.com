@@ -1,27 +1,23 @@
 "use client";
 
+import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { Check, Copy, ExternalLink, MessageSquareWarning, UserPlus, X } from "lucide-react";
 import { OFFICIAL_CATEGORIES } from "@/config/categories";
 import { STATUS_LABELS, formatDate, type Submission } from "@/components/redaction/types";
 
-type Writer = { id: string; name: string; email: string; active: boolean; createdAt: string; lastLoginAt: string | null; publishedCount: number; pendingCount: number };
+export type Writer = { id: string; name: string; email: string; active: boolean; createdAt: string; lastLoginAt: string | null; publishedCount: number; pendingCount: number };
 
-/** Bureau du rédacteur en chef : file de relecture, décision, et gestion des comptes rédacteurs. */
+/** Bureau du rédacteur en chef : file de relecture et décision (les comptes sont sur /admin/redacteurs). */
 export function EditorialDesk() {
   const [submissions, setSubmissions] = useState<Submission[] | null>(null);
-  const [writers, setWriters] = useState<Writer[] | null>(null);
   const [selected, setSelected] = useState<Submission | null>(null);
   const [filter, setFilter] = useState<"submitted" | "all">("submitted");
   const [notice, setNotice] = useState<{ tone: "success" | "error"; text: string } | null>(null);
 
   const load = useCallback(async () => {
-    const [subs, team] = await Promise.all([
-      fetch("/api/admin/submissions", { cache: "no-store" }).then((response) => response.json()).catch(() => ({})),
-      fetch("/api/admin/writers", { cache: "no-store" }).then((response) => response.json()).catch(() => ({})),
-    ]);
+    const subs = await fetch("/api/admin/submissions", { cache: "no-store" }).then((response) => response.json()).catch(() => ({}));
     setSubmissions((subs as { submissions?: Submission[] }).submissions ?? []);
-    setWriters((team as { writers?: Writer[] }).writers ?? []);
     if (!(subs as { ok?: boolean }).ok) setNotice({ tone: "error", text: (subs as { error?: string }).error ?? "Impossible de charger les articles des rédacteurs." });
   }, []);
 
@@ -91,7 +87,9 @@ export function EditorialDesk() {
         </ul>
       </section>
 
-      <WritersManager writers={writers} onChange={load} onNotice={setNotice} />
+      <p className="redaction-muted">
+        Comptes des rédacteurs (création, mot de passe, statistiques) : page <Link href="/admin/redacteurs" className="underline">Rédacteurs</Link>.
+      </p>
 
       {selected ? <ReviewPanel submission={selected} onClose={() => setSelected(null)} onDecide={decide} /> : null}
     </div>
@@ -177,7 +175,7 @@ function ReviewPanel({ submission, onClose, onDecide }: { submission: Submission
   );
 }
 
-function WritersManager({ writers, onChange, onNotice }: { writers: Writer[] | null; onChange: () => Promise<void>; onNotice: (notice: { tone: "success" | "error"; text: string }) => void }) {
+export function WritersManager({ writers, onChange, onNotice }: { writers: Writer[] | null; onChange: () => Promise<void>; onNotice: (notice: { tone: "success" | "error"; text: string }) => void }) {
   const [form, setForm] = useState({ name: "", email: "", password: generatePassword() });
   const [created, setCreated] = useState<{ email: string; password: string } | null>(null);
   const [busy, setBusy] = useState(false);
@@ -210,7 +208,7 @@ function WritersManager({ writers, onChange, onNotice }: { writers: Writer[] | n
   return (
     <section className="desk__section">
       <div className="desk__head">
-        <h2>Rédacteurs</h2>
+        <h2>Comptes des rédacteurs</h2>
       </div>
       <form className="desk__form" onSubmit={create}>
         <label className="redaction-field">

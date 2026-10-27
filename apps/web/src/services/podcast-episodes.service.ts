@@ -1,6 +1,7 @@
 import "server-only";
 
 import { cache } from "react";
+import { callWorkerAdmin } from "@/lib/worker-admin";
 
 /**
  * Épisodes de podcast gérés dans l'administration (/admin/podcasts) et
@@ -65,23 +66,8 @@ export const getPublishedPodcastEpisode = cache(async (slug: string): Promise<Po
   return payload?.episode;
 });
 
-/** Appel administrateur au Worker (jeton ADMIN_SECRET, jamais exposé au navigateur). */
-export async function callPodcastAdmin<T>(path: string, init: RequestInit = {}): Promise<{ ok: boolean; status: number; data: T & { error?: string } }> {
-  const secret = process.env.ADMIN_SECRET;
-  if (!secret) return { ok: false, status: 503, data: { error: "ADMIN_SECRET absent sur le serveur." } as T & { error?: string } };
-  try {
-    const response = await fetch(`${getApiBaseUrl()}${path}`, {
-      ...init,
-      headers: { accept: "application/json", "content-type": "application/json", Authorization: `Bearer ${secret}`, ...(init.headers ?? {}) },
-      cache: "no-store",
-      signal: AbortSignal.timeout(15000),
-    });
-    const data = (await response.json().catch(() => ({}))) as T & { error?: string };
-    return { ok: response.ok, status: response.status, data };
-  } catch (error) {
-    return { ok: false, status: 502, data: { error: error instanceof Error ? error.message : "Worker injoignable." } as T & { error?: string } };
-  }
-}
+/** Appel administrateur au Worker (voir lib/worker-admin.ts). */
+export const callPodcastAdmin = callWorkerAdmin;
 
 export async function getAdminPodcastEpisodes() {
   const result = await callPodcastAdmin<{ episodes?: AdminPodcastEpisode[] }>("/admin/podcast-episodes");

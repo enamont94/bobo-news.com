@@ -16,6 +16,7 @@ import {
   uploadPodcastMedia,
 } from "./podcasts";
 import { getArticleSeo, saveArticleSeo } from "./article-seo";
+import { decideRecommendationHandler, generateInsightsHandler, latestInsightsHandler, metricsHandler, writerStatsHandler } from "./insights";
 
 type Env = {
   DB: D1Database;
@@ -584,6 +585,14 @@ const routes: Route[] = [
   route("DELETE", "/admin/podcast-episodes/:id", adminDeletePodcastEpisode),
   route("PUT", "/podcast-uploads", uploadPodcastMedia),
   route("GET", "/article-seo/:slug", getArticleSeo),
+  route("GET", "/admin/insights/metrics", metricsHandler),
+  route("GET", "/admin/insights/latest", latestInsightsHandler),
+  route("POST", "/admin/insights/generate", (context) => generateInsightsHandler(context, async (systemPrompt, userPrompt) => {
+    const result = await openRouterChat(context.env, { systemPrompt, userPrompt, maxTokens: 2500, temperature: 0.3, timeoutMs: 90_000, stage: "insights" });
+    return { text: result.text, model: result.model };
+  })),
+  route("POST", "/admin/insights/recommendations/:id", decideRecommendationHandler),
+  route("GET", "/admin/writers/stats", writerStatsHandler),
   route("PUT", "/admin/article-seo/:slug", saveArticleSeo),
   route("GET", "/articles", articlesList),
   route("GET", "/articles/admin", adminArticlesList),
