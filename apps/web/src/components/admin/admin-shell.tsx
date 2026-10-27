@@ -6,6 +6,7 @@ import { BarChart3, Files, GalleryHorizontalEnd, LayoutDashboard, Menu, Newspape
 import { usePathname } from "next/navigation";
 import { AdminNavList, AdminSidebar } from "@/components/admin/admin-sidebar";
 import { getActiveAdminItem } from "@/components/admin/admin-nav";
+import { AdminTour } from "@/components/onboarding/tours";
 import { cn } from "@/lib/utils";
 
 const MOBILE_TABS = [
@@ -49,6 +50,7 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
   return (
     <div className="min-h-[100dvh] bg-neutral-50 text-neutral-950 lg:flex">
       <AdminSidebar />
+      <AdminTour />
 
       <div className="flex min-w-0 flex-1 flex-col">
         <header className="sticky top-0 z-40 border-b border-neutral-200 bg-neutral-50/95 px-4 pb-2 pt-[max(0.5rem,env(safe-area-inset-top))] backdrop-blur lg:hidden">

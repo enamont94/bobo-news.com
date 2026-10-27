@@ -2,6 +2,8 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { LogOut } from "lucide-react";
 import { getWriterSession } from "@/lib/server/writer-auth";
+import { ReplayTourButton } from "@/components/onboarding/replay-tour-button";
+import { WriterTour } from "@/components/onboarding/tours";
 
 export const metadata: Metadata = {
   title: "Espace rédacteur - Bobo News",
@@ -22,6 +24,7 @@ export default async function RedactionLayout({ children }: { children: React.Re
           </span>
         </Link>
         <div className="redaction__user">
+          <ReplayTourButton label="Aide" className="redaction__help" />
           <span>{session?.name}</span>
           <form action="/api/writer-logout" method="post">
             <button type="submit" aria-label="Se déconnecter">
@@ -32,6 +35,7 @@ export default async function RedactionLayout({ children }: { children: React.Re
         </div>
       </header>
       <main className="redaction__main">{children}</main>
+      <WriterTour />
     </div>
   );
 }

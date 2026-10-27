@@ -1515,3 +1515,36 @@ p, li { text-wrap: pretty; }
 .podcast-detail h1 { margin-top: .5rem; font-size: clamp(1.8rem, 4.5vw, 2.8rem); font-weight: 900; line-height: 1.08; letter-spacing: -.025em; color: var(--bn-navy); }
 .podcast-detail__description { display: grid; gap: 1rem; font-size: 1.05rem; line-height: 1.75; color: var(--bn-text); white-space: pre-line; }
 .podcast-detail__more { max-width: 72rem; margin: 2rem auto 0; padding: 0 var(--container-pad, 1rem); }
+
+/* ══ Visite guidée (administration et espace rédacteur) ═══════════════════ */
+.onboarding { position: fixed; inset: 0; z-index: 80; display: grid; place-items: center; background: rgba(10, 31, 79, .45); padding: 1rem; backdrop-filter: blur(2px); }
+.onboarding__dialog { width: min(100%, 34rem); max-height: calc(100dvh - 2rem); overflow-y: auto; border-radius: 20px; background: #fff; box-shadow: 0 30px 80px -20px rgba(10, 31, 79, .5); outline: none; }
+.onboarding__top { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: 1rem 1.25rem .5rem; }
+.onboarding__label { font-size: .75rem; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; color: var(--bn-muted); }
+.onboarding__close { display: grid; width: 2.5rem; height: 2.5rem; place-items: center; border-radius: 999px; color: var(--bn-muted); }
+.onboarding__close:hover { background: var(--bn-surface); color: var(--bn-ink); }
+.onboarding__close svg { width: 1.2rem; height: 1.2rem; }
+.onboarding__progress { height: 4px; margin: 0 1.25rem; border-radius: 999px; background: var(--bn-blue-50); }
+.onboarding__progress span { display: block; height: 100%; border-radius: 999px; background: var(--bn-blue); transition: width .25s ease; }
+.onboarding__body { display: grid; gap: .75rem; padding: 1.5rem 1.25rem 1rem; }
+.onboarding__icon { display: grid; width: 3.25rem; height: 3.25rem; place-items: center; border-radius: 16px; background: var(--bn-blue-50); color: var(--bn-blue); }
+.onboarding__icon svg { width: 1.6rem; height: 1.6rem; }
+.onboarding__body h2 { font-size: clamp(1.25rem, 3vw, 1.5rem); font-weight: 800; line-height: 1.2; color: var(--bn-navy); }
+.onboarding__body p { line-height: 1.6; color: var(--bn-text); }
+.onboarding__body ul { display: grid; gap: .4rem; padding-left: 1.1rem; list-style: disc; color: var(--bn-text); font-size: .95rem; line-height: 1.5; }
+.onboarding__link { display: inline-flex; width: fit-content; align-items: center; gap: .35rem; font-weight: 700; color: var(--bn-blue); }
+.onboarding__link svg { width: 1rem; height: 1rem; }
+.onboarding__link:hover { text-decoration: underline; }
+.onboarding__actions { display: flex; align-items: center; justify-content: space-between; gap: .75rem; border-top: 1px solid var(--bn-line); padding: .9rem 1.25rem 1.1rem; }
+.onboarding__btn { display: inline-flex; min-height: 2.75rem; align-items: center; gap: .35rem; border: 1px solid var(--bn-line); border-radius: 10px; background: #fff; padding: 0 .9rem; font-size: .9rem; font-weight: 700; color: var(--bn-ink); }
+.onboarding__btn svg { width: 1rem; height: 1rem; }
+.onboarding__btn--ghost { border-color: transparent; color: var(--bn-muted); }
+.onboarding__btn--primary { border-color: var(--bn-navy); background: var(--bn-navy); color: #fff; }
+.onboarding__btn--primary:hover { background: var(--bn-blue); }
+.onboarding__dots { display: flex; gap: .35rem; }
+.onboarding__dots button { width: .55rem; height: .55rem; border-radius: 999px; background: var(--bn-blue-100); }
+.onboarding__dots button.is-active { width: 1.4rem; background: var(--bn-blue); }
+@media (max-width: 480px) { .onboarding__dots { display: none; } .onboarding { align-items: end; padding: .5rem; } }
+@media (prefers-reduced-motion: reduce) { .onboarding__progress span { transition: none; } }
+.redaction__help { display: inline-flex; align-items: center; gap: .35rem; border: 1px solid var(--bn-blue-100); border-radius: 999px; background: var(--bn-blue-50); padding: .35rem .75rem; font-size: .85rem; font-weight: 700; color: var(--bn-navy); }
+.redaction__help svg { width: 1rem; height: 1rem; }

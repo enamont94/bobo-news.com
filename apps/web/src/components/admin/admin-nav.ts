@@ -2,6 +2,7 @@ import type { LucideIcon } from "lucide-react";
 import {
   ArrowLeft,
   BarChart3,
+  BookOpen,
   FilePlus2,
   Files,
   GalleryHorizontalEnd,
@@ -24,6 +25,7 @@ export type AdminNavItem = {
 
 export const adminNavItems: AdminNavItem[] = [
   { href: "/admin", label: "Accueil", icon: LayoutDashboard },
+  { href: "/admin/guide", label: "Guide", icon: BookOpen },
   { href: "/admin/pilotage", label: "Pilotage", icon: Sparkles },
   { href: "/admin/editorial", label: "Éditorial", icon: Newspaper },
   { href: "/admin/articles", label: "Articles", icon: Files },
