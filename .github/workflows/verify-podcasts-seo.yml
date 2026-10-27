@@ -17,9 +17,9 @@ jobs:
       - name: Attendre les déploiements (Worker et site)
         run: |
           for i in $(seq 1 45); do
-            w=$(curl -s -o /dev/null -w '%{http_code}' "$W/podcast-episodes")
-            s=$(curl -s -o /dev/null -w '%{http_code}' "$SITE/podcast")
-            echo "worker=$w site=$s"; [ "$w" = 200 ] && [ "$s" = 308 ] && exit 0; sleep 20
+            w=$(curl -s -o /dev/null -w '%{http_code}' "$W/admin/insights/metrics")
+            s=$(curl -s -o /dev/null -w '%{http_code}' "$SITE/admin/pilotage" | sed 's/307/308/')
+            echo "worker=$w site=$s"; [ "$w" = 401 ] && [ "$s" = 308 ] && exit 0; sleep 20
           done; exit 1
       - name: Contrôles (lecture seule)
         run: |
@@ -29,6 +29,13 @@ jobs:
           code "admin sans jeton (401)" "$W/admin/podcast-episodes"
           code "envoi sans jeton (401)" -X PUT -H "content-type: audio/mpeg" --data-binary "ID3" "$W/podcast-uploads?token=x"
           code "SEO article public" "$W/article-seo/test"
+          code "pilotage sans jeton (401)" "$W/admin/insights/metrics"
+          code "analyse IA sans jeton (401)" -X POST "$W/admin/insights/generate"
+          code "décision sans jeton (401)" -X POST "$W/admin/insights/recommendations/x"
+          code "stats rédacteurs sans jeton (401)" "$W/admin/writers/stats"
+          code "/admin/pilotage sans session (307 login)" "$SITE/admin/pilotage"
+          code "/admin/redacteurs sans session (307 login)" "$SITE/admin/redacteurs"
+          code "/api/admin/insights sans session (401)" "$SITE/api/admin/insights"
           echo "== Site"
           code "/podcasts" "$SITE/podcasts"
           code "/podcast (308 vers /podcasts)" "$SITE/podcast"
