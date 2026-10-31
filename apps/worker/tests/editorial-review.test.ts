@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { buildReviewPrompt, formatReviewNotes, parseReviewResponse } from "../src/content/editorial-review";
+import { editorialPreflight, buildReviewPrompt, formatReviewNotes, parseReviewResponse } from "../src/content/editorial-review.ts";
 
 test("approuve un article cohérent", () => {
   const result = parseReviewResponse(JSON.stringify({
     verdict: "approve",
-    score: 82,
+    score: 88,
     temporal_ok: true,
     factual_ok: true,
     category_ok: true,
@@ -23,6 +23,7 @@ test("rejette dès qu'un problème bloquant est signalé, même avec verdict app
     score: 90,
     temporal_ok: true,
     factual_ok: true,
+    category_ok: true,
     issues: [{ type: "temporal", severity: "blocking", detail: "Le match de samedi dernier est présenté comme à venir." }],
   })}\n\`\`\``);
   assert.ok(result);
@@ -31,8 +32,8 @@ test("rejette dès qu'un problème bloquant est signalé, même avec verdict app
 });
 
 test("rejette si la cohérence temporelle est fausse ou le score trop bas", () => {
-  assert.equal(parseReviewResponse('{"verdict":"approve","score":95,"temporal_ok":false}')?.approved, false);
-  assert.equal(parseReviewResponse('{"verdict":"approve","score":40}')?.approved, false);
+  assert.equal(parseReviewResponse(JSON.stringify({...valid, temporal_ok: false}))?.approved, false);
+  assert.equal(parseReviewResponse(JSON.stringify({...valid, score: 40}))?.approved, false);
 });
 
 test("renvoie null pour une réponse inexploitable (la publication doit être différée)", () => {
@@ -51,4 +52,20 @@ test("le prompt contient la date du jour et les dates des sources", () => {
   });
   assert.match(prompt, /DATE DU JOUR : 2026-10-16/);
   assert.match(prompt, /publiée le 2026-10-15 20:00:00/);
+});
+
+
+const valid = { verdict: "approve", score: 90, temporal_ok: true, factual_ok: true, category_ok: true, issues: [] };
+test("validation stricte : categorie, seuil et reponses incompletes", () => {
+  for (const patch of [{category_ok: false}, {score: 84}, {factual_ok: null}, {issues: [{severity: "unknown", detail: "x"}]}, {score: "99"}]) {
+    assert.notEqual(parseReviewResponse(JSON.stringify({...valid, ...patch}))?.approved, true);
+  }
+  assert.equal(parseReviewResponse(JSON.stringify(valid))?.approved, true);
+});
+test("bloque Numerama comme titre ou sujet, y compris casse et HTML", () => {
+  const input = { title: "Numerama", content: "Texte documente", sources: [{title: "Annonce", excerpt: "Faits disponibles", sourceName: "Numerama"}] };
+  for (const title of ["Numerama", "NUMERAMA : toute l’actualite", "<b>Numerama</b>"]) assert.ok(editorialPreflight({...input, title}));
+  assert.equal(editorialPreflight({...input, title: "Un satellite europeen rejoint son orbite"}), null);
+  assert.ok(editorialPreflight({...input, title: "Annonce", sources: []}));
+  assert.ok(editorialPreflight({...input, title: "Abonnez-vous a notre newsletter"}));
 });

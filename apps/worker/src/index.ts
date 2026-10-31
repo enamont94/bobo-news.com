@@ -2,7 +2,7 @@ import { normalizeStructuredArticleResponse, type StructuredSection } from "./co
 import { getFreeModelCatalog, getModelStats, rankModels, recordLlmCall } from "./content/model-router";
 import { canSpendNeurons, DEFAULT_ASSIST_MODELS, DEFAULT_REVIEW_MODELS, DEFAULT_WRITE_MODELS, estimateTokens, FREE_DAILY_NEURONS, neuronCost, neuronsUsedToday, recordNeurons, runWorkersAi, tierForStage, usageSummary, WorkersAiError, type AiBinding } from "./content/workers-ai";
 import { hasMalformedStructuredContent } from "./content/structured-content";
-import { buildReviewPrompt, formatReviewNotes, parseReviewResponse, REVIEW_SYSTEM_PROMPT, type ReviewResult } from "./content/editorial-review";
+import { editorialPreflight, buildReviewPrompt, formatReviewNotes, parseReviewResponse, REVIEW_SYSTEM_PROMPT, type ReviewResult } from "./content/editorial-review";
 import {
   adminCreatePodcastEpisode,
   adminDeletePodcastEpisode,
@@ -454,6 +454,8 @@ const MIN_PUBLISHED_ARTICLE_CHARACTERS = 5000;
 const TARGET_MIN_ARTICLE_LENGTH = 10000;
 const STRICT_DRAFT_SYSTEM_PROMPT = `Tu es journaliste a la redaction de Bobo News, un media d'information francais exigeant.
 Tu ecris comme dans un grand quotidien : precis, vivant, sobre, agreable a lire.
+
+Selection stricte : refuse les pages de medias, promotions, abonnements et sujets sans faits suffisants. Le nom du media source (Numerama, etc.) ne doit jamais devenir le titre ou le sujet par erreur. Ne paraphrase pas un concurrent. Si aucun angle utile et verifiable ne se degage, quality_score=0. Ne remplis jamais un quota au detriment de la qualite.
 
 Methode journalistique :
 - Ecris uniquement en francais, avec des phrases variees et naturelles.
@@ -3452,7 +3454,7 @@ type EditorialReviewOutcome =
 
 /**
  * Fait relire le brouillon par un second LLM (fidelite aux sources, coherence
- * temporelle, categorie). Un brouillon deja approuve n'est pas relu une seconde fois.
+ * temporelle, categorie). Chaque tentative relit le contenu actuel : aucun ancien accord ne vaut validation.
  * En cas d'indisponibilite du relecteur, la publication est differee, jamais forcee.
  */
 async function reviewDraftBeforePublication(
@@ -3462,19 +3464,8 @@ async function reviewDraftBeforePublication(
   await ensureGenerationTrackingColumns(env);
   const draftId = Number(draft.id);
 
-  const previous = await env.DB.prepare("SELECT review_status, review_score, review_notes, review_model FROM article_drafts WHERE id = ?")
-    .bind(draftId)
-    .first<{ review_status?: string | null; review_score?: number | null; review_notes?: string | null; review_model?: string | null }>();
-  if (previous?.review_status === "approved") {
-    return {
-      status: "approved",
-      model: previous.review_model ?? "cache",
-      result: { approved: true, score: previous.review_score ?? 0, temporalOk: true, factualOk: true, categoryOk: true, issues: [], summary: previous.review_notes ?? "" },
-    };
-  }
-
   const sources = draft.cluster_id ? await getClusterSourceItems(env, Number(draft.cluster_id)) : [];
-  const prompt = buildReviewPrompt({
+  const reviewInput = {
     title: draft.title ?? "",
     excerpt: draft.excerpt ?? "",
     content: draft.content ?? "",
@@ -3486,7 +3477,16 @@ async function reviewDraftBeforePublication(
       publishedAt: item.published_at,
       sourceName: item.source_name,
     })),
-  });
+  };
+  const preflightIssue = editorialPreflight(reviewInput);
+  if (preflightIssue) {
+    const result: ReviewResult = { approved: false, score: 0, temporalOk: false, factualOk: false, categoryOk: false,
+      issues: [{ type: "coherence", severity: "blocking", detail: preflightIssue }], summary: preflightIssue };
+    await env.DB.prepare("UPDATE article_drafts SET review_status = 'rejected', review_score = 0, review_notes = ?, status = CASE WHEN status = 'published' THEN status ELSE 'review_rejected' END, publication_blocked_reason = ?, reviewed_at = CURRENT_TIMESTAMP WHERE id = ?")
+      .bind(preflightIssue, preflightIssue, draftId).run();
+    return { status: "rejected", result, model: "editorial-preflight" };
+  }
+  const prompt = buildReviewPrompt(reviewInput);
 
   let response: OpenRouterCallSuccess;
   try {
