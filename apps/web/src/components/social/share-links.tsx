@@ -4,6 +4,7 @@ import { useState } from "react";
 import { Check, Link2, Share2 } from "lucide-react";
 import { shareUrl, type ShareNetwork } from "@/lib/social";
 import { SocialIcon } from "./social-icon";
+import { sendAnalyticsEvent } from "@/lib/analytics-client";
 
 const NETWORKS: Array<{ network: ShareNetwork; label: string }> = [
   { network: "facebook", label: "Facebook" },
@@ -16,9 +17,16 @@ const NETWORKS: Array<{ network: ShareNetwork; label: string }> = [
 export function ShareLinks({ canonical, title, excerpt, compact = false }: { canonical: string; title: string; excerpt?: string; compact?: boolean }) {
   const [copied, setCopied] = useState(false);
 
+  // Chaque partage alimente le journal de l'agent Social Media (/admin/office).
+  function track(network: string) {
+    const path = new URL(canonical).pathname;
+    void sendAnalyticsEvent({ eventType: "share", network, pagePath: path, articleSlug: path.match(/^\/articles\/([^/]+)/)?.[1] });
+  }
+
   async function copyLink() {
     try {
       await navigator.clipboard.writeText(canonical);
+      track("copy");
       setCopied(true);
       window.setTimeout(() => setCopied(false), 2000);
     } catch {
@@ -28,7 +36,10 @@ export function ShareLinks({ canonical, title, excerpt, compact = false }: { can
 
   async function nativeShare() {
     try {
-      if (navigator.share) await navigator.share({ title, text: excerpt, url: canonical });
+      if (navigator.share) {
+        await navigator.share({ title, text: excerpt, url: canonical });
+        track("native");
+      }
       else await copyLink();
     } catch {
       /* partage annulé */
@@ -41,7 +52,7 @@ export function ShareLinks({ canonical, title, excerpt, compact = false }: { can
       <ul>
         {NETWORKS.map(({ network, label }) => (
           <li key={network}>
-            <a className={`share-links__btn share-links__btn--${network}`} href={shareUrl(network, canonical, title)} target="_blank" rel="noopener noreferrer" aria-label={`Partager sur ${label}`} title={label}>
+            <a className={`share-links__btn share-links__btn--${network}`} href={shareUrl(network, canonical, title)} target="_blank" rel="noopener noreferrer" aria-label={`Partager sur ${label}`} title={label} onClick={() => track(network)}>
               <SocialIcon platform={network} />
               {compact ? null : <span>{label}</span>}
             </a>

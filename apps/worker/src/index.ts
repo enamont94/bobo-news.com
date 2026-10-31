@@ -16,7 +16,8 @@ import {
   uploadPodcastMedia,
 } from "./podcasts";
 import { getArticleSeo, saveArticleSeo } from "./article-seo";
-import { officeHandler } from "./office";
+import { agentLogsHandler, officeHandler } from "./office";
+import { describeShare, logAgent, purgeAgentLogs } from "./agent-logs";
 import { decideRecommendationHandler, generateInsightsHandler, latestInsightsHandler, metricsHandler, writerStatsHandler } from "./insights";
 
 type Env = {
@@ -587,6 +588,7 @@ const routes: Route[] = [
   route("PUT", "/podcast-uploads", uploadPodcastMedia),
   route("GET", "/article-seo/:slug", getArticleSeo),
   route("GET", "/admin/office", officeHandler),
+  route("GET", "/admin/agent-logs", agentLogsHandler),
   route("GET", "/admin/insights/metrics", metricsHandler),
   route("GET", "/admin/insights/latest", latestInsightsHandler),
   route("POST", "/admin/insights/generate", (context) => generateInsightsHandler(context, async (systemPrompt, userPrompt) => {
@@ -1016,6 +1018,7 @@ async function runScheduledAutomation(env: Env, cron: string) {
         runId,
       }));
       const purgeResult = await purgeExpiredAnalytics(env);
+      await purgeAgentLogs(env);
       console.log(JSON.stringify({
         stage: "scheduled",
         event: "purge_analytics_complete",
@@ -1062,6 +1065,14 @@ async function runScheduledAutomation(env: Env, cron: string) {
         inserted: ingestResult.inserted,
         failedSources: ingestResult.failed_source_ids.length,
       }));
+      await logAgent(
+        env,
+        "veille",
+        ingestResult.inserted > 0 ? "success" : ingestResult.failed_source_ids.length ? "warning" : "info",
+        ingestResult.inserted > 0 ? `Collecte RSS : ${ingestResult.inserted} nouveau(x) sujet(s)` : "Collecte RSS : rien de nouveau",
+        ingestResult.failed_source_ids.length ? `${ingestResult.failed_source_ids.length} flux RSS injoignable(s) sur ce passage` : null,
+        runId,
+      );
 
       console.log(JSON.stringify({
         stage: "scheduled",
@@ -1076,6 +1087,9 @@ async function runScheduledAutomation(env: Env, cron: string) {
         runId,
         clustered: clusterResult.clustered_items,
       }));
+      if (clusterResult.clustered_items > 0) {
+        await logAgent(env, "veille", "info", `${clusterResult.clustered_items} article(s) source regroupé(s) en sujets`, null, runId);
+      }
 
     } else {
       console.log(JSON.stringify({
@@ -1111,6 +1125,7 @@ async function runScheduledAutomation(env: Env, cron: string) {
       pubResult = { published: slot.source === "draft" ? slot.published : 0, ignored: 0 };
       generateMissingResult = { publishedNow: slot.source === "generated" ? slot.published : 0, missingAfter: 0, openRouterOutage: null };
       console.log(JSON.stringify({ stage: "scheduled", event: "hourly_slot", runId, ...slot }));
+      await logHourlySlot(env, slot, startedAt, runId);
 
       console.log(JSON.stringify({
         stage: "scheduled",
@@ -1164,9 +1179,32 @@ async function runScheduledAutomation(env: Env, cron: string) {
     } catch {
       // Don't let logging failure crash the run
     }
+    const failedAgent = cron === GENERATION_CRON || cron === GENERATION_RETRY_CRON ? "publication" : "veille";
+    await logAgent(env, failedAgent, "error", failedAgent === "veille" ? "Échec de la collecte automatique" : "Échec du créneau de publication", message, runId);
 
     throw error;
   }
+}
+
+/** Journal de l'agent Publication pour un créneau horaire automatique. */
+async function logHourlySlot(env: Env, slot: { published: number; category: string | null; source: string; notes: string[] }, startedAt: string, runId: string) {
+  if (slot.source === "already_published_this_hour") return;
+  if (slot.published > 0) {
+    const rows = await env.DB.prepare("SELECT title, slug, category FROM article_drafts WHERE status = 'published' AND published_at >= datetime(?) ORDER BY published_at DESC LIMIT 3")
+      .bind(startedAt).all<{ title: string; slug: string; category: string }>().catch(() => ({ results: [] as Array<{ title: string; slug: string; category: string }> }));
+    const published = rows.results ?? [];
+    if (published.length) {
+      for (const row of published) await logAgent(env, "publication", "success", `Article publié : « ${row.title} »`, `Rubrique ${row.category}${slot.source === "salvaged" ? " · brouillon rattrapé" : ""}`, `article:${row.slug}`);
+    } else {
+      await logAgent(env, "publication", "success", `${slot.published} article(s) publié(s)${slot.category ? ` en ${slot.category}` : ""}`, null, runId);
+    }
+    return;
+  }
+  if (slot.source === "daily_target_reached") {
+    await logAgent(env, "publication", "info", "Objectif du jour atteint : pas de nouvelle publication", null, runId);
+    return;
+  }
+  await logAgent(env, "publication", "warning", "Aucun article publiable sur ce créneau", slot.notes.join(" · ") || null, runId);
 }
 
 async function runAutoDraft(env: Env) {
@@ -2428,6 +2466,15 @@ async function analyticsEvent({ request, env }: RouteContext) {
     return json({ ok: false, error: "eventType manquant." }, 400);
   }
 
+  // Partage d'un article (boutons du site) : journal de l'agent Social Media.
+  if (eventType === "share") {
+    const share = describeShare(body?.network, body?.pagePath);
+    // Plafond horaire : l'endpoint d'audience est public, le journal ne doit pas être inondé.
+    const recent = await env.DB.prepare("SELECT COUNT(*) AS n FROM agent_logs WHERE agent = 'social' AND created_at >= ?")
+      .bind(new Date(Date.now() - 3_600_000).toISOString()).first<{ n: number }>().catch(() => null);
+    if ((recent?.n ?? 0) < 300) await logAgent(env, "social", "success", share.action, null, sanitizeText(body?.articleSlug, 120) ?? null);
+  }
+
   // Les impressions et clics publicitaires vont dans ad_events : les melanger
   // aux pages vues faussait le compteur d'audience et laissait les stats pub a zero.
   if (eventType === "impression" || eventType === "click") {
@@ -3458,6 +3505,7 @@ async function reviewDraftBeforePublication(
     const message = error instanceof Error ? error.message : "Relecteur indisponible";
     await env.DB.prepare("UPDATE article_drafts SET review_status = 'unavailable', review_notes = ?, reviewed_at = CURRENT_TIMESTAMP WHERE id = ?")
       .bind(message.slice(0, 500), draftId).run();
+    await logAgent(env, "redaction", "warning", `Relecture impossible : « ${draft.title ?? "sans titre"} »`, message, `draft:${draftId}`);
     return { status: "unavailable", error: message };
   }
 
@@ -3479,6 +3527,14 @@ async function reviewDraftBeforePublication(
   `).bind(status, result.score, notes, response.model, status, status, `review_rejected: ${notes}`.slice(0, 500), draftId).run();
 
   console.log(JSON.stringify({ stage: "editorial_review", event: "review_done", ref: draftId, model: response.model, status, score: result.score, issues: result.issues.length }));
+  await logAgent(
+    env,
+    "redaction",
+    status === "approved" ? "success" : "warning",
+    `${status === "approved" ? "Relecture validée" : "Relecture refusée"} : « ${draft.title ?? "sans titre"} »`,
+    status === "approved" ? `Score ${result.score}/100` : notes,
+    `draft:${draftId}`,
+  );
   return result.approved
     ? { status: "approved", result, model: response.model }
     : { status: "rejected", result, model: response.model };
@@ -3575,6 +3631,7 @@ async function generateDraftForCluster(
       status: generation.status,
       failure: generation.failure ?? "raison inconnue",
     });
+    await logAgent(env, "redaction", "error", "Rédaction impossible", `${generation.failure ?? "raison inconnue"} (modèle ${generation.model ?? "inconnu"})`, `cluster:${clusterId}`);
 
     return {
       ok: false,
@@ -3609,6 +3666,7 @@ async function generateDraftForCluster(
   });
 
   await markDraftGenerationSuccess(env, draftId, generation.model ?? getOpenRouterModel(env));
+  await logAgent(env, "redaction", "success", `Brouillon rédigé : « ${mergedDraft.title ?? "sans titre"} »`, `Rubrique ${category} · qualité ${qualityScore}/100 · ${(mergedDraft.content ?? "").trim().length} caractères`, `draft:${draftId}`);
 
   return {
     ok: true,
@@ -4156,7 +4214,7 @@ function normalizeQualityScore(value?: unknown) {
 function normalizeEventType(value?: unknown) {
   const type = typeof value === "string" ? value.trim() : "";
 
-  if (["page_view", "session_start", "heartbeat", "impression", "click", "consent"].includes(type)) {
+  if (["page_view", "session_start", "heartbeat", "impression", "click", "consent", "share"].includes(type)) {
     return type;
   }
 
@@ -6608,6 +6666,7 @@ async function adminPublishConformant(context: RouteContext): Promise<Response> 
   }
 
   const result = await autoPublishConformantDrafts(context.env, 2000);
+  if (result.published > 0) await logAgent(context.env, "publication", "success", `${result.published} brouillon(s) prêt(s) publié(s) depuis l'administration`);
   return json({ ok: true, ...result, workflow: "synchronous" });
 }
 
@@ -9015,6 +9074,7 @@ async function submissionReview(context: RouteContext, action: "publish" | "requ
   await context.env.DB.prepare("UPDATE articles SET video_url = ?, author_name = ? WHERE id = ?").bind(row.video_url, row.writer_name, article.id).run();
   await context.env.DB.prepare("UPDATE writer_submissions SET status = 'published', review_note = ?, article_id = ?, article_slug = ?, published_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP WHERE id = ?")
     .bind(note, article.id, article.slug, row.id).run();
+  await logAgent(context.env, "publication", "success", `Article de rédacteur publié : « ${row.title} »`, row.writer_name ? `Écrit par ${row.writer_name}` : null, `article:${article.slug}`);
   const updated = await getSubmission(context.env, row.id);
   return json({ ok: true, submission: updated ? publicSubmission(updated) : null, article: { id: article.id, slug: article.slug } });
 }

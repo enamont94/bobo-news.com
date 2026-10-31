@@ -166,7 +166,7 @@ export type ConsentRecord = {
   preferences: ConsentPreferences;
 };
 
-export type AnalyticsEventType = "page_view" | "heartbeat" | "impression" | "click" | "consent";
+export type AnalyticsEventType = "page_view" | "heartbeat" | "impression" | "click" | "consent" | "share";
 
 export type AnalyticsDeviceType = "desktop" | "mobile" | "tablet" | "unknown";
 
@@ -180,6 +180,8 @@ export type AnalyticsEventPayload = {
   /** Emplacement vendu (AdSlotName) ou création partenaire (« bobo-prod:article-milieu »). */
   slotId?: AdSlotName | string;
   targetUrl?: string;
+  /** Réseau d'un partage (événement « share »). */
+  network?: string;
   referrer?: string;
   utmSource?: string;
   utmMedium?: string;

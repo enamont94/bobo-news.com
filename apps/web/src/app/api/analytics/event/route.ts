@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { forwardAnalyticsEvent } from "@/services/ads.service";
 
-const ALLOWED_EVENT_TYPES = new Set(["page_view", "heartbeat", "impression", "click", "consent"]);
+const ALLOWED_EVENT_TYPES = new Set(["page_view", "heartbeat", "impression", "click", "consent", "share"]);
 const BOT_USER_AGENT = /bot|crawl|spider|slurp|preview|headless|lighthouse|monitor|curl|wget|python-requests/i;
 
 export async function POST(request: Request) {

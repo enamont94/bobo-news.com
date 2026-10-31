@@ -4,13 +4,29 @@
  * actif = action dans les 2 dernières heures ; erreur = dernier passage en échec.
  */
 
+import { AGENT_NAMES, presentLog, recentAgentLogs, type AgentLogRow, type AgentName } from "./agent-logs";
+
 type OfficeEnv = { DB: D1Database; ADMIN_SECRET?: string };
 type Context = { request: Request; env: OfficeEnv; url: URL; params: Record<string, string> };
 
 export type AgentStatus = "actif" | "attente" | "erreur";
-export type OfficeAgent = { id: "veille" | "redaction" | "social" | "publication"; status: AgentStatus; lastAction: string; lastActionAt: string | null; metric: string; error: string | null };
+export type OfficeAgent = { id: AgentName; status: AgentStatus; lastAction: string; lastActionAt: string | null; metric: string; error: string | null; logs: ReturnType<typeof presentLog>[] };
 
 const ACTIVE_WINDOW_MS = 2 * 60 * 60 * 1000;
+const ERROR_WINDOW_MS = 3 * 60 * 60 * 1000;
+const LOGS_PER_AGENT = 8;
+
+/**
+ * Statut d'après le journal : erreur si la dernière entrée est une erreur de
+ * moins de 3 h ; actif si une entrée date de moins de 2 h ; sinon en attente.
+ */
+export function statusFromLogs(logs: Array<Pick<AgentLogRow, "level" | "created_at">>, now = Date.now()): AgentStatus | null {
+  const last = logs[0];
+  if (!last) return null;
+  const age = now - new Date(toIso(last.created_at) ?? 0).getTime();
+  if (last.level === "error" && age < ERROR_WINDOW_MS) return "erreur";
+  return age < ACTIVE_WINDOW_MS ? "actif" : "attente";
+}
 const SOCIAL_HOSTS = ["facebook", "instagram", "tiktok", "linkedin", "t.co", "twitter", "x.com", "whatsapp", "youtube", "snapchat", "pinterest", "lnkd"];
 
 function json(data: unknown, status = 200) {
@@ -48,7 +64,7 @@ export async function officeHandler(context: Context) {
 
   const [collectRun, writeRun, rawLast, rawDay, draftLast, draftDay, rejected, pubLast, pubDay, socialLast, socialDay] = await Promise.all([
     safe(() => db.prepare("SELECT status, started_at, completed_at, error_message FROM automation_runs WHERE cron = '5 * * * *' ORDER BY started_at DESC LIMIT 1").first<Run>()),
-    safe(() => db.prepare("SELECT status, started_at, completed_at, error_message FROM automation_runs WHERE cron = '35 * * * *' ORDER BY started_at DESC LIMIT 1").first<Run>()),
+    safe(() => db.prepare("SELECT status, started_at, completed_at, error_message FROM automation_runs WHERE cron IN ('35 * * * *', '50 * * * *') ORDER BY started_at DESC LIMIT 1").first<Run>()),
     safe(() => db.prepare("SELECT title, created_at FROM raw_items ORDER BY created_at DESC LIMIT 1").first<{ title: string; created_at: string }>()),
     safe(() => db.prepare("SELECT COUNT(*) AS n FROM raw_items WHERE created_at >= datetime('now', '-1 day')").first<{ n: number }>()),
     safe(() => db.prepare("SELECT title, created_at FROM article_drafts ORDER BY created_at DESC LIMIT 1").first<{ title: string; created_at: string }>()),
@@ -72,39 +88,69 @@ export async function officeHandler(context: Context) {
   const publicationAt = toIso(pubLast?.published_at);
   const socialAt = toIso(socialLast?.created_at);
 
+  const logsByAgent = new Map<AgentName, AgentLogRow[]>(
+    await Promise.all(AGENT_NAMES.map(async (agent) => [agent, await recentAgentLogs(context.env, { agent, limit: LOGS_PER_AGENT }).catch(() => [])] as [AgentName, AgentLogRow[]])),
+  );
+
+  // Le journal fait foi ; sans entrée, l'état est déduit des tables métier.
+  const build = (id: AgentName, fallback: Omit<OfficeAgent, "id" | "logs">): OfficeAgent => {
+    const logs = logsByAgent.get(id) ?? [];
+    const last = logs[0];
+    const lastError = logs.find((log) => log.level === "error");
+    const status = statusFromLogs(logs) ?? fallback.status;
+    return {
+      id,
+      status,
+      lastAction: last ? `${last.action}${last.detail ? ` — ${last.detail}` : ""}` : fallback.lastAction,
+      lastActionAt: last ? toIso(last.created_at) : fallback.lastActionAt,
+      metric: fallback.metric,
+      error: status === "erreur" ? lastError?.detail ?? lastError?.action ?? fallback.error : null,
+      logs: logs.map(presentLog),
+    };
+  };
+
   const agents: OfficeAgent[] = [
-    {
-      id: "veille",
+    build("veille", {
       status: statusFrom(veilleAt, failed(collectRun)),
       lastAction: rawLast ? `Sujet repéré : « ${rawLast.title} »` : "Aucun sujet collecté pour l’instant",
       lastActionAt: veilleAt,
       metric: `${rawDay?.n ?? 0} sujet(s) collecté(s) en 24 h`,
       error: failed(collectRun) ? collectRun?.error_message ?? "Dernière collecte en échec" : null,
-    },
-    {
-      id: "redaction",
-      status: statusFrom(redactionAt, failed(writeRun)),
+    }),
+    build("redaction", {
+      status: statusFrom(redactionAt, false),
       lastAction: draftLast ? `Brouillon rédigé : « ${draftLast.title} »` : "Aucun brouillon pour l’instant",
       lastActionAt: redactionAt,
       metric: `${draftDay?.n ?? 0} brouillon(s) en 24 h · ${rejected?.n ?? 0} refusé(s) en relecture`,
-      error: failed(writeRun) ? writeRun?.error_message ?? "Dernier créneau de rédaction en échec" : null,
-    },
-    {
-      id: "social",
+      error: null,
+    }),
+    build("social", {
       status: statusFrom(socialAt, false),
       lastAction: socialLast ? `Visite venue de ${socialLast.source}` : "Aucune visite venue des réseaux pour l’instant",
       lastActionAt: socialAt,
       metric: `${socialDay?.n ?? 0} visite(s) depuis les réseaux en 24 h`,
       error: null,
-    },
-    {
-      id: "publication",
+    }),
+    build("publication", {
       status: statusFrom(publicationAt, failed(writeRun)),
       lastAction: pubLast ? `Article publié : « ${pubLast.title} »` : "Aucun article publié pour l’instant",
       lastActionAt: publicationAt,
       metric: `${pubDay?.n ?? 0} article(s) publié(s) en 24 h`,
       error: failed(writeRun) ? writeRun?.error_message ?? "Dernier créneau de publication en échec" : null,
-    },
+    }),
   ];
   return json({ ok: true, generatedAt: new Date().toISOString(), agents });
+}
+
+/** Journal complet (filtrable par agent, paginé par « before »). */
+export async function agentLogsHandler(context: Context) {
+  const secret = context.env.ADMIN_SECRET;
+  if (!secret || context.request.headers.get("Authorization") !== `Bearer ${secret}`) return json({ ok: false, error: "Unauthorized" }, 401);
+  const agent = context.url.searchParams.get("agent") as AgentName | null;
+  const logs = await recentAgentLogs(context.env, {
+    agent: agent && AGENT_NAMES.includes(agent) ? agent : undefined,
+    limit: Number(context.url.searchParams.get("limit")) || 50,
+    before: Number(context.url.searchParams.get("before")) || undefined,
+  });
+  return json({ ok: true, logs: logs.map(presentLog) });
 }

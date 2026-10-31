@@ -8,6 +8,7 @@ export type AnalyticsClientInput = {
   category?: string;
   slotId?: AnalyticsEventPayload["slotId"];
   targetUrl?: string;
+  network?: string;
 };
 
 export function getClientTrackingContext() {
@@ -63,6 +64,7 @@ export async function sendAnalyticsEvent(input: AnalyticsClientInput) {
     category: input.category,
     slotId: input.slotId,
     targetUrl: input.targetUrl,
+    network: input.network,
     referrer: trackingContext.referrer,
     utmSource: trackingContext.utmSource,
     utmMedium: trackingContext.utmMedium,
