@@ -16,6 +16,7 @@ import {
   uploadPodcastMedia,
 } from "./podcasts";
 import { getArticleSeo, saveArticleSeo } from "./article-seo";
+import { officeHandler } from "./office";
 import { decideRecommendationHandler, generateInsightsHandler, latestInsightsHandler, metricsHandler, writerStatsHandler } from "./insights";
 
 type Env = {
@@ -585,6 +586,7 @@ const routes: Route[] = [
   route("DELETE", "/admin/podcast-episodes/:id", adminDeletePodcastEpisode),
   route("PUT", "/podcast-uploads", uploadPodcastMedia),
   route("GET", "/article-seo/:slug", getArticleSeo),
+  route("GET", "/admin/office", officeHandler),
   route("GET", "/admin/insights/metrics", metricsHandler),
   route("GET", "/admin/insights/latest", latestInsightsHandler),
   route("POST", "/admin/insights/generate", (context) => generateInsightsHandler(context, async (systemPrompt, userPrompt) => {
