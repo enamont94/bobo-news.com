@@ -2,10 +2,9 @@
 import { MediaDashboard, type MediaArticle } from "./media-dashboard";
 import { AdminHeader } from "@/components/admin/admin-header";
 import { PhotoStrategyPanel } from "@/components/admin/photo-strategy-panel";
+import { adminMetadata } from "@/lib/admin-pages";
 
-export const metadata = {
-  title: "Médiathèque | Administration",
-};
+export const metadata = adminMetadata("/admin/media");
 
 export default async function MediaPage() {
   const res = await callWorker<MediaArticle[]>("/articles?limit=50&summary=1", { next: { revalidate: 0 } });

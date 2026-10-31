@@ -11,6 +11,9 @@ import { categoryLabels, formatAdminDate, getAdminStats, getDailyEditorialStatus
 import { getAdminArticles } from "@/services/articles.service";
 import { isArticlePublishable, MIN_PUBLIC_ARTICLE_LENGTH } from "@/lib/editorial-rules";
 import type { CategorySlug } from "@/lib/types";
+import { adminMetadata } from "@/lib/admin-pages";
+
+export const metadata = adminMetadata("/admin");
 
 export default async function AdminDashboardPage() {
   const [stats, dailyStatus, latestArticles, topArticles, allAdminArticles] = await Promise.all([

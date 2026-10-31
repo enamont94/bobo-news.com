@@ -6,6 +6,9 @@ import { ArticlesTable } from "@/components/admin/articles-table";
 import { getArticleCompliance } from "@/lib/editorial-rules";
 import { getAdminArticles } from "@/services/articles.service";
 import type { Article } from "@/lib/types";
+import { adminMetadata } from "@/lib/admin-pages";
+
+export const metadata = adminMetadata("/admin/articles");
 
 export default async function AdminArticlesPage({
   searchParams,

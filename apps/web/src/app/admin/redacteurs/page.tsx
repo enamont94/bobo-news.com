@@ -1,7 +1,8 @@
 import { AdminHeader } from "@/components/admin/admin-header";
 import { WritersTeam } from "@/components/admin/writers-team";
+import { adminMetadata } from "@/lib/admin-pages";
 
-export const metadata = { title: "Rédacteurs | Administration" };
+export const metadata = adminMetadata("/admin/redacteurs");
 
 export default function AdminWritersPage() {
   return (

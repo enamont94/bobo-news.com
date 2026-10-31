@@ -2,6 +2,9 @@ import { AdminHeader } from "@/components/admin/admin-header";
 import { categories } from "@/data/mock-categories";
 import { getAnalyticsSummary } from "@/services/ads.service";
 import { TrafficClient } from "@/components/admin/traffic-client";
+import { adminMetadata } from "@/lib/admin-pages";
+
+export const metadata = adminMetadata("/admin/traffic");
 
 export const dynamic = "force-dynamic";
 

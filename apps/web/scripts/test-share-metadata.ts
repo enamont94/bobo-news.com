@@ -32,3 +32,21 @@ test("deux articles n'ont jamais les mêmes métadonnées", () => {
   assert.notEqual(images(other)[0].url, images(first)[0].url);
   assert.notEqual(other.alternates?.canonical, first.alternates?.canonical);
 });
+
+test("liens d'administration partagés : métadonnées propres à chaque page", async () => {
+  const { LINK_PREVIEW_BOTS, adminPreviewHtml, resolveAdminPage } = await import("../src/lib/admin-pages");
+  assert.equal(resolveAdminPage("/admin/office").title, "Bureau des agents");
+  assert.equal(resolveAdminPage("/admin/pilotage/").title, "Pilotage");
+  assert.equal(resolveAdminPage("/admin/articles/abc-123/edit").title, "Modifier un article");
+  assert.equal(resolveAdminPage("/admin/inconnu").title, "Administration");
+  const office = adminPreviewHtml("/admin/office", "https://bobo-news.com");
+  const pilotage = adminPreviewHtml("/admin/pilotage", "https://bobo-news.com");
+  assert.match(office, /<meta property="og:title" content="Bureau des agents – Administration Bobo News">/);
+  assert.match(office, /<meta property="og:url" content="https:\/\/bobo-news.com\/admin\/office">/);
+  assert.match(office, /<meta name="twitter:card" content="summary_large_image">/);
+  assert.match(office, /noindex/);
+  assert.notEqual(office.match(/og:image" content="([^"]+)"/)?.[1], pilotage.match(/og:image" content="([^"]+)"/)?.[1]);
+  assert.doesNotMatch(adminPreviewHtml('/admin/"><script>', "https://bobo-news.com"), /<script>/);
+  for (const ua of ["WhatsApp/2.23.20.0", "facebookexternalhit/1.1", "TelegramBot (like TwitterBot)", "LinkedInBot/1.0", "Slackbot-LinkExpanding 1.0", "Discordbot/2.0", "Twitterbot/1.0"]) assert.ok(LINK_PREVIEW_BOTS.test(ua), ua);
+  for (const ua of ["Mozilla/5.0 (iPhone; CPU iPhone OS 17_0) Safari/604.1", "Googlebot/2.1"]) assert.ok(!LINK_PREVIEW_BOTS.test(ua), ua);
+});

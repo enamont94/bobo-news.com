@@ -5,6 +5,9 @@ import { StatCard } from "@/components/admin/stat-card";
 import { categories } from "@/data/mock-categories";
 import type { WorkerArticle, WorkerCluster, WorkerDraft, WorkerStatus } from "@/services/editorial-admin.service";
 import { getDraftContentLength, hasUsableDraftImage, MIN_PUBLISHABLE_ARTICLE_CHARACTERS, getEditorialPipelineData } from "@/services/editorial-admin.service";
+import { adminMetadata } from "@/lib/admin-pages";
+
+export const metadata = adminMetadata("/admin/editorial");
 
 export const dynamic = "force-dynamic";
 

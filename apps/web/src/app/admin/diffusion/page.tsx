@@ -5,8 +5,9 @@ import { getArticleCanonical } from "@/lib/article-seo";
 import { shareImageUrl } from "@/lib/page-metadata";
 import { getSocialAccounts, socialCaptions } from "@/lib/social";
 import { getAllArticles } from "@/services/articles.service";
+import { adminMetadata } from "@/lib/admin-pages";
 
-export const metadata = { title: "Diffusion | Administration" };
+export const metadata = adminMetadata("/admin/diffusion");
 export const dynamic = "force-dynamic";
 
 export default async function AdminDiffusionPage() {

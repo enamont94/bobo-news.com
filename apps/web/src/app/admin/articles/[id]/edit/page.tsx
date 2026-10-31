@@ -5,6 +5,9 @@ import { ArticleSharePanel } from "@/components/admin/article-share-panel";
 import { getCategoryLabel } from "@/config/categories";
 import { getAdminArticleById } from "@/lib/admin";
 import { getArticleSeoOverride } from "@/services/article-seo.service";
+import { adminMetadata } from "@/lib/admin-pages";
+
+export const metadata = adminMetadata("/admin/articles/x/edit");
 
 export default async function EditAdminArticlePage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;

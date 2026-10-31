@@ -5,6 +5,9 @@ import { EditorialActionButton } from "@/components/admin/editorial-action-butto
 import { ArticleImage } from "@/components/media/article-image";
 import { normalizeCategory } from "@/lib/article-utils";
 import { getDraftContentLength, hasUsableDraftImage, MIN_PUBLISHABLE_ARTICLE_CHARACTERS, getEditorialDraftById } from "@/services/editorial-admin.service";
+import { adminMetadata } from "@/lib/admin-pages";
+
+export const metadata = adminMetadata("/admin/editorial/drafts/x");
 
 export const dynamic = "force-dynamic";
 

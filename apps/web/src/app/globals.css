@@ -1548,3 +1548,5 @@ p, li { text-wrap: pretty; }
 @media (prefers-reduced-motion: reduce) { .onboarding__progress span { transition: none; } }
 .redaction__help { display: inline-flex; align-items: center; gap: .35rem; border: 1px solid var(--bn-blue-100); border-radius: 999px; background: var(--bn-blue-50); padding: .35rem .75rem; font-size: .85rem; font-weight: 700; color: var(--bn-navy); }
 .redaction__help svg { width: 1rem; height: 1rem; }
+.admin-login__destination { margin-top: -.35rem; font-size: .9rem; color: var(--bn-muted); }
+.admin-login__destination strong { color: var(--bn-navy); }

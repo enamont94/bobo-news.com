@@ -1,6 +1,7 @@
 import type { NextRequest } from "next/server";
 import { NextResponse } from "next/server";
 import { ADMIN_SESSION_COOKIE, verifyAdminSessionToken } from "@/lib/admin-session";
+import { LINK_PREVIEW_BOTS, adminPreviewHtml } from "@/lib/admin-pages";
 import { WRITER_SESSION_COOKIE, verifyWriterSessionToken, writerSessionSecret } from "@/lib/writer-session";
 
 const HOME_MARKDOWN = `# Bobo News
@@ -83,6 +84,15 @@ export async function proxy(request: NextRequest) {
     if (!authenticated) {
       if (path.startsWith("/api/")) {
         return Response.json({ ok: false, error: "Session administrateur requise." }, { status: 401, headers: { "Cache-Control": "no-store", "X-Robots-Tag": "noindex, nofollow" } });
+      }
+      // Lien d'administration partagé (WhatsApp, Slack, LinkedIn…) : le robot
+      // d'aperçu reçoit le titre et la description de la page partagée, jamais
+      // son contenu. Les personnes passent toujours par la connexion.
+      if (/^(GET|HEAD)$/i.test(request.method) && LINK_PREVIEW_BOTS.test(request.headers.get("user-agent") ?? "")) {
+        return new Response(adminPreviewHtml(path, request.nextUrl.origin), {
+          status: 200,
+          headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "x-robots-tag": "noindex, nofollow" },
+        });
       }
       const login = new URL("/admin-login", request.url);
       login.searchParams.set("next", `${path}${request.nextUrl.search}`);

@@ -10,13 +10,15 @@ type LoginPanelProps = {
   next: string;
   error?: string;
   email?: string;
+  /** Page d'administration demandée (lien partagé), affichée sous le titre. */
+  destination?: string;
 };
 
 /**
  * Connexion unique au back-office : le visiteur indique s'il est propriétaire
  * du site (mot de passe administrateur) ou rédacteur (e-mail + mot de passe).
  */
-export function LoginPanel({ initialRole, next, error, email }: LoginPanelProps) {
+export function LoginPanel({ initialRole, next, error, email, destination }: LoginPanelProps) {
   const [role, setRole] = useState<Role>(initialRole);
 
   return (
@@ -24,6 +26,7 @@ export function LoginPanel({ initialRole, next, error, email }: LoginPanelProps)
       {/* eslint-disable-next-line @next/next/no-img-element */}
       <img src="/logo-mark.png" alt="Bobo News" width={72} height={79} className="admin-login__logo" />
       <h1>Connexion</h1>
+      {destination ? <p className="admin-login__destination">pour accéder à <strong>{destination}</strong></p> : null}
       <fieldset className="login-roles">
         <legend>Vous êtes</legend>
         <label className={role === "proprietaire" ? "is-active" : undefined}>

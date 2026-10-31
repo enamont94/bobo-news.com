@@ -1,6 +1,9 @@
 import { AdminHeader } from "@/components/admin/admin-header";
 import { PodcastManager } from "@/components/admin/podcast-manager";
 import { getAdminPodcastEpisodes } from "@/services/podcast-episodes.service";
+import { adminMetadata } from "@/lib/admin-pages";
+
+export const metadata = adminMetadata("/admin/podcasts");
 
 export const dynamic = "force-dynamic";
 

@@ -1,9 +1,10 @@
 import { AdminHeader } from "@/components/admin/admin-header";
 import { InsightsDashboard } from "@/components/admin/insights-dashboard";
 import { getInsights } from "@/services/insights.service";
+import { adminMetadata } from "@/lib/admin-pages";
 
 export const dynamic = "force-dynamic";
-export const metadata = { title: "Pilotage | Administration" };
+export const metadata = adminMetadata("/admin/pilotage");
 
 export default async function AdminPilotagePage() {
   const data = await getInsights(30);

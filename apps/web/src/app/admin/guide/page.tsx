@@ -4,9 +4,10 @@ import { AdminHeader } from "@/components/admin/admin-header";
 import { ReplayTourButton } from "@/components/onboarding/replay-tour-button";
 import { callWorkerAdmin } from "@/lib/worker-admin";
 import { getSocialAccounts } from "@/lib/social";
+import { adminMetadata } from "@/lib/admin-pages";
 
 export const dynamic = "force-dynamic";
-export const metadata = { title: "Guide | Administration" };
+export const metadata = adminMetadata("/admin/guide");
 
 type Step = { done: boolean; title: string; text: string; href: string; action: string };
 
