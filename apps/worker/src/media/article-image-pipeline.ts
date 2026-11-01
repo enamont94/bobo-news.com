@@ -472,9 +472,15 @@ export async function resolveAndPersistArticleImage(env: PipelineEnv, article: A
             throw new Error(review.reason);
           }
           const duplicate = await findDuplicateMedia(env.DB, optimized.sha256, candidate.imageUrl);
-          if (duplicate && duplicate.rights_status !== "authorized") throw new Error("PHOTO_DUPLICATE_RIGHTS_UNVERIFIED");
+          if (duplicate && duplicate.sha256_hash !== optimized.sha256) throw new Error("PHOTO_DUPLICATE_SOURCE_CHANGED");
           if (duplicate && await isMediaAssignedToAnotherArticle(env.DB, duplicate.id, lockKey(table, id))) throw new Error("MEDIA_ALREADY_ASSIGNED_TO_ANOTHER_ARTICLE");
           const credit = `${candidate.credit ?? photoCredit(candidate)} · Recadrage BoboNews · ${candidate.licenseUrl} · ${candidate.sourcePageUrl}`;
+          if (duplicate && duplicate.rights_status !== "authorized") {
+            // The exact pixels have just passed HD, visual and licence checks.
+            // Refresh their evidence instead of permanently rejecting legacy assets.
+            await env.DB.prepare("UPDATE media_assets SET rights_status='authorized', copyright_notice=?, credit=?, original_provider=?, validation_status='validated' WHERE id=? AND sha256_hash=?")
+              .bind(candidate.copyrightNotice ?? candidate.licenseUrl, credit, candidate.provider, duplicate.id, optimized.sha256).run();
+          }
           const media = duplicate ?? await createMediaAsset(env.DB, storage!, optimized, { ...candidate, credit }, query, article.category ?? "", article.title, id);
           selected = { mediaId: media.id, url: duplicate?.public_url_article ?? media.publicUrl, query, score: score + relevance * 20, sourceUrl: candidate.imageUrl, sourcePage: candidate.sourcePageUrl, provider: candidate.provider, sourceName: candidate.sourceName, credit };
           log("selected", { articleId: id, query, provider: candidate.provider, relevance, score, sourceUrl: candidate.imageUrl });
