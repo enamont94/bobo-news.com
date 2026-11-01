@@ -47,6 +47,7 @@ export default async function AdminDashboardPage() {
           </Link>
         }
       />
+      <PipelineControlPanel />
       <DashboardLiveKpis />
       <section aria-label="Chiffres clés" className="grid grid-cols-2 gap-2 sm:gap-4 xl:grid-cols-4">
         <StatCard label="Articles publiés" value={totalPublishedInBase} detail="Tous les articles publiés en base" />
@@ -138,8 +139,10 @@ export default async function AdminDashboardPage() {
         </dl>
       </section>
 
-      <PipelineControlPanel />
-      <RepairArticlesPanel />
+      <details className="mt-6 rounded-xl border border-neutral-200 bg-white p-4">
+        <summary className="min-h-11 cursor-pointer text-sm font-semibold">Réparation avancée des articles</summary>
+        <RepairArticlesPanel />
+      </details>
 
       {/* Sur mobile, la barre d'onglets et le menu remplacent les raccourcis. */}
       <section className="mt-6 hidden sm:mt-8 sm:block">
