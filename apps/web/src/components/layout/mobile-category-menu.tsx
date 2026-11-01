@@ -64,6 +64,7 @@ export function MobileCategoryMenu() {
             <input id="mobile-menu-search" name="q" type="search" placeholder="Rechercher un sujet…" autoComplete="off" enterKeyHint="search" />
           </form>
 
+          <Link href="/reportages" className="mobile-menu__podcasts" onClick={close}><span><strong>Nos reportages</strong><small>Bobo News × Bobo Productions</small></span><ChevronRight aria-hidden="true" className="ml-auto h-5 w-5" /></Link>
           <Link href={routes.podcasts} className="mobile-menu__podcasts" onClick={close}>
             <span className="mobile-menu__podcasts-icon">
               <Headphones aria-hidden="true" className="h-5 w-5" />

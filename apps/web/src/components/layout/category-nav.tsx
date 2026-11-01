@@ -16,7 +16,7 @@ export function CategoryNav() {
         <Link
           href={routes.actualites}
           className={cn(
-            "flex h-16 min-w-fit items-center border-b-[3px] px-5 text-base font-bold tracking-tight text-neutral-900 transition-colors hover:border-neutral-950 hover:text-blue-700",
+            "flex h-16 min-w-fit items-center border-b-[3px] px-3 text-sm font-bold tracking-tight text-neutral-900 transition-colors hover:border-neutral-950 hover:text-blue-700",
             pathname === routes.actualites ? "border-neutral-950" : "border-transparent",
           )}
         >
@@ -31,7 +31,7 @@ export function CategoryNav() {
               key={category.slug}
               href={href}
               className={cn(
-                "flex h-16 min-w-fit items-center border-b-[3px] px-5 text-base font-bold tracking-tight text-neutral-900 transition-colors hover:border-neutral-950 hover:text-blue-700",
+                "flex h-16 min-w-fit items-center border-b-[3px] px-3 text-sm font-bold tracking-tight text-neutral-900 transition-colors hover:border-neutral-950 hover:text-blue-700",
                 active ? "border-neutral-950" : "border-transparent",
               )}
             >
@@ -39,10 +39,11 @@ export function CategoryNav() {
             </Link>
           );
         })}
+        <Link href="/reportages" aria-current={pathname === "/reportages" ? "page" : undefined} className="px-3 text-sm font-bold text-blue-800">Reportages</Link>
         <Link
           href={routes.podcasts}
           className={cn(
-            "ml-2 flex h-10 min-w-fit items-center gap-2 rounded-full bg-[#0b2f8a] px-5 text-base font-bold text-white transition-colors hover:bg-blue-700",
+            "ml-2 flex h-10 min-w-fit items-center gap-2 rounded-full bg-[#0b2f8a] px-3 text-sm font-bold text-white transition-colors hover:bg-blue-700",
             pathname === routes.podcasts && "bg-blue-700",
           )}
         >

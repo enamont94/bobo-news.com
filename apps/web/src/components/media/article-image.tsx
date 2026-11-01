@@ -1,7 +1,6 @@
 "use client";
 
 import { useState } from "react";
-import { isPressSource } from "@/lib/source-policy";
 import type { ArticleImageRatio } from "@/lib/article-image";
 import { isValidArticleImageUrl, getFallbackImageForArticle } from "@/lib/article-image";
 import type { ArticleImageKind, CategorySlug } from "@/lib/types";
@@ -34,7 +33,7 @@ export function ArticleImage({
   ratio = "card",
   priority = false,
   className,
-  showCredit = false,
+  showCredit = true,
   id,
   slug,
   title,
@@ -42,8 +41,10 @@ export function ArticleImage({
   sourceName
 }: ArticleImageProps) {
   const resolvedAlt = decodeHtmlEntities(alt);
-  const [activeSrc, setActiveSrc] = useState(() => normalizeDisplayImage(src));
-  const [fallbackFailed, setFallbackFailed] = useState(false);
+  const [failedSrc, setFailedSrc] = useState<string | null>(null);
+  const activeSrc = src !== failedSrc ? normalizeDisplayImage(src) : null;
+  const [fallbackFailedSrc, setFallbackFailedSrc] = useState<string | null>(null);
+  const fallbackFailed = !activeSrc && fallbackFailedSrc === (src ?? "");
 
   // Determiner le fallback
   const fallback = getFallbackImageForArticle({
@@ -78,9 +79,9 @@ export function ArticleImage({
             fetchPriority={priority ? "high" : "auto"}
             onError={() => {
               if (activeSrc) {
-                setActiveSrc(null);
+                setFailedSrc(src ?? null);
               } else {
-                setFallbackFailed(true);
+                setFallbackFailedSrc(src ?? "");
               }
             }}
           />
@@ -93,9 +94,9 @@ export function ArticleImage({
         )}
       </div>
 
-      {showCredit && (
-        <figcaption className="mt-2 text-xs leading-5 text-neutral-500">
-          {imageCredit && !isPressSource(imageCredit) ? `${resolvedAlt} — ${imageCredit}` : resolvedAlt}
+      {showCredit && activeSrc && imageCredit && (
+        <figcaption className="mt-2 break-words text-xs leading-5 text-neutral-500">
+          {imageCredit ? imageCredit.split(/(https?:\/\/[^\s]+)/g).map((part, index) => /^https?:\/\//.test(part) ? <a key={index} href={part} target="_blank" rel="noopener noreferrer" className="underline">{part.includes("creativecommons.org/") ? "Licence" : "Source"}</a> : part) : resolvedAlt}
         </figcaption>
       )}
     </figure>
@@ -125,9 +126,9 @@ function decodeHtmlEntities(value: string): string {
 
 const ratioClasses: Record<ArticleImageRatio, string> = {
   hero: "aspect-[16/9] min-h-0 w-full",
-  featured: "aspect-[16/10] min-h-0 w-full",
-  card: "aspect-[4/3] min-h-0 w-full",
-  related: "aspect-[4/3] min-h-0 w-full",
+  featured: "aspect-[16/9] min-h-0 w-full",
+  card: "aspect-[16/9] min-h-0 w-full",
+  related: "aspect-[16/9] min-h-0 w-full",
   inline: "aspect-[16/9] min-h-0 w-full",
   thumbnail: "aspect-square min-h-0 w-full",
 };

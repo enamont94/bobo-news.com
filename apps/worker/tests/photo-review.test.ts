@@ -68,16 +68,16 @@ test("passes real image bytes to inference; model failures fail closed", async (
   const bytes = new Uint8Array(128); bytes.set([0xff, 0xd8, 0xff]);
   globalThis.fetch = async () => new Response(bytes, { headers: { "content-type": "image/jpeg" } });
   try {
-    for (const mode of ["rejected", "unavailable", "accepted"]) {
+    for (const mode of ["rejected", "unavailable", "accepted", "rights-missing"]) {
       const statements: string[] = [];
       const DB = { prepare: (sql: string) => ({ bind() { return this; },
         run: async () => { statements.push(sql); return { meta: { changes: 1 } }; },
-        first: async () => sql.includes("SELECT image_url") ? { image_url: "https://example.org/photo.jpg" } : { used: 0, exhausted: 0 },
+        first: async () => sql.includes("SELECT image_url") ? { image_url: "https://example.org/photo.jpg", featured_image_media_id: "media-test" } : sql.includes("SELECT rights_status") ? { rights_status: mode === "rights-missing" ? "pending_review" : "authorized", width: 1200, height: 675, copyright_notice: "CC BY 4.0" } : { used: 0, exhausted: 0 },
       }) };
       const AI = { run: async () => { if (mode === "unavailable") throw new Error("offline"); return response({ mediaLogo: mode === "rejected" }); } };
-      const result = await resolveAndPersistArticleImage({ DB: DB as never, AI, WORKERS_AI_DAILY_NEURONS: "100000" }, { id: "test", title: "PSG et Hakimi" }, "articles", { forceSearch: true });
+      const result = await resolveAndPersistArticleImage({ DB: DB as never, AI, IMAGES: { info: async () => ({ width: 1200, height: 675 }) } as never, WORKERS_AI_DAILY_NEURONS: "100000" }, { id: "test", title: "PSG et Hakimi" }, "articles", { forceSearch: true });
       assert.equal(statements.some(sql => sql.includes("THEN 'draft'")), mode === "rejected");
-      assert.equal(result.status, mode === "rejected" ? "image-provider-not-configured" : mode === "unavailable" ? "review-pending" : "kept");
+      assert.equal(result.status, (mode === "rejected" || mode === "rights-missing") ? "image-provider-not-configured" : mode === "unavailable" ? "review-pending" : "kept");
     }
   } finally { globalThis.fetch = previousFetch; }
  });

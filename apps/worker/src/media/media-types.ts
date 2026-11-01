@@ -13,6 +13,8 @@ export interface ImageCandidate {
   height: number;
   provider: "article-source" | "google-playwright" | "google-cse" | "openverse" | "wikimedia-commons" | "bright-data" | "apify";
   providerPosition: number;
+  license?: string;
+  licenseUrl?: string;
   copyrightNotice?: string;
   creator?: string;
   credit?: string;

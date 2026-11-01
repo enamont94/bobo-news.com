@@ -1,3 +1,5 @@
+import { hasPublicationPhoto } from "./media/publication-photo";
+import { isEditorialPublicationHour } from "./content/publication-window";
 import { PHOTO_DUE_WHERE, PHOTO_PENDING_WHERE, PHOTO_TRACKED_WHERE } from "./media/photo-automation";
 import { normalizeStructuredArticleResponse, type StructuredSection } from "./content/structured-content";
 import { getFreeModelCatalog, getModelStats, rankModels, recordLlmCall } from "./content/model-router";
@@ -793,8 +795,8 @@ async function purgeExpiredAnalytics(env: Env) {
 const GENERATION_CRON = "35 * * * *";
 // Seconde chance a :50, uniquement si rien n'a ete publie a :35.
 const GENERATION_RETRY_CRON = "50 * * * *";
-/** Un article par heure, soit 24 par jour, reparti equitablement entre les 7 rubriques. */
-const HOURLY_ARTICLES_PER_DAY = 24;
+/** Un article par heure de 6 h a 23 h (Paris), avec rotation des rubriques. */
+const HOURLY_ARTICLES_PER_DAY = 18;
 const HOURLY_MAX_CATEGORY_ATTEMPTS = 3;
 
 /**
@@ -804,6 +806,7 @@ const HOURLY_MAX_CATEGORY_ATTEMPTS = 3;
  * Si la rubrique n'a aucun sujet exploitable, on passe a la suivante.
  */
 async function runHourlyEditorialSlot(env: Env) {
+  if (!isEditorialPublicationHour()) return { published: 0, category: null as string | null, source: "outside_publication_window", tried: [] as string[], notes: [] as string[] };
   const startedAt = Date.now();
   const today = getTodayParisDateStr();
   const targets = await getMissingEditorialTargets(env, today, 99);
@@ -1048,7 +1051,7 @@ async function runScheduledAutomation(env: Env, cron: string) {
       // brouillon pret (texte, photo, relecture) est publie sans attendre :35.
       try {
         const lastHour = await env.DB.prepare("SELECT COUNT(*) AS n FROM article_drafts WHERE status = 'published' AND published_at >= datetime('now', '-60 minutes')").first<{ n: number }>();
-        if (!lastHour?.n) await env.NEWS_QUEUE.send({ type: "salvage_draft", created_at: new Date().toISOString() });
+        if (isEditorialPublicationHour() && !lastHour?.n) await env.NEWS_QUEUE.send({ type: "salvage_draft", created_at: new Date().toISOString() });
       } catch { /* facultatif */ }
 
       // Test actif des modeles gratuits quand aucun n'a reussi recemment.
@@ -1349,6 +1352,7 @@ async function processQueueJob(env: Env, job: QueueJob) {
       return;
     }
     case "salvage_draft": {
+      if (!isEditorialPublicationHour()) return;
       const recent = await env.DB.prepare("SELECT COUNT(*) AS n FROM article_drafts WHERE status = 'published' AND published_at >= datetime('now', '-55 minutes')").first<{ n: number }>();
       if (recent?.n) return;
       const result = await salvageRecentDraft(env);
@@ -1697,19 +1701,19 @@ async function enqueuePhotoUpgrades(env: Env, limit: number) {
     const columns = await getTableColumns(env, table);
     await ensureColumn(env, table, columns, "image_strategy", "TEXT");
   }
-  const drafts = (await env.DB.prepare(`SELECT id FROM article_drafts WHERE ${PHOTO_UPGRADE_WHERE} ORDER BY CASE WHEN image_strategy = 'v3-retry' THEN 0 ELSE 1 END, updated_at ASC LIMIT ?`).bind(limit).all<{ id: number }>()).results ?? [];
-  const articles = drafts.length < limit
-    ? (await env.DB.prepare(`SELECT id FROM articles WHERE ${PHOTO_UPGRADE_WHERE} ORDER BY CASE WHEN image_strategy = 'v3-retry' THEN 0 ELSE 1 END, updated_at ASC LIMIT ?`).bind(limit - drafts.length).all<{ id: string }>()).results ?? []
-    : [];
-  const jobs = [
-    ...drafts.map((row) => ({ table: "article_drafts" as const, id: row.id })),
-    ...articles.map((row) => ({ table: "articles" as const, id: row.id })),
-  ];
+  // One queue for both catalogues. Oldest checked first: failures are dated
+  // again on every attempt so they cannot starve unchecked articles.
+  const jobs = (await env.DB.prepare(`
+    SELECT 'articles' AS "table", id, image_strategy, updated_at, CASE WHEN status = 'published' THEN 0 ELSE 1 END AS publication_priority FROM articles WHERE ${PHOTO_UPGRADE_WHERE}
+    UNION ALL
+    SELECT 'article_drafts' AS "table", id, image_strategy, updated_at, CASE WHEN status = 'published' THEN 0 ELSE 1 END AS publication_priority FROM article_drafts WHERE ${PHOTO_UPGRADE_WHERE}
+    ORDER BY publication_priority ASC, updated_at ASC LIMIT ?
+  `).bind(limit).all<{ table: "articles" | "article_drafts"; id: string | number }>()).results ?? [];
   if (!jobs.length) return { queued: 0, remaining: 0 };
-  await env.NEWS_QUEUE.sendBatch(jobs.map((job) => ({ body: { type: "image_backfill", article_id: job.id, source_table: job.table, created_at: new Date().toISOString() } })));
   for (const job of jobs) {
-    await env.DB.prepare(`UPDATE ${job.table} SET image_strategy = 'v3-queued', image_search_completed_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP WHERE id = ?`).bind(job.id).run();
+    await env.DB.prepare(`UPDATE ${job.table} SET image_strategy = 'v4-queued', image_search_completed_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP WHERE id = ?`).bind(job.id).run();
   }
+  await env.NEWS_QUEUE.sendBatch(jobs.map((job) => ({ body: { type: "image_backfill", article_id: job.id, source_table: job.table, created_at: new Date().toISOString() } })));
   const remaining = await env.DB.prepare(`SELECT (SELECT COUNT(*) FROM article_drafts WHERE ${PHOTO_UPGRADE_WHERE}) + (SELECT COUNT(*) FROM articles WHERE ${PHOTO_UPGRADE_WHERE}) AS n`).first<{ n: number }>();
   return { queued: jobs.length, remaining: remaining?.n ?? 0 };
 }
@@ -1740,8 +1744,10 @@ async function publishDueScheduledArticles(env: Env) {
       imageKind: article.image_kind,
       score: article.score,
     });
-    if (!report.valid || !article.image_alt?.trim() || !article.source_url?.trim()) {
+    const photoApproved = await hasPublicationPhoto(env.DB, "articles", article.id);
+    if (!report.valid || !photoApproved || !article.image_alt?.trim() || !article.source_url?.trim()) {
       const reasons = [...report.reasons];
+      if (!photoApproved) reasons.push("PHOTO_RIGHTS_OR_HD_UNVERIFIED");
       if (!article.image_alt?.trim()) reasons.push("texte alternatif manquant");
       if (!article.source_url?.trim()) reasons.push("source manquante");
       await env.DB.prepare("UPDATE articles SET status = 'draft', failure_code = 'PUBLICATION_VALIDATION_FAILED', failure_message = ?, publication_blocked_reason = ?, updated_at = ? WHERE id = ? AND status = 'scheduled'")
@@ -3561,6 +3567,7 @@ async function validateDraftForPublication(env: Env, draft: ClusterDraftRow) {
     return { ok: false, reason: "invalid_image_kind", contentLength };
   }
 
+  if (draft.id === undefined || !(await hasPublicationPhoto(env.DB, "article_drafts", draft.id))) return { ok: false, reason: "PHOTO_RIGHTS_OR_HD_UNVERIFIED", contentLength };
   return { ok: true, reason: undefined, contentLength };
 }
 
@@ -7373,10 +7380,10 @@ async function photoStrategyStatus(context: RouteContext): Promise<Response> {
   const counts = await context.env.DB.prepare(`
     SELECT
       SUM(CASE WHEN status = 'published' THEN 1 ELSE 0 END) AS published,
-      SUM(CASE WHEN image_strategy = 'v3' THEN 1 ELSE 0 END) AS replaced,
-      SUM(CASE WHEN image_strategy = 'v3-queued' THEN 1 ELSE 0 END) AS queued,
-      SUM(CASE WHEN image_strategy = 'v3-retry' THEN 1 ELSE 0 END) AS kept,
-      SUM(CASE WHEN ${PHOTO_PENDING_WHERE} AND COALESCE(image_strategy, '') NOT IN ('v3-retry', 'v3-queued') THEN 1 ELSE 0 END) AS remaining,
+      SUM(CASE WHEN image_strategy = 'v4' THEN 1 ELSE 0 END) AS replaced,
+      SUM(CASE WHEN image_strategy = 'v4-queued' THEN 1 ELSE 0 END) AS queued,
+      SUM(CASE WHEN image_strategy = 'v4-retry' THEN 1 ELSE 0 END) AS kept,
+      SUM(CASE WHEN ${PHOTO_PENDING_WHERE} AND COALESCE(image_strategy, '') NOT IN ('v4-retry', 'v4-queued') THEN 1 ELSE 0 END) AS remaining,
       SUM(CASE WHEN status = 'published' AND (image_url IS NULL OR TRIM(image_url) = '') THEN 1 ELSE 0 END) AS without_photo
     FROM (
       SELECT status, image_strategy, publication_blocked_reason, image_url FROM articles
@@ -7386,7 +7393,7 @@ async function photoStrategyStatus(context: RouteContext): Promise<Response> {
   `).first<Record<string, number>>();
   const recent = await context.env.DB.prepare(`
     SELECT id, title, slug, image_url, image_credit, image_search_provider AS provider, image_source_page AS source_page, updated_at
-    FROM article_drafts WHERE image_strategy = 'v3' AND status = 'published'
+    FROM article_drafts WHERE image_strategy = 'v4' AND status = 'published'
     ORDER BY updated_at DESC LIMIT 12
   `).all();
   const { googleQuotaDay, GOOGLE_DAILY_QUERY_LIMIT, GOOGLE_RESERVED_FOR_NEW } = await import("./media/article-image-pipeline");
@@ -8373,6 +8380,7 @@ async function validatePublicArticle(env: Env, article: { id?: string | number; 
     return { valid: false, contentLength, imageValid: false, reason: "invalid_image_kind" };
   }
 
+  if (article.id === undefined || !(await hasPublicationPhoto(env.DB, article.sourceTable, article.id))) return { valid: false, contentLength, imageValid: false, reason: "PHOTO_RIGHTS_OR_HD_UNVERIFIED" };
   return { valid: true, contentLength, imageValid: true, reason: null };
 }
 

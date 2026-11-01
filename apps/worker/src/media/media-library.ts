@@ -1,3 +1,4 @@
+import { hasReusableLicense } from "./photo-rights";
 import type { D1Database } from "@cloudflare/workers-types";
 import type { ImageCandidate, DownloadedImage, StoredMedia } from "./media-types";
 import type { MediaStorage } from "./media-storage";
@@ -21,12 +22,13 @@ export async function isMediaAssignedToAnotherArticle(db: D1Database, mediaId: s
 }
 
 export async function createMediaAsset(db: D1Database, storage: MediaStorage, image: DownloadedImage, candidate: ImageCandidate, query: string, category: string, altText: string, articleId: string): Promise<StoredMedia> {
+  if (!hasReusableLicense(candidate)) throw new Error("PHOTO_RIGHTS_UNVERIFIED");
   const mediaId = id("media");
   const key = `articles/${articleId}/cover-${image.sha256.slice(0, 16)}.webp`;
-  await storage.upload(key, image, { sourceUrl: candidate.imageUrl, sourcePageUrl: candidate.sourcePageUrl, provider: candidate.provider, rightsStatus: "pending_review" });
+  await storage.upload(key, image, { sourceUrl: candidate.imageUrl, sourcePageUrl: candidate.sourcePageUrl, provider: candidate.provider, rightsStatus: "authorized" });
   if (!(await storage.exists(key))) { await storage.delete(key); throw new Error("R2_WRITE_VERIFICATION_FAILED"); }
   const publicUrl = storage.getPublicUrl(key);
-  const result = await db.prepare(`INSERT INTO media_assets (id, original_source_url, original_source_domain, original_provider, original_result_id, storage_provider, storage_key_article, public_url_article, mime_type, extension, width, height, aspect_ratio, size_bytes, sha256_hash, title, alt_text, credit, copyright_notice, search_query, normalized_search_query, category, quality_score, relevance_score, rights_status, validation_status) VALUES (?, ?, ?, ?, ?, 'r2', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending_review', 'validated')`).bind(mediaId, candidate.imageUrl, candidate.sourceDomain, candidate.provider, String(candidate.providerPosition), key, publicUrl, image.mimeType, image.extension, image.width, image.height, image.width && image.height ? image.width / image.height : 0, image.sizeBytes, image.sha256, candidate.title || altText, altText, candidate.credit ?? candidate.sourceName, candidate.copyrightNotice ?? null, query, query.toLowerCase(), category || null, null, null).run();
+  const result = await db.prepare(`INSERT INTO media_assets (id, original_source_url, original_source_domain, original_provider, original_result_id, storage_provider, storage_key_article, public_url_article, mime_type, extension, width, height, aspect_ratio, size_bytes, sha256_hash, title, alt_text, credit, copyright_notice, search_query, normalized_search_query, category, quality_score, relevance_score, rights_status, validation_status) VALUES (?, ?, ?, ?, ?, 'r2', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'authorized', 'validated')`).bind(mediaId, candidate.imageUrl, candidate.sourceDomain, candidate.provider, String(candidate.providerPosition), key, publicUrl, image.mimeType, image.extension, image.width, image.height, image.width && image.height ? image.width / image.height : 0, image.sizeBytes, image.sha256, candidate.title || altText, altText, candidate.credit ?? candidate.sourceName, candidate.copyrightNotice ?? null, query, query.toLowerCase(), category || null, null, null).run();
   if ((result.meta.changes ?? 0) < 1) { await storage.delete(key); throw new Error("D1_MEDIA_INSERT_FAILED"); }
   return { id: mediaId, publicUrl, sha256: image.sha256, width: image.width, height: image.height, mimeType: image.mimeType };
 }
@@ -59,6 +61,6 @@ export async function findInternalMedia(db: D1Database, category: string, query:
   const { isBlockedDomain } = await import("./image-search");
   const like = terms.map(() => "(LOWER(COALESCE(title,'')) LIKE ? OR LOWER(COALESCE(alt_text,'')) LIKE ?)").join(" OR ");
   const params = terms.flatMap((term) => [`%${term.toLowerCase()}%`, `%${term.toLowerCase()}%`]);
-  const candidates = await db.prepare(`SELECT * FROM media_assets WHERE status = 'active' AND original_provider != 'legacy' AND (${like}) ORDER BY usage_count ASC, quality_score DESC LIMIT 10`).bind(...params).all<any>();
+  const candidates = await db.prepare(`SELECT * FROM media_assets WHERE status = 'active' AND rights_status = 'authorized' AND width >= 1200 AND height >= 675 AND original_provider != 'legacy' AND (${like}) ORDER BY usage_count ASC, quality_score DESC LIMIT 10`).bind(...params).all<any>();
   return (candidates.results ?? []).find((row) => !row.original_source_domain || !isBlockedDomain(String(row.original_source_domain))) ?? null;
 }

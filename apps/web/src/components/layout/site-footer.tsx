@@ -15,7 +15,7 @@ export function SiteFooter() {
           <p className="mt-5 max-w-xs text-sm leading-6 text-neutral-400">L’actualité essentielle, fiable et indépendante. Une rédaction qui privilégie les faits et le contexte.</p>
           <div className="mt-6"><FollowLinks variant="dark" title="Suivez Bobo News" /></div>
         </div>
-        <FooterColumn title="Entreprise"><Link href="/a-propos">À propos</Link><Link href="/contact">Contact</Link><Link href="/a-propos">Notre rédaction</Link><Link href="/podcasts">Podcasts</Link><Link href="/publicite">Publicité</Link></FooterColumn>
+        <FooterColumn title="Entreprise"><Link href="/a-propos">À propos</Link><Link href="/contact">Contact</Link><Link href="/a-propos">Notre rédaction</Link><Link href="/reportages">Reportages</Link><Link href="/podcasts">Podcasts</Link><Link href="/publicite">Publicité</Link></FooterColumn>
         <FooterColumn title="Catégories">{categories.map((category) => <Link key={category.slug} href={routes.category(category.slug)}>{category.label}</Link>)}</FooterColumn>
         <FooterColumn title="Support"><Link href="/contact">Nous contacter</Link><Link href="/contact">Aide</Link></FooterColumn>
         <FooterColumn title="Légal"><Link href="/mentions-legales">Mentions légales</Link><Link href="/privacy">Confidentialité</Link><Link href="/confidentialite">Cookies</Link><ManageCookiesButton /></FooterColumn>
