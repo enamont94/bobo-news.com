@@ -28,8 +28,6 @@ const PROVIDER_LABELS: Record<string, string> = {
  */
 export function PhotoStrategyPanel() {
   const [status, setStatus] = useState<StrategyStatus | null>(null);
-  const [running, setRunning] = useState(false);
-  const [message, setMessage] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -49,21 +47,6 @@ export function PhotoStrategyPanel() {
     };
   }, [load]);
 
-  const runNow = async () => {
-    setRunning(true);
-    setMessage(null);
-    try {
-      const response = await fetch("/api/admin/images/photo-strategy", { method: "POST" });
-      const data = (await response.json()) as { ok: boolean; queued?: number; error?: string };
-      setMessage(data.ok ? `${data.queued ?? 0} article${(data.queued ?? 0) > 1 ? "s" : ""} en cours de traitement.` : `Échec : ${data.error ?? "erreur inconnue"}`);
-      await load();
-    } catch {
-      setMessage("Vérification indisponible. Réessayez dans quelques instants.");
-    } finally {
-      setRunning(false);
-    }
-  };
-
   const counts = status?.counts ?? {};
   const published = counts.published ?? 0;
   const done = counts.replaced ?? 0;
@@ -75,22 +58,20 @@ export function PhotoStrategyPanel() {
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h2 id="photo-strategy-title" className="text-lg font-semibold text-neutral-950">
-            Photos des articles
+            Photos vérifiées automatiquement
           </h2>
           <p className="mt-1 max-w-2xl text-sm text-neutral-600">
-            Chaque article reçoit une vraie photo liée à son sujet : Google Images et Wikimedia sont vérifiés visuellement : sujet cohérent, sans logo de média ni texte incrusté. Les photos des médias concurrents sont refusées. Les anciennes images sont contrôlées par lots de {status?.perRun ?? 6}, les plus récentes d’abord. Un article dont la photo est refusée revient en brouillon pour relecture, même après remplacement.
+            Les photos sont recherchées, comparées au sujet et vérifiées automatiquement. Les images hors sujet, les logos de médias et les textes incrustés sont refusés. Si aucune photo ne convient, la recherche reprend automatiquement, au plus tôt une heure après la tentative précédente. Aucune action de votre part n’est nécessaire.
           </p>
         </div>
-        <button type="button" onClick={runNow} disabled={running || !status?.ok} className="rounded bg-neutral-950 px-4 py-2 text-sm font-semibold text-white hover:bg-neutral-800 disabled:opacity-50">
-          {running ? "Lancement…" : "Vérifier les photos"}
-        </button>
+        <span className="rounded-full bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-800">Traitement automatique</span>
       </div>
 
       {status && !status.ok ? <p className="mt-4 text-sm text-red-700">Suivi indisponible : {status.error ?? "erreur"}</p> : null}
-      {message ? <p className="mt-3 text-sm text-neutral-700" aria-live="polite">{message}</p> : null}
 
       {status?.ok ? (
         <>
+          <p className="mt-4 text-sm font-medium text-neutral-800" role="status">{todo > 0 ? `${todo} article(s) en attente de vérification ou de photo adaptée.` : "Aucun article en attente de photo dans les données reçues."}</p>
           <dl className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-5">
             <Stat label="Articles publiés" value={published} />
             <Stat label="Photos vérifiées" value={counts.replaced ?? 0} />
@@ -108,10 +89,10 @@ export function PhotoStrategyPanel() {
             </div>
           </div>
           {status.google ? (
-            <p className="mt-3 text-sm text-neutral-700">
+            <details className="mt-4"><summary className="cursor-pointer text-xs text-neutral-500">Détails des quotas</summary><p className="mt-3 text-sm text-neutral-700">
               Crédits Google Images du jour : <strong>{status.google.used} / {status.google.limit}</strong> ({status.google.usedNew} nouveaux articles, {status.google.usedBackfill} rattrapage ; {status.google.reservedForNew} toujours réservés aux nouveaux articles).
               {status.google.exhausted ? <span className="text-amber-700"> Quota épuisé aujourd’hui : {status.google.exhausted.split(",").join(", ")}.</span> : null}
-            </p>
+            </p></details>
           ) : null}
           {(counts.without_photo ?? 0) > 0 ? <p className="mt-3 text-sm font-medium text-red-700">{counts.without_photo} article(s) publié(s) sans photo.</p> : null}
 

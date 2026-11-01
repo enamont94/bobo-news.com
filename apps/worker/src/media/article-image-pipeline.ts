@@ -382,6 +382,7 @@ export async function resolveAndPersistArticleImage(env: PipelineEnv, article: A
           return { status: "kept", imageUrl: existing, provider: "visual-review" };
         }
         if (review.unavailable) {
+          await mark(env.DB, table, id, "review-pending", false);
           await setImageStrategy(env.DB, table, id, "v3-retry", review.reason);
           return { status: "review-pending", imageUrl: existing, provider: "visual-review", errorCode: review.reason };
         }
@@ -534,6 +535,7 @@ export async function resolveAndPersistArticleImage(env: PipelineEnv, article: A
         return { status: "kept", imageUrl: current.image_url as string, provider, errorCode: lastSearchError || "NO_BETTER_PHOTO" };
       }
       const status = "failed";
+      await env.DB.prepare(`UPDATE ${table} SET publication_blocked_reason = CASE WHEN publication_blocked_reason IS NULL OR publication_blocked_reason LIKE 'PHOTO_%' THEN 'PHOTO_NO_VALID_IMAGE' ELSE publication_blocked_reason END WHERE id = ?`).bind(id).run();
       if (table === "articles") await env.DB.prepare("UPDATE articles SET failure_code = ?, failure_message = ?, image_search_provider = ? WHERE id = ?").bind(lastSearchError || status.toUpperCase(), lastSearchError || status, provider, id).run();
       else await env.DB.prepare("UPDATE article_drafts SET image_search_provider = ? WHERE id = ?").bind(provider, id).run();
       await mark(env.DB, table, id, status, true);
@@ -608,7 +610,7 @@ async function articleSourceUrls(db: D1Database, table: ArticleTable, id: string
 
 /** Trace la stratégie appliquée (v2 = recherche « vraie photo » au plus près du sujet). */
 async function setImageStrategy(db: D1Database, table: ArticleTable, id: string, value: string, trace = "") {
-  try { await db.prepare(`UPDATE ${table} SET image_strategy = ? WHERE id = ?`).bind(value, id).run(); }
+  try { await db.prepare(`UPDATE ${table} SET image_strategy = ?, image_search_completed_at = CURRENT_TIMESTAMP WHERE id = ?`).bind(value, id).run(); }
   catch { /* colonne créée par le rattrapage planifié */ }
   try { await db.prepare(`UPDATE ${table} SET image_search_trace = ? WHERE id = ?`).bind(trace.slice(0, 900), id).run(); }
   catch {

@@ -1,3 +1,4 @@
+import { PHOTO_DUE_WHERE, PHOTO_PENDING_WHERE, PHOTO_TRACKED_WHERE } from "./media/photo-automation";
 import { normalizeStructuredArticleResponse, type StructuredSection } from "./content/structured-content";
 import { getFreeModelCatalog, getModelStats, rankModels, recordLlmCall } from "./content/model-router";
 import { canSpendNeurons, DEFAULT_ASSIST_MODELS, DEFAULT_REVIEW_MODELS, DEFAULT_WRITE_MODELS, estimateTokens, FREE_DAILY_NEURONS, neuronCost, neuronsUsedToday, recordNeurons, runWorkersAi, tierForStage, usageSummary, WorkersAiError, type AiBinding } from "./content/workers-ai";
@@ -1688,7 +1689,7 @@ let mediaLibrarySchemaPromise: Promise<void> | null = null;
 
 const PHOTO_UPGRADES_PER_RUN = 6;
 // Articles illustrés par l'ancien repli générique, ou sans image.
-const PHOTO_UPGRADE_WHERE = "(status = 'published' OR (status = 'draft' AND publication_blocked_reason LIKE 'PHOTO_%')) AND COALESCE(image_strategy, '') <> 'v3' AND (COALESCE(image_strategy, '') NOT IN ('v3-queued', 'v3-retry') OR (image_strategy = 'v3-queued' AND updated_at < datetime('now', '-1 hour')) OR (image_strategy = 'v3-retry' AND updated_at < datetime('now', '-1 day')))";
+const PHOTO_UPGRADE_WHERE = PHOTO_DUE_WHERE;
 
 /** Met en file la recherche d'une vraie photo pour les articles publiés les plus récents encore mal illustrés. */
 async function enqueuePhotoUpgrades(env: Env, limit: number) {
@@ -1696,9 +1697,9 @@ async function enqueuePhotoUpgrades(env: Env, limit: number) {
     const columns = await getTableColumns(env, table);
     await ensureColumn(env, table, columns, "image_strategy", "TEXT");
   }
-  const drafts = (await env.DB.prepare(`SELECT id FROM article_drafts WHERE ${PHOTO_UPGRADE_WHERE} ORDER BY published_at DESC LIMIT ?`).bind(limit).all<{ id: number }>()).results ?? [];
+  const drafts = (await env.DB.prepare(`SELECT id FROM article_drafts WHERE ${PHOTO_UPGRADE_WHERE} ORDER BY CASE WHEN image_strategy = 'v3-retry' THEN 0 ELSE 1 END, updated_at ASC LIMIT ?`).bind(limit).all<{ id: number }>()).results ?? [];
   const articles = drafts.length < limit
-    ? (await env.DB.prepare(`SELECT id FROM articles WHERE ${PHOTO_UPGRADE_WHERE} ORDER BY published_at DESC LIMIT ?`).bind(limit - drafts.length).all<{ id: string }>()).results ?? []
+    ? (await env.DB.prepare(`SELECT id FROM articles WHERE ${PHOTO_UPGRADE_WHERE} ORDER BY CASE WHEN image_strategy = 'v3-retry' THEN 0 ELSE 1 END, updated_at ASC LIMIT ?`).bind(limit - drafts.length).all<{ id: string }>()).results ?? []
     : [];
   const jobs = [
     ...drafts.map((row) => ({ table: "article_drafts" as const, id: row.id })),
@@ -1707,7 +1708,7 @@ async function enqueuePhotoUpgrades(env: Env, limit: number) {
   if (!jobs.length) return { queued: 0, remaining: 0 };
   await env.NEWS_QUEUE.sendBatch(jobs.map((job) => ({ body: { type: "image_backfill", article_id: job.id, source_table: job.table, created_at: new Date().toISOString() } })));
   for (const job of jobs) {
-    await env.DB.prepare(`UPDATE ${job.table} SET image_strategy = 'v3-queued', updated_at = CURRENT_TIMESTAMP WHERE id = ?`).bind(job.id).run();
+    await env.DB.prepare(`UPDATE ${job.table} SET image_strategy = 'v3-queued', image_search_completed_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP WHERE id = ?`).bind(job.id).run();
   }
   const remaining = await env.DB.prepare(`SELECT (SELECT COUNT(*) FROM article_drafts WHERE ${PHOTO_UPGRADE_WHERE}) + (SELECT COUNT(*) FROM articles WHERE ${PHOTO_UPGRADE_WHERE}) AS n`).first<{ n: number }>();
   return { queued: jobs.length, remaining: remaining?.n ?? 0 };
@@ -7371,13 +7372,17 @@ async function photoStrategyStatus(context: RouteContext): Promise<Response> {
   }
   const counts = await context.env.DB.prepare(`
     SELECT
-      COUNT(*) AS published,
+      SUM(CASE WHEN status = 'published' THEN 1 ELSE 0 END) AS published,
       SUM(CASE WHEN image_strategy = 'v3' THEN 1 ELSE 0 END) AS replaced,
       SUM(CASE WHEN image_strategy = 'v3-queued' THEN 1 ELSE 0 END) AS queued,
       SUM(CASE WHEN image_strategy = 'v3-retry' THEN 1 ELSE 0 END) AS kept,
-      SUM(CASE WHEN ${PHOTO_UPGRADE_WHERE} THEN 1 ELSE 0 END) AS remaining,
-      SUM(CASE WHEN image_url IS NULL OR TRIM(image_url) = '' THEN 1 ELSE 0 END) AS without_photo
-    FROM article_drafts WHERE status = 'published'
+      SUM(CASE WHEN ${PHOTO_PENDING_WHERE} AND COALESCE(image_strategy, '') NOT IN ('v3-retry', 'v3-queued') THEN 1 ELSE 0 END) AS remaining,
+      SUM(CASE WHEN status = 'published' AND (image_url IS NULL OR TRIM(image_url) = '') THEN 1 ELSE 0 END) AS without_photo
+    FROM (
+      SELECT status, image_strategy, publication_blocked_reason, image_url FROM articles
+      UNION ALL
+      SELECT status, image_strategy, publication_blocked_reason, image_url FROM article_drafts
+    ) WHERE ${PHOTO_TRACKED_WHERE}
   `).first<Record<string, number>>();
   const recent = await context.env.DB.prepare(`
     SELECT id, title, slug, image_url, image_credit, image_search_provider AS provider, image_source_page AS source_page, updated_at
