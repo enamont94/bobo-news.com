@@ -5,10 +5,13 @@ import { assignMediaToArticle, createMediaAsset, findDuplicateMedia, isMediaAssi
 import { appendExcludedTerms, cleanArticleTitleForImageSearch, generateImageSearchQuery } from "./image-query-generator";
 import type { ArticleEntities } from "./image-query-generator";
 import { isFromBlockedDomain, isPressDomain, isStockOrSocialDomain, scoreImageCandidate } from "./image-search";
+import { reviewPhoto } from "./photo-review";
+import type { AiBinding } from "../content/workers-ai";
 import type { ImageCandidate } from "./media-types";
 
 type PipelineEnv = {
   DB: D1Database; MEDIA_BUCKET?: R2Bucket; IMAGES?: ImagesBinding; MEDIA_PUBLIC_URL?: string;
+  AI?: AiBinding; WORKERS_AI_DAILY_NEURONS?: string;
   IMAGE_SEARCH_DAILY_LIMIT?: string;
   BRIGHT_DATA_API_KEY?: string; BRIGHT_DATA_ZONE?: string; BRIGHT_DATA_ENDPOINT?: string;
   APIFY_API?: string; APIFY_API_2?: string; APIFY_ACTOR_ID?: string;
@@ -361,31 +364,33 @@ async function downloadAndConvertCandidate(images: ImagesBinding, candidate: Ima
 export async function resolveAndPersistArticleImage(env: PipelineEnv, article: ArticleInput, table: ArticleTable = "articles", options: { forceSearch?: boolean; requireApify?: boolean; provider?: "apify" | "openverse"; purpose?: ImageSearchPurpose } = {}) {
   const start = Date.now(); const id = String(article.id); const lockId = lockKey(table, id); const force = options.forceSearch === true;
   if (!force && (article.image_search_completed || article.image_url?.startsWith("/media/"))) return { status: "already-stored", imageUrl: article.image_url };
-  if (article.featured_image_locked && article.featured_image_media_id) return { status: "locked", mediaId: article.featured_image_media_id };
+  if (!force && article.featured_image_locked && article.featured_image_media_id) return { status: "locked", mediaId: article.featured_image_media_id };
   if (!(await acquireLock(env.DB, lockId))) return { status: "in_progress" };
   try {
     const current = await env.DB.prepare(`SELECT image_url, image_kind, featured_image_url, featured_image_media_id, featured_image_locked, image_search_completed, image_search_locked FROM ${table} WHERE id = ?`).bind(id).first<any>();
     if (!force && (current?.featured_image_locked || current?.image_search_locked)) return { status: "search_already_completed" };
-    // En mode force, on conserve l'image actuelle jusqu'à la sélection et au
-    // stockage réussis d'une nouvelle image. Une panne Apify ou une limite de
-    // quota ne doit jamais rendre un article public sans visuel.
-    if (force && !current?.image_url && !current?.featured_image_url) {
-      const associationKey = lockKey(table, id);
-      const previous = await env.DB.prepare(`
-        SELECT am.media_id, ma.public_url_article, ma.original_provider, ma.credit
-        FROM article_media am
-        JOIN media_assets ma ON ma.id = am.media_id
-        WHERE am.article_id = ? AND am.role = 'featured'
-        LIMIT 1
-      `).bind(associationKey).first<any>();
-      if (previous?.public_url_article) {
-        await env.DB.prepare(`
-          UPDATE ${table}
-          SET image_url = ?, featured_image_url = ?, featured_image_media_id = ?,
-              image_credit = ?, image_source = ?, image_kind = 'specific',
-              image_status = 'ready', updated_at = CURRENT_TIMESTAMP
-          WHERE id = ?
-        `).bind(previous.public_url_article, previous.public_url_article, previous.media_id, previous.credit ?? null, previous.original_provider ?? null, id).run();
+    let currentRejected = false;
+    if (force && (current?.image_url || current?.featured_image_url)) {
+      const existing = String(current?.image_url || current?.featured_image_url);
+      try {
+        const url = existing.startsWith("/media/") ? new URL(existing, env.MEDIA_PUBLIC_URL ?? env.PUBLIC_SITE_URL).toString() : existing;
+        const image = await downloadImage(url);
+        const review = await reviewPhoto(env, image, article);
+        if (review.accepted) {
+          await mark(env.DB, table, id, "ready", true);
+          await setImageStrategy(env.DB, table, id, "v3", "Photo existante validée visuellement");
+          return { status: "kept", imageUrl: existing, provider: "visual-review" };
+        }
+        if (review.unavailable) {
+          await setImageStrategy(env.DB, table, id, "v3-retry", review.reason);
+          return { status: "review-pending", imageUrl: existing, provider: "visual-review", errorCode: review.reason };
+        }
+        currentRejected = true;
+        // Quarantine a positively rejected image immediately. Preserve its media asset for audit.
+        await env.DB.prepare(`UPDATE ${table} SET image_url = NULL, featured_image_url = NULL, featured_image_media_id = NULL, image_kind = NULL, image_search_completed = 0, image_search_locked = 0, image_status = 'rejected', status = CASE WHEN status = 'published' THEN 'draft' ELSE status END, publication_blocked_reason = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?`).bind(review.reason, id).run();
+      } catch {
+        await setImageStrategy(env.DB, table, id, "v3-retry", "PHOTO_AUDIT_UNAVAILABLE");
+        return { status: "review-pending", imageUrl: existing, provider: "visual-review", errorCode: "PHOTO_AUDIT_UNAVAILABLE" };
       }
     }
     if (!force && (current?.featured_image_url || current?.featured_image_media_id || (current?.image_url?.startsWith("/media/") && !["fallback", "stock", "placeholder"].includes(current?.image_kind)))) { await mark(env.DB, table, id, "ready"); return { status: "already-stored", imageUrl: current?.featured_image_url ?? current?.image_url }; }
@@ -422,6 +427,8 @@ export async function resolveAndPersistArticleImage(env: PipelineEnv, article: A
     // n'est pas publié et la recherche est relancée plus tard.
     const terms = relevanceTerms(article.title, plan.entities);
     const trace: string[] = [];
+    let visualAttempts = 0;
+    let reviewUnavailable = false;
     const tryCandidates = async (candidates: ImageCandidate[], query: string, minRelevance: number, relaxed = false) => {
       const usable = candidates.filter((candidate) => isUsablePhoto(candidate, relaxed));
       const scored = usable.map((candidate) => ({ candidate, relevance: relevanceOf(candidate, terms), score: scoreImageCandidate(candidate, query.split(/\s+/)) }));
@@ -431,7 +438,7 @@ export async function resolveAndPersistArticleImage(env: PipelineEnv, article: A
         .sort((a, b) => b.relevance - a.relevance || b.score - a.score || a.candidate.providerPosition - b.candidate.providerPosition)
         .slice(0, 4);
       for (const { candidate, relevance, score } of ranked) {
-        if (selected) return;
+        if (selected || reviewUnavailable || visualAttempts >= 5) return;
         try {
           await mark(env.DB, table, id, "downloading", false);
           const optimized = await downloadAndConvertCandidate(env.IMAGES!, candidate);
@@ -439,6 +446,12 @@ export async function resolveAndPersistArticleImage(env: PipelineEnv, article: A
           const [minRatio, maxRatio] = relaxed ? [0.95, 2.6] : [1.1, 2.4];
           if (optimized.width && optimized.width < minWidth) throw new Error("IMAGE_TOO_SMALL");
           if (optimized.width && optimized.height && (optimized.width / optimized.height < minRatio || optimized.width / optimized.height > maxRatio)) throw new Error("IMAGE_NOT_LANDSCAPE");
+          visualAttempts++;
+          const review = await reviewPhoto(env, optimized, article);
+          if (!review.accepted) {
+            reviewUnavailable = review.unavailable === true;
+            throw new Error(review.reason);
+          }
           const duplicate = await findDuplicateMedia(env.DB, optimized.sha256, candidate.imageUrl);
           if (duplicate && await isMediaAssignedToAnotherArticle(env.DB, duplicate.id, lockKey(table, id))) throw new Error("MEDIA_ALREADY_ASSIGNED_TO_ANOTHER_ARTICLE");
           const credit = candidate.credit ?? photoCredit(candidate);
@@ -458,7 +471,7 @@ export async function resolveAndPersistArticleImage(env: PipelineEnv, article: A
       const purpose: ImageSearchPurpose = options.purpose ?? "new";
       // Nouvel article : jusqu'a 2 requetes ; rattrapage : 1 seule pour menager le quota.
       for (const rawQuery of googleQueries.slice(0, purpose === "new" ? 2 : 1)) {
-        if (selected) break;
+        if (selected || reviewUnavailable || visualAttempts >= 5) break;
         const query = appendExcludedTerms(rawQuery, plan.excludedTerms);
         const allowed = await reserveGoogleQuery(env, purpose);
         if (!allowed.ok) { trace.push(`google ignoré: ${allowed.reason}`); break; }
@@ -473,34 +486,34 @@ export async function resolveAndPersistArticleImage(env: PipelineEnv, article: A
     }
 
     // 2. Photo de l'article source (celle choisie par la rédaction d'origine).
-    if (!selected && !forceOpenverse) {
+    if (!selected && !reviewUnavailable && !forceOpenverse) {
       // 2a. Photo deja fournie par le flux RSS de la source (aucun appel externe).
       const feedImages = await articleFeedImages(env.DB, table, id, article.title);
-      if (feedImages.length) await tryCandidates(feedImages, article.title, 0, true);
+      if (feedImages.length) await tryCandidates(feedImages, article.title, 2, true);
       // 2b. Photo de la page source (og:image / JSON-LD).
       const sourceUrls = await articleSourceUrls(env.DB, table, id, article);
       for (const sourceUrl of sourceUrls.slice(0, 3)) {
-        if (selected) break;
+        if (selected || reviewUnavailable || visualAttempts >= 5) break;
         const candidate = await extractSourceArticleImage(sourceUrl, article.title);
-        if (candidate) await tryCandidates([candidate], article.title, 0, true);
+        if (candidate) await tryCandidates([candidate], article.title, 2, true);
       }
     }
 
     // 3a. Photo principale de la page Wikipedia du sujet (personne, lieu, institution).
-    if (!selected) {
+    if (!selected && !reviewUnavailable) {
       const entityQueries = [...new Set([...plan.entities.people, ...plan.entities.locations, ...plan.entities.organizations, ...plan.entities.events].map((value) => value.trim()).filter((value) => value.length > 2))].slice(0, 2);
       for (const rawQuery of entityQueries) {
-        if (selected) break;
+        if (selected || reviewUnavailable || visualAttempts >= 5) break;
         try { await tryCandidates(await searchWikipediaLeadImages(rawQuery), rawQuery, 1, true); }
         catch (error) { lastSearchError = String(error) || "WIKIPEDIA_SEARCH_FAILED"; trace.push(`wikipedia KO: ${lastSearchError.slice(0, 60)}`); }
       }
     }
 
     // 3b. Archives Wikimedia Commons : seulement des photos qui citent le sujet.
-    if (!selected) {
+    if (!selected && !reviewUnavailable) {
       const archiveQueries = [...new Set([plan.exactEntityQuery, plan.entities.mainTopic].map((value) => value.replace(/\s+-\S+/g, "").trim()).filter(Boolean))].slice(0, 2);
       for (const rawQuery of archiveQueries) {
-        if (selected) break;
+        if (selected || reviewUnavailable || visualAttempts >= 5) break;
         try { await tryCandidates(await searchWikimediaImages(rawQuery), rawQuery, (options.purpose ?? "new") === "new" ? 1 : 2); }
         catch (error) { lastSearchError = String(error) || "WIKIMEDIA_SEARCH_FAILED"; log("search_failed", { articleId: id, query: rawQuery, provider: "wikimedia-commons", reason: lastSearchError }); }
       }
@@ -508,15 +521,15 @@ export async function resolveAndPersistArticleImage(env: PipelineEnv, article: A
 
     // Openverse uniquement sur demande explicite, et jamais avec une requête
     // de catégorie générique (source des images « bizarres »).
-    if (!selected && forceOpenverse) {
+    if (!selected && !reviewUnavailable && forceOpenverse) {
       try { await tryCandidates(await searchOpenverseImages(plan.entities.mainTopic), plan.entities.mainTopic, 2); }
       catch (error) { lastSearchError = String(error) || "OPENVERSE_SEARCH_FAILED"; }
     }
     if (!selected) {
-      await setImageStrategy(env.DB, table, id, "v2-none", trace.join(" | "));
+      await setImageStrategy(env.DB, table, id, "v3-retry", trace.join(" | "));
       // Rattrapage d'un article déjà illustré : sans meilleure photo, on garde
       // l'image actuelle plutôt que de laisser l'article sans visuel.
-      if (force && current?.image_url) {
+      if (force && !currentRejected && current?.image_url) {
         await mark(env.DB, table, id, "ready", true);
         return { status: "kept", imageUrl: current.image_url as string, provider, errorCode: lastSearchError || "NO_BETTER_PHOTO" };
       }
@@ -527,7 +540,7 @@ export async function resolveAndPersistArticleImage(env: PipelineEnv, article: A
       return { status, imageUrl: null, provider, errorCode: lastSearchError || status };
     }
     await usage(env.DB, "success_count"); await assignMediaToArticle(env.DB, table, id, selected.mediaId, selected.url, article.title, selected.sourceName, selected.query, false, selected.credit); await env.DB.prepare(`UPDATE ${table} SET image_source_url = ?, image_source_page = ?, image_query = ?, image_search_provider = ? WHERE id = ?`).bind(selected.sourceUrl, selected.sourcePage, selected.query, selected.provider, id).run(); await mark(env.DB, table, id, "ready", true);
-    await setImageStrategy(env.DB, table, id, "v2", trace.join(" | "));
+    await setImageStrategy(env.DB, table, id, "v3", trace.join(" | "));
     log("complete", { articleId: id, query: selected.query, provider: selected.provider, score: selected.score, stored: selected.url, durationMs: Date.now() - start, status: "ready" }); return { status: "external", mediaId: selected.mediaId, imageUrl: selected.url, provider: selected.provider };
   } finally { await releaseLock(env.DB, lockId); }
 }
@@ -550,14 +563,16 @@ export function relevanceOf(candidate: Pick<ImageCandidate, "title" | "sourcePag
   let page = candidate.sourcePageUrl ?? "";
   try { page = decodeURIComponent(page); } catch { /* adresse déjà décodée */ }
   const haystack = normalizeText(`${candidate.title ?? ""} ${page} ${candidate.imageUrl ?? ""}`).replace(/[^a-z0-9]+/g, " ");
-  return terms.filter((term) => haystack.includes(term)).length;
+  return terms.filter((term) => (` ${haystack} `).includes(` ${normalizeText(term)} `)).length;
 }
 
 /** Vraie photo exploitable en couverture : pas de logo, d'illustration, de banque d'images filigranée ni de réseau social. */
 export function isUsablePhoto(candidate: Pick<ImageCandidate, "imageUrl" | "sourcePageUrl" | "title" | "width" | "height" | "sourceDomain">, relaxed = false): boolean {
   const url = candidate.imageUrl.toLowerCase();
+  if ([candidate.sourceDomain, hostOf(candidate.sourcePageUrl), hostOf(candidate.imageUrl)].some(host => host && (isPressDomain(host) || isFromBlockedDomain(`https://${host}/`)))) return false;
   if (!/^https:\/\//.test(url) || /\.(svg|gif|ico)(?:$|[?#])/.test(url) || /\.(svg|png|pdf|tiff?)$/i.test(candidate.title ?? "")) return false;
   if (/logo|favicon|icon|avatar|sprite|badge|placeholder|default[-_]?image|banner|infographi|carte[-_]|map[-_]|blason|coat[-_]of[-_]arms|flag[-_]of|drapeau|diagram|chart|graph|schema|clipart|vector|illustration|cartoon|dessin|meme/.test(`${url} ${normalizeText(candidate.title ?? "")}`)) return false;
+  if (/watermark|screenshot|screencap|video[-_ ]?thumbnail|overlay|miniature|vignette|publicsenat|rmcsport/i.test(`${url} ${candidate.sourcePageUrl} ${candidate.title}`)) return false;
   if (isStockOrSocialDomain(candidate.sourceDomain) || isStockOrSocialDomain(hostOf(candidate.sourcePageUrl)) || isStockOrSocialDomain(hostOf(candidate.imageUrl))) return false;
   if (candidate.width > 0 && candidate.width < (relaxed ? 480 : 600)) return false;
   if (candidate.height > 0 && candidate.height < (relaxed ? 260 : 320)) return false;
@@ -689,3 +704,4 @@ async function articleFeedImages(db: D1Database, table: ArticleTable, id: string
     return [];
   }
 }
+

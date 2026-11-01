@@ -57,6 +57,8 @@ export function PhotoStrategyPanel() {
       const data = (await response.json()) as { ok: boolean; queued?: number; error?: string };
       setMessage(data.ok ? `${data.queued ?? 0} article${(data.queued ?? 0) > 1 ? "s" : ""} en cours de traitement.` : `Échec : ${data.error ?? "erreur inconnue"}`);
       await load();
+    } catch {
+      setMessage("Vérification indisponible. Réessayez dans quelques instants.");
     } finally {
       setRunning(false);
     }
@@ -64,8 +66,8 @@ export function PhotoStrategyPanel() {
 
   const counts = status?.counts ?? {};
   const published = counts.published ?? 0;
-  const done = (counts.replaced ?? 0) + (counts.kept ?? 0);
-  const todo = (counts.remaining ?? 0) + (counts.queued ?? 0);
+  const done = counts.replaced ?? 0;
+  const todo = (counts.remaining ?? 0) + (counts.queued ?? 0) + (counts.kept ?? 0);
   const progress = done + todo > 0 ? Math.round((done / (done + todo)) * 100) : 100;
 
   return (
@@ -76,11 +78,11 @@ export function PhotoStrategyPanel() {
             Photos des articles
           </h2>
           <p className="mt-1 max-w-2xl text-sm text-neutral-600">
-            Chaque article reçoit une vraie photo liée à son sujet : Google Images, puis la photo de l’article source, puis Wikimedia. Les anciennes images génériques sont remplacées automatiquement ({status?.perRun ?? 120} par heure, les plus récentes d’abord).
+            Chaque article reçoit une vraie photo liée à son sujet : Google Images et Wikimedia sont vérifiés visuellement : sujet cohérent, sans logo de média ni texte incrusté. Les photos des médias concurrents sont refusées. Les anciennes images sont contrôlées par lots de {status?.perRun ?? 6}, les plus récentes d’abord. Un article dont la photo est refusée revient en brouillon pour relecture, même après remplacement.
           </p>
         </div>
         <button type="button" onClick={runNow} disabled={running || !status?.ok} className="rounded bg-neutral-950 px-4 py-2 text-sm font-semibold text-white hover:bg-neutral-800 disabled:opacity-50">
-          {running ? "Lancement…" : "Lancer maintenant"}
+          {running ? "Lancement…" : "Vérifier les photos"}
         </button>
       </div>
 
@@ -91,10 +93,10 @@ export function PhotoStrategyPanel() {
         <>
           <dl className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-5">
             <Stat label="Articles publiés" value={published} />
-            <Stat label="Nouvelles photos" value={counts.replaced ?? 0} />
+            <Stat label="Photos vérifiées" value={counts.replaced ?? 0} />
             <Stat label="En cours" value={counts.queued ?? 0} />
             <Stat label="Restant à traiter" value={counts.remaining ?? 0} />
-            <Stat label="Sans meilleure photo" value={counts.kept ?? 0} hint="image actuelle conservée" />
+            <Stat label="À réessayer" value={counts.kept ?? 0} hint="contrôle ou recherche en attente" />
           </dl>
           <div className="mt-4">
             <div className="flex justify-between text-xs text-neutral-600">
@@ -115,7 +117,7 @@ export function PhotoStrategyPanel() {
 
           {status.recent?.length ? (
             <>
-              <h3 className="mt-6 text-sm font-semibold text-neutral-900">Dernières photos placées</h3>
+              <h3 className="mt-6 text-sm font-semibold text-neutral-900">Dernières photos vérifiées</h3>
               <ul className="mt-3 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
                 {status.recent.map((item) => (
                   <li key={item.id} className="overflow-hidden rounded border border-neutral-200">
@@ -152,3 +154,4 @@ function Stat({ label, value, hint }: { label: string; value: number; hint?: str
     </div>
   );
 }
+
