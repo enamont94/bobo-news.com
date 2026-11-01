@@ -63,6 +63,37 @@ jobs:
           console.log('CATALOGUE_AUDIT ' + JSON.stringify(report));
           writeFileSync('catalogue-audit/report.json', JSON.stringify(report, null, 2));
           JS
+      - name: Relancer et vérifier un lot du catalogue publié
+        run: |
+          node --input-type=module <<'JS'
+          const root = 'https://api.cloudflare.com/client/v4/accounts/' + process.env.CLOUDFLARE_ACCOUNT_ID;
+          const headers = {authorization: 'Bearer ' + process.env.CLOUDFLARE_API_TOKEN, 'content-type': 'application/json'};
+          async function api(path, body) {
+            const r = await fetch(root + path, {method: body ? 'POST' : 'GET', headers, body: body ? JSON.stringify(body) : undefined});
+            const j = await r.json(); if (!r.ok || !j.success) throw new Error(JSON.stringify(j.errors));
+            return j.result;
+          }
+          async function q(sql, params=[]) {return (await api('/d1/database/' + process.env.DATABASE_ID + '/query', {sql,params})).flatMap(x=>x.results??[]);}
+          const targets=[];
+          for (const table of ['articles','article_drafts']) {
+            const rows=await q("SELECT id,title FROM " + table + " WHERE status='published' AND COALESCE(image_strategy,'') <> 'v4' ORDER BY published_at DESC LIMIT 6");
+            for (const row of rows) {
+              await q("UPDATE " + table + " SET image_strategy='v4-queued', image_search_completed_at=CURRENT_TIMESTAMP WHERE id=?", [row.id]);
+              targets.push({table,...row});
+            }
+          }
+          if (!targets.length) { console.log('CATALOGUE_KICK no pending published rows'); process.exit(0); }
+          await api('/queues/145dfc7cdf344828a742de99a42c9ef6/messages/batch', {messages:targets.map(x=>({content_type:'json',body:{type:'image_backfill',article_id:x.id,source_table:x.table,created_at:new Date().toISOString()}}))});
+          console.log('CATALOGUE_KICK ' + JSON.stringify({queued:targets.length,targets}));
+          for (let attempt=0;attempt<4;attempt++) {
+            await new Promise(r=>setTimeout(r,30000));
+            const rows=[];
+            for (const target of targets) rows.push(...(await q('SELECT id,title,image_strategy,image_search_status,image_search_trace FROM ' + target.table + ' WHERE id=?',[target.id])).map(x=>({table:target.table,...x})));
+            console.log('CATALOGUE_PROGRESS ' + JSON.stringify(rows));
+            if (rows.every(x=>x.image_strategy!=='v4-queued')) break;
+          }
+          console.log('CATALOGUE_NEURONS ' + JSON.stringify(await q("SELECT * FROM workers_ai_usage ORDER BY day DESC LIMIT 12").catch(()=>[])));
+          JS
       - uses: actions/upload-artifact@v4
         if: always()
         with:
