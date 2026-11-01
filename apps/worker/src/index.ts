@@ -1686,9 +1686,9 @@ async function ensureColumn(env: Env, table: string, columns: Set<string>, name:
 
 let mediaLibrarySchemaPromise: Promise<void> | null = null;
 
-const PHOTO_UPGRADES_PER_RUN = 120;
+const PHOTO_UPGRADES_PER_RUN = 6;
 // Articles illustrés par l'ancien repli générique, ou sans image.
-const PHOTO_UPGRADE_WHERE = "status = 'published' AND COALESCE(image_strategy, '') = '' AND (image_url IS NULL OR TRIM(image_url) = '' OR LOWER(COALESCE(image_search_provider, '')) = 'openverse' OR LOWER(COALESCE(image_source, '')) = 'openverse' OR COALESCE(image_kind, '') IN ('fallback', 'stock', 'placeholder', 'openverse'))";
+const PHOTO_UPGRADE_WHERE = "(status = 'published' OR (status = 'draft' AND publication_blocked_reason LIKE 'PHOTO_%')) AND COALESCE(image_strategy, '') <> 'v3' AND (COALESCE(image_strategy, '') NOT IN ('v3-queued', 'v3-retry') OR (image_strategy = 'v3-queued' AND updated_at < datetime('now', '-1 hour')) OR (image_strategy = 'v3-retry' AND updated_at < datetime('now', '-1 day')))";
 
 /** Met en file la recherche d'une vraie photo pour les articles publiés les plus récents encore mal illustrés. */
 async function enqueuePhotoUpgrades(env: Env, limit: number) {
@@ -1707,7 +1707,7 @@ async function enqueuePhotoUpgrades(env: Env, limit: number) {
   if (!jobs.length) return { queued: 0, remaining: 0 };
   await env.NEWS_QUEUE.sendBatch(jobs.map((job) => ({ body: { type: "image_backfill", article_id: job.id, source_table: job.table, created_at: new Date().toISOString() } })));
   for (const job of jobs) {
-    await env.DB.prepare(`UPDATE ${job.table} SET image_strategy = 'v2-queued' WHERE id = ?`).bind(job.id).run();
+    await env.DB.prepare(`UPDATE ${job.table} SET image_strategy = 'v3-queued', updated_at = CURRENT_TIMESTAMP WHERE id = ?`).bind(job.id).run();
   }
   const remaining = await env.DB.prepare(`SELECT (SELECT COUNT(*) FROM article_drafts WHERE ${PHOTO_UPGRADE_WHERE}) + (SELECT COUNT(*) FROM articles WHERE ${PHOTO_UPGRADE_WHERE}) AS n`).first<{ n: number }>();
   return { queued: jobs.length, remaining: remaining?.n ?? 0 };
@@ -7372,16 +7372,16 @@ async function photoStrategyStatus(context: RouteContext): Promise<Response> {
   const counts = await context.env.DB.prepare(`
     SELECT
       COUNT(*) AS published,
-      SUM(CASE WHEN image_strategy = 'v2' THEN 1 ELSE 0 END) AS replaced,
-      SUM(CASE WHEN image_strategy = 'v2-queued' THEN 1 ELSE 0 END) AS queued,
-      SUM(CASE WHEN image_strategy = 'v2-none' THEN 1 ELSE 0 END) AS kept,
+      SUM(CASE WHEN image_strategy = 'v3' THEN 1 ELSE 0 END) AS replaced,
+      SUM(CASE WHEN image_strategy = 'v3-queued' THEN 1 ELSE 0 END) AS queued,
+      SUM(CASE WHEN image_strategy = 'v3-retry' THEN 1 ELSE 0 END) AS kept,
       SUM(CASE WHEN ${PHOTO_UPGRADE_WHERE} THEN 1 ELSE 0 END) AS remaining,
       SUM(CASE WHEN image_url IS NULL OR TRIM(image_url) = '' THEN 1 ELSE 0 END) AS without_photo
     FROM article_drafts WHERE status = 'published'
   `).first<Record<string, number>>();
   const recent = await context.env.DB.prepare(`
     SELECT id, title, slug, image_url, image_credit, image_search_provider AS provider, image_source_page AS source_page, updated_at
-    FROM article_drafts WHERE image_strategy = 'v2' AND status = 'published'
+    FROM article_drafts WHERE image_strategy = 'v3' AND status = 'published'
     ORDER BY updated_at DESC LIMIT 12
   `).all();
   const { googleQuotaDay, GOOGLE_DAILY_QUERY_LIMIT, GOOGLE_RESERVED_FOR_NEW } = await import("./media/article-image-pipeline");
