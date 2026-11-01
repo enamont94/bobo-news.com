@@ -92,10 +92,11 @@ jobs:
           for (let attempt=0;attempt<4;attempt++) {
             await new Promise(r=>setTimeout(r,30000));
             const rows=[];
-            for (const target of targets) {
-              const columns=await q('PRAGMA table_info(' + target.table + ')');
-              const trace=columns.some(x=>x.name==='image_search_trace') ? 'image_search_trace' : 'NULL AS image_search_trace';
-              rows.push(...(await q('SELECT id,title,image_strategy,image_search_status,' + trace + ' FROM ' + target.table + ' WHERE id=?',[target.id])).map(x=>({table:target.table,...x})));
+            for (const table of ['articles','article_drafts']) {
+              const ids=targets.filter(x=>x.table===table).map(x=>x.id);
+              if (!ids.length) continue;
+              const found=await q('SELECT * FROM ' + table + ' WHERE id IN (' + ids.map(()=>'?').join(',') + ')',ids);
+              rows.push(...found.map(x=>({table,id:x.id,title:x.title,image_strategy:x.image_strategy,image_search_status:x.image_search_status,image_search_trace:x.image_search_trace})));
             }
             console.log('CATALOGUE_PROGRESS ' + JSON.stringify(rows));
             if (rows.every(x=>x.image_strategy!=='v4-queued')) break;
