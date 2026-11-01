@@ -13,7 +13,7 @@ import type { ImageCandidate } from "./media-types";
 
 type PipelineEnv = {
   DB: D1Database; MEDIA_BUCKET?: R2Bucket; IMAGES?: ImagesBinding; MEDIA_PUBLIC_URL?: string;
-  AI?: AiBinding; WORKERS_AI_DAILY_NEURONS?: string;
+  AI?: AiBinding; WORKERS_AI_DAILY_NEURONS?: string; OPENROUTER_API_KEY?: string;
   IMAGE_SEARCH_DAILY_LIMIT?: string;
   BRIGHT_DATA_API_KEY?: string; BRIGHT_DATA_ZONE?: string; BRIGHT_DATA_ENDPOINT?: string;
   APIFY_API?: string; APIFY_API_2?: string; APIFY_ACTOR_ID?: string;
