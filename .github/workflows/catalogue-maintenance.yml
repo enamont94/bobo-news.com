@@ -1,0 +1,71 @@
+name: Audit et rattrapage du catalogue
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: [".github/workflows/catalogue-maintenance.yml"]
+permissions:
+  contents: read
+concurrency:
+  group: catalogue-maintenance
+  cancel-in-progress: false
+jobs:
+  catalogue:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: 914b73d3a3b4fd72cf878708c7f982af
+      DATABASE_ID: 5c2ed537-da5d-4045-aaf9-41fcad9f44db
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - name: Inventaire complet en production
+        run: |
+          mkdir -p catalogue-audit
+          node --input-type=module <<'JS'
+          import { writeFileSync } from 'node:fs';
+          const account = process.env.CLOUDFLARE_ACCOUNT_ID;
+          const headers = { authorization: 'Bearer ' + process.env.CLOUDFLARE_API_TOKEN, 'content-type': 'application/json' };
+          async function api(path, body) {
+            const r = await fetch('https://api.cloudflare.com/client/v4/accounts/' + account + path, {method: body ? 'POST' : 'GET', headers, body: body ? JSON.stringify(body) : undefined});
+            const j = await r.json();
+            if (!r.ok || !j.success) throw new Error(JSON.stringify(j.errors));
+            return j.result;
+          }
+          async function query(sql, params = []) {
+            const result = await api('/d1/database/' + process.env.DATABASE_ID + '/query', {sql,params});
+            return result.flatMap(x => x.results ?? []);
+          }
+          const report = { timestamp: new Date().toISOString(), tables: {} };
+          for (const table of ['articles', 'article_drafts']) {
+            const rows = await query('SELECT * FROM ' + table);
+            writeFileSync('catalogue-audit/' + table + '-before.json', JSON.stringify(rows));
+            const statuses = {}, strategies = {}, reasons = {};
+            for (const row of rows) {
+              statuses[row.status] = (statuses[row.status] ?? 0) + 1;
+              if (row.status !== 'published') continue;
+              strategies[row.image_strategy ?? 'legacy'] = (strategies[row.image_strategy ?? 'legacy'] ?? 0) + 1;
+              const reason = row.image_search_trace || row.publication_blocked_reason || row.image_search_status || 'unknown';
+              reasons[reason] = (reasons[reason] ?? 0) + 1;
+            }
+            report.tables[table] = {total: rows.length, statuses, strategies, reasons: Object.entries(reasons).sort((a,b)=>b[1]-a[1]).slice(0,15)};
+          }
+          for (const [key, sql] of Object.entries({
+            media: "SELECT rights_status, validation_status, original_provider, COUNT(*) n FROM media_assets GROUP BY 1,2,3",
+            runs: "SELECT id, cron, status, started_at, completed_at, articles_published, error_message FROM automation_runs ORDER BY started_at DESC LIMIT 8",
+            photoTraces: "SELECT id, title, image_strategy, image_search_status, image_search_trace FROM article_drafts WHERE image_strategy LIKE 'v4%' ORDER BY updated_at DESC LIMIT 12",
+            neurons: "SELECT name FROM sqlite_master WHERE type='table' AND (name LIKE '%neuron%' OR name LIKE '%budget%')"
+          })) { try { report[key] = await query(sql); } catch(e) { report[key] = String(e); } }
+          report.queues = await api('/queues');
+          console.log('CATALOGUE_AUDIT ' + JSON.stringify(report));
+          writeFileSync('catalogue-audit/report.json', JSON.stringify(report, null, 2));
+          JS
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: catalogue-audit-${{ github.run_id }}
+          path: catalogue-audit/
+          retention-days: 30
