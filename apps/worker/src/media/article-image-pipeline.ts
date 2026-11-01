@@ -30,7 +30,7 @@ function lockKey(table: ArticleTable, id: string) { return table === "articles" 
 
 async function acquireLock(db: D1Database, articleId: string) {
   const expires = new Date(Date.now() + 10 * 60_000).toISOString();
-  const result = await db.prepare("INSERT INTO image_processing_locks (article_id, expires_at) VALUES (?, ?) ON CONFLICT(article_id) DO UPDATE SET locked_at=CURRENT_TIMESTAMP, expires_at=excluded.expires_at WHERE image_processing_locks.expires_at < CURRENT_TIMESTAMP").bind(articleId, expires).run();
+  const result = await db.prepare("INSERT INTO image_processing_locks (article_id, expires_at) VALUES (?, ?) ON CONFLICT(article_id) DO UPDATE SET locked_at=CURRENT_TIMESTAMP, expires_at=excluded.expires_at WHERE datetime(image_processing_locks.expires_at) <= CURRENT_TIMESTAMP").bind(articleId, expires).run();
   return (result.meta.changes ?? 0) > 0;
 }
 async function releaseLock(db: D1Database, articleId: string) { await db.prepare("DELETE FROM image_processing_locks WHERE article_id = ?").bind(articleId).run(); }

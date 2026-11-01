@@ -1,3 +1,4 @@
+import { articleIdentifierFromUnknown } from "./article-id";
 import { hasPublicationPhoto } from "./media/publication-photo";
 import { isEditorialPublicationHour } from "./content/publication-window";
 import { PHOTO_DUE_WHERE, PHOTO_PENDING_WHERE, PHOTO_TRACKED_WHERE } from "./media/photo-automation";
@@ -4496,7 +4497,7 @@ function normalizeQueueJob(body: unknown): QueueJob {
   return {
     type: typeof candidate.type === "string" ? candidate.type : undefined,
     cluster_id: numberFromUnknown(candidate.cluster_id ?? candidate.clusterId ?? getNestedValue(candidate.payload, "cluster_id") ?? getNestedValue(candidate.payload, "clusterId")),
-    article_id: numberFromUnknown(candidate.article_id ?? candidate.articleId ?? getNestedValue(candidate.payload, "article_id") ?? getNestedValue(candidate.payload, "articleId")),
+    article_id: articleIdentifierFromUnknown(candidate.article_id ?? candidate.articleId ?? getNestedValue(candidate.payload, "article_id") ?? getNestedValue(candidate.payload, "articleId")),
     source_table: candidate.source_table === "articles" || candidate.source_table === "article_drafts" ? candidate.source_table : undefined,
     force: booleanFromUnknown(candidate.force ?? getNestedValue(candidate.payload, "force")),
     require_apify: booleanFromUnknown(candidate.require_apify ?? getNestedValue(candidate.payload, "require_apify")),
