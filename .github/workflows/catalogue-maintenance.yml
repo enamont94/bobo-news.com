@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: [".github/workflows/catalogue-maintenance.yml"]
+    paths: [".github/workflows/catalogue-maintenance.yml", "scripts/cleanup-catalogue*"]
 permissions:
   contents: read
 concurrency:
@@ -63,6 +63,10 @@ jobs:
           console.log('CATALOGUE_AUDIT ' + JSON.stringify(report));
           writeFileSync('catalogue-audit/report.json', JSON.stringify(report, null, 2));
           JS
+      - name: Appliquer le nettoyage éditorial à tout le catalogue
+        run: |
+          node --experimental-strip-types --test scripts/cleanup-catalogue.test.mjs
+          node --experimental-strip-types scripts/cleanup-catalogue.mjs
       - name: Relancer et vérifier un lot du catalogue publié
         run: |
           node --input-type=module <<'JS'
@@ -88,7 +92,11 @@ jobs:
           for (let attempt=0;attempt<4;attempt++) {
             await new Promise(r=>setTimeout(r,30000));
             const rows=[];
-            for (const target of targets) rows.push(...(await q('SELECT id,title,image_strategy,image_search_status,image_search_trace FROM ' + target.table + ' WHERE id=?',[target.id])).map(x=>({table:target.table,...x})));
+            for (const target of targets) {
+              const columns=await q('PRAGMA table_info(' + target.table + ')');
+              const trace=columns.some(x=>x.name==='image_search_trace') ? 'image_search_trace' : 'NULL AS image_search_trace';
+              rows.push(...(await q('SELECT id,title,image_strategy,image_search_status,' + trace + ' FROM ' + target.table + ' WHERE id=?',[target.id])).map(x=>({table:target.table,...x})));
+            }
             console.log('CATALOGUE_PROGRESS ' + JSON.stringify(rows));
             if (rows.every(x=>x.image_strategy!=='v4-queued')) break;
           }
