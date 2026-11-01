@@ -35,7 +35,7 @@ async function main() {
     if (!response.ok || !payload.success) throw new Error(JSON.stringify(payload.errors));
     return payload.result;
   }
-  const report = {audited:0, changed:0, conflicts:0, incomplete:[], tables:{}};
+  const report = {audited:0, changed:0, conflicts:0, withdrawn:0, incomplete:[], tables:{}};
   for (const table of ['articles','article_drafts']) {
     const snapshot = JSON.parse(readFileSync('catalogue-audit/' + table + '-before.json', 'utf8'));
     const columns = new Set((await query('PRAGMA table_info(' + table + ')')).flatMap(x=>x.results).map(x=>x.name));
@@ -64,7 +64,13 @@ async function main() {
     }
     report.changed+=changed;report.conflicts+=pending.length-changed;
     const after=(await query('SELECT * FROM ' + table)).flatMap(x=>x.results??[]);
-    writeFileSync('catalogue-audit/' + table + '-after.json',JSON.stringify(after));
+    const shortPublished=after.filter(row=>row.status==='published' && typeof row.content==='string' && row.content.trim().length<5000);
+    for (const row of shortPublished) {
+      const result=await query("UPDATE " + table + " SET status='draft', publication_blocked_reason='CR_CONTENT_TOO_SHORT', updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='published' AND content=?",[row.id,row.content]);
+      report.withdrawn+=result.reduce((n,x)=>n+(x.meta?.changes??0),0);
+    }
+    const finalRows=shortPublished.length ? (await query('SELECT * FROM ' + table)).flatMap(x=>x.results??[]) : after;
+    writeFileSync('catalogue-audit/' + table + '-after.json',JSON.stringify(finalRows));
     report.tables[table]={analysed:snapshot.length,planned:pending.length,changed,remaining:after.filter(x=>x.status!=='archived' && typeof x.content==='string' && (cleanCatalogueContent(x.content)!==x.content || cleanCatalogueSections(x.sections_json)!==x.sections_json)).length};
   }
   writeFileSync('catalogue-audit/cleanup-report.json',JSON.stringify(report,null,2));
