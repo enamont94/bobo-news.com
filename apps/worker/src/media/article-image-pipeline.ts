@@ -1,3 +1,4 @@
+import { readStoredPhoto } from "./stored-photo";
 import { hasReusableLicense } from "./photo-rights";
 import type { D1Database, R2Bucket } from "@cloudflare/workers-types";
 import { convertToWebp, downloadImage } from "./remote-image";
@@ -377,14 +378,16 @@ export async function resolveAndPersistArticleImage(env: PipelineEnv, article: A
     const current = await env.DB.prepare(`SELECT image_url, image_kind, featured_image_url, featured_image_media_id, featured_image_locked, image_search_completed, image_search_locked FROM ${table} WHERE id = ?`).bind(id).first<any>();
     if (!force && (current?.featured_image_locked || current?.image_search_locked)) return { status: "search_already_completed" };
     let currentRejected = false;
-    if (force && (current?.image_url || current?.featured_image_url)) {
+    const asset = current?.featured_image_media_id ? await env.DB.prepare("SELECT rights_status, width, height, copyright_notice FROM media_assets WHERE id = ?").bind(current.featured_image_media_id).first<{ rights_status: string; width: number; height: number; copyright_notice: string }>() : null;
+    // Unknown rights must start a licensed replacement search, not get stuck
+    // auditing a legacy file that cannot establish permission in the first place.
+    if (force && asset?.rights_status === "authorized" && (current?.image_url || current?.featured_image_url)) {
       const existing = String(current?.image_url || current?.featured_image_url);
       try {
         const url = existing.startsWith("/media/") ? new URL(existing, env.MEDIA_PUBLIC_URL ?? env.PUBLIC_SITE_URL).toString() : existing;
-        const image = await downloadImage(url);
+        const image = await readStoredPhoto(env.MEDIA_BUCKET, env.MEDIA_PUBLIC_URL, url) ?? await downloadImage(url);
         const dimensions = env.IMAGES ? await env.IMAGES.info(new Response(image.bytes).body!) : null;
         const review = await reviewPhoto(env, image, article);
-        const asset = current?.featured_image_media_id ? await env.DB.prepare("SELECT rights_status, width, height, copyright_notice FROM media_assets WHERE id = ?").bind(current.featured_image_media_id).first<{ rights_status: string; width: number; height: number; copyright_notice: string }>() : null;
         if (review.accepted && dimensions && "width" in dimensions && dimensions.width >= 1200 && dimensions.height >= 675 && asset?.rights_status === "authorized" && asset.width >= 1200 && asset.height >= 675 && asset.copyright_notice) {
           await mark(env.DB, table, id, "ready", true);
           await setImageStrategy(env.DB, table, id, "v4", "Photo existante validée visuellement");
@@ -403,9 +406,10 @@ export async function resolveAndPersistArticleImage(env: PipelineEnv, article: A
         // Quarantine a positively rejected image immediately. Preserve its media asset for audit.
         await env.DB.prepare(`UPDATE ${table} SET image_url = NULL, featured_image_url = NULL, featured_image_media_id = NULL, image_kind = NULL, image_search_completed = 0, image_search_locked = 0, image_status = 'rejected', status = CASE WHEN status = 'published' THEN 'draft' ELSE status END, publication_blocked_reason = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?`).bind(review.reason, id).run();
         }
-      } catch {
-        await setImageStrategy(env.DB, table, id, "v4-retry", "PHOTO_AUDIT_UNAVAILABLE");
-        return { status: "review-pending", imageUrl: existing, provider: "visual-review", errorCode: "PHOTO_AUDIT_UNAVAILABLE" };
+      } catch (error) {
+        // A missing/unreadable old file must not prevent a replacement search.
+        const reason = error instanceof Error ? error.message : "unknown";
+        await setImageStrategy(env.DB, table, id, "v4-retry", `PHOTO_AUDIT_UNAVAILABLE: ${reason.slice(0, 160)}`);
       }
     }
     if (!force && (current?.featured_image_url || current?.featured_image_media_id || (current?.image_url?.startsWith("/media/") && !["fallback", "stock", "placeholder"].includes(current?.image_kind)))) { await mark(env.DB, table, id, "ready"); return { status: "already-stored", imageUrl: current?.featured_image_url ?? current?.image_url }; }
