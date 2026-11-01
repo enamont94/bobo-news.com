@@ -2,6 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useState, useCallback } from "react";
+import { SiteHealthPanel } from "./site-health-panel";
 import { FreeAiPanel } from "./free-ai-panel";
 
 type ActionId = "ingest" | "cluster" | "draft" | "publish" | "run-all";
@@ -283,12 +284,15 @@ export function PipelineControlPanel() {
 
 
   return (
-    <section className="mt-6 border border-neutral-200 bg-white p-4 sm:mt-8 sm:p-5">
+    <section className="mt-6 rounded-2xl border border-neutral-200 bg-white p-4 sm:mt-8 sm:p-5">
+      <SiteHealthPanel disabled={isAnyLoading} />
+      <details className="mt-5 border-t border-neutral-100 pt-4">
+      <summary className="min-h-11 cursor-pointer text-sm font-semibold text-neutral-700">Options avancées de production</summary>
       <h2 className="text-lg font-semibold text-neutral-950 sm:text-xl">
         Pilotage de la production
       </h2>
       <p className="mt-1 text-xs text-neutral-500">
-        Lancez manuellement les étapes de production éditoriale. Chaque action déclenche l&apos;endpoint Worker correspondant.
+        Préparez ou publiez les articles. Ces commandes sont réservées aux personnes qui gèrent la rédaction.
       </p>
 
       {/* Bouton principal de génération automatique */}
@@ -328,7 +332,7 @@ export function PipelineControlPanel() {
               className="h-4 w-4"
               disabled={generationLoading || publishLoading}
             />
-            Simulation seulement (Dry Run)
+            Simuler la génération (aucun article créé)
           </label>
                 <button
           type="button"
@@ -346,7 +350,7 @@ export function PipelineControlPanel() {
             className="h-4 w-4"
             disabled={generationLoading || publishLoading}
           />
-          Publication seulement (Dry Run)
+          Simuler la publication (aucun article mis en ligne)
         </label>
       </div>
 
@@ -551,8 +555,9 @@ export function PipelineControlPanel() {
 
       <p className="mt-4 text-[11px] text-neutral-400">
         Seuls les articles conformes aux règles éditoriales seront publiés par le Worker.
-        Minimum requis : 10 000 caractères et image affichable.
+        Les contrôles éditoriaux habituels restent actifs.
       </p>
+      </details>
     </section>
   );
 }
