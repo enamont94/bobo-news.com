@@ -5,6 +5,7 @@ import { hasReusableLicense } from "../src/media/photo-rights";
 const licensed = { provider: "wikimedia-commons" as const, license: "CC BY-SA 4.0", licenseUrl: "https://creativecommons.org/licenses/by-sa/4.0/", creator: "Photographe", sourcePageUrl: "https://commons.wikimedia.org/wiki/File:Example.jpg" };
 test("requires explicit reusable rights, provenance and attribution", () => {
   assert.equal(hasReusableLicense(licensed), true);
+  assert.equal(hasReusableLicense({ ...licensed, license: "CC BY-SA 3.0 IGO", licenseUrl: "https://creativecommons.org/licenses/by-sa/3.0/igo/deed.en" }), true);
   assert.equal(hasReusableLicense({ ...licensed, license: "CC BY-NC 4.0" }), false);
   assert.equal(hasReusableLicense({ ...licensed, license: "CC BY-ND 4.0" }), false);
   assert.equal(hasReusableLicense({ ...licensed, license: undefined }), false);

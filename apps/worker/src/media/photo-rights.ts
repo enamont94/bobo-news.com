@@ -8,7 +8,7 @@ export function hasReusableLicense(candidate: Pick<ImageCandidate, "provider" | 
   // Noncommercial and no-derivatives licences are incompatible with ads/crops.
   if (/\b(nc|nd)\b/.test(license)) return false;
   const publicDomain = /^(cc0|cc-zero|public-domain|pdm)(?:-1\.0)?$/.test(license);
-  const attribution = /^(?:cc-)?by(?:-sa)?(?:-[1-4]\.0)?$/.test(license);
+  const attribution = /^(?:cc-)?by(?:-sa)?(?:-[1-4]\.0)?(?:-igo)?$/.test(license);
   if (!publicDomain && !attribution) return false;
   if (attribution && !candidate.creator?.trim()) return false;
   try {

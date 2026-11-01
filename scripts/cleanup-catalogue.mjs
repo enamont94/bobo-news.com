@@ -12,16 +12,16 @@ export function cleanCatalogueContent(content) {
 export function cleanCatalogueSections(json) {
   if (!json) return json;
   try {
-    const sections = JSON.parse(json);
-    if (!Array.isArray(sections)) return json;
-    let changed = false;
-    const output = sections.map(section => {
-      if (section && typeof section === 'object' && typeof section.heading === 'string' && isGenericHeading(section.heading)) {
-        changed = true; return {...section, heading: ''};
-      }
-      return section;
-    });
-    return changed ? JSON.stringify(output) : json;
+    const parsed = JSON.parse(json);
+    function clean(value, key = '') {
+      if (Array.isArray(value)) return value.map(item => clean(item));
+      if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).map(([name,item]) => [name,clean(item,name)]));
+      if (typeof value === 'string' && key === 'heading' && isGenericHeading(value)) return '';
+      if (typeof value === 'string' && ['content','context','perspective','introduction','conclusion'].includes(key)) return cleanCatalogueContent(value);
+      return value;
+    }
+    const output = clean(parsed);
+    return JSON.stringify(output) === JSON.stringify(parsed) ? json : JSON.stringify(output);
   } catch { return json; }
 }
 

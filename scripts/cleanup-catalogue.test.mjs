@@ -20,3 +20,12 @@ test('preserves structured paragraphs and malformed legacy payloads',()=>{
   assert.equal(cleanCatalogueSections(cleaned),cleaned);
   assert.equal(cleanCatalogueSections('{invalid'),'{invalid');
 });
+
+
+test('cleans the nested legacy section object without dropping any paragraph',()=>{
+ const input={context:'Le contexte factuel.',perspective:'## Conclusion\n\nLe vote aura lieu mardi.',sections:[{heading:'Les faits marquants',content:'Deux élus sont absents.'}],keyTakeaways:['Le vote aura lieu mardi.']};
+ const output=JSON.parse(cleanCatalogueSections(JSON.stringify(input)));
+ assert.equal(output.perspective,'\n\nLe vote aura lieu mardi.');
+ assert.deepEqual(output.sections,[{heading:'',content:'Deux élus sont absents.'}]);
+ assert.deepEqual(output.keyTakeaways,input.keyTakeaways);
+});

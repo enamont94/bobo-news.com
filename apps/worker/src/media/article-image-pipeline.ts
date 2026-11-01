@@ -462,7 +462,7 @@ export async function resolveAndPersistArticleImage(env: PipelineEnv, article: A
           await mark(env.DB, table, id, "downloading", false);
           const optimized = await downloadAndConvertCandidate(env.IMAGES!, candidate);
           const minWidth = 1200;
-          const [minRatio, maxRatio] = relaxed ? [0.95, 2.6] : [1.1, 2.4];
+          const [minRatio, maxRatio] = relaxed ? [0.6, 2.6] : [1.1, 2.4];
           if (!optimized.width || optimized.width < minWidth) throw new Error("IMAGE_TOO_SMALL");
           if (optimized.width && optimized.height && (optimized.width / optimized.height < minRatio || optimized.width / optimized.height > maxRatio)) throw new Error("IMAGE_NOT_LANDSCAPE");
           visualAttempts++;
@@ -505,7 +505,7 @@ export async function resolveAndPersistArticleImage(env: PipelineEnv, article: A
       const archiveQueries = [...new Set([plan.exactEntityQuery, plan.entities.mainTopic].map((value) => value.replace(/\s+-\S+/g, "").trim()).filter(Boolean))].slice(0, 2);
       for (const rawQuery of archiveQueries) {
         if (selected || reviewUnavailable || visualAttempts >= 5) break;
-        try { await tryCandidates(await searchWikimediaImages(rawQuery), rawQuery, (options.purpose ?? "new") === "new" ? 1 : 2); }
+        try { await tryCandidates(await searchWikimediaImages(rawQuery), rawQuery, (options.purpose ?? "new") === "new" ? 1 : 2, true); }
         catch (error) { lastSearchError = String(error) || "WIKIMEDIA_SEARCH_FAILED"; log("search_failed", { articleId: id, query: rawQuery, provider: "wikimedia-commons", reason: lastSearchError }); }
       }
     }
@@ -572,7 +572,7 @@ export function isUsablePhoto(candidate: Pick<ImageCandidate, "imageUrl" | "sour
   if (candidate.height < 675) return false;
   if (candidate.width > 0 && candidate.height > 0) {
     const ratio = candidate.width / candidate.height;
-    if (ratio < (relaxed ? 0.95 : 1.1) || ratio > (relaxed ? 2.6 : 2.4)) return false;
+    if (ratio < (relaxed ? 0.6 : 1.1) || ratio > (relaxed ? 2.6 : 2.4)) return false;
   }
   return true;
 }

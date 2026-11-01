@@ -80,7 +80,7 @@ jobs:
           async function q(sql, params=[]) {return (await api('/d1/database/' + process.env.DATABASE_ID + '/query', {sql,params})).flatMap(x=>x.results??[]);}
           const targets=[];
           for (const table of ['articles','article_drafts']) {
-            const rows=await q("SELECT id,title FROM " + table + " WHERE status='published' AND COALESCE(image_strategy,'') <> 'v4' ORDER BY published_at DESC LIMIT 6");
+            const rows=await q("SELECT id,title FROM " + table + " WHERE status='published' AND COALESCE(image_strategy,'') <> 'v4' ORDER BY CASE WHEN image_strategy IN ('v4-retry','v4-queued') THEN 1 ELSE 0 END, published_at DESC LIMIT 6");
             for (const row of rows) {
               await q("UPDATE " + table + " SET image_strategy='v4-queued', image_search_completed_at=CURRENT_TIMESTAMP WHERE id=?", [row.id]);
               targets.push({table,...row});
@@ -100,6 +100,9 @@ jobs:
             console.log('CATALOGUE_PROGRESS ' + JSON.stringify(rows));
             if (rows.every(x=>x.image_strategy!=='v4-queued')) break;
           }
+          const summary={};
+          for (const table of ['articles','article_drafts']) summary[table]=await q("SELECT COALESCE(image_strategy,'legacy') strategy, COUNT(*) n FROM " + table + " WHERE status='published' GROUP BY 1");
+          console.log('CATALOGUE_PHOTO_SUMMARY ' + JSON.stringify(summary));
           console.log('CATALOGUE_NEURONS ' + JSON.stringify(await q("SELECT * FROM workers_ai_usage ORDER BY day DESC LIMIT 12").catch(()=>[])));
           JS
       - uses: actions/upload-artifact@v4
