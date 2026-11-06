@@ -15,7 +15,7 @@ Pour comprendre notre méthode, consultez https://bobo-news.com/about. Pour nous
 
 const knownSingleSegmentPaths = new Set([
   "actualites", "a-propos", "about", "contact", "confidentialite",
-  "mentions-legales", "politique-confidentialite", "privacy", "search", "publicite", "podcasts",
+  "mentions-legales", "politique-confidentialite", "privacy", "search", "publicite", "podcasts", "reportages",
   "france", "international", "tech", "sport", "politique", "science", "culture",
   "llms.txt", "agent-instructions.md", "robots.txt", "sitemap.xml",
   "admin", "admin-login", "redaction",
