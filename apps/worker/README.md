@@ -134,22 +134,13 @@ Les routes publiques suivantes restent accessibles sans token :
 
 ## Automatisation cron
 
-Le Worker declare un Cron Trigger Cloudflare dans `wrangler.toml` :
+Les déclencheurs Cloudflare sont déclarés dans `wrangler.toml` :
 
-```toml
-[triggers]
-crons = ["0 */2 * * *"]
-```
+- À :05 chaque heure, collecte RSS, regroupement et mise en file du contrôle des photos du catalogue.
+- À :35, traitement du créneau éditorial de 6 h à 23 h, heure de Paris.
+- À :50, seconde tentative du créneau si nécessaire.
 
-Toutes les 2 heures, le handler `scheduled` orchestre uniquement :
-
-- ingestion RSS via message Queue `ingest_rss`
-- clustering des items bruts via message Queue `cluster_raw_items`
-
-Le cron n'appelle pas les routes HTTP protegees et ne lance jamais :
-
-- generation LLM `/draft`
-- publication `/publish`
+Les règles de rotation, de relecture et de validation des droits restent applicables. Le volume publié dépend des contenus conformes et des quotas disponibles. Suivre les photos en attente dans `/admin/images/photo-strategy`.
 
 ## Route articles
 
