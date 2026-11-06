@@ -1,4 +1,3 @@
-import { Heart } from "lucide-react";
 import { CategoryNav } from "./category-nav";
 import { MobileCategoryMenu } from "./mobile-category-menu";
 import { SearchBox } from "./search-box";
@@ -16,7 +15,7 @@ export function SiteHeader() {
         Aller au contenu
       </a>
       <div className="border-b border-neutral-200">
-        <div className="mx-auto grid max-w-7xl grid-cols-[1fr_auto_1fr] items-center gap-3 px-[var(--container-pad)] py-3 sm:gap-4 sm:py-4">
+        <div className="mx-auto grid max-w-7xl grid-cols-[1fr_auto_1fr] items-center gap-4 px-[var(--container-pad)] py-3 sm:py-4">
           <p className="hidden text-sm font-medium text-neutral-900 sm:col-start-1 sm:block">
             <TopbarDate />
           </p>
@@ -26,10 +25,6 @@ export function SiteHeader() {
           <div className="col-start-3 flex items-center justify-end gap-4 justify-self-end">
             <div className="hidden lg:block"><SearchBox /></div>
             <WeatherDisplay />
-            <div className="hidden items-center gap-2 text-sm font-medium text-neutral-900 lg:flex">
-              <Heart aria-hidden="true" className="h-5 w-5" />
-              <span>Nous aider</span>
-            </div>
             <MobileCategoryMenu />
           </div>
         </div>

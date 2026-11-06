@@ -2,7 +2,7 @@ import { OriginalReportages } from "@/components/home/original-reportages";
 import { buildPageMetadata } from "@/lib/page-metadata";
 import type { Metadata } from "next";
 import Link from "next/link";
-import { ArrowRight, Clock3, Headphones, Sparkles } from "lucide-react";
+import { ArrowRight, Clock3, Headphones } from "lucide-react";
 import { AdSlot } from "@/components/ads/ad-slot";
 import { ArticleImage } from "@/components/media/article-image";
 import { ArticleMeta } from "@/components/article/article-meta";
@@ -75,7 +75,7 @@ export default async function HomePage() {
 
   if (!hero) {
     return <>
-      <main id="main-content" className="homepage-shell">
+      <div className="homepage-shell">
         <Container className="homepage-container py-10 sm:py-14">
           <section className="mb-10 max-w-3xl" aria-labelledby="homepage-fallback-title">
             <p className="text-sm font-semibold uppercase tracking-[0.08em] text-neutral-500">Bobo News</p>
@@ -87,7 +87,7 @@ export default async function HomePage() {
           {selection}
           <p className="mt-6"><Link href={routes.actualites} className="font-semibold underline">Voir toute l’actualité</Link></p>
         </Container>
-      </main>
+      </div>
     </>;
   }
 
@@ -98,10 +98,10 @@ export default async function HomePage() {
   const categorySections = categoryResults.filter(([, items]) => items.length).slice(0, 4);
 
   return <>
-    <main id="main-content" className="homepage-shell">
+    <div className="homepage-shell">
       <Container className="homepage-container">
         <section className="homepage-intro" aria-labelledby="homepage-title">
-          <div className="homepage-intro__copy"><p className="homepage-intro__eyebrow"><Sparkles aria-hidden="true" /> Le média pour tous</p><h1 id="homepage-title">L’actualité,<br /><em>en clair.</em></h1><p>Les faits, le contexte et les histoires qui méritent votre attention. Une lecture plus simple du monde qui nous entoure.</p><Link href={routes.podcasts} className="homepage-podcasts-cta"><span className="homepage-podcasts-cta__icon"><Headphones aria-hidden="true" className="h-5 w-5" /></span><span><strong>Nos podcasts</strong><small>Actu Clap, Long Format, Bobo Prod, Objectif Planète Propre…</small></span><ArrowRight aria-hidden="true" className="ml-auto h-5 w-5" /></Link></div>
+          <div className="homepage-intro__copy"><p className="homepage-intro__eyebrow">Les rubriques de Bobo News</p><h1 id="homepage-title">L’actualité,<br /><em>en clair.</em></h1><p>Les faits, le contexte et les histoires qui méritent votre attention. Une lecture plus simple du monde qui nous entoure.</p><Link href={routes.podcasts} className="homepage-podcasts-cta"><span className="homepage-podcasts-cta__icon"><Headphones aria-hidden="true" className="h-5 w-5" /></span><span><strong>Nos podcasts</strong><small>Actu Clap, Long Format, Bobo Prod, Objectif Planète Propre…</small></span><ArrowRight aria-hidden="true" className="ml-auto h-5 w-5" /></Link></div>
           <div className="homepage-intro__tools"><SearchBox /><p>À la recherche d’un sujet précis ?</p><div className="homepage-popular-tags"><span>Sujets populaires</span>{["France", "International", "Technologie", "Économie"].map((tag) => <Link key={tag} href={`/search?q=${encodeURIComponent(tag)}`}>{tag}</Link>)}</div></div>
         </section>
 
@@ -132,6 +132,6 @@ export default async function HomePage() {
           <HomepageSidebar latest={latest} trending={trending.length ? trending : featured} ad={<AdSlot slot="homepage_sidebar" pagePath="/" />} />
         </div>
       </Container>
-    </main>
+    </div>
   </>;
 }
