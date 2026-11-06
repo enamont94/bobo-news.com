@@ -66,7 +66,7 @@ export default async function HomePage() {
   const trendCutoff = Date.now() - 48 * 60 * 60 * 1000;
   const selection = (
     <PersonalizedNews
-      topics={OFFICIAL_CATEGORIES.filter(({ slug }) => newest.some(({ category }) => category === slug))}
+      topics={OFFICIAL_CATEGORIES}
       articles={newest.map(toSelectionArticle)}
       trending={trending.filter((article) => !headlineSlugs.has(article.slug) && publicationTime(article) >= trendCutoff)
         .map(toSelectionArticle)}

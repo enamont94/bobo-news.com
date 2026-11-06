@@ -1596,3 +1596,30 @@ p, li { text-wrap: pretty; }
 .admin-login__destination { margin-top: -.35rem; font-size: .9rem; color: var(--bn-muted); }
 .admin-login__destination strong { color: var(--bn-navy); }
 
+
+/* Personalized news uses the same compact cards as the editorial feed. */
+.personalized-news__feed {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.75rem;
+}
+
+.personalized-news__feed .homepage-article-row__content {
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 639px) {
+  .personalized-news__feed .homepage-article-row--compact {
+    grid-template-columns: minmax(0, 4rem) minmax(0, 1fr);
+  }
+
+  .personalized-news__feed .homepage-article-row__topline {
+    flex-wrap: wrap;
+  }
+}
+
+@media (min-width: 1024px) {
+  .personalized-news__feed {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}

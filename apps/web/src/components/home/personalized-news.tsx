@@ -104,7 +104,10 @@ export function PersonalizedNews({ topics, articles, trending }: {
         </fieldset>
       )}
 
-      <ul aria-label="Articles recommandés" className="m-0 flex min-w-0 list-none flex-col gap-3 p-0">
+      <p role="status" className={picks.length ? "sr-only" : "text-sm text-neutral-700"}>
+        {picks.length ? `${picks.length} articles dans votre sélection.` : "Aucun article récent dans les rubriques sélectionnées."}
+      </p>
+      <ul aria-label="Articles recommandés" className="personalized-news__feed m-0 min-w-0 list-none p-0">
         {picks.map((article) => (
           <li key={article.slug} className="min-w-0">
             <HomepageArticleRow article={{ ...article, content: "", excerpt: "", status: "published" }} variant="compact" />
