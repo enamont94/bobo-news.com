@@ -24,6 +24,7 @@ export default async function AdminDashboardPage() {
     getAdminArticles(),
   ]);
 
+  const progressPercent = Math.min(100, Math.max(0, Math.round(dailyStatus.progress * 100)));
   const publishedInBase = allAdminArticles.filter(a => a.status === "published");
   const totalPublishedInBase = stats.published;
   const publicConforming = publishedInBase.filter(isArticlePublishable).length;
@@ -42,43 +43,30 @@ export default async function AdminDashboardPage() {
         title="Accueil"
         description="Vue d’ensemble : articles publiés, brouillons à relire et activité du jour."
         action={
-          <Link href="/admin/articles/new" className="touch-target inline-flex bg-neutral-950 px-4 py-3 text-sm font-semibold text-white">
+          <Link href="/admin/articles/new" className="touch-target inline-flex items-center rounded-lg bg-[var(--bn-navy)] px-4 py-3 text-sm font-semibold text-white">
             Nouvel article
           </Link>
         }
       />
-      <PipelineControlPanel />
-      <DashboardLiveKpis />
-      <section aria-label="Chiffres clés" className="grid grid-cols-2 gap-2 sm:gap-4 xl:grid-cols-4">
-        <StatCard label="Articles publiés" value={totalPublishedInBase} detail="Tous les articles publiés en base" />
-        <StatCard label="Visibles en ligne" value={publicConforming} detail="Conformes aux règles éditoriales" />
-        <StatCard label="Bloqués" value={blockedPublic} detail="Non conformes aux règles strictes" />
-        <StatCard label="Brouillons" value={stats.drafts} detail="À compléter avant relecture" />
-        <StatCard label="Programmés" value={stats.scheduled} detail="En attente de publication" />
-        <StatCard label="Erreurs" value={errors} detail="À examiner dans les articles" />
-        <StatCard label="Sans image" value={stats.missingImages} detail="Articles publiés sans photo" />
-        <StatCard label="Objectif du jour" value={`${dailyStatus.totalPublished} / ${dailyStatus.totalTarget}`} detail="Publications aujourd’hui" />
-      </section>
-
-      <section className="mt-5 border border-neutral-200 bg-white p-4 sm:mt-8 sm:p-5">
+      <section className="mb-4 min-w-0 rounded-lg border border-[var(--bn-line)] bg-white p-4 sm:mb-6 sm:p-6">
         <div className="flex items-end justify-between gap-3">
           <div className="min-w-0">
-            <h2 className="text-lg font-semibold text-neutral-950 sm:text-xl">Objectif éditorial du jour</h2>
-            <p className="mt-1 text-xs text-neutral-500">Heure de Paris · cible {dailyStatus.totalTarget} / jour</p>
+            <h2 className="text-lg font-semibold text-neutral-950 sm:text-xl">Publications du jour</h2>
+            <p className="mt-1 text-xs text-neutral-500">Suivi des sept rubriques · heure de Paris</p>
           </div>
-          <p className="shrink-0 text-2xl font-semibold tabular-nums text-neutral-950">
+          <p className="shrink-0 text-3xl font-semibold tabular-nums text-[var(--bn-navy)]">
             {dailyStatus.totalPublished}
             <span className="text-base font-normal text-neutral-500"> / {dailyStatus.totalTarget}</span>
           </p>
         </div>
 
-        <div className="mt-3 h-2 w-full overflow-hidden rounded bg-neutral-100">
-          <div className="h-full bg-neutral-950" style={{ width: `${Math.round(dailyStatus.progress * 100)}%` }} />
+        <div className="mt-4 h-2 w-full overflow-hidden rounded bg-[var(--bn-surface)]" role="progressbar" aria-label="Objectif éditorial du jour" aria-valuenow={progressPercent}>
+          <div className="h-full bg-[var(--bn-navy)]" style={{ width: `${progressPercent}%` }} />
         </div>
 
-        <ul className="mt-4 grid grid-cols-2 gap-2 xl:grid-cols-4">
+        <ul className="mt-4 grid grid-cols-1 gap-x-4 sm:grid-cols-2 xl:grid-cols-4">
           {dailyStatus.categories.map((entry) => (
-            <li key={entry.category} className="flex min-w-0 items-center justify-between gap-2 border border-neutral-200 px-3 py-2">
+            <li key={entry.category} className="flex min-w-0 items-center justify-between gap-2 border-b border-[var(--bn-line)] py-2">
               <span className="min-w-0">
                 <span className="block truncate text-sm font-medium text-neutral-800">{categoryLabels[entry.category as CategorySlug]}</span>
                 <span
@@ -94,6 +82,17 @@ export default async function AdminDashboardPage() {
           ))}
         </ul>
       </section>
+      <section aria-label="Chiffres clés" className="grid grid-cols-2 gap-2 sm:gap-4 xl:grid-cols-4">
+        <StatCard label="Articles publiés" value={totalPublishedInBase} detail="Tous les articles publiés en base" />
+        <StatCard label="Visibles en ligne" value={publicConforming} detail="Conformes aux règles éditoriales" />
+        <StatCard label="Bloqués" value={blockedPublic} detail="Non conformes aux règles strictes" />
+        <StatCard label="Brouillons" value={stats.drafts} detail="À compléter avant relecture" />
+        <StatCard label="Programmés" value={stats.scheduled} detail="En attente de publication" />
+        <StatCard label="Erreurs" value={errors} detail="À examiner dans les articles" />
+        <StatCard label="Sans image" value={stats.missingImages} detail="Articles publiés sans photo" />
+      </section>
+
+
 
       <section className="mt-5 border border-neutral-200 bg-white p-4 sm:mt-8 sm:p-5">
         <div className="flex items-center justify-between gap-3">
@@ -137,6 +136,14 @@ export default async function AdminDashboardPage() {
             </div>
           ))}
         </dl>
+      </section>
+
+      <section aria-label="Audience en direct" className="mt-6 min-w-0">
+        <DashboardLiveKpis />
+      </section>
+
+      <section aria-label="Automatisation éditoriale" className="mt-6 min-w-0">
+        <PipelineControlPanel />
       </section>
 
       <details className="mt-6 rounded-xl border border-neutral-200 bg-white p-4">
