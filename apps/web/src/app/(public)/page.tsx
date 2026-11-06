@@ -8,6 +8,8 @@ import { ArticleImage } from "@/components/media/article-image";
 import { ArticleMeta } from "@/components/article/article-meta";
 import { CategoryBadge } from "@/components/article/category-badge";
 import { HomepageArticleRow } from "@/components/home/homepage-article-row";
+import { PersonalizedNews, type SelectionArticle } from "@/components/home/personalized-news";
+import type { Article } from "@/lib/types";
 import { HomepageSidebar } from "@/components/home/homepage-sidebar";
 import { Last24hStrip } from "@/components/home/last-24h-strip";
 import { SearchBox } from "@/components/layout/search-box";
@@ -39,8 +41,37 @@ async function generateHomeMetadataReference(): Promise<Metadata> {
 
 void generateHomeMetadataReference;
 
+function toSelectionArticle(article: Article): SelectionArticle {
+  const { id, slug, title, category, imageUrl, imageAlt, imageCredit, imageKind, imageSource,
+    publishedAt, updatedAt, readingTime, badge, tags } = article;
+  return { id, slug, title, category, imageUrl, imageAlt, imageCredit, imageKind, imageSource,
+    publishedAt, updatedAt, readingTime, badge, tags };
+}
+
+function publicationTime(article: Article) {
+  return Date.parse(article.publishedAt ?? "") || 0;
+}
+
 export default async function HomePage() {
   const [{ hero, featured, latest, trending, categoryResults }, recent24h, latestOverall] = await Promise.all([getHomepageData(), getRecentArticles(24), getLatestArticles(8)]);
+
+  const secondary = featured.filter((article) => article.id !== hero?.id).slice(0, 2);
+  const headlineSlugs = new Set([hero?.slug, ...secondary.map(({ slug }) => slug)]);
+  const eligible = categoryResults.flatMap(([, items]) => items
+    .filter(({ slug }) => !headlineSlugs.has(slug))
+    .sort((a, b) => publicationTime(b) - publicationTime(a))
+    .slice(0, 6));
+  const newest = [...new Map(eligible.map((article) => [article.slug, article])).values()]
+    .sort((a, b) => publicationTime(b) - publicationTime(a));
+  const trendCutoff = Date.now() - 48 * 60 * 60 * 1000;
+  const selection = (
+    <PersonalizedNews
+      topics={OFFICIAL_CATEGORIES.filter(({ slug }) => newest.some(({ category }) => category === slug))}
+      articles={newest.map(toSelectionArticle)}
+      trending={trending.filter((article) => !headlineSlugs.has(article.slug) && publicationTime(article) >= trendCutoff)
+        .map(toSelectionArticle)}
+    />
+  );
 
   if (!hero) {
     return <>
@@ -53,6 +84,7 @@ export default async function HomePage() {
           </section>
           <OriginalReportages />
         <Last24hStrip recent={recent24h} fallback={latestOverall} />
+          {selection}
           <p className="mt-6"><Link href={routes.actualites} className="font-semibold underline">Voir toute l’actualité</Link></p>
         </Container>
       </main>
@@ -85,8 +117,10 @@ export default async function HomePage() {
 
         <section className="homepage-secondary-stories" aria-labelledby="secondary-stories-title">
           <div className="homepage-section__header homepage-section__header--compact"><h2 id="secondary-stories-title">À la une aussi</h2><Link href="/actualites">Tout voir <ArrowRight aria-hidden="true" /></Link></div>
-          <div className="homepage-secondary-stories__grid">{featured.filter((article) => article.id !== hero.id).slice(0, 2).map((article) => <HomepageArticleRow key={article.id} article={article} variant="compact" />)}</div>
+          <div className="homepage-secondary-stories__grid">{secondary.map((article) => <HomepageArticleRow key={article.id} article={article} variant="compact" />)}</div>
         </section>
+
+        {selection}
 
         <div className="homepage-main-grid">
           <div className="homepage-content">
