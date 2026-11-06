@@ -1,7 +1,10 @@
 "use client";
 
 import { useRef, useState, useSyncExternalStore } from "react";
-import { ArticleCard } from "@/components/article/article-card";
+import Link from "next/link";
+import { ArticleImage } from "@/components/media/article-image";
+import { getCategoryLabel } from "@/config/categories";
+import { routes } from "@/lib/routes";
 import type { Article, Category, CategorySlug } from "@/lib/types";
 
 const storageKey = "bobo-news:preferred-topics";
@@ -91,9 +94,9 @@ export function PersonalizedNews({ topics, articles, trending }: {
         <div>
           <h2 id="personalized-news-title" ref={heading} tabIndex={-1}>Votre sélection</h2>
         </div>
-        {selected.length > 0 && draft === null && (
+        {topics.length > 0 && draft === null && (
           <button type="button" onClick={() => setDraft(selected)} className={`inline-flex min-h-11 items-center text-sm font-semibold text-[var(--bn-navy)] underline underline-offset-4 ${focusStyle}`}>
-            Modifier mes sujets
+            {selected.length ? "Modifier mes sujets" : "Choisir mes sujets"}
           </button>
         )}
       </div>
@@ -133,25 +136,33 @@ export function PersonalizedNews({ topics, articles, trending }: {
             }}>Annuler</button>
           </div>
         </form>
-      ) : !selected.length && topics.length > 0 ? (
-        <div className="mb-6 flex flex-wrap items-center justify-between gap-4 border-y border-neutral-200 bg-white py-4 sm:py-6">
-          <div>
-            <p className="font-bold text-neutral-950">Les actus de vos rubriques préférées</p>
-            <p className="mt-1 text-sm text-neutral-700">Choisissez vos sujets pour les voir en priorité.</p>
-          </div>
-          <button type="button" onClick={() => setDraft([])} className={primaryAction}>
-            Personnaliser ma sélection
-          </button>
-        </div>
       ) : null}
 
-      <ul aria-label="Articles recommandés" tabIndex={0} className={`grid min-w-0 list-none auto-cols-[minmax(0,calc(100%_-_2rem))] grid-flow-col gap-4 overflow-x-auto snap-x snap-proximity pb-2 sm:auto-cols-auto sm:grid-flow-row sm:grid-cols-2 lg:grid-cols-3 ${focusStyle}`}>
+      <ul aria-label="Articles recommandés" className="m-0 list-none divide-y divide-neutral-200 border-b border-neutral-200 p-0">
         {picks.map((article) => (
-          <li key={article.slug} className="relative min-w-0 snap-start">
-            {article.slug === discovery?.slug && (
-              <span className="absolute left-2 top-2 z-10 bg-[var(--bn-navy)] px-2 py-1 text-xs font-semibold text-white">À découvrir</span>
-            )}
-            <ArticleCard article={{ ...article, content: "", excerpt: "", status: "published" }} compact className="h-full" />
+          <li key={article.slug} className="min-w-0">
+            <Link href={routes.article(article.slug)} className={`grid grid-cols-[minmax(0,1fr)_4rem] items-center gap-4 py-3 sm:grid-cols-[minmax(0,1fr)_5rem] ${focusStyle}`}>
+              <div className="min-w-0">
+                <p className="text-xs font-semibold text-[var(--bn-navy)]">
+                  {getCategoryLabel(article.category)}
+                  {article.slug === discovery?.slug && <span> · À découvrir</span>}
+                </p>
+                <h3 className="mt-1 break-words text-base font-semibold leading-snug text-neutral-950">
+                  {article.title}
+                </h3>
+              </div>
+              <ArticleImage
+                src={article.imageUrl}
+                alt=""
+                category={article.category}
+                id={article.id}
+                slug={article.slug}
+                title={article.title}
+                tags={article.tags}
+                ratio="thumbnail"
+                showCredit={false}
+              />
+            </Link>
           </li>
         ))}
       </ul>
