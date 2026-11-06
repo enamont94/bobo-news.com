@@ -6,6 +6,12 @@ import type { Article, Category, CategorySlug } from "@/lib/types";
 
 const storageKey = "bobo-news:preferred-topics";
 const emptyTopics = "[]";
+const focusStyle = "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--bn-blue)]";
+const primaryAction = `inline-flex min-h-11 items-center justify-center border border-transparent bg-[var(--bn-navy)] px-4 py-2 text-sm font-semibold text-white hover:bg-[var(--bn-blue)] disabled:opacity-50 ${focusStyle}`;
+
+function focusFirstTopic(form: HTMLFormElement | null) {
+  form?.querySelector<HTMLInputElement>("input")?.focus();
+}
 
 function subscribe(callback: () => void) {
   window.addEventListener("storage", callback);
@@ -81,20 +87,19 @@ export function PersonalizedNews({ topics, articles, trending }: {
 
   return (
     <section className="homepage-section my-8" aria-labelledby="personalized-news-title">
-      <div className="homepage-section__header flex-wrap gap-3">
+      <div className="homepage-section__header flex-wrap gap-4">
         <div>
-          <p className="homepage-section__eyebrow">Selon vos envies</p>
           <h2 id="personalized-news-title" ref={heading} tabIndex={-1}>Votre sélection</h2>
         </div>
         {selected.length > 0 && draft === null && (
-          <button type="button" onClick={() => setDraft(selected)} className="text-sm font-semibold text-[#0b2f8a] underline underline-offset-4">
+          <button type="button" onClick={() => setDraft(selected)} className={`inline-flex min-h-11 items-center text-sm font-semibold text-[var(--bn-navy)] underline underline-offset-4 ${focusStyle}`}>
             Modifier mes sujets
           </button>
         )}
       </div>
 
       {draft !== null ? (
-        <form className="mb-5 border border-blue-100 bg-blue-50 p-4 sm:p-5" onSubmit={(event) => {
+        <form ref={focusFirstTopic} className="mb-6 border border-neutral-200 bg-white p-4 sm:p-6" onSubmit={(event) => {
           event.preventDefault();
           setOverride(draft);
           try {
@@ -106,45 +111,45 @@ export function PersonalizedNews({ topics, articles, trending }: {
           heading.current?.focus();
         }}>
           <fieldset>
-            <legend className="font-bold text-neutral-950">Qu’est-ce qui vous intéresse ?</legend>
+            <legend className="text-base font-semibold text-neutral-950">Quels sujets voulez-vous suivre ?</legend>
             <div className="mt-3 flex flex-wrap gap-2">
               {topics.map(({ slug, label }) => (
                 <label key={slug} className="cursor-pointer">
                   <input type="checkbox" className="peer sr-only" checked={draft.includes(slug)} onChange={(event) => {
                     setDraft(event.target.checked ? [...draft, slug] : draft.filter((item) => item !== slug));
                   }} />
-                  <span className="inline-flex min-h-11 items-center rounded-full border border-neutral-300 bg-white px-4 text-sm font-semibold text-neutral-900 peer-checked:border-[#0b2f8a] peer-checked:bg-[#0b2f8a] peer-checked:text-white peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-[#0b2f8a]">{label}</span>
+                  <span className="inline-flex min-h-11 items-center border border-neutral-300 bg-white hover:border-[var(--bn-blue)] px-4 text-sm font-semibold text-neutral-900 peer-checked:border-[var(--bn-navy)] peer-checked:bg-[var(--bn-navy)] peer-checked:text-white peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-[var(--bn-navy)]">{label}</span>
                 </label>
               ))}
             </div>
           </fieldset>
           <div className="mt-4 flex flex-wrap gap-3">
-            <button type="submit" disabled={!draft.length && !selected.length} className="min-h-11 rounded bg-[#0b2f8a] px-4 text-sm font-semibold text-white disabled:opacity-50">
+            <button type="submit" disabled={!draft.length && !selected.length} className={primaryAction}>
               {draft.length ? "Voir ma sélection" : "Revenir à la sélection générale"}
             </button>
-            <button type="button" className="min-h-11 px-2 text-sm font-semibold text-[#0b2f8a]" onClick={() => {
+            <button type="button" className={`min-h-11 border border-neutral-300 px-4 text-sm font-semibold text-neutral-900 hover:bg-neutral-50 ${focusStyle}`} onClick={() => {
               setDraft(null);
               heading.current?.focus();
             }}>Annuler</button>
           </div>
         </form>
       ) : !selected.length && topics.length > 0 ? (
-        <div className="mb-5 flex flex-wrap items-center justify-between gap-3 border border-blue-100 bg-blue-50 p-4 sm:p-5">
+        <div className="mb-6 flex flex-wrap items-center justify-between gap-4 border-y border-neutral-200 bg-white py-4 sm:py-6">
           <div>
-            <p className="font-bold text-neutral-950">Qu’est-ce qui vous intéresse ?</p>
-            <p className="mt-1 text-sm text-neutral-700">Choisissez les sujets que vous aimez suivre.</p>
+            <p className="font-bold text-neutral-950">Les actus de vos rubriques préférées</p>
+            <p className="mt-1 text-sm text-neutral-700">Choisissez vos sujets pour les voir en priorité.</p>
           </div>
-          <button type="button" onClick={() => setDraft([])} className="min-h-11 rounded bg-[#0b2f8a] px-4 text-sm font-semibold text-white">
+          <button type="button" onClick={() => setDraft([])} className={primaryAction}>
             Personnaliser ma sélection
           </button>
         </div>
       ) : null}
 
-      <ul aria-label="Articles recommandés" tabIndex={0} className="grid list-none auto-cols-[82%] grid-flow-col gap-4 overflow-x-auto snap-x snap-mandatory p-1 sm:auto-cols-auto sm:grid-flow-row sm:grid-cols-2 lg:grid-cols-3">
+      <ul aria-label="Articles recommandés" tabIndex={0} className={`grid min-w-0 list-none auto-cols-[minmax(0,calc(100%_-_2rem))] grid-flow-col gap-4 overflow-x-auto snap-x snap-proximity pb-2 sm:auto-cols-auto sm:grid-flow-row sm:grid-cols-2 lg:grid-cols-3 ${focusStyle}`}>
         {picks.map((article) => (
           <li key={article.slug} className="relative min-w-0 snap-start">
             {article.slug === discovery?.slug && (
-              <span className="absolute left-2 top-2 z-10 bg-[#0b2f8a] px-2 py-1 text-xs font-semibold text-white">À découvrir</span>
+              <span className="absolute left-2 top-2 z-10 bg-[var(--bn-navy)] px-2 py-1 text-xs font-semibold text-white">À découvrir</span>
             )}
             <ArticleCard article={{ ...article, content: "", excerpt: "", status: "published" }} compact className="h-full" />
           </li>
