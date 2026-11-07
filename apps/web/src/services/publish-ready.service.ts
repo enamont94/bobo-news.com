@@ -5,37 +5,57 @@ export type PublishReadyResult = {
   dryRun: boolean;
   publishedCount: number;
   blockedCount: number;
+  processedCount: number;
+  remainingCount: number;
+  stoppedEarly: boolean;
   details: { id?: string | number; slug?: string; published: boolean; reason?: string }[];
   error?: string;
 };
 
-export async function publishReadyArticles({ dryRun }: { dryRun?: boolean }): Promise<PublishReadyResult> {
+export async function publishReadyArticles({ dryRun, limit }: { dryRun?: boolean; limit?: number }): Promise<PublishReadyResult> {
+  const result: PublishReadyResult = {
+    ok: true, dryRun: !!dryRun, publishedCount: 0, blockedCount: 0,
+    processedCount: 0, remainingCount: 0, stoppedEarly: false, details: [],
+  };
+  const startedAt = Date.now();
   try {
     const pipeline = await getEditorialPipelineData();
-    const publishable = pipeline.publishableDrafts || [];
-    const total = publishable.length;
-    if (dryRun) {
-      return { ok: true, dryRun: true, publishedCount: 0, blockedCount: total, details: publishable.map(d => ({ id: d.id, slug: d.slug, published: false, reason: "dry run" })) };
+    if (pipeline.errors.some(error => error.includes("/drafts"))) {
+      throw new Error("Impossible de vérifier les brouillons. Réessayez après avoir vérifié la connexion au service.");
     }
-    const results: PublishReadyResult["details"] = [];
-    let publishedCount = 0;
-    for (const draft of publishable) {
+    const publishable = pipeline.publishableDrafts || [];
+    result.remainingCount = publishable.length;
+    const batchSize = typeof limit === "number" && Number.isFinite(limit) ? Math.max(1, Math.min(20, Math.floor(limit))) : publishable.length;
+    const batch = publishable.slice(0, batchSize);
+    if (dryRun) {
+      return { ...result, details: batch.map(draft => ({ id: draft.id, slug: draft.slug, published: false, reason: "Simulation" })) };
+    }
+    for (const draft of batch) {
+      if (Date.now() - startedAt >= 60_000) {
+        result.stoppedEarly = true;
+        break;
+      }
       const payload: { id?: number; slug?: string } = {};
       if (draft.id) payload.id = Number(draft.id);
       if (draft.slug) payload.slug = draft.slug;
-      const res = await mutateAdminWorker<{ ok?: boolean; changed?: number }>("/publish", payload, {
-        successMessage: "Draft publié.",
-        emptyChangeMessage: "Aucun draft publié.",
-      });
-      if (res.ok) {
-        publishedCount++;
-        results.push({ id: draft.id, slug: draft.slug, published: true });
+      const response = await mutateAdminWorker<{ ok?: boolean; changed?: number }>("/publish", payload, {
+        successMessage: "Article publié.",
+        emptyChangeMessage: "Aucun article publié.",
+      }, AbortSignal.timeout(15_000));
+      result.processedCount++;
+      result.remainingCount--;
+      if (response.ok) {
+        result.publishedCount++;
+        result.details.push({ id: draft.id, slug: draft.slug, published: true });
       } else {
-        results.push({ id: draft.id, slug: draft.slug, published: false, reason: res.message });
+        result.blockedCount++;
+        result.details.push({ id: draft.id, slug: draft.slug, published: false, reason: response.message });
+        result.stoppedEarly = true;
+        break;
       }
     }
-    return { ok: true, dryRun: false, publishedCount, blockedCount: total - publishedCount, details: results };
+    return result;
   } catch (error) {
-    return { ok: false, dryRun: !!dryRun, publishedCount: 0, blockedCount: 0, details: [], error: error instanceof Error ? error.message : "Erreur inconnue." };
+    return { ...result, ok: false, error: error instanceof Error ? error.message : "Erreur lors de la publication." };
   }
 }

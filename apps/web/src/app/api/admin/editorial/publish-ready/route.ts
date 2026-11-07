@@ -17,7 +17,7 @@ export async function POST(request: Request) {
   try {
     const body = await request.json().catch(() => ({}));
     const dryRun = body?.dryRun !== false;
-    const result = await publishReadyArticles({ dryRun });
+    const result = await publishReadyArticles({ dryRun, limit: typeof body?.limit === "number" ? body.limit : undefined });
     return NextResponse.json(result, { status: result.ok ? 200 : 400 });
   } catch (error) {
     return NextResponse.json(

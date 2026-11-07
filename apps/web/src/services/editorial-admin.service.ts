@@ -520,6 +520,7 @@ async function fetchAdminWorker<T>(path: string, errors: string[]) {
 async function fetchWorker<T>(path: string, errors: string[], headers?: HeadersInit) {
   try {
     const response = await fetch(`${getApiBaseUrl()}${path}`, {
+      signal: AbortSignal.timeout(20_000),
       headers: {
         accept: "application/json",
         ...headers,
@@ -547,6 +548,7 @@ export async function mutateAdminWorker<T extends { ok?: boolean; changed?: numb
     successMessage: string;
     emptyChangeMessage?: string;
   },
+  signal?: AbortSignal,
 ): Promise<EditorialMutationResult> {
   try {
     const response = await fetch(`${getApiBaseUrl()}${path}`, {
@@ -558,11 +560,12 @@ export async function mutateAdminWorker<T extends { ok?: boolean; changed?: numb
       },
       body: JSON.stringify(body),
       cache: "no-store",
+      signal,
     });
 
     const payload = await safeJson<T & { error?: string }>(response);
 
-    if (!response.ok || payload?.ok === false) {
+    if (!response.ok || !payload || payload.ok === false) {
       return {
         ok: false,
         message: payload?.error ?? `Le worker a retourne ${response.status}.`,
@@ -585,7 +588,7 @@ export async function mutateAdminWorker<T extends { ok?: boolean; changed?: numb
   } catch (error) {
     return {
       ok: false,
-      message: error instanceof Error ? error.message : "Erreur inconnue.",
+      message: signal?.aborted ? "Le service n’a pas confirmé la publication dans le délai prévu. Vérifiez l’état de l’article avant de relancer." : error instanceof Error ? error.message : "Erreur inconnue.",
     };
   }
 }
