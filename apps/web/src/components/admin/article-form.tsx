@@ -1,5 +1,6 @@
 "use client";
 
+import { LoaderCircle } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { ArticleImage } from "@/components/media/article-image";
@@ -34,6 +35,7 @@ export function ArticleForm({ article, mode }: ArticleFormProps) {
   const [selectedStatus, setSelectedStatus] = useState<ArticleStatus>(article?.status ?? "draft");
   const [findImagePending, setFindImagePending] = useState(false);
   const [findImageTheme, setFindImageTheme] = useState<string | null>(null);
+  const operationLock = useRef(false);
   const formRef = useRef<HTMLFormElement>(null);
   
   // Image form states for reactive previewing
@@ -56,6 +58,8 @@ export function ArticleForm({ article, mode }: ArticleFormProps) {
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (operationLock.current) return;
+    operationLock.current = true;
     setPending(true);
     setError(null);
     setMessage(null);
@@ -94,11 +98,14 @@ export function ArticleForm({ article, mode }: ArticleFormProps) {
     } catch (err) {
       setError(err instanceof Error ? err.message : "Erreur inattendue.");
     } finally {
+      operationLock.current = false;
       setPending(false);
     }
   }
 
   async function handleFindImage() {
+    if (operationLock.current) return;
+    operationLock.current = true;
     setFindImagePending(true);
     setError(null);
     setFindImageTheme(null);
@@ -151,6 +158,7 @@ export function ArticleForm({ article, mode }: ArticleFormProps) {
     } catch (err) {
       setError(err instanceof Error ? err.message : "Erreur inattendue.");
     } finally {
+      operationLock.current = false;
       setFindImagePending(false);
     }
   }
@@ -158,8 +166,8 @@ export function ArticleForm({ article, mode }: ArticleFormProps) {
   return (
     <form ref={formRef} onSubmit={handleSubmit} className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,320px)]">
       <div className="space-y-6">
-        <section className="border border-neutral-200 bg-white p-4 sm:p-5">
-          <h2 className="text-lg font-semibold text-neutral-950">Contenu</h2>
+        <section className="min-w-0 rounded-xl border border-neutral-200 bg-white p-4 sm:p-5">
+          <h2 className="text-lg font-semibold text-neutral-950">1. Rédiger l’article</h2>
           <div className="mt-4 grid gap-4 sm:mt-5">
             <Field label="Titre">
               <input name="title" defaultValue={article?.title} className={inputClassName} />
@@ -189,8 +197,8 @@ export function ArticleForm({ article, mode }: ArticleFormProps) {
           </div>
         </section>
 
-        <section className="border border-neutral-200 bg-white p-4 sm:p-5">
-          <h2 className="text-lg font-semibold text-neutral-950">SEO</h2>
+        <details className="min-w-0 rounded-xl border border-neutral-200 bg-white p-4 sm:p-5">
+          <summary className="min-h-11 cursor-pointer text-lg font-semibold text-neutral-950">Référencement et tags</summary>
           <div className="mt-5 grid gap-4">
             {mode === "create" ? (
               <>
@@ -208,12 +216,12 @@ export function ArticleForm({ article, mode }: ArticleFormProps) {
               <input name="tags" defaultValue={article?.tags?.join(", ")} placeholder="France, Sante, Meteo" className={inputClassName} />
             </Field>
           </div>
-        </section>
+        </details>
       </div>
 
       <aside className="space-y-6">
-        <section className="border border-neutral-200 bg-white p-4 sm:p-5">
-          <h2 className="text-base font-semibold text-neutral-950 sm:text-lg">Publication</h2>
+        <section className="min-w-0 rounded-xl border border-neutral-200 bg-white p-4 sm:p-5">
+          <h2 className="text-base font-semibold text-neutral-950 sm:text-lg">2. Choisir la publication</h2>
           <div className="mt-4 grid gap-4 sm:mt-5">
             <Field label="Categorie">
               <select name="category" defaultValue={article?.category ?? "france"} className={inputClassName}>
@@ -260,8 +268,8 @@ export function ArticleForm({ article, mode }: ArticleFormProps) {
           </div>
         </section>
 
-        <section className="border border-neutral-200 bg-white p-4 sm:p-5">
-          <h2 className="text-base font-semibold text-neutral-950 sm:text-lg">Image et source</h2>
+        <section className="min-w-0 rounded-xl border border-neutral-200 bg-white p-4 sm:p-5">
+          <h2 className="text-base font-semibold text-neutral-950 sm:text-lg">3. Ajouter une image et sa source</h2>
           <div className="mt-4 grid gap-4 sm:mt-5">
             <p className="text-sm leading-6 text-neutral-600">
               Utiliser une image coherente avec le sujet. Ne pas utiliser d&apos;image trompeuse. Si aucune image fiable n&apos;est
@@ -286,7 +294,10 @@ export function ArticleForm({ article, mode }: ArticleFormProps) {
             <Field label="Image principale">
               <input name="imageUrl" value={imageUrl} onChange={(e) => setImageUrl(e.target.value)} placeholder="/media/image.jpg" className={inputClassName} />
             </Field>
-            <Field label="Alt image">
+            <details className="min-w-0 rounded-lg border border-neutral-200 p-3">
+              <summary className="min-h-11 cursor-pointer text-sm font-semibold text-neutral-700">Description et crédits de l’image</summary>
+              <div className="mt-3 grid gap-4">
+            <Field label="Description de l’image">
               <input name="imageAlt" value={imageAlt} onChange={(e) => setImageAlt(e.target.value)} placeholder="Description courte et factuelle de l'image" className={inputClassName} />
             </Field>
             <Field label="Credit image">
@@ -304,7 +315,9 @@ export function ArticleForm({ article, mode }: ArticleFormProps) {
                 ))}
               </select>
             </Field>
-            <Field label="Source name">
+              </div>
+            </details>
+            <Field label="Nom de la source">
               <input name="sourceName" defaultValue={article?.sourceName} className={inputClassName} />
             </Field>
             <Field label="Source URL">
@@ -317,26 +330,27 @@ export function ArticleForm({ article, mode }: ArticleFormProps) {
             ) : null}
             <button
               type="button"
-              disabled={findImagePending}
+              disabled={findImagePending || pending} aria-busy={findImagePending}
               onClick={handleFindImage}
               className="w-full border border-neutral-300 bg-neutral-50 px-4 py-2 text-sm font-semibold text-neutral-950 hover:bg-neutral-100 disabled:opacity-50 touch-target"
             >
-              {findImagePending ? "Recherche..." : "Trouver une image automatiquement"}
+              {findImagePending ? <span className="inline-flex items-center gap-2"><LoaderCircle aria-hidden="true" className="h-4 w-4 motion-safe:animate-spin" />Recherche en cours…</span> : "Trouver une image"}
             </button>
           </div>
         </section>
 
-        <div className="border border-neutral-200 bg-white p-4 sm:p-5">
-          {message ? <p className="text-sm leading-6 text-emerald-700">{message}</p> : null}
-          {error ? <p className="text-sm leading-6 text-red-700">{error}</p> : null}
+        <div className="min-w-0 rounded-xl border border-neutral-200 bg-white p-4 sm:p-5">
+          {pending || findImagePending ? <p role="status" className="text-sm leading-6 text-neutral-600">{pending ? "Sauvegarde de l’article en cours…" : "Recherche d’une image adaptée au sujet…"}</p> : null}
+          {message ? <p role="status" className="text-sm leading-6 text-emerald-700">{message}</p> : null}
+          {error ? <p role="alert" className="text-sm leading-6 text-red-700">{error}</p> : null}
           {blockPublish ? (
             <p className="mt-4 text-sm leading-6 text-red-700">
               {mode === "create" ? "Creation" : "Enregistrement"} impossible en publie : l&apos;article doit contenir au moins{" "}
               {MIN_PUBLISHED_ARTICLE_CHARACTERS.toLocaleString("fr-FR")} caractères. Passez en brouillon pour sauvegarder.
             </p>
           ) : null}
-          <button type="submit" disabled={pending || blockPublish} className="mt-2 w-full bg-neutral-950 px-4 py-3 text-sm font-semibold text-white touch-target disabled:opacity-60">
-            {pending ? "Enregistrement..." : blockPublish ? "Brouillon seulement" : mode === "create" ? "Creer l'article" : "Enregistrer les modifications"}
+          <button type="submit" disabled={pending || findImagePending || blockPublish} aria-busy={pending} className="mt-2 w-full bg-neutral-950 px-4 py-3 text-sm font-semibold text-white touch-target disabled:opacity-60">
+            {pending ? <span className="inline-flex items-center gap-2"><LoaderCircle aria-hidden="true" className="h-4 w-4 motion-safe:animate-spin" />Enregistrement en cours…</span> : blockPublish ? "Brouillon seulement" : mode === "create" ? "Creer l'article" : "Enregistrer les modifications"}
           </button>
         </div>
       </aside>

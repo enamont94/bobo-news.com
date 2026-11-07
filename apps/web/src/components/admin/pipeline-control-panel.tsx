@@ -1,7 +1,8 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useState, useCallback } from "react";
+import { LoaderCircle } from "lucide-react";
+import { useRef, useState, useCallback } from "react";
 import { SiteHealthPanel } from "./site-health-panel";
 import { FreeAiPanel } from "./free-ai-panel";
 
@@ -33,6 +34,7 @@ const ACTIONS: { id: ActionId; label: string; loadingLabel: string; endpoint: st
 
 export function PipelineControlPanel() {
   const router = useRouter();
+  const operationLock = useRef(false);
   const [states, setStates] = useState<AllStates>(() => ({
     ingest: { ...INITIAL_ACTION },
     cluster: { ...INITIAL_ACTION },
@@ -68,6 +70,8 @@ export function PipelineControlPanel() {
   const isAnyLoading = Object.values(states).some((s) => s.loading) || diagnosticLoading || generationLoading || publishLoading;
 
   const handleGenerateMissing = async (isLimited = false) => {
+    if (operationLock.current) return;
+    operationLock.current = true;
     setGenerationLoading(true);
     setGenerateError(null);
     setGenerateResult(null);
@@ -112,11 +116,14 @@ export function PipelineControlPanel() {
     } catch (err) {
       setGenerateError(err instanceof Error ? err.message : "Erreur de connexion.");
     } finally {
+      operationLock.current = false;
       setGenerationLoading(false);
     }
   };
 
   const handlePublishReady = async (isLimited = false) => {
+    if (operationLock.current) return;
+    operationLock.current = true;
     setPublishLoading(true);
     setGenerateError(null);
     setGenerateResult(null);
@@ -144,12 +151,15 @@ export function PipelineControlPanel() {
     } catch (err) {
       setGenerateError(err instanceof Error ? err.message : 'Erreur de connexion.');
     } finally {
+      operationLock.current = false;
       setPublishLoading(false);
     }
   };
 
   const runAction = useCallback(
     async (id: ActionId, endpoint: string) => {
+      if (operationLock.current) return;
+      operationLock.current = true;
       setStates((prev) => ({ ...prev, [id]: { loading: true, feedback: null } }));
 
       try {
@@ -221,12 +231,16 @@ export function PipelineControlPanel() {
             },
           },
         }));
+      } finally {
+        operationLock.current = false;
       }
     },
     [router],
   );
 
   const runDiagnostic = useCallback(async () => {
+    if (operationLock.current) return;
+    operationLock.current = true;
     setDiagnosticLoading(true);
     setDiagnosticResult(null);
 
@@ -277,6 +291,7 @@ export function PipelineControlPanel() {
         message: err instanceof Error ? err.message : "Erreur de connexion réseau.",
       });
     } finally {
+      operationLock.current = false;
       setDiagnosticLoading(false);
     }
   }, []);
@@ -286,23 +301,25 @@ export function PipelineControlPanel() {
   return (
     <section className="mt-6 rounded-2xl border border-neutral-200 bg-white p-4 sm:mt-8 sm:p-5">
       <SiteHealthPanel disabled={isAnyLoading} />
-      <details className="mt-5 border-t border-neutral-100 pt-4">
-      <summary className="min-h-11 cursor-pointer text-sm font-semibold text-neutral-700">Options avancées de production</summary>
+      <div role="status" aria-live="polite" aria-atomic="true">
+        {isAnyLoading && <p className="mt-4 flex items-center gap-2 rounded-lg bg-neutral-50 p-3 text-sm text-neutral-700"><LoaderCircle aria-hidden="true" className="h-5 w-5 shrink-0 motion-safe:animate-spin" />{generationLoading ? "Préparation des articles en cours…" : publishLoading ? "Vérification et publication en cours…" : diagnosticLoading ? "Vérification de la connexion…" : "Traitement en cours…"} Attendez le résultat avant de relancer.</p>}
+      </div>
+      <div className="mt-5 border-t border-neutral-100 pt-4">
       <h2 className="text-lg font-semibold text-neutral-950 sm:text-xl">
-        Pilotage de la production
+        Préparer et publier
       </h2>
       <p className="mt-1 text-xs text-neutral-500">
-        Préparez ou publiez les articles. Ces commandes sont réservées aux personnes qui gèrent la rédaction.
+        Préparez les articles, puis lancez la publication. Chaque étape indique si vous simulez ou si vous agissez sur le site.
       </p>
 
       {/* Bouton principal de génération automatique */}
       <div className="mt-4 mb-6 border-b border-neutral-100 pb-5">
         <div className="flex items-center gap-2">
           <span className="bg-neutral-950 text-white text-[10px] font-bold px-2 py-0.5 rounded uppercase">Recommandé</span>
-          <h3 className="text-sm font-bold text-neutral-900">Génération Automatisée Globale</h3>
+          <h3 className="text-sm font-bold text-neutral-900">1. Préparer les articles</h3>
         </div>
         <p className="mt-1 text-xs text-neutral-500">
-          Génère les articles manquants. Vous pouvez lancer une simulation (Dry Run) ou une génération réelle contrôlée.
+          La simulation affiche le résultat prévu. Décochez-la pour créer les articles et publier ceux qui passent les contrôles.
         </p>
         <div className="mt-3 grid gap-2 sm:flex sm:flex-wrap sm:items-center sm:gap-3">
           <button
@@ -310,37 +327,33 @@ export function PipelineControlPanel() {
             onClick={() => handleGenerateMissing(false)}
             disabled={isAnyLoading}
             aria-busy={generationLoading}
-            className={`touch-target w-full px-5 py-3 text-sm font-bold text-white transition sm:w-auto bg-neutral-900 hover:bg-neutral-800 disabled:opacity-50 disabled:cursor-not-allowed`}
+            className={`touch-target w-full px-5 py-3 text-sm font-bold text-white rounded-lg transition-colors sm:w-auto bg-neutral-900 hover:bg-neutral-800 disabled:opacity-50 disabled:cursor-not-allowed`}
           >
             {generationLoading ? "Génération en cours…" : isDryRun ? "Simuler les articles manquants" : "Générer les articles manquants"}
           </button>
 
-          <button
-            type="button"
-            onClick={() => handleGenerateMissing(true)}
-            disabled={isAnyLoading}
-            className={`touch-target w-full px-5 py-3 text-sm font-bold text-white transition sm:w-auto bg-emerald-700 hover:bg-emerald-800 disabled:opacity-50 disabled:cursor-not-allowed`}
-          >
-            {generationLoading ? "Génération en cours…" : "Génération réelle limitée (1/catégorie)"}
-          </button>
-          
           <label className="flex min-h-11 cursor-pointer items-center gap-2 text-xs font-semibold text-neutral-700">
             <input
               type="checkbox"
               checked={isDryRun}
               onChange={(e) => setIsDryRun(e.target.checked)}
               className="h-4 w-4"
-              disabled={generationLoading || publishLoading}
+              disabled={isAnyLoading}
             />
             Simuler la génération (aucun article créé)
           </label>
-                <button
+      </div>
+      <h3 className="mt-5 text-sm font-bold text-neutral-900">2. Publier les articles prêts</h3>
+      <p className="mt-1 text-sm text-neutral-600">Les articles doivent respecter les critères éditoriaux avant leur mise en ligne.</p>
+      <div className="mt-3 grid gap-2 sm:flex sm:flex-wrap sm:items-center sm:gap-3">
+        <button
           type="button"
+          aria-busy={publishLoading}
           onClick={() => handlePublishReady(false)}
           disabled={isAnyLoading}
-          className={`touch-target w-full px-5 py-3 text-sm font-bold text-white transition sm:w-auto bg-indigo-700 hover:bg-indigo-800 disabled:opacity-50 disabled:cursor-not-allowed`}
+          className={`touch-target w-full px-5 py-3 text-sm font-bold text-white rounded-lg transition-colors sm:w-auto bg-indigo-700 hover:bg-indigo-800 disabled:opacity-50 disabled:cursor-not-allowed`}
         >
-          {publishLoading ? "Publication en cours…" : "Publier les articles conformes"}
+          {publishLoading ? "Traitement en cours…" : isPublishDryRun ? "Simuler la publication" : "Publier les articles prêts"}
         </button>
         <label className="flex min-h-11 cursor-pointer items-center gap-2 text-xs font-semibold text-neutral-700">
           <input
@@ -348,26 +361,26 @@ export function PipelineControlPanel() {
             checked={isPublishDryRun}
             onChange={(e) => setIsPublishDryRun(e.target.checked)}
             className="h-4 w-4"
-            disabled={generationLoading || publishLoading}
+            disabled={isAnyLoading}
           />
           Simuler la publication (aucun article mis en ligne)
         </label>
       </div>
 
         {generateError && (
-          <div className="mt-3 rounded border border-red-200 bg-red-50 p-3 text-xs text-red-800 font-mono">
+          <div role="alert" className="mt-3 rounded border border-red-200 bg-red-50 p-3 text-xs text-red-800 font-mono">
             <strong>Erreur du serveur :</strong> {generateError}
           </div>
         )}
 
         {generateResult && (
-          <div className="mt-4 rounded border border-neutral-200 bg-neutral-50 p-4 space-y-4">
+          <div role="status" className="mt-4 min-w-0 rounded border border-neutral-200 bg-neutral-50 p-4 space-y-4">
             <div className="flex items-center justify-between border-b border-neutral-200 pb-2">
               <h4 className="text-sm font-bold text-neutral-900">
                 Rapport de génération {generateResult.dryRun ? "(Simulation)" : "(Réel)"} - {generateResult.date}
               </h4>
               <span className={`px-2 py-0.5 text-xs font-semibold rounded ${generateResult.dryRun ? "bg-amber-100 text-amber-800" : "bg-emerald-100 text-emerald-800"}`}>
-                {generateResult.dryRun ? "Dry Run" : "Réel"}
+                {generateResult.dryRun ? "Simulation" : "Réel"}
               </span>
             </div>
 
@@ -444,12 +457,12 @@ export function PipelineControlPanel() {
                 <p className="text-xs font-bold text-neutral-800">Articles générés et publiés :</p>
                 <div className="max-h-40 overflow-y-auto space-y-1">
                   {(generateResult.publishedArticles ?? []).map((art, idx: number) => (
-                    <div key={idx} className="flex items-center justify-between text-xs bg-white border border-neutral-100 p-2 rounded">
-                      <div className="flex items-center gap-2 truncate">
+                    <div key={idx} className="flex flex-wrap items-start justify-between gap-2 text-xs bg-white border border-neutral-100 p-2 rounded">
+                      <div className="flex min-w-0 flex-1 items-start gap-2">
                         <span className="bg-emerald-100 text-emerald-800 text-[10px] font-bold px-1.5 py-0.5 rounded uppercase">{art.category}</span>
-                        <span className="font-semibold text-neutral-900 truncate" title={art.title}>{art.title}</span>
+                        <span className="break-words font-semibold text-neutral-900" title={art.title}>{art.title}</span>
                       </div>
-                      <div className="flex items-center gap-3 font-mono text-[10px] text-neutral-500">
+                      <div className="flex flex-wrap items-center gap-3 break-words font-mono text-[10px] text-neutral-500">
                         <span>{(art.contentLength ?? 0).toLocaleString()} chars</span>
                         <span className="bg-neutral-100 text-neutral-800 px-1 rounded">{art.image_kind}</span>
                       </div>
@@ -465,12 +478,12 @@ export function PipelineControlPanel() {
                 <p className="text-xs font-bold text-neutral-800">Articles bloqués (non conformes) :</p>
                 <div className="max-h-40 overflow-y-auto space-y-1">
                   {(generateResult.blockedArticles ?? []).map((art, idx: number) => (
-                    <div key={idx} className="flex items-center justify-between text-xs bg-white border border-neutral-100 p-2 rounded">
-                      <div className="flex items-center gap-2 truncate">
+                    <div key={idx} className="flex flex-wrap items-start justify-between gap-2 text-xs bg-white border border-neutral-100 p-2 rounded">
+                      <div className="flex min-w-0 flex-1 items-start gap-2">
                         <span className="bg-red-100 text-red-800 text-[10px] font-bold px-1.5 py-0.5 rounded uppercase">{art.category}</span>
-                        <span className="font-semibold text-neutral-950 truncate" title={art.title}>{art.title}</span>
+                        <span className="break-words font-semibold text-neutral-950" title={art.title}>{art.title}</span>
                       </div>
-                      <div className="flex items-center gap-3 font-mono text-[10px]">
+                      <div className="flex flex-wrap items-center gap-3 break-words font-mono text-[10px]">
                         <span className="bg-red-50 text-red-700 border border-red-100 px-1.5 py-0.5 rounded">{art.reason}</span>
                         <span className="text-neutral-500">{(art.contentLength ?? 0).toLocaleString()} chars</span>
                         <span className="bg-neutral-100 text-neutral-600 px-1 rounded">{art.image_kind || "n/a"}</span>
@@ -484,7 +497,19 @@ export function PipelineControlPanel() {
         )}
       </div>
 
-      <div className="mt-4 grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:items-start sm:gap-3">
+      <details className="mt-5 border-t border-neutral-100 pt-4">
+        <summary className="min-h-11 cursor-pointer text-sm font-semibold text-neutral-700">Outils avancés de production</summary>
+          <button
+            type="button"
+            onClick={() => handleGenerateMissing(true)}
+            disabled={isAnyLoading}
+            className={`touch-target w-full px-5 py-3 text-sm font-bold text-white rounded-lg transition-colors sm:w-auto bg-emerald-700 hover:bg-emerald-800 disabled:opacity-50 disabled:cursor-not-allowed`}
+          >
+            {generationLoading ? "Génération en cours…" : "Génération réelle limitée (1/catégorie)"}
+          </button>
+          
+
+      <div className="mt-4 grid grid-cols-1 gap-2 sm:flex sm:flex-wrap sm:items-start sm:gap-3">
         {ACTIONS.map((action) => {
           const state = states[action.id];
           const isRunAll = action.id === "run-all";
@@ -553,11 +578,12 @@ export function PipelineControlPanel() {
         <FreeAiPanel />
       </details>
 
+      </details>
       <p className="mt-4 text-[11px] text-neutral-400">
         Seuls les articles conformes aux règles éditoriales seront publiés par le Worker.
         Les contrôles éditoriaux habituels restent actifs.
       </p>
-      </details>
+      </div>
     </section>
   );
 }
