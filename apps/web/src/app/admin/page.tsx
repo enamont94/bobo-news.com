@@ -48,8 +48,8 @@ export default async function AdminDashboardPage() {
           </Link>
         }
       />
-      <section className="mb-4 min-w-0 rounded-lg border border-[var(--bn-line)] bg-white p-4 sm:mb-6 sm:p-6">
-        <div className="flex items-end justify-between gap-3">
+      <section className="mb-4 min-w-0 rounded-xl border border-[var(--bn-line)] bg-white p-4 sm:mb-6 sm:p-6">
+        <div className="flex flex-wrap items-end justify-between gap-3">
           <div className="min-w-0">
             <h2 className="text-lg font-semibold text-neutral-950 sm:text-xl">Publications du jour</h2>
             <p className="mt-1 text-xs text-neutral-500">Suivi des sept rubriques · heure de Paris</p>
@@ -68,7 +68,7 @@ export default async function AdminDashboardPage() {
           {dailyStatus.categories.map((entry) => (
             <li key={entry.category} className="flex min-w-0 items-center justify-between gap-2 border-b border-[var(--bn-line)] py-2">
               <span className="min-w-0">
-                <span className="block truncate text-sm font-medium text-neutral-800">{categoryLabels[entry.category as CategorySlug]}</span>
+                <span className="block break-words text-sm font-medium text-neutral-800">{categoryLabels[entry.category as CategorySlug]}</span>
                 <span
                   className={`text-xs font-semibold ${
                     entry.isComplete ? "text-emerald-700" : entry.belowMinimum ? "text-red-700" : "text-amber-700"
@@ -94,7 +94,7 @@ export default async function AdminDashboardPage() {
 
 
 
-      <section className="mt-5 border border-neutral-200 bg-white p-4 sm:mt-8 sm:p-5">
+      <section className="mt-5 min-w-0 rounded-xl border border-[var(--bn-line)] bg-white p-4 sm:mt-8 sm:p-5">
         <div className="flex items-center justify-between gap-3">
           <h2 className="text-lg font-semibold text-neutral-950">À venir</h2>
           <Link href="/admin/articles?status=scheduled" className="touch-target inline-flex items-center text-sm font-semibold underline">Planning</Link>
@@ -107,18 +107,18 @@ export default async function AdminDashboardPage() {
         </ul> : <p className="mt-3 text-sm text-neutral-600">Aucun article programmé.</p>}
       </section>
 
-      <section className="mt-5 border border-neutral-200 bg-white p-4 sm:mt-8 sm:p-5">
-        <div className="flex items-start justify-between gap-3 border-b border-neutral-200 pb-3">
+      <section className="mt-5 min-w-0 rounded-xl border border-[var(--bn-line)] bg-white p-4 sm:mt-8 sm:p-5">
+        <div className="flex flex-wrap items-start justify-between gap-3 border-b border-neutral-200 pb-3">
           <div className="min-w-0">
             <h2 className="text-lg font-semibold text-neutral-950 sm:text-xl">Qualité publique</h2>
             <p className="mt-1 text-xs text-neutral-500">Contrôle des {allAdminArticles.length} derniers articles chargés.</p>
           </div>
           {blockedPublic > 0 ? (
-            <span className="shrink-0 border border-red-200 bg-red-50 px-2.5 py-1 text-xs font-semibold text-red-700">
+            <span className="shrink-0 rounded-full border border-red-200 bg-red-50 px-2.5 py-1 text-xs font-semibold text-red-700">
               {blockedPublic} bloqué{blockedPublic > 1 ? "s" : ""}
             </span>
           ) : (
-            <span className="shrink-0 border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-xs font-semibold text-emerald-800">
+            <span className="shrink-0 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-xs font-semibold text-emerald-800">
               Conforme
             </span>
           )}
@@ -130,8 +130,8 @@ export default async function AdminDashboardPage() {
             { label: "Image de repli", value: imageFallback, tone: "amber" },
             { label: "Image manquante", value: imageManquante, tone: "red" },
           ].map((item) => (
-            <div key={item.label} className="border border-neutral-100 bg-neutral-50 p-3">
-              <dt className="truncate text-xs font-medium text-neutral-500">{item.label}</dt>
+            <div key={item.label} className="min-w-0 rounded-lg bg-[var(--bn-surface)] p-3">
+              <dt className="break-words text-xs font-medium leading-5 text-neutral-600">{item.label}</dt>
               <dd className={`mt-1 text-xl font-bold tabular-nums ${item.value > 0 ? (item.tone === "red" ? "text-red-600" : "text-amber-600") : "text-neutral-900"}`}>{item.value}</dd>
             </div>
           ))}
@@ -146,7 +146,7 @@ export default async function AdminDashboardPage() {
         <PipelineControlPanel />
       </section>
 
-      <details className="mt-6 rounded-xl border border-neutral-200 bg-white p-4">
+      <details className="mt-6 rounded-xl min-w-0 rounded-xl border border-[var(--bn-line)] bg-white p-4">
         <summary className="min-h-11 cursor-pointer text-sm font-semibold">Réparation avancée des articles</summary>
         <RepairArticlesPanel />
       </details>
@@ -157,16 +157,16 @@ export default async function AdminDashboardPage() {
         <AdminShortcuts />
       </section>
 
-      <div className="mt-5 grid gap-5 sm:mt-8 sm:gap-6 xl:grid-cols-2">
-        <section className="border border-neutral-200 bg-white p-4 sm:p-5">
-          <h2 className="text-lg font-semibold text-neutral-950 sm:text-xl">Derniers articles créés</h2>
+      <div className="mt-5 grid min-w-0 items-start gap-5 sm:mt-8 sm:gap-6 xl:grid-cols-2">
+        <details className="min-w-0 rounded-xl border border-[var(--bn-line)] bg-white p-4 sm:p-5">
+          <summary className="min-h-11 cursor-pointer text-lg font-semibold text-neutral-950 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[var(--bn-navy)]">Derniers articles créés ({latestArticles.length})</summary>
           <div className="mt-4 divide-y divide-neutral-200">
             {latestArticles.map((article) => (
               <article key={article.id} className="py-4">
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="text-xs font-semibold text-neutral-500">{categoryLabels[article.category]}</span>
                 </div>
-                <h3 className="mt-1 font-semibold leading-snug text-neutral-950">{article.title}</h3>
+                <h3 className="mt-1 break-words font-semibold leading-snug text-neutral-950">{article.title}</h3>
                 <div className="mt-2">
                   <StatusBadge article={article} detailed />
                 </div>
@@ -177,24 +177,24 @@ export default async function AdminDashboardPage() {
               </article>
             ))}
           </div>
-        </section>
+        </details>
 
-        <section className="border border-neutral-200 bg-white p-4 sm:p-5">
-          <h2 className="text-lg font-semibold text-neutral-950 sm:text-xl">Meilleurs scores éditoriaux</h2>
+        <details className="min-w-0 rounded-xl border border-[var(--bn-line)] bg-white p-4 sm:p-5">
+          <summary className="min-h-11 cursor-pointer text-lg font-semibold text-neutral-950 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[var(--bn-navy)]">Meilleurs scores éditoriaux ({topArticles.length})</summary>
           <div className="mt-4 divide-y divide-neutral-200">
             {topArticles.map((article) => (
-              <article key={article.id} className="flex gap-4 py-4">
+              <article key={article.id} className="flex min-w-0 gap-3 py-4">
                 <div className="flex h-12 w-12 shrink-0 items-center justify-center bg-neutral-950 text-sm font-semibold text-white">
                   {article.score ?? "-"}
                 </div>
-                <div>
+                <div className="min-w-0 break-words">
                   <p className="text-xs font-semibold text-neutral-500">{categoryLabels[article.category]}</p>
                   <h3 className="mt-1 font-semibold text-neutral-950">{article.title}</h3>
                 </div>
               </article>
             ))}
           </div>
-        </section>
+        </details>
       </div>
     </>
   );
