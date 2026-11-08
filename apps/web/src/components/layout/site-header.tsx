@@ -1,3 +1,4 @@
+import { FollowLinks } from "@/components/social/follow-links";
 import { CategoryNav } from "./category-nav";
 import { MobileCategoryMenu } from "./mobile-category-menu";
 import { SearchBox } from "./search-box";
@@ -29,7 +30,9 @@ export function SiteHeader() {
           </div>
         </div>
       </div>
+      <div className="mx-auto flex max-w-7xl justify-end px-[var(--container-pad)] py-2"><FollowLinks /></div>
       <CategoryNav />
     </header>
   );
 }
+

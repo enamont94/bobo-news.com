@@ -1,0 +1,21 @@
+name: Launch quality checks
+on:
+  pull_request:
+    paths: ["apps/web/**", "apps/worker/**", ".github/workflows/launch-quality.yml"]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - run: npm run typecheck
+      - run: npm --prefix apps/web run test:launch-quality
+      - run: node --import tsx --test apps/worker/tests/*.test.ts
+      - run: npm run build

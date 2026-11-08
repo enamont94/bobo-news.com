@@ -10,7 +10,7 @@ export function FollowLinks({ variant = "light", title }: { variant?: "light" | 
       <ul>
         {accounts.map((account) => (
           <li key={account.platform}>
-            <a href={account.url} target="_blank" rel="me noopener noreferrer" aria-label={`Bobo News sur ${account.label}`} title={account.label}>
+            <a href={account.url} target="_blank" rel="me noopener noreferrer" aria-label={`${account.production ? "Bobo Productions" : "Bobo News"} sur ${account.label}`} title={account.production ? "Suivez aussi Bobo Productions" : account.label}>
               <SocialIcon platform={account.platform} />
             </a>
           </li>
@@ -32,3 +32,4 @@ function RssIcon() {
     </svg>
   );
 }
+

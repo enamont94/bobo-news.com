@@ -144,9 +144,10 @@ export function isArticlePublishable(
 /** A published row with a validated image is renderable even when editorial
  * length validation is handled separately by the publication workflow. */
 export function isArticleVisible(
-  article: Pick<Article, "status" | "imageUrl" | "imageKind">,
+  article: Pick<Article, "status" | "imageUrl" | "imageKind"> & { publishedAt?: string },
 ): boolean {
-  return article.status === "published";
+  const published = Date.parse(article.publishedAt ?? "");
+  return article.status === "published" && Number.isFinite(published) && published <= Date.now();
 }
 
 export function getUnpublishableReason(
@@ -158,3 +159,4 @@ export function getUnpublishableReason(
 
   return getArticleCompliance(article).reasons[0];
 }
+

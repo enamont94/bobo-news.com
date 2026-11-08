@@ -1,6 +1,6 @@
 import { getCategoryLabel } from "@/config/categories";
 import { getArticleCanonical, getArticleSeoDescription } from "@/lib/article-seo";
-import { getAllArticles } from "@/services/articles.service";
+import { getPublishedArticles } from "@/services/articles.service";
 
 // Flux RSS des derniers articles : point d'entrée unique pour la diffusion
 // automatique (Meta Business Suite, LinkedIn, Buffer, Zapier, Make, IFTTT…).
@@ -11,7 +11,7 @@ function escapeXml(value: string) {
 }
 
 export async function GET() {
-  const articles = (await getAllArticles())
+  const articles = (await getPublishedArticles())
     .filter((article) => article.publishedAt)
     .sort((a, b) => new Date(b.publishedAt ?? 0).getTime() - new Date(a.publishedAt ?? 0).getTime())
     .slice(0, 50);
@@ -45,3 +45,4 @@ ${items.join("\n")}
 
   return new Response(xml, { headers: { "content-type": "application/rss+xml; charset=utf-8", "cache-control": "public, max-age=300, s-maxage=300" } });
 }
+

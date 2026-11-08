@@ -28,8 +28,8 @@ test("refuse logos, cartes, illustrations, formats verticaux et banques filigran
   });
 
 test("crédite la photo sans nommer un média concurrent", () => {
-    assert.equal(photoCredit({ sourcePageUrl: "https://www.lemonde.fr/article", sourceDomain: "img.lemde.fr", imageUrl: "https://img.lemde.fr/a.jpg" }), "Photo DR");
-    assert.equal(photoCredit({ sourcePageUrl: "https://www.elysee.fr/actualites", sourceDomain: "elysee.fr", imageUrl: "https://elysee.fr/a.jpg" }), "Photo DR / elysee.fr");
+    assert.equal(photoCredit({ sourcePageUrl: "https://www.lemonde.fr/article", sourceDomain: "img.lemde.fr", imageUrl: "https://img.lemde.fr/a.jpg" }), "© BoboNews / BoboProd");
+    assert.equal(photoCredit({ sourcePageUrl: "https://www.elysee.fr/actualites", sourceDomain: "elysee.fr", imageUrl: "https://elysee.fr/a.jpg" }), "Source : elysee.fr");
   });
 
 test("économie de crédits Google : 26 requêtes toujours réservées aux nouveaux articles", async () => {
@@ -44,3 +44,4 @@ test("économie de crédits Google : 26 requêtes toujours réservées aux nouve
   assert.equal(googleQuotaDay(new Date("2026-10-16T06:59:00Z")), "2026-10-15");
   assert.equal(googleQuotaDay(new Date("2026-10-16T07:01:00Z")), "2026-10-16");
 });
+

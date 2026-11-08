@@ -1,5 +1,6 @@
 "use client";
 
+import { photoCredit } from "@/lib/media-quality";
 import { useState } from "react";
 import type { ArticleImageRatio } from "@/lib/article-image";
 import { isValidArticleImageUrl, getFallbackImageForArticle } from "@/lib/article-image";
@@ -40,6 +41,7 @@ export function ArticleImage({
   tags,
   sourceName
 }: ArticleImageProps) {
+  const credit = photoCredit(imageCredit);
   const resolvedAlt = decodeHtmlEntities(alt);
   const [failedSrc, setFailedSrc] = useState<string | null>(null);
   const activeSrc = src !== failedSrc ? normalizeDisplayImage(src) : null;
@@ -94,9 +96,9 @@ export function ArticleImage({
         )}
       </div>
 
-      {showCredit && activeSrc && imageCredit && (
+      {showCredit && activeSrc && (
         <figcaption className="mt-2 break-words text-xs leading-5 text-neutral-500">
-          {imageCredit ? imageCredit.split(/(https?:\/\/[^\s]+)/g).map((part, index) => /^https?:\/\//.test(part) ? <a key={index} href={part} target="_blank" rel="noopener noreferrer" className="underline">{part.includes("creativecommons.org/") ? "Licence" : "Source"}</a> : part) : resolvedAlt}
+          {credit ? credit.split(/(https?:\/\/[^\s]+)/g).map((part, index) => /^https?:\/\//.test(part) ? <a key={index} href={part} target="_blank" rel="noopener noreferrer" className="underline">{part.includes("creativecommons.org/") ? "Licence" : "Source"}</a> : part) : resolvedAlt}
         </figcaption>
       )}
     </figure>
@@ -132,4 +134,5 @@ const ratioClasses: Record<ArticleImageRatio, string> = {
   inline: "aspect-[16/9] min-h-0 w-full",
   thumbnail: "aspect-square min-h-0 w-full",
 };
+
 

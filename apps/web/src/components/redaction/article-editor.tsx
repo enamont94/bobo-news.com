@@ -1,5 +1,6 @@
 "use client";
 
+import { inspectImageFile, DEFAULT_PHOTO_CREDIT } from "@/lib/media-quality";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -25,6 +26,7 @@ export function ArticleEditor({ id }: { id: string }) {
   const [message, setMessage] = useState<{ tone: "error" | "success"; text: string } | null>(null);
   const [preview, setPreview] = useState(false);
   const [upload, setUpload] = useState<Upload>(null);
+  const [imageWarnings, setImageWarnings] = useState<string[]>([]);
   const [videoLink, setVideoLink] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const pending = useRef<Record<string, unknown>>({});
@@ -120,6 +122,10 @@ export function ArticleEditor({ id }: { id: string }) {
     if (file.size > limit * 1024 * 1024) {
       setUpload({ kind, progress: 0, error: `Fichier trop lourd (${limit} Mo maximum).` });
       return;
+    }
+    if (kind === "image") {
+      try { setImageWarnings(await inspectImageFile(file)); }
+      catch { setUpload({ kind, progress: 0, error: "Image illisible : choisissez un fichier JPEG, PNG ou WebP valide." }); return; }
     }
     await flush();
     setUpload({ kind, progress: 0 });
@@ -332,10 +338,11 @@ export function ArticleEditor({ id }: { id: string }) {
               </div>
             ) : null}
             {editable ? <DropZone kind="image" accept="image/jpeg,image/png,image/webp" label={item.imageUrl ? "Remplacer la photo" : "Ajouter une photo"} hint="JPEG, PNG ou WebP · 12 Mo max · format paysage" onFile={(file) => void uploadFile("image", file)} /> : null}
+            {imageWarnings.length ? <ul role="status" className="text-sm text-amber-800">{imageWarnings.map((warning) => <li key={warning}>{warning}</li>)}</ul> : null}
             {upload?.kind === "image" ? <UploadState upload={upload} /> : null}
             <label className="redaction-field redaction-field--small">
-              <span>Crédit photo</span>
-              <input value={item.imageCredit ?? ""} onChange={(event) => update({ imageCredit: event.target.value })} readOnly={!editable} placeholder="Ex. : Marie Dupont / Bobo News" />
+              <span>Crédit photo / Source</span>
+              <input value={item.imageCredit ?? ""} onChange={(event) => update({ imageCredit: event.target.value })} readOnly={!editable} placeholder={DEFAULT_PHOTO_CREDIT} />
             </label>
             <label className="redaction-field redaction-field--small">
               <span>Description de la photo</span>
@@ -485,3 +492,4 @@ function inline(text: string) {
     return part;
   });
 }
+

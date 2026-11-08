@@ -154,7 +154,7 @@ export async function getPublicArticlesByCategory(category: CategorySlug) {
   const source = await Promise.all((apiArticles ?? []).map(enrichArticleImage));
 
   return getUniqueArticleImages(source
-    .filter((article) => article.category.toLowerCase() === category.toLowerCase())
+    .filter((article) => isArticleVisible(article) && article.category.toLowerCase() === category.toLowerCase())
     .sort(byEditorialRelevance));
 }
 
@@ -769,3 +769,4 @@ function calculateEditorialDepthScore(contentLength: number, sourceCount: number
 
   return Math.max(0, Math.min(100, lengthScore + sourceScore + structureScore));
 }
+

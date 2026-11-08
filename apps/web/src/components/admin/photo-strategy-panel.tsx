@@ -107,7 +107,7 @@ export function PhotoStrategyPanel() {
                     <div className="p-3">
                       <p className="line-clamp-2 text-sm font-medium text-neutral-900">{item.title}</p>
                       <p className="mt-1 text-xs text-neutral-500">
-                        {PROVIDER_LABELS[item.provider ?? ""] ?? item.provider ?? "?"} · {item.image_credit ?? "Photo DR"}
+                        {PROVIDER_LABELS[item.provider ?? ""] ?? item.provider ?? "?"} · {item.image_credit || "© BoboNews / BoboProd"}
                       </p>
                       {item.source_page ? (
                         <a href={item.source_page} target="_blank" rel="noreferrer" className="mt-1 block truncate text-xs text-blue-700 underline">
@@ -135,4 +135,5 @@ function Stat({ label, value, hint }: { label: string; value: number; hint?: str
     </div>
   );
 }
+
 

@@ -1,5 +1,7 @@
 "use client";
 
+import { useEffect } from "react";
+import { imageQualityWarnings, DEFAULT_PHOTO_CREDIT } from "@/lib/media-quality";
 import { LoaderCircle } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
@@ -45,6 +47,18 @@ export function ArticleForm({ article, mode }: ArticleFormProps) {
   const [imageSource, setImageSource] = useState(article?.imageSource ?? "");
   const [imageKind, setImageKind] = useState(article?.imageKind ?? "");
 
+  const [imageWarnings, setImageWarnings] = useState<string[]>([]);
+  useEffect(() => {
+    let cancelled = false;
+    setImageWarnings([]);
+    if (!imageUrl.trim()) return;
+    const image = new Image();
+    image.onload = () => { if (!cancelled) setImageWarnings(imageQualityWarnings(image.naturalWidth, image.naturalHeight)); };
+    image.onerror = () => { if (!cancelled) setImageWarnings(["Image inaccessible : vérifiez son adresse."]); };
+    image.src = imageUrl;
+    return () => { cancelled = true; };
+  }, [imageUrl]);
+
   const contentTooShort = contentLength < MIN_PUBLISHED_ARTICLE_CHARACTERS;
   const blockPublish = selectedStatus === "published" && contentTooShort;
 
@@ -66,9 +80,9 @@ export function ArticleForm({ article, mode }: ArticleFormProps) {
 
     try {
       const formData = new FormData(event.currentTarget);
-      const scheduledAt = formData.get("scheduledAt");
-      if (typeof scheduledAt === "string" && scheduledAt) {
-        formData.set("scheduledAt", new Date(scheduledAt).toISOString());
+      for (const key of ["scheduledAt", "publishedAt"]) {
+        const date = formData.get(key);
+        if (typeof date === "string" && date) formData.set(key, new Date(date).toISOString());
       }
       buildArticlePayload(formData);
 
@@ -249,6 +263,7 @@ export function ArticleForm({ article, mode }: ArticleFormProps) {
             <Field label="Date de publication">
               <input name="publishedAt" type="datetime-local" defaultValue={toDateTimeLocal(article?.publishedAt)} className={inputClassName} />
             </Field>
+            <p className="text-xs text-neutral-600">Dates dans votre fuseau horaire : {Intl.DateTimeFormat().resolvedOptions().timeZone}. Choisissez le statut « Programmé » pour une publication future.</p>
             <Field label="Publication programmée">
               <input name="scheduledAt" type="datetime-local" required={selectedStatus === "scheduled"} defaultValue={toDateTimeLocal(article?.scheduledAt)} className={inputClassName} />
             </Field>
@@ -294,14 +309,15 @@ export function ArticleForm({ article, mode }: ArticleFormProps) {
             <Field label="Image principale">
               <input name="imageUrl" value={imageUrl} onChange={(e) => setImageUrl(e.target.value)} placeholder="/media/image.jpg" className={inputClassName} />
             </Field>
+            {imageWarnings.length ? <ul role="status" className="space-y-1 text-sm text-amber-800">{imageWarnings.map((warning) => <li key={warning}>{warning}</li>)}</ul> : null}
             <details className="min-w-0 rounded-lg border border-neutral-200 p-3">
               <summary className="min-h-11 cursor-pointer text-sm font-semibold text-neutral-700">Description et crédits de l’image</summary>
               <div className="mt-3 grid gap-4">
             <Field label="Description de l’image">
               <input name="imageAlt" value={imageAlt} onChange={(e) => setImageAlt(e.target.value)} placeholder="Description courte et factuelle de l'image" className={inputClassName} />
             </Field>
-            <Field label="Credit image">
-              <input name="imageCredit" value={imageCredit} onChange={(e) => setImageCredit(e.target.value)} className={inputClassName} />
+            <Field label="Crédit photo / Source">
+              <input name="imageCredit" placeholder={DEFAULT_PHOTO_CREDIT} value={imageCredit} onChange={(e) => setImageCredit(e.target.value)} className={inputClassName} />
             </Field>
             <Field label="Source image">
               <input name="imageSource" value={imageSource} onChange={(e) => setImageSource(e.target.value)} className={inputClassName} />
@@ -380,3 +396,4 @@ function toDateTimeLocal(value?: string) {
 
 const inputClassName = "h-11 w-full border border-neutral-300 px-3 text-sm outline-none focus:border-neutral-950";
 const textareaClassName = "w-full resize-y border border-neutral-300 px-3 py-2 text-sm leading-6 outline-none focus:border-neutral-950";
+
