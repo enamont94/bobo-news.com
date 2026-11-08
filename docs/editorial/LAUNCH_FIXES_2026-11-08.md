@@ -21,3 +21,9 @@ Vercel peut créer la preview de la branche selon l’intégration GitHub exista
 À vérifier sur ce staging : upload petite image et image carrée, auteur/licence personnalisés, programmation d’un brouillon avec média autorisé, publication au prochain passage cron, blocage des médias sans droits, aperçu Open Graph de deux articles distincts, mobile et desktop. Les tests automatisés ne prouvent pas à eux seuls le bon fonctionnement d’un cron déployé ni l’accessibilité externe des images.
 
 Les données de production n’ont pas été réécrites : le filtrage empêche l’affichage des dates futures ; leur correction éventuelle en base nécessite d’identifier la date réelle à partir des sources.
+
+## Résultats de validation
+
+Build Next.js, TypeScript web/Worker, 9 tests qualité/partage, 8 tests rédactionnels et 65 tests Worker (dont le transfert API d’un brouillon programmé avec D1 simulé) passent localement. Le test historique `test-editorial-validation.ts` échoue sur la déduplication des images : `getUniqueArticleImages` renvoie déjà les images inchangées sur main ; ce comportement est antérieur à cette branche. Aucun remplacement automatique de la photo réelle d’un article par un visuel générique n’a été ajouté.
+
+La preview Vercel de la PR nécessite une connexion Vercel ; sa protection est conservée. La recette visuelle authentifiée et le cron sur backend isolé restent à effectuer.
