@@ -1,3 +1,4 @@
+import { diverseRecentArticles } from "@/lib/editorial-feed";
 import Link from "next/link";
 import { ArrowRight, Radio } from "lucide-react";
 import { ArticleImage } from "@/components/media/article-image";
@@ -11,7 +12,7 @@ import { currentTimestamp } from "@/lib/date-utils";
  */
 export function Last24hStrip({ recent, fallback }: { recent: Article[]; fallback: Article[] }) {
   const hasRecent = recent.length > 0;
-  const items = (hasRecent ? recent : fallback).slice(0, 8);
+  const items = diverseRecentArticles(hasRecent ? recent : fallback);
   if (!items.length) return null;
   const now = currentTimestamp();
 
@@ -66,3 +67,4 @@ function formatRelative(value: string | undefined, now: number) {
   if (hours < 24) return `Il y a ${hours} h`;
   return new Intl.DateTimeFormat("fr-FR", { day: "numeric", month: "long", timeZone: "Europe/Paris" }).format(new Date(timestamp));
 }
+

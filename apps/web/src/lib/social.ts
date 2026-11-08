@@ -8,7 +8,7 @@
  */
 export type SocialPlatform = "facebook" | "instagram" | "tiktok" | "linkedin" | "x" | "youtube";
 
-export type SocialAccount = { platform: SocialPlatform; label: string; url: string };
+export type SocialAccount = { platform: SocialPlatform; label: string; url: string; production?: boolean };
 
 const PLATFORMS: Array<{ platform: SocialPlatform; label: string; value: string | undefined; hosts: RegExp }> = [
   { platform: "instagram", label: "Instagram", value: process.env.NEXT_PUBLIC_INSTAGRAM_URL, hosts: /(^|\.)instagram\.com$/ },
@@ -30,7 +30,17 @@ export function isValidSocialUrl(value: string | undefined, hosts: RegExp) {
 }
 
 export function getSocialAccounts(): SocialAccount[] {
-  return PLATFORMS.filter((entry) => isValidSocialUrl(entry.value, entry.hosts)).map((entry) => ({ platform: entry.platform, label: entry.label, url: entry.value!.trim() }));
+  const productionUrls: Partial<Record<SocialPlatform, string | undefined>> = {
+    x: process.env.NEXT_PUBLIC_BOBOPROD_X_URL,
+    facebook: process.env.NEXT_PUBLIC_BOBOPROD_FACEBOOK_URL,
+    instagram: process.env.NEXT_PUBLIC_BOBOPROD_INSTAGRAM_URL,
+    youtube: process.env.NEXT_PUBLIC_BOBOPROD_YOUTUBE_URL || "https://www.youtube.com/@BoboProd.France",
+  };
+  return PLATFORMS.flatMap<SocialAccount>((entry) => {
+    if (isValidSocialUrl(entry.value, entry.hosts)) return [{ platform: entry.platform, label: entry.label, url: entry.value!.trim(), production: false }];
+    const fallback = productionUrls[entry.platform];
+    return isValidSocialUrl(fallback, entry.hosts) ? [{ platform: entry.platform, label: entry.label, url: fallback!.trim(), production: true }] : [];
+  });
 }
 
 export type ShareNetwork = "facebook" | "x" | "linkedin" | "whatsapp";
@@ -82,3 +92,4 @@ export function socialCaptions(article: { title: string; excerpt?: string; tags?
     tiktok: `${article.title} · ${tags.slice(0, 4).join(" ")}`,
   };
 }
+

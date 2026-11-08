@@ -1,3 +1,4 @@
+import { normalizePhotoCredit, publicationDates } from "./content/publication-input";
 import { articleIdentifierFromUnknown } from "./article-id";
 import { hasPublicationPhoto } from "./media/publication-photo";
 import { isEditorialPublicationHour } from "./content/publication-window";
@@ -5626,7 +5627,8 @@ function mapArticleInputToRow(body: ArticleWriteBody, existing?: ArticleRow): Ar
   const score = numberFromUnknown(body.score) ?? existing?.score ?? null;
 
   const publishedAtInput = strValue(body.publishedAt) ?? existing?.published_at ?? undefined;
-  const publishedAt = status === "published" ? publishedAtInput ?? now : publishedAtInput ?? null;
+  const dates = publicationDates(status, publishedAtInput, strValue(body.scheduledAt) ?? existing?.scheduled_at);
+  const publishedAt = dates.publishedAt;
 
   const isVideo = body.isVideo !== undefined ? (booleanFromUnknown(body.isVideo) ? 1 : 0) : existing?.is_video ?? 0;
 
@@ -5644,14 +5646,14 @@ function mapArticleInputToRow(body: ArticleWriteBody, existing?: ArticleRow): Ar
     category,
     image_url: pick("imageUrl", existing?.image_url),
     image_alt: pick("imageAlt", existing?.image_alt),
-    image_credit: pick("imageCredit", existing?.image_credit),
+    image_credit: normalizePhotoCredit(typeof body.imageCredit === "string" ? body.imageCredit : existing?.image_credit),
     image_source: pick("imageSource", existing?.image_source),
     image_kind: normalizeImageKindValue(pick("imageKind", existing?.image_kind), Boolean(pick("imageUrl", existing?.image_url))),
     source_name: pick("sourceName", existing?.source_name),
     source_url: pick("sourceUrl", existing?.source_url),
     source_display: pick("sourceDisplay", existing?.source_display),
     published_at: publishedAt,
-    scheduled_at: strValue(body.scheduledAt) ?? existing?.scheduled_at ?? null,
+    scheduled_at: dates.scheduledAt,
     updated_at: now,
     created_at: existing?.created_at ?? strValue(body.createdAt) ?? now,
     reading_time: readingTime,
@@ -6006,7 +6008,9 @@ async function createArticleHandler(context: RouteContext): Promise<Response> {
     return json({ ok: false, error: "Champs requis manquants : title, excerpt, content, category." }, 400);
   }
 
-  const row = mapArticleInputToRow(body);
+  let row: ArticleRow;
+  try { row = mapArticleInputToRow(body); }
+  catch (error) { return json({ ok: false, error: error instanceof Error ? error.message : "Date invalide." }, 400); }
   await upsertArticleRow(context.env, row);
   return json({ ok: true, article: mapArticleRowToPublicArticle(row) }, 201);
 }
@@ -6038,6 +6042,29 @@ async function updateArticleHandler(context: RouteContext): Promise<Response> {
     const category = normalizeCategorySlug(strValue(body.category) ?? draft.category);
     const report = buildArticlePublicationReport({ title, slug, excerpt, category, content, imageUrl, imageKind, score });
     const finalStatus = status === "published" && !report.valid ? "draft" : status;
+    if (status === "scheduled") {
+      await ensureMediaLibrarySchema(context.env);
+      for (const table of ["articles", "article_drafts"]) {
+        const columns = await getTableColumns(context.env, table);
+        await ensureColumn(context.env, table, columns, "featured_image_media_id", "TEXT");
+        await ensureColumn(context.env, table, columns, "image_strategy", "TEXT");
+      }
+      let scheduled: ArticleRow;
+      try {
+        scheduled = mapArticleInputToRow({
+          title, content, excerpt, slug, category, imageUrl, imageKind, score,
+          imageAlt: draft.image_alt, imageCredit: draft.image_credit, imageSource: draft.image_source,
+          ...body, id: String(draft.id), status: "scheduled",
+        });
+      } catch (error) { return json({ ok: false, error: error instanceof Error ? error.message : "Date invalide." }, 400); }
+      await upsertArticleRow(context.env, scheduled);
+      await context.env.DB.batch([
+        context.env.DB.prepare("UPDATE articles SET featured_image_media_id = (SELECT featured_image_media_id FROM article_drafts WHERE id = ?), image_strategy = (SELECT image_strategy FROM article_drafts WHERE id = ?) WHERE id = ?").bind(draft.id, draft.id, scheduled.id),
+        context.env.DB.prepare("UPDATE article_drafts SET status = 'archived', updated_at = CURRENT_TIMESTAMP WHERE id = ?").bind(draft.id),
+      ]);
+      return json({ ok: true, article: mapArticleRowToPublicArticle(scheduled) });
+    }
+
 
     await context.env.DB.prepare(`
       UPDATE article_drafts
@@ -6057,7 +6084,7 @@ async function updateArticleHandler(context: RouteContext): Promise<Response> {
       finalStatus,
       imageUrl,
       strValue(body.imageAlt) ?? draft.image_alt ?? null,
-      strValue(body.imageCredit) ?? draft.image_credit ?? null,
+      normalizePhotoCredit(typeof body.imageCredit === "string" ? body.imageCredit : draft.image_credit),
       strValue(body.imageSource) ?? draft.image_source ?? null,
       imageKind,
       content.trim().length,
@@ -6071,7 +6098,9 @@ async function updateArticleHandler(context: RouteContext): Promise<Response> {
   }
 
   const body = await readJson<ArticleWriteBody>(context.request);
-  const row = mapArticleInputToRow({ ...body, id: existing.id }, existing);
+  let row: ArticleRow;
+  try { row = mapArticleInputToRow({ ...body, id: existing.id }, existing); }
+  catch (error) { return json({ ok: false, error: error instanceof Error ? error.message : "Date invalide." }, 400); }
   await upsertArticleRow(context.env, row);
   return json({ ok: true, article: mapArticleRowToPublicArticle(row) });
 }
@@ -8852,7 +8881,7 @@ function publicWriter(row: WriterRow) {
 function publicSubmission(row: SubmissionRow & { writer_name?: string | null }) {
   return {
     id: row.id, writerId: row.writer_id, writerName: row.writer_name ?? undefined, title: row.title, excerpt: row.excerpt, content: row.content,
-    category: row.category, imageUrl: row.image_url, imageCredit: row.image_credit, imageAlt: row.image_alt,
+    category: row.category, imageUrl: row.image_url, imageCredit: normalizePhotoCredit(row.image_credit), imageAlt: row.image_alt,
     videoUrl: row.video_url, videoKind: row.video_kind, status: row.status, reviewNote: row.review_note,
     articleId: row.article_id, articleSlug: row.article_slug, createdAt: row.created_at, updatedAt: row.updated_at,
     submittedAt: row.submitted_at, publishedAt: row.published_at, characterCount: row.content.trim().length,
@@ -9010,7 +9039,7 @@ async function submissionUpdate(context: RouteContext): Promise<Response> {
     text("excerpt", 600, row.excerpt) ?? "",
     text("content", 60_000, row.content) ?? "",
     typeof body?.category === "string" ? normalizeCategorySlug(body.category) : row.category,
-    text("imageCredit", 160, row.image_credit),
+    normalizePhotoCredit(text("imageCredit", 160, row.image_credit)),
     text("imageAlt", 300, row.image_alt),
     removeImage ? null : row.image_url,
     videoUrl, videoKind, row.id,
@@ -9025,7 +9054,7 @@ function validateSubmissionForReview(row: SubmissionRow) {
   if (row.excerpt.trim().length < 60) problems.push("chapô trop court (60 caractères minimum)");
   if (row.content.trim().length < MIN_PUBLISHED_ARTICLE_CHARACTERS) problems.push(`texte trop court (${row.content.trim().length} / ${MIN_PUBLISHED_ARTICLE_CHARACTERS} caractères)`);
   if (!row.image_url) problems.push("photo principale manquante");
-  if (row.image_url && !row.image_credit?.trim()) problems.push("crédit photo manquant");
+  // Le crédit par défaut est appliqué à la lecture et à la sauvegarde.
   return problems;
 }
 
@@ -9128,3 +9157,4 @@ async function writerUpload(context: RouteContext): Promise<Response> {
   else await context.env.DB.prepare("UPDATE writer_submissions SET video_url = ?, video_kind = 'file', updated_at = CURRENT_TIMESTAMP WHERE id = ?").bind(url, row.id).run();
   return json({ ok: true, url, kind: grant.kind });
 }
+

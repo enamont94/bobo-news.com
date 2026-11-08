@@ -1,3 +1,4 @@
+import { diverseRecentArticles } from "@/lib/editorial-feed";
 import { buildPageMetadata } from "@/lib/page-metadata";
 import type { Metadata } from "next";
 import Link from "next/link";
@@ -59,7 +60,10 @@ export default async function ActualitesPage({ searchParams }: { searchParams: P
           <span className="actualites-page__count">{last24h.length} article{last24h.length > 1 ? "s" : ""}</span>
         </div>
         {last24h.length ? (
-          <ArticleList articles={last24h} withTime now={now} />
+          <>
+            {!activeCategory ? <p className="mb-4 text-sm text-neutral-600">Rubriques alternées, articles du plus récent au plus ancien dans chaque rubrique.</p> : null}
+            <ArticleList articles={activeCategory ? last24h : diverseRecentArticles(last24h, last24h.length, now)} withTime now={now} />
+          </>
         ) : (
           <p className="actualites-page__empty">Aucun nouvel article depuis 24 heures. Les prochaines publications apparaîtront ici en premier.</p>
         )}
@@ -102,3 +106,4 @@ function formatRelative(timestamp: number, now: number) {
   if (hours < 24) return `il y a ${hours} h`;
   return `le ${new Intl.DateTimeFormat("fr-FR", { day: "numeric", month: "long", timeZone: "Europe/Paris" }).format(new Date(timestamp))}`;
 }
+

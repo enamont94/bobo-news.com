@@ -38,7 +38,7 @@ export function formatPublicationDate(publishedAt?: string, mode: "card" | "arti
 
 function parseDate(value: string) {
   const normalized = value.includes("T") ? value : value.replace(" ", "T");
-  const date = new Date(normalized);
+  const date = new Date(/(?:Z|[+-]\d{2}:?\d{2})$/i.test(normalized) ? normalized : `${normalized}Z`);
   return Number.isNaN(date.getTime()) ? undefined : date;
 }
 
@@ -64,3 +64,4 @@ function formatLongDate(date: Date) {
 export function currentTimestamp() {
   return Date.now();
 }
+

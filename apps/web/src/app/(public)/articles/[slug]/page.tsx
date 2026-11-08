@@ -22,7 +22,7 @@ import { buildArticleJsonLd, buildArticleMetadata, getArticleCanonical } from "@
 import { buildArticleMarkdown, getArticleOutline } from "@/lib/markdown";
 import { extractArticleLocation } from "@/lib/article-insights";
 import { getUniqueArticleImages } from "@/lib/article-image";
-import { getAllArticles, getArticleBySlug, getRelatedArticles } from "@/services/articles.service";
+import { getPublishedArticles, getArticleBySlug, getRelatedArticles } from "@/services/articles.service";
 
 // Articles are published continuously. Rendering a snapshot of the whole
 // catalogue at build time can leave broken pages cached after publication.
@@ -54,7 +54,7 @@ export default async function ArticlePage({ params }: { params: Promise<{ slug: 
     notFound();
   }
 
-  const [related, allArticles] = await Promise.all([getRelatedArticles(article.id), getAllArticles()]);
+  const [related, allArticles] = await Promise.all([getRelatedArticles(article.id), getPublishedArticles()]);
   const latest = allArticles.filter((item) => item.id !== article.id).sort((a, b) => new Date(b.publishedAt ?? 0).getTime() - new Date(a.publishedAt ?? 0).getTime()).slice(0, 3);
   const trending = allArticles.filter((item) => item.id !== article.id).sort((a, b) => (b.score ?? 0) - (a.score ?? 0)).slice(0, 3);
   const uniqueDisplayArticles = getUniqueArticleImages([article, ...related, ...latest, ...trending]);
@@ -143,3 +143,4 @@ export default async function ArticlePage({ params }: { params: Promise<{ slug: 
     </>
   );
 }
+

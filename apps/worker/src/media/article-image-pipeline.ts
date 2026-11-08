@@ -581,11 +581,11 @@ function hostOf(url?: string) {
   try { return url ? new URL(url).hostname : ""; } catch { return ""; }
 }
 
-/** Crédit affiché sous la photo : le site d'origine, ou « DR » pour une photo de presse. */
+/** Crédit affiché sous la photo : le site d'origine, ou la signature éditoriale par défaut. */
 export function photoCredit(candidate: Pick<ImageCandidate, "sourcePageUrl" | "sourceDomain" | "imageUrl">): string {
   const host = (hostOf(candidate.sourcePageUrl) || candidate.sourceDomain || hostOf(candidate.imageUrl)).replace(/^www\./, "");
-  if (!host || isPressDomain(host) || isFromBlockedDomain(`https://${host}/`)) return "Photo DR";
-  return `Photo DR / ${host}`;
+  if (!host || isPressDomain(host) || isFromBlockedDomain(`https://${host}/`)) return "© BoboNews / BoboProd";
+  return `Source : ${host}`;
 }
 
 /** Adresses des articles sources (cluster du brouillon, ou URL source de l'article). */
@@ -698,4 +698,5 @@ async function articleFeedImages(db: D1Database, table: ArticleTable, id: string
     return [];
   }
 }
+
 

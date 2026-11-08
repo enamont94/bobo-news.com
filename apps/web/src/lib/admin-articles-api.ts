@@ -1,3 +1,4 @@
+import { photoCredit } from "@/lib/media-quality";
 import { generateSlug } from "@/lib/article-utils";
 import { MIN_PUBLIC_ARTICLE_LENGTH } from "@/lib/editorial-rules";
 import type { ArticleImageKind, ArticleStatus } from "@/lib/types";
@@ -97,6 +98,10 @@ export function buildArticlePayload(input: FormData) {
   const category = stringValue(input, "category");
   const status = normalizeStatus(stringValue(input, "status"));
   const scheduledAt = stringValue(input, "scheduledAt");
+  const publishedAt = stringValue(input, "publishedAt");
+  if (publishedAt && (!Number.isFinite(Date.parse(publishedAt)) || (status === "published" && Date.parse(publishedAt) > Date.now()))) {
+    throw new Error("Date de publication invalide ou future : utilisez la publication programmée.");
+  }
 
   if (!title || !excerpt || !content || !category) {
     throw new Error("Champs requis manquants : title, excerpt, content, category.");
@@ -136,7 +141,7 @@ export function buildArticlePayload(input: FormData) {
     seoDescription: stringValue(input, "seoDescription") || undefined,
     imageUrl: stringValue(input, "imageUrl") || undefined,
     imageAlt: stringValue(input, "imageAlt") || undefined,
-    imageCredit: stringValue(input, "imageCredit") || undefined,
+    imageCredit: photoCredit(stringValue(input, "imageCredit")),
     imageSource: stringValue(input, "imageSource") || undefined,
     imageKind: normalizeImageKind(stringValue(input, "imageKind")),
     sourceName: stringValue(input, "sourceName") || undefined,
@@ -211,3 +216,4 @@ async function callWorker<T = WorkerArticle>(path: string, init: RequestInit): P
 function getApiBaseUrl() {
   return (process.env.BOBONEWS_API_URL ?? process.env.NEXT_PUBLIC_BOBONEWS_API_URL ?? process.env.VITE_BOBONEWS_API_URL ?? DEFAULT_API_URL).replace(/\/$/, "");
 }
+

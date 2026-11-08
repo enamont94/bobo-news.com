@@ -1,3 +1,4 @@
+import { EditorialCalendar } from "@/components/admin/editorial-calendar";
 import Link from "next/link";
 import { AdminHeader } from "@/components/admin/admin-header";
 import { ArticleFilters } from "@/components/admin/article-filters";
@@ -35,6 +36,7 @@ export default async function AdminArticlesPage({
           <span><strong>{filteredArticles.length}</strong> article(s) affiché(s) dans le catalogue admin.</span>
           <span className="text-xs text-blue-800">Articles du site et de la rédaction</span>
         </div>
+        <EditorialCalendar articles={articles} />
         <ArticlesBulkActions />
         <ArticleFilters defaults={filters} />
         <ArticlesTable articles={filteredArticles} />
@@ -67,3 +69,4 @@ function filterArticles(articles: Article[], filters: { q?: string; category?: s
     return true;
   });
 }
+

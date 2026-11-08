@@ -43,6 +43,7 @@ export function submissionChecklist(item: Pick<Submission, "title" | "excerpt" |
     { label: "Chapô d’au moins 60 caractères", ok: item.excerpt.trim().length >= 60 },
     { label: `Texte d’au moins ${MIN_ARTICLE_CHARACTERS.toLocaleString("fr-FR")} caractères`, ok: item.content.trim().length >= MIN_ARTICLE_CHARACTERS },
     { label: "Photo principale", ok: Boolean(item.imageUrl) },
-    { label: "Crédit de la photo", ok: Boolean(item.imageUrl && item.imageCredit?.trim()) },
+    { label: "Crédit de la photo", ok: Boolean(item.imageUrl) },
   ];
 }
+
