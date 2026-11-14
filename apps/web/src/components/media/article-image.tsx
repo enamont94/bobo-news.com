@@ -33,7 +33,7 @@ export function ArticleImage({
   ratio = "card",
   priority = false,
   className,
-  showCredit = true,
+  showCredit = false, // crédit affiché seulement sur la page article (licences CC BY)
   id,
   slug,
   title,
