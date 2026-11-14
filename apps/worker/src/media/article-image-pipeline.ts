@@ -8,7 +8,7 @@ import { appendExcludedTerms, cleanArticleTitleForImageSearch, generateImageSear
 import type { ArticleEntities } from "./image-query-generator";
 import { isFromBlockedDomain, isPressDomain, isStockOrSocialDomain, scoreImageCandidate } from "./image-search";
 import { reviewPhoto } from "./photo-review";
-import { assignEditorialVisual } from "./editorial-visual";
+import { assignEditorialVisual, EDITORIAL_VISUAL_PROVIDER } from "./editorial-visual";
 import type { AiBinding } from "../content/workers-ai";
 import type { ImageCandidate } from "./media-types";
 
@@ -414,10 +414,14 @@ export async function resolveAndPersistArticleImage(env: PipelineEnv, article: A
     const current = await env.DB.prepare(`SELECT image_url, image_kind, featured_image_url, featured_image_media_id, featured_image_locked, image_search_completed, image_search_locked FROM ${table} WHERE id = ?`).bind(id).first<any>();
     if (!force && (current?.featured_image_locked || current?.image_search_locked)) return { status: "search_already_completed" };
     let currentRejected = false;
-    const asset = current?.featured_image_media_id ? await env.DB.prepare("SELECT rights_status, width, height, copyright_notice FROM media_assets WHERE id = ?").bind(current.featured_image_media_id).first<{ rights_status: string; width: number; height: number; copyright_notice: string }>() : null;
+    const asset = current?.featured_image_media_id ? await env.DB.prepare("SELECT rights_status, width, height, copyright_notice, original_provider FROM media_assets WHERE id = ?").bind(current.featured_image_media_id).first<{ rights_status: string; width: number; height: number; copyright_notice: string; original_provider: string }>() : null;
     // Unknown rights must start a licensed replacement search, not get stuck
     // auditing a legacy file that cannot establish permission in the first place.
-    if (force && asset?.rights_status === "authorized" && (current?.image_url || current?.featured_image_url)) {
+    // Le visuel éditorial maison n'est pas une photo : on ne l'audite pas (le
+    // relecteur visuel le refuserait et dépublierait l'article), on cherche
+    // directement une vraie photo pour le remplacer.
+    const isEditorialVisual = asset?.original_provider === EDITORIAL_VISUAL_PROVIDER;
+    if (force && !isEditorialVisual && asset?.rights_status === "authorized" && (current?.image_url || current?.featured_image_url)) {
       const existing = String(current?.image_url || current?.featured_image_url);
       try {
         const url = existing.startsWith("/media/") ? new URL(existing, env.MEDIA_PUBLIC_URL ?? env.PUBLIC_SITE_URL).toString() : existing;
@@ -571,6 +575,12 @@ export async function resolveAndPersistArticleImage(env: PipelineEnv, article: A
       catch (error) { lastSearchError = String(error) || "PEXELS_SEARCH_FAILED"; }
     }
     if (!selected) {
+      // Aucune meilleure photo : le visuel éditorial déjà en place reste valide.
+      if (isEditorialVisual && current?.image_url) {
+        await setImageStrategy(env.DB, table, id, "v4", `Visuel éditorial conservé : ${trace.join(" | ")}`.slice(0, 900));
+        await mark(env.DB, table, id, "ready", true);
+        return { status: "kept", imageUrl: current.image_url as string, provider: EDITORIAL_VISUAL_PROVIDER };
+      }
       await setImageStrategy(env.DB, table, id, "v4-retry", trace.join(" | "));
       // Rattrapage d'un article déjà illustré : sans meilleure photo, on garde
       // l'image actuelle plutôt que de laisser l'article sans visuel.

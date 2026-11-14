@@ -6786,7 +6786,7 @@ async function resolveArticleImageHandler(context: RouteContext): Promise<Respon
   const article = await context.env.DB.prepare(`SELECT id, title, category, image_url, image_alt, featured_image_media_id, featured_image_locked FROM ${table} WHERE id = ?`).bind(context.params.id).first<any>();
   if (!article) return json({ ok: false, error: "ARTICLE_NOT_FOUND" }, 404);
   const { resolveAndPersistArticleImage } = await import("./media/article-image-pipeline");
-  const result = await resolveAndPersistArticleImage(context.env, article, table);
+  const result = await resolveAndPersistArticleImage(context.env, article, table, { forceSearch: context.url.searchParams.get("force") === "1" });
   return json({ ok: true, articleId: article.id, ...result });
 }
 

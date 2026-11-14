@@ -164,6 +164,16 @@ test("absence d'image : visuel éditorial neutre créé dans la médiathèque, p
   assert.ok(list.some((article) => String(article.slug) === "tramway-1"), "l'article doit apparaître dans la liste publique");
 });
 
+test("remplacement du visuel : sans meilleure photo, l'article publié garde son visuel et reste valide", async () => {
+  const result = await (await mf.dispatchFetch("http://localhost/articles/1/image/resolve?draft=1&force=1", { method: "POST", headers: auth })).json();
+  assert.equal(result.status, "kept", JSON.stringify(result));
+  const row = await db.prepare("SELECT status, image_kind, image_strategy, image_url FROM article_drafts WHERE id = 1").first();
+  assert.equal(row.status, "published");
+  assert.equal(row.image_kind, "editorial");
+  assert.equal(row.image_strategy, "v4");
+  assert.match(row.image_url, /editorial-[0-9a-f]{16}\.svg$/);
+});
+
 test("sujet sensible : bloqué sans validation humaine, publiable après validation", async () => {
   await db.prepare("UPDATE article_drafts SET title = 'Procès des agresseurs : le verdict attendu à Nantes' WHERE id = 2").run();
   await mf.dispatchFetch("http://localhost/articles/2/image/resolve?draft=1", { method: "POST", headers: auth });
