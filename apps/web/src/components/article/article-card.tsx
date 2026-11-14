@@ -2,6 +2,7 @@ import Link from "next/link";
 import { ArticleMeta } from "./article-meta";
 import { ArticleSource } from "./article-source";
 import { CategoryBadge } from "./category-badge";
+import { ContentNatureBadge } from "@/components/article/content-nature-badge";
 import { EditorialBadge } from "./editorial-badge";
 import { ArticleImage } from "@/components/media/article-image";
 import { routes } from "@/lib/routes";
@@ -36,7 +37,7 @@ export function ArticleCard({ article, compact = false, horizontal = false, clas
           />
           <div className="min-w-0">
             <div className="mb-2 flex flex-wrap items-center gap-2">
-              <CategoryBadge category={article.category} />
+              <CategoryBadge category={article.category} /><ContentNatureBadge title={article.title} tags={article.tags} badge={article.badge} />
               <EditorialBadge badge={article.badge} compact />
             </div>
             <Link href={routes.article(article.slug)} className="group">
@@ -71,7 +72,7 @@ export function ArticleCard({ article, compact = false, horizontal = false, clas
       />
       <div className="p-4 @lg:p-5">
         <div className="flex flex-wrap items-center gap-2">
-          <CategoryBadge category={article.category} />
+          <CategoryBadge category={article.category} /><ContentNatureBadge title={article.title} tags={article.tags} badge={article.badge} />
           <EditorialBadge badge={article.badge} compact />
         </div>
         <Link href={routes.article(article.slug)} className="group">

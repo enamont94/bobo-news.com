@@ -2,6 +2,7 @@ import Link from "next/link";
 import { Clock3, ArrowUpRight } from "lucide-react";
 import { ArticleImage } from "@/components/media/article-image";
 import { CategoryBadge } from "@/components/article/category-badge";
+import { ContentNatureBadge } from "@/components/article/content-nature-badge";
 import { routes } from "@/lib/routes";
 import type { Article } from "@/lib/types";
 
@@ -26,7 +27,7 @@ export function HomepageArticleRow({ article, priority = false, variant = "defau
         />
       </Link>
       <div className="homepage-article-row__content">
-        <div className="homepage-article-row__topline"><CategoryBadge category={article.category} /><span>{formatDate(article.publishedAt)}</span></div>
+        <div className="homepage-article-row__topline"><CategoryBadge category={article.category} /><ContentNatureBadge title={article.title} tags={article.tags} badge={article.badge} /><span>{formatDate(article.publishedAt)}</span></div>
         <Link href={routes.article(article.slug)} className="homepage-article-row__title-link"><h2>{article.title}</h2></Link>
         <p className="homepage-article-row__excerpt">{article.excerpt}</p>
         <div className="homepage-article-row__meta"><span>Par la rédaction Bobo News</span><span className="homepage-article-row__reading"><Clock3 aria-hidden="true" /> {article.readingTime} min de lecture</span><ArrowUpRight className="homepage-article-row__arrow" aria-hidden="true" /></div>

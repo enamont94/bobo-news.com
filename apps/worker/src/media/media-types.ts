@@ -11,7 +11,7 @@ export interface ImageCandidate {
   sourceName: string;
   width: number;
   height: number;
-  provider: "article-source" | "google-playwright" | "google-cse" | "openverse" | "wikimedia-commons" | "bright-data" | "apify";
+  provider: "article-source" | "pexels" | "google-playwright" | "google-cse" | "openverse" | "wikimedia-commons" | "bright-data" | "apify";
   providerPosition: number;
   license?: string;
   licenseUrl?: string;

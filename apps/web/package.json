@@ -14,7 +14,8 @@
     "test:routes": "node --test scripts/test-public-routes.mjs",
     "test:editorial-text": "tsx --test scripts/test-editorial-text.ts",
     "test:share-metadata": "tsx --test scripts/test-share-metadata.ts",
-    "test:responsive": "node scripts/test-responsive.mjs"
+    "test:responsive": "node scripts/test-responsive.mjs",
+    "test:content-nature": "tsx --test scripts/test-content-nature.ts"
   },
   "dependencies": {
     "@base-ui/react": "^1.6.0",

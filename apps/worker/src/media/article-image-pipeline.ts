@@ -13,7 +13,7 @@ import type { AiBinding } from "../content/workers-ai";
 import type { ImageCandidate } from "./media-types";
 
 type PipelineEnv = {
-  DB: D1Database; MEDIA_BUCKET?: R2Bucket; IMAGES?: ImagesBinding; MEDIA_PUBLIC_URL?: string;
+  DB: D1Database; MEDIA_BUCKET?: R2Bucket; IMAGES?: ImagesBinding; MEDIA_PUBLIC_URL?: string; PEXELS_API_KEY?: string;
   AI?: AiBinding; WORKERS_AI_DAILY_NEURONS?: string; OPENROUTER_API_KEY?: string;
   IMAGE_SEARCH_DAILY_LIMIT?: string;
   BRIGHT_DATA_API_KEY?: string; BRIGHT_DATA_ZONE?: string; BRIGHT_DATA_ENDPOINT?: string;
@@ -322,6 +322,39 @@ function stripHtml(value?: string) {
   return (value ?? "").replace(/<[^>]*>/g, " ").replace(/&amp;/g, "&").replace(/&quot;/g, '"').replace(/&#0?39;/g, "'").replace(/\s+/g, " ").trim().slice(0, 120);
 }
 
+/**
+ * Licence Creative Commons déclarée par la page source (<link|a rel="license">).
+ * Sans déclaration explicite, la photo d'un média n'est jamais réutilisée.
+ */
+export function declaredCreativeCommons(html: string): { license: string; licenseUrl: string; creator?: string } | null {
+  const match = html.match(/<(?:link|a)\b[^>]*rel=["'][^"']*\blicense\b[^"']*["'][^>]*href=["'](https?:\/\/(?:www\.)?creativecommons\.org\/[^"']+)["']/i)
+    ?? html.match(/<(?:link|a)\b[^>]*href=["'](https?:\/\/(?:www\.)?creativecommons\.org\/[^"']+)["'][^>]*rel=["'][^"']*\blicense\b/i);
+  if (!match) return null;
+  const licenseUrl = match[1].replace(/^http:/, "https:").replace(/\/?$/, "/");
+  const path = new URL(licenseUrl).pathname;
+  const cc = path.match(/^\/licenses\/(by(?:-sa)?|by-nc[a-z-]*|by-nd[a-z-]*)\/([1-4]\.0)\//);
+  const pd = path.match(/^\/publicdomain\/(zero|mark)\/1\.0\//);
+  const license = cc ? `cc-${cc[1]}-${cc[2]}` : pd ? (pd[1] === "zero" ? "cc0" : "pdm") : "";
+  if (!license) return null;
+  const author = html.match(/<meta[^>]+name=["']author["'][^>]+content=["']([^"']{2,80})["']/i)?.[1]?.trim();
+  return { license, licenseUrl, creator: author };
+}
+
+async function searchPexelsImages(apiKey: string, query: string): Promise<ImageCandidate[]> {
+  const endpoint = new URL("https://api.pexels.com/v1/search");
+  endpoint.searchParams.set("query", query);
+  endpoint.searchParams.set("orientation", "landscape");
+  endpoint.searchParams.set("per_page", "15");
+  const response = await fetch(endpoint, { headers: { authorization: apiKey }, signal: AbortSignal.timeout(15_000) });
+  if (!response.ok) throw new Error(`PEXELS_HTTP_${response.status}`);
+  const payload = await response.json() as { photos?: Array<{ url?: string; alt?: string; photographer?: string; width?: number; height?: number; src?: { original?: string; large2x?: string } }> };
+  return (payload.photos ?? []).flatMap((photo, index) => {
+    const imageUrl = photo.src?.large2x ?? photo.src?.original;
+    if (!imageUrl || !photo.url || !photo.photographer) return [];
+    return [{ title: photo.alt || query, imageUrl, thumbnailUrl: imageUrl, sourcePageUrl: photo.url, sourceDomain: "pexels.com", sourceName: "Pexels", width: Number(photo.width ?? 0), height: Number(photo.height ?? 0), provider: "pexels" as const, providerPosition: index + 1, creator: photo.photographer, license: "pexels", licenseUrl: "https://www.pexels.com/license/", copyrightNotice: `Licence Pexels | https://www.pexels.com/license/ | ${photo.url}`, credit: `${photo.photographer} / Pexels` }];
+  });
+}
+
 async function extractSourceArticleImage(sourceUrl: string, title: string): Promise<ImageCandidate | null> {
   try {
     const response = await fetch(sourceUrl, { redirect: "follow", headers: { accept: "text/html", "user-agent": "BoboNews/1.0 (https://bobo-news.com)" }, signal: AbortSignal.timeout(8_000) });
@@ -348,7 +381,9 @@ async function extractSourceArticleImage(sourceUrl: string, title: string): Prom
       try {
         const imageUrl = new URL(value.replace(/&amp;/g, "&"), response.url).toString();
         if (!/^https:\/\//i.test(imageUrl) || isStockOrSocialDomain(new URL(imageUrl).hostname)) continue;
-        return { title, imageUrl, thumbnailUrl: imageUrl, sourcePageUrl: response.url, sourceDomain: new URL(imageUrl).hostname, sourceName: "Article source", width: 0, height: 0, provider: "article-source", providerPosition: 1 };
+        const licence = declaredCreativeCommons(html);
+        return { title, imageUrl, thumbnailUrl: imageUrl, sourcePageUrl: response.url, sourceDomain: new URL(imageUrl).hostname, sourceName: "Article source", width: 0, height: 0, provider: "article-source", providerPosition: 1,
+          ...(licence ? { license: licence.license, licenseUrl: licence.licenseUrl, creator: licence.creator, copyrightNotice: [licence.license, licence.licenseUrl, response.url].join(" | "), credit: licence.creator ? `${licence.creator} (${licence.license.toUpperCase()})` : undefined } : {}) };
       } catch { continue; }
     }
   } catch { return null; }
@@ -490,6 +525,18 @@ export async function resolveAndPersistArticleImage(env: PipelineEnv, article: A
       }
     };
 
+    // 1. Photo des articles sources, uniquement sous licence Creative Commons déclarée.
+    if (!selected && !reviewUnavailable) {
+      for (const sourceUrl of (await articleSourceUrls(env.DB, table, id, article)).slice(0, 3)) {
+        if (selected || reviewUnavailable || visualAttempts >= 5) break;
+        const candidate = await extractSourceArticleImage(sourceUrl, article.title);
+        if (candidate?.license) {
+          // Dimensions inconnues avant téléchargement : contrôle HD après conversion.
+          await tryCandidates([{ ...candidate, width: 1200, height: 675 }], article.title, 0, true);
+        }
+      }
+    }
+
     // Only catalogues providing explicit reusable licences are eligible.
     // Google results, RSS enclosures and official domains are not permissions.
     // 3a. Photo principale de la page Wikipedia du sujet (personne, lieu, institution).
@@ -517,6 +564,11 @@ export async function resolveAndPersistArticleImage(env: PipelineEnv, article: A
     if (!selected && !reviewUnavailable) {
       try { await tryCandidates(await searchOpenverseImages(plan.entities.mainTopic), plan.entities.mainTopic, 2); }
       catch (error) { lastSearchError = String(error) || "OPENVERSE_SEARCH_FAILED"; }
+    }
+    // Pexels en dernier recours photo (clé requise, licence Pexels).
+    if (!selected && !reviewUnavailable && env.PEXELS_API_KEY) {
+      try { await tryCandidates(await searchPexelsImages(env.PEXELS_API_KEY, plan.entities.mainTopic), plan.entities.mainTopic, 1); }
+      catch (error) { lastSearchError = String(error) || "PEXELS_SEARCH_FAILED"; }
     }
     if (!selected) {
       await setImageStrategy(env.DB, table, id, "v4-retry", trace.join(" | "));

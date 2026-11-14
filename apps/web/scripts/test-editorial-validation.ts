@@ -51,7 +51,10 @@ const duplicateArticles = ["a", "b", "c", "d", "e"].map((id): Article => ({
   status: "published",
 }));
 const uniqueArticles = getUniqueArticleImages(duplicateArticles);
-if (new Set(uniqueArticles.map((article) => article.imageUrl)).size !== uniqueArticles.length) {
+// Une même image ne s'affiche jamais deux fois ; au-delà des illustrations
+// disponibles, l'article reçoit le visuel neutre (sans image).
+const shownImages = uniqueArticles.map((article) => article.imageUrl).filter(Boolean);
+if (new Set(shownImages).size !== shownImages.length || shownImages.length < 2) {
   throw new Error("Deux articles conservent la même image après déduplication.");
 }
 console.log("Unique article images:", uniqueArticles.map((article) => `${article.id}=${article.imageUrl}`).join(" | "));

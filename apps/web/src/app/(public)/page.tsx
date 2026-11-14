@@ -29,6 +29,11 @@ export const metadata: Metadata = buildPageMetadata({
 
 export const dynamic = "force-dynamic";
 
+/** Horodatage d'il y a `hours` heures (calculé à chaque requête serveur). */
+function hoursAgo(hours: number) {
+  return Date.now() - hours * 60 * 60 * 1000;
+}
+
 async function generateHomeMetadataReference(): Promise<Metadata> {
   return {
     alternates: { canonical: "https://bobo-news.com/" },
@@ -63,7 +68,7 @@ export default async function HomePage() {
     .slice(0, 6));
   const newest = [...new Map(eligible.map((article) => [article.slug, article])).values()]
     .sort((a, b) => publicationTime(b) - publicationTime(a));
-  const trendCutoff = Date.now() - 48 * 60 * 60 * 1000;
+  const trendCutoff = hoursAgo(48);
   const selection = (
     <PersonalizedNews
       topics={OFFICIAL_CATEGORIES}

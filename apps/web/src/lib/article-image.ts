@@ -21,7 +21,18 @@ export type ResolvedArticleImage = {
  * category illustration is selected deterministically.
  */
 export function getUniqueArticleImages(articles: Article[]): Article[] {
-  return articles;
+  const used = new Set<string>();
+  return articles.map((article) => {
+    const url = article.imageUrl?.trim();
+    if (!url || !used.has(url)) {
+      if (url) used.add(url);
+      return article;
+    }
+    const replacement = getFallbacksForCategory(article.category).find((fallback) => !used.has(fallback.imageUrl));
+    if (!replacement) return { ...article, imageUrl: undefined };
+    used.add(replacement.imageUrl);
+    return { ...article, imageUrl: replacement.imageUrl, imageAlt: replacement.alt, imageCredit: replacement.credit, imageKind: "fallback" };
+  });
 }
 
 type ArticleImageInput = Pick<Article, "id" | "slug" | "title" | "category" | "tags" | "imageUrl" | "imageAlt" | "imageCredit" | "imageSource" | "imageKind">;

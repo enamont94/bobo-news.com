@@ -53,6 +53,7 @@ type Env = {
   APIFY_API?: string;
   APIFY_API_2?: string;
   APIFY_ACTOR_ID?: string;
+  PEXELS_API_KEY?: string;
   /** Alertes du superviseur (API Resend). */
   RESEND_API_KEY?: string;
   ALERT_EMAIL_TO?: string;

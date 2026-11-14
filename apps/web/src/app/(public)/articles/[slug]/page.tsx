@@ -6,6 +6,7 @@ import { ArticleBody } from "@/components/article/article-body";
 import { ArticleReadingRail } from "@/components/article/article-reading-rail";
 import { ArticleMeta } from "@/components/article/article-meta";
 import { CategoryBadge } from "@/components/article/category-badge";
+import { ContentNatureBadge } from "@/components/article/content-nature-badge";
 import { EditorialBadge } from "@/components/article/editorial-badge";
 import { RelatedArticles } from "@/components/article/related-articles";
 import { ShareLinks } from "@/components/social/share-links";
@@ -77,6 +78,7 @@ export default async function ArticlePage({ params }: { params: Promise<{ slug: 
           <header className="article-hero article-hero--consistent space-y-5 sm:space-y-6">
             <div className="flex flex-wrap items-center gap-2">
               <CategoryBadge category={article.category} />
+              <ContentNatureBadge title={article.title} tags={article.tags} badge={article.badge} />
               <EditorialBadge badge={article.badge} />
               {location ? <span className="article-location"><span aria-hidden="true">•</span>{location}</span> : null}
             </div>

@@ -29,6 +29,8 @@ async function outboundService(request) {
   // Recherche de photos libres : aucun résultat, pour forcer le visuel de secours.
   if (url.hostname.endsWith("wikipedia.org") || url.hostname.endsWith("wikimedia.org")) return Response.json({ query: { pages: {}, search: [] } });
   if (url.hostname === "api.openverse.org") return Response.json({ results: [] });
+  // Page source sans licence : sa photo ne doit pas être reprise.
+  if (url.hostname === "a.example") { outbound.sourcePages = (outbound.sourcePages ?? 0) + 1; return new Response('<html><head><meta property="og:image" content="https://a.example/photo.jpg"></head><body>Tous droits réservés</body></html>', { headers: { "content-type": "text/html" } }); }
   outbound.external.push(url.hostname);
   return new Response("blocked in tests", { status: 404 });
 }
@@ -142,6 +144,7 @@ test("absence d'image : visuel éditorial neutre créé dans la médiathèque, p
   assert.equal(draft.image_kind, "editorial");
   const media = await db.prepare("SELECT original_provider, rights_status, mime_type, width, height, copyright_notice FROM media_assets WHERE id = ?").bind(draft.featured_image_media_id).first();
   assert.equal(media.original_provider, "bobo-editorial");
+  assert.ok(outbound.sourcePages > 0, "la page source doit avoir été consultée avant le visuel de secours");
   assert.equal(media.rights_status, "authorized");
   assert.equal(media.mime_type, "image/svg+xml");
   const bucket = await mf.getR2Bucket("MEDIA_BUCKET");
