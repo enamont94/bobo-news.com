@@ -3413,8 +3413,11 @@ async function readPublishedArticlesListFromDb({ env, url }: RouteContext) {
   if (url.searchParams.get("summary") === "1") {
     return json(articles.map((item) => {
       const { content, sections, introduction, conclusion, keyTakeaways, ...summary } = item as Record<string, unknown>;
-      void content; void sections; void introduction; void conclusion; void keyTakeaways;
-      return summary;
+      void sections; void introduction; void conclusion; void keyTakeaways;
+      // Le texte est retiré pour alléger la liste : on garde sa durée de lecture
+      // (≈ 200 mots par minute), sinon le site affiche « 1 min » partout.
+      const words = typeof content === "string" ? content.trim().split(/\s+/).filter(Boolean).length : 0;
+      return { ...summary, reading_time: Math.max(1, Math.ceil(words / 200)) };
     }));
   }
 

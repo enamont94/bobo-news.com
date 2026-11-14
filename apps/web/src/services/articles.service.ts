@@ -36,6 +36,8 @@ export type ArticleWriteInput = Partial<Omit<Article, "id" | "readingTime">> & {
 
 type ApiArticle = {
   id?: string | number;
+  content_length?: number | string | null;
+  reading_time?: number | string | null;
   video_url?: string;
   author_name?: string;
   title?: string;
@@ -592,7 +594,7 @@ function mapApiArticle(item: ApiArticle): Article {
     category,
     publishedAt: normalizeApiDate(item.published_at ?? item.created_at),
     scheduledAt: normalizeApiDate(item.scheduled_at),
-    readingTime: calculateReadingTime(content),
+    readingTime: readingTimeFor(content, item),
     status: "published",
   } as Article);
   const contentLength = content.trim().length;
@@ -625,7 +627,7 @@ function mapApiArticle(item: ApiArticle): Article {
     publishedAt: normalizeApiDate(item.published_at ?? item.created_at),
     scheduledAt: normalizeApiDate(item.scheduled_at),
     updatedAt: normalizeApiDate(item.updated_at),
-    readingTime: calculateReadingTime(content),
+    readingTime: readingTimeFor(content, item),
     score: item.quality_score ?? item.score,
     status,
     sourceTable: item.source_table,
@@ -778,4 +780,18 @@ function calculateEditorialDepthScore(contentLength: number, sourceCount: number
   const structureScore = Math.min(20, paragraphs * 4);
 
   return Math.max(0, Math.min(100, lengthScore + sourceScore + structureScore));
+}
+
+
+/**
+ * Les listes de l'API n'envoient pas le texte complet : on estime alors la
+ * durée de lecture depuis content_length (≈ 1 200 caractères par minute),
+ * au lieu d'afficher « 1 min » pour tous les articles.
+ */
+function readingTimeFor(content: string, item: { content_length?: unknown; reading_time?: unknown }) {
+  const declared = Number(item.reading_time);
+  if (Number.isFinite(declared) && declared > 0) return Math.round(declared);
+  const length = Number(item.content_length);
+  if (content.trim().length < 400 && Number.isFinite(length) && length > 0) return Math.max(1, Math.ceil(length / 1200));
+  return calculateReadingTime(content);
 }

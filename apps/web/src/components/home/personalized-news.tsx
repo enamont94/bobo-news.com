@@ -85,7 +85,7 @@ export function PersonalizedNews({ topics, articles, trending }: {
   if (!articles.length) return null;
 
   return (
-    <section className="homepage-section my-8" aria-labelledby="personalized-news-title">
+    <section className="homepage-section personalized-news-section" aria-labelledby="personalized-news-title">
       <div className="homepage-section__header">
         <h2 id="personalized-news-title">Votre sélection</h2>
       </div>
