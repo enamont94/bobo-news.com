@@ -110,12 +110,17 @@ export async function computeFunnel(db: D1Database, windowHours = 24): Promise<F
   const since = `-${Math.max(1, Math.min(windowHours, 168))} hours`;
   const errors: string[] = [];
   const safe = async <T>(promise: Promise<T>, fallback: T) => { try { return await promise; } catch (error) { errors.push(error instanceof Error ? error.message : String(error)); return fallback; } };
+  // Colonnes ajoutées plus tard : absentes sur une base ancienne, on les remplace.
+  const columns = new Set(((await safe(db.prepare("SELECT name FROM pragma_table_info('article_drafts')").all<{ name: string }>(), null))?.results ?? []).map((row) => row.name));
+  const sensitiveSql = columns.has("sensitive_topic") ? "COALESCE(d.sensitive_topic, 0)" : "0";
+  const approvedSql = columns.has("human_approved_at") ? "d.human_approved_at" : "NULL";
+  const strategySql = columns.has("image_strategy") ? "d.image_strategy = 'v4'" : "0";
   const [raw, clusters, rows] = await Promise.all([
     safe(db.prepare("SELECT COUNT(*) AS n FROM raw_items WHERE created_at >= datetime('now', ?)").bind(since).first<{ n: number }>(), null),
     safe(db.prepare("SELECT COUNT(*) AS n FROM clusters WHERE created_at >= datetime('now', ?)").bind(since).first<{ n: number }>(), null),
     safe(db.prepare(`SELECT d.status, LENGTH(TRIM(COALESCE(d.content, ''))) AS len, d.category, d.image_url,
-        COALESCE(d.sensitive_topic, 0) AS sensitive, d.human_approved_at,
-        EXISTS (SELECT 1 FROM media_assets m WHERE m.id = d.featured_image_media_id AND d.image_strategy = 'v4'
+        ${sensitiveSql} AS sensitive, ${approvedSql} AS human_approved_at,
+        EXISTS (SELECT 1 FROM media_assets m WHERE m.id = d.featured_image_media_id AND ${strategySql}
           AND m.rights_status = 'authorized' AND m.validation_status = 'validated' AND m.status = 'active'
           AND m.width >= 1200 AND m.height >= 675 AND TRIM(COALESCE(m.copyright_notice, '')) <> ''
           AND d.image_url = m.public_url_article) AS photo_ok,
