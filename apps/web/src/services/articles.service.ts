@@ -317,6 +317,16 @@ export type AdminArticleStats = {
   missingImages: number;
   total: number;
   upcoming: Array<{ id: string; title: string; category: string; scheduled_at: string | null }>;
+  /** Contrôle qualité de tous les articles publiés (absent sur un worker ancien). */
+  quality?: {
+    publishedArticles: number;
+    conforming: number;
+    blocked: number;
+    tooShort: number;
+    stockImage: number;
+    fallbackImage: number;
+    missingImage: number;
+  };
 };
 
 export function getAdminArticleStats() {

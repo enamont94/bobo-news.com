@@ -8,32 +8,28 @@ import { StatCard } from "@/components/admin/stat-card";
 import { DashboardLiveKpis } from "@/components/admin/dashboard-live-kpis";
 import { StatusBadge } from "@/components/admin/status-badge";
 import { categoryLabels, formatAdminDate, getAdminStats, getDailyEditorialStatus, getLatestAdminArticles, getTopScoredAdminArticles } from "@/lib/admin";
-import { getAdminArticles } from "@/services/articles.service";
-import { isArticlePublishable, MIN_PUBLIC_ARTICLE_LENGTH } from "@/lib/editorial-rules";
 import type { CategorySlug } from "@/lib/types";
 import { adminMetadata } from "@/lib/admin-pages";
 
 export const metadata = adminMetadata("/admin");
 
 export default async function AdminDashboardPage() {
-  const [stats, dailyStatus, latestArticles, topArticles, allAdminArticles] = await Promise.all([
+  const [stats, dailyStatus, latestArticles, topArticles] = await Promise.all([
     getAdminStats(),
     getDailyEditorialStatus(),
     getLatestAdminArticles(5),
     getTopScoredAdminArticles(5),
-    getAdminArticles(),
   ]);
 
   const progressPercent = Math.min(100, Math.max(0, Math.round(dailyStatus.progress * 100)));
-  const publishedInBase = allAdminArticles.filter(a => a.status === "published");
   const totalPublishedInBase = stats.published;
-  const publicConforming = publishedInBase.filter(isArticlePublishable).length;
-  const blockedPublic = publishedInBase.filter(a => !isArticlePublishable(a)).length;
-
-  const contenuTropCourt = publishedInBase.filter(a => (a.content ?? "").trim().length < MIN_PUBLIC_ARTICLE_LENGTH).length;
-  const imageStock = publishedInBase.filter(a => a.imageKind === "stock").length;
-  const imageFallback = publishedInBase.filter(a => a.imageKind === "fallback").length;
-  const imageManquante = publishedInBase.filter(a => !a.imageUrl || a.imageUrl.trim() === "").length;
+  const quality = stats.quality;
+  const publicConforming = quality?.conforming ?? 0;
+  const blockedPublic = quality?.blocked ?? 0;
+  const contenuTropCourt = quality?.tooShort ?? 0;
+  const imageStock = quality?.stockImage ?? 0;
+  const imageFallback = quality?.fallbackImage ?? 0;
+  const imageManquante = quality?.missingImage ?? stats.missingImages;
   const errors = stats.errors;
   const upcoming = stats.upcoming;
 
@@ -111,7 +107,7 @@ export default async function AdminDashboardPage() {
         <div className="flex flex-wrap items-start justify-between gap-3 border-b border-neutral-200 pb-3">
           <div className="min-w-0">
             <h2 className="text-lg font-semibold text-neutral-950 sm:text-xl">Qualité publique</h2>
-            <p className="mt-1 text-xs text-neutral-500">Contrôle des {allAdminArticles.length} derniers articles chargés.</p>
+            <p className="mt-1 text-xs text-neutral-500">{quality ? `Contrôle des ${quality.publishedArticles} articles publiés.` : "Contrôle indisponible : worker à mettre à jour."}</p>
           </div>
           {blockedPublic > 0 ? (
             <span className="shrink-0 rounded-full border border-red-200 bg-red-50 px-2.5 py-1 text-xs font-semibold text-red-700">

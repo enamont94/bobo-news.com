@@ -436,13 +436,14 @@ export async function resolveAndPersistArticleImage(env: PipelineEnv, article: A
     // Assignée dans tryCandidates : le cast empêche TypeScript de figer « null ».
     let selected = null as SelectedImage | null;
     let lastSearchError = "";
-    // Stratégie « une vraie photo au plus près du sujet » :
-    //   1. Google Images sur le sujet précis de l'article (titre, puis entité
-    //      principale + contexte) ;
-    //   2. la photo de l'article source (og:image / JSON-LD) ;
-    //   3. Wikimedia Commons, uniquement des photographies (pas de carte, de
-    //      blason ni de document) qui citent le sujet.
-    // Pas de repli « image de catégorie » : sans photo pertinente, l'article
+    // Stratégie « photos gratuites et libres de droits uniquement » :
+    //   1. photo principale de la page Wikipedia du sujet (Wikimedia Commons) ;
+    //   2. archives Wikimedia Commons citant le sujet ;
+    //   3. Openverse (CC0, CC BY, CC BY-SA).
+    // Jamais de Google Images, de photo d'article source ni de photo d'un
+    // confrère (hasReusableLicense). Chaque photo doit faire au moins
+    // 1200×675 et passer la relecture visuelle (logo, filigrane, bandeau de
+    // chaîne, texte incrusté, image générée). Sans photo valable, l'article
     // n'est pas publié et la recherche est relancée plus tard.
     const terms = relevanceTerms(article.title, plan.entities);
     const trace: string[] = [];

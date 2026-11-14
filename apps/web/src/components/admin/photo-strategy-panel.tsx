@@ -12,6 +12,7 @@ type StrategyStatus = {
 };
 
 const PROVIDER_LABELS: Record<string, string> = {
+  // Anciens fournisseurs, conservés pour afficher l'historique.
   "google-cse": "Google Images",
   apify: "Google Images",
   "google-playwright": "Google Images",
@@ -23,8 +24,8 @@ const PROVIDER_LABELS: Record<string, string> = {
 
 /**
  * Suivi du remplacement automatique des photos : chaque article publié doit
- * avoir une vraie photo liée à son sujet (Google Images, puis photo de
- * l'article source, puis Wikimedia).
+ * avoir une vraie photo gratuite et libre de droits liée à son sujet
+ * (Wikipedia/Wikimedia Commons, puis Openverse), sans logo ni filigrane.
  */
 export function PhotoStrategyPanel() {
   const [status, setStatus] = useState<StrategyStatus | null>(null);
@@ -61,7 +62,7 @@ export function PhotoStrategyPanel() {
             Photos vérifiées automatiquement
           </h2>
           <p className="mt-1 max-w-2xl text-sm text-neutral-600">
-            Les photos sont recherchées, comparées au sujet et vérifiées automatiquement. Les images hors sujet, les logos de médias et les textes incrustés sont refusés. Si aucune photo ne convient, la recherche reprend automatiquement, au plus tôt une heure après la tentative précédente. Aucune action de votre part n’est nécessaire.
+            Les photos proviennent uniquement de sources gratuites et libres de droits (Wikipedia, Wikimedia Commons, Openverse), puis sont comparées au sujet et vérifiées automatiquement. Les images hors sujet, en dessous de 1200×675, avec un logo, un filigrane ou du texte incrusté sont refusées. Si aucune photo ne convient, la recherche reprend automatiquement, au plus tôt une heure après la tentative précédente. Aucune action de votre part n’est nécessaire.
           </p>
         </div>
         <span className="rounded-full bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-800">Traitement automatique</span>
@@ -88,12 +89,6 @@ export function PhotoStrategyPanel() {
               <div className="h-full bg-emerald-600 transition-[width]" style={{ width: `${progress}%` }} />
             </div>
           </div>
-          {status.google ? (
-            <details className="mt-4"><summary className="cursor-pointer text-xs text-neutral-500">Détails des quotas</summary><p className="mt-3 text-sm text-neutral-700">
-              Crédits Google Images du jour : <strong>{status.google.used} / {status.google.limit}</strong> ({status.google.usedNew} nouveaux articles, {status.google.usedBackfill} rattrapage ; {status.google.reservedForNew} toujours réservés aux nouveaux articles).
-              {status.google.exhausted ? <span className="text-amber-700"> Quota épuisé aujourd’hui : {status.google.exhausted.split(",").join(", ")}.</span> : null}
-            </p></details>
-          ) : null}
           {(counts.without_photo ?? 0) > 0 ? <p className="mt-3 text-sm font-medium text-red-700">{counts.without_photo} article(s) publié(s) sans photo.</p> : null}
 
           {status.recent?.length ? (

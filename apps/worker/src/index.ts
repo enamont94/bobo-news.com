@@ -6647,6 +6647,9 @@ async function adminPostToday(context: RouteContext): Promise<Response> {
   */
 }
 
+/** Doit rester égal à MIN_PUBLIC_ARTICLE_LENGTH (apps/web/src/lib/editorial-rules.ts). */
+const PUBLIC_MIN_ARTICLE_CHARS = 5000;
+
 async function adminArticleStats({ request, env }: RouteContext): Promise<Response> {
   if (!requireAdmin(request, env)) return json({ ok: false, error: "Unauthorized" }, 401);
   await ensureEditorialMediaSchema(env);
@@ -6657,6 +6660,20 @@ async function adminArticleStats({ request, env }: RouteContext): Promise<Respon
     env.DB.prepare("SELECT status, COUNT(*) AS count, SUM(CASE WHEN image_url IS NULL OR image_url = '' THEN 1 ELSE 0 END) AS missing_images, SUM(CASE WHEN failure_reason IS NOT NULL OR publication_blocked_reason IS NOT NULL THEN 1 ELSE 0 END) AS errors FROM article_drafts GROUP BY status").all<{ status: string; count: number; missing_images: number; errors: number }>(),
     env.DB.prepare("SELECT id, title, category, scheduled_at FROM articles WHERE status = 'scheduled' ORDER BY scheduled_at LIMIT 8").all<{ id: string; title: string; category: string; scheduled_at: string | null }>(),
   ]);
+  // Qualité de TOUS les articles publiés, calculée en SQL : l'admin n'a plus
+  // besoin de télécharger le texte complet des articles pour la compter.
+  const quality = await env.DB.prepare(`SELECT
+      SUM(CASE WHEN LENGTH(TRIM(COALESCE(content, ''))) < ${PUBLIC_MIN_ARTICLE_CHARS} THEN 1 ELSE 0 END) AS too_short,
+      SUM(CASE WHEN image_kind = 'stock' THEN 1 ELSE 0 END) AS stock,
+      SUM(CASE WHEN image_kind = 'fallback' THEN 1 ELSE 0 END) AS fallback,
+      SUM(CASE WHEN image_url IS NULL OR TRIM(image_url) = '' THEN 1 ELSE 0 END) AS missing,
+      SUM(CASE WHEN LENGTH(TRIM(COALESCE(content, ''))) >= ${PUBLIC_MIN_ARTICLE_CHARS}
+        AND image_url IS NOT NULL AND TRIM(image_url) <> ''
+        AND TRIM(COALESCE(title, '')) <> '' AND TRIM(COALESCE(excerpt, '')) <> '' AND TRIM(COALESCE(slug, '')) <> ''
+        AND LOWER(category) IN ('france','international','tech','sport','politique','science','culture')
+        AND image_kind IN ('specific','source','opengraph','wikimedia','pexels','unsplash','serper','openverse','stock','fallback')
+        THEN 1 ELSE 0 END) AS conforming
+    FROM articles WHERE status = 'published'`).first<{ too_short: number | null; stock: number | null; fallback: number | null; missing: number | null; conforming: number | null }>();
   const counts = { published: 0, drafts: 0, scheduled: 0, errors: 0, missingImages: 0, total: 0 };
   for (const row of [...(articles.results ?? []), ...(drafts.results ?? [])]) {
     counts.total += row.count;
@@ -6666,7 +6683,21 @@ async function adminArticleStats({ request, env }: RouteContext): Promise<Respon
     counts.errors += row.errors ?? 0;
     if (row.status === "published") counts.missingImages += row.missing_images ?? 0;
   }
-  return json({ ...counts, upcoming: upcoming.results ?? [] });
+  const publishedArticles = (articles.results ?? []).find((row) => row.status === "published")?.count ?? 0;
+  const conforming = quality?.conforming ?? 0;
+  return json({
+    ...counts,
+    upcoming: upcoming.results ?? [],
+    quality: {
+      publishedArticles,
+      conforming,
+      blocked: Math.max(0, publishedArticles - conforming),
+      tooShort: quality?.too_short ?? 0,
+      stockImage: quality?.stock ?? 0,
+      fallbackImage: quality?.fallback ?? 0,
+      missingImage: quality?.missing ?? 0,
+    },
+  });
 }
 
 async function adminPublishConformant(context: RouteContext): Promise<Response> {
