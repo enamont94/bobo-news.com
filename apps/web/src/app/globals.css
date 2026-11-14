@@ -1640,7 +1640,10 @@ p, li { text-wrap: pretty; }
 /* Animation d'entrée de chaque page, avec un léger décalage par bloc. */
 @keyframes bn-rise { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: none; } }
 @keyframes bn-pop { from { opacity: 0; transform: scale(.97); } to { opacity: 1; transform: none; } }
-.page-enter { animation: bn-rise .55s var(--bn-ease) both; }
+/* Opacité seule : un transform sur ce conteneur casserait les éléments
+   fixes de la page (bouton Question, barre de lecture). */
+@keyframes bn-fade { from { opacity: 0; } to { opacity: 1; } }
+.page-enter { animation: bn-fade .45s var(--bn-ease) both; }
 .page-enter > * > :is(section, header, article, details, dl, div):nth-child(-n + 8),
 .admin-main .page-enter > :is(section, header, article, details, div) { animation: bn-rise .6s var(--bn-ease) both; }
 .page-enter > * > :nth-child(2), .admin-main .page-enter > :nth-child(2) { animation-delay: 60ms; }
@@ -1797,3 +1800,17 @@ p, li { text-wrap: pretty; }
 .cookie-banner button { border-radius: 999px; }
 @media (max-width: 1023px) { .cookie-banner { bottom: calc(var(--mobile-nav-height, 4rem) + 14px); } }
 @media (prefers-reduced-motion: reduce) { .cookie-banner > div { animation: none; } }
+
+/* Bande LED de lecture : fixée tout en haut, elle se remplit en descendant. */
+.reading-led { position: fixed; inset: 0 0 auto 0; z-index: 70; height: 4px; background: rgba(219, 234, 254, .55); pointer-events: none; }
+.reading-led__bar {
+  height: 100%; width: 0;
+  background: linear-gradient(90deg, var(--bn-navy), var(--bn-blue) 55%, #60a5fa);
+  box-shadow: 0 0 6px rgba(96, 165, 250, .9), 0 0 14px rgba(37, 99, 235, .7), 0 0 28px rgba(37, 99, 235, .45);
+  border-radius: 0 4px 4px 0; transition: width .12s linear;
+}
+.reading-led__bar::after { content: ""; position: absolute; right: 0; top: 50%; width: 10px; height: 10px; margin-top: -5px; border-radius: 50%; background: #dbeafe; box-shadow: 0 0 10px 3px rgba(96, 165, 250, .95); }
+.reading-led__bar { position: relative; }
+/* Bouton Question : toujours visible en bas à droite pendant toute la lecture. */
+.article-assistant-fab { position: fixed !important; z-index: 65; }
+@media (prefers-reduced-motion: reduce) { .reading-led__bar { transition: none; } }

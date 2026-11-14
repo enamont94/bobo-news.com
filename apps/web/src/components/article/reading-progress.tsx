@@ -18,11 +18,8 @@ export function ReadingProgress() {
   }, []);
 
   return (
-    <div className="fixed top-0 left-0 z-50 h-1 w-full bg-neutral-200">
-      <div
-        className="h-full bg-[#1d4ed8] transition-[width] duration-150 ease-out"
-        style={{ width: `${progress * 100}%` }}
-      />
+    <div className="reading-led" aria-hidden="true">
+      <div className="reading-led__bar" style={{ width: `${progress * 100}%` }} />
     </div>
   );
 }
