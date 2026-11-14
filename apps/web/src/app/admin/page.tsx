@@ -7,19 +7,18 @@ import { RepairArticlesPanel } from "@/components/admin/repair-articles-panel";
 import { StatCard } from "@/components/admin/stat-card";
 import { DashboardLiveKpis } from "@/components/admin/dashboard-live-kpis";
 import { StatusBadge } from "@/components/admin/status-badge";
-import { categoryLabels, formatAdminDate, getAdminStats, getDailyEditorialStatus, getLatestAdminArticles, getTopScoredAdminArticles } from "@/lib/admin";
+import { categoryLabels, formatAdminDate, getAdminStats, getDailyEditorialStatus, getLatestAdminArticles } from "@/lib/admin";
 import type { CategorySlug } from "@/lib/types";
 import { adminMetadata } from "@/lib/admin-pages";
 
 export const metadata = adminMetadata("/admin");
 
 export default async function AdminDashboardPage() {
-  const [stats, dailyStatus, latestArticles, topArticles] = await Promise.all([
+  const [stats, dailyStatus, latestArticles] = await Promise.all([
     getAdminStats(),
     getDailyEditorialStatus(),
     getLatestAdminArticles(5),
-    getTopScoredAdminArticles(5),
-  ]);
+      ]);
 
   const progressPercent = Math.min(100, Math.max(0, Math.round(dailyStatus.progress * 100)));
   const totalPublishedInBase = stats.published;
@@ -90,18 +89,20 @@ export default async function AdminDashboardPage() {
 
 
 
+      {upcoming.length ? (
       <section className="mt-5 min-w-0 rounded-xl border border-[var(--bn-line)] bg-white p-4 sm:mt-8 sm:p-5">
         <div className="flex items-center justify-between gap-3">
           <h2 className="text-lg font-semibold text-neutral-950">À venir</h2>
           <Link href="/admin/articles?status=scheduled" className="touch-target inline-flex items-center text-sm font-semibold underline">Planning</Link>
         </div>
-        {upcoming.length ? <ul className="mt-3 divide-y divide-neutral-200">
+        <ul className="mt-3 divide-y divide-neutral-200">
           {upcoming.map(article => <li key={article.id} className="flex flex-col gap-1 py-3 text-sm sm:flex-row sm:justify-between sm:gap-2">
             <span className="min-w-0"><strong>{article.title}</strong> · {article.category}</span>
             <time className="shrink-0 text-neutral-600" dateTime={article.scheduled_at ?? undefined}>{article.scheduled_at ? formatAdminDate(article.scheduled_at) : "Date à définir"}</time>
           </li>)}
-        </ul> : <p className="mt-3 text-sm text-neutral-600">Aucun article programmé.</p>}
+        </ul>
       </section>
+      ) : null}
 
       <section className="mt-5 min-w-0 rounded-xl border border-[var(--bn-line)] bg-white p-4 sm:mt-8 sm:p-5">
         <div className="flex flex-wrap items-start justify-between gap-3 border-b border-neutral-200 pb-3">
@@ -153,9 +154,9 @@ export default async function AdminDashboardPage() {
         <AdminShortcuts />
       </section>
 
-      <div className="mt-5 grid min-w-0 items-start gap-5 sm:mt-8 sm:gap-6 xl:grid-cols-2">
-        <details className="min-w-0 rounded-xl border border-[var(--bn-line)] bg-white p-4 sm:p-5">
-          <summary className="min-h-11 cursor-pointer text-lg font-semibold text-neutral-950 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[var(--bn-navy)]">Derniers articles créés ({latestArticles.length})</summary>
+      <div className="mt-5 min-w-0 sm:mt-8">
+        <details open className="min-w-0 rounded-xl border border-[var(--bn-line)] bg-white p-4 sm:p-5">
+          <summary className="min-h-11 cursor-pointer text-lg font-semibold text-neutral-950 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[var(--bn-navy)]">Derniers articles ({latestArticles.length})</summary>
           <div className="mt-4 divide-y divide-neutral-200">
             {latestArticles.map((article) => (
               <article key={article.id} className="py-4">
@@ -175,22 +176,6 @@ export default async function AdminDashboardPage() {
           </div>
         </details>
 
-        <details className="min-w-0 rounded-xl border border-[var(--bn-line)] bg-white p-4 sm:p-5">
-          <summary className="min-h-11 cursor-pointer text-lg font-semibold text-neutral-950 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[var(--bn-navy)]">Meilleurs scores éditoriaux ({topArticles.length})</summary>
-          <div className="mt-4 divide-y divide-neutral-200">
-            {topArticles.map((article) => (
-              <article key={article.id} className="flex min-w-0 gap-3 py-4">
-                <div className="flex h-12 w-12 shrink-0 items-center justify-center bg-neutral-950 text-sm font-semibold text-white">
-                  {article.score ?? "-"}
-                </div>
-                <div className="min-w-0 break-words">
-                  <p className="text-xs font-semibold text-neutral-500">{categoryLabels[article.category]}</p>
-                  <h3 className="mt-1 font-semibold text-neutral-950">{article.title}</h3>
-                </div>
-              </article>
-            ))}
-          </div>
-        </details>
       </div>
     </>
   );

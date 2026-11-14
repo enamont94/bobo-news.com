@@ -1623,3 +1623,70 @@ p, li { text-wrap: pretty; }
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
+
+/* ==========================================================================
+   Rafraîchissement 2026 : verre liquide, grilles bento, grande typo, 3D douce.
+   Mêmes couleurs (--bn-*), même logo, même agencement : seules les matières,
+   les arrondis, les ombres et les animations changent.
+   ========================================================================== */
+:root {
+  --bn-radius: 18px;
+  --bn-shadow-soft: 0 1px 2px rgba(15, 23, 42, .04), 0 12px 32px -18px rgba(11, 47, 138, .28);
+  --bn-shadow-lift: 0 2px 4px rgba(15, 23, 42, .05), 0 24px 48px -22px rgba(11, 47, 138, .38);
+  --bn-glass-edge: inset 0 1px 0 rgba(255, 255, 255, .75), inset 0 0 0 1px rgba(255, 255, 255, .35);
+  --bn-ease: cubic-bezier(.22, 1, .36, 1);
+}
+
+/* Animation d'entrée de chaque page, avec un léger décalage par bloc. */
+@keyframes bn-rise { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: none; } }
+@keyframes bn-pop { from { opacity: 0; transform: scale(.97); } to { opacity: 1; transform: none; } }
+.page-enter { animation: bn-rise .55s var(--bn-ease) both; }
+.page-enter > * > :is(section, header, article, details, dl, div):nth-child(-n + 8),
+.admin-main .page-enter > :is(section, header, article, details, div) { animation: bn-rise .6s var(--bn-ease) both; }
+.page-enter > * > :nth-child(2), .admin-main .page-enter > :nth-child(2) { animation-delay: 60ms; }
+.page-enter > * > :nth-child(3), .admin-main .page-enter > :nth-child(3) { animation-delay: 120ms; }
+.page-enter > * > :nth-child(4), .admin-main .page-enter > :nth-child(4) { animation-delay: 180ms; }
+.page-enter > * > :nth-child(5), .admin-main .page-enter > :nth-child(5) { animation-delay: 240ms; }
+.page-enter > * > :nth-child(n + 6), .admin-main .page-enter > :nth-child(n + 6) { animation-delay: 300ms; }
+
+/* Verre liquide : barres de navigation (flou, bord lumineux, profondeur). */
+.bn-glass-bar, .admin-glass {
+  background: rgba(255, 255, 255, .72) !important;
+  -webkit-backdrop-filter: saturate(180%) blur(18px);
+  backdrop-filter: saturate(180%) blur(18px);
+  box-shadow: var(--bn-glass-edge), 0 8px 24px -20px rgba(11, 47, 138, .35);
+}
+
+/* Grande typo : titres plus serrés et plus affirmés. */
+.bn-display, .public-shell h1 { letter-spacing: -.035em; line-height: 1.04; }
+.admin-main .bn-display { font-size: clamp(1.75rem, 1.2rem + 2vw, 2.75rem); font-weight: 700; color: var(--bn-ink); }
+.public-shell :is(h2, h3) { letter-spacing: -.02em; }
+
+/* Bento + 3D douce : cartes arrondies, ombre diffuse, léger soulèvement. */
+.bn-bento,
+.admin-main :is(section, details).rounded-xl,
+.admin-main :is(section, details).rounded-md,
+.public-shell article:has(> a img, img) {
+  border-radius: var(--bn-radius);
+  box-shadow: var(--bn-shadow-soft), var(--bn-glass-edge);
+  transition: transform .35s var(--bn-ease), box-shadow .35s var(--bn-ease), border-color .35s var(--bn-ease);
+}
+.bn-bento { border-color: var(--bn-line); background: linear-gradient(180deg, #fff 0%, var(--bn-surface) 100%); }
+.bn-bento:hover, .public-shell article:has(> a img, img):hover { transform: translateY(-3px); box-shadow: var(--bn-shadow-lift), var(--bn-glass-edge); }
+.public-shell article:has(> a img, img) { overflow: hidden; }
+.public-shell article img { transition: transform .6s var(--bn-ease); }
+.public-shell article:hover img { transform: scale(1.03); }
+.admin-main dl > div { border-radius: 14px; animation: bn-pop .5s var(--bn-ease) both; }
+
+/* Boutons : pression tactile douce. */
+.admin-main :is(button, a.touch-target), .public-shell :is(button, a.rounded-full) { transition: transform .2s var(--bn-ease), box-shadow .2s var(--bn-ease), background-color .2s; }
+.admin-main :is(button, a.touch-target):active, .public-shell :is(button, a.rounded-full):active { transform: scale(.97); }
+
+/* Barres de progression : remplissage animé. */
+@keyframes bn-fill { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+[role="progressbar"] > div { transform-origin: left; animation: bn-fill .9s var(--bn-ease) .2s both; }
+
+@media (prefers-reduced-motion: reduce) {
+  .page-enter, .page-enter *, .admin-main dl > div, [role="progressbar"] > div { animation: none !important; }
+  .bn-bento:hover, .public-shell article:hover, .public-shell article:hover img { transform: none !important; }
+}

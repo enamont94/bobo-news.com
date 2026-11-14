@@ -53,7 +53,7 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
       <AdminTour />
 
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="sticky top-0 z-40 border-b border-neutral-200 bg-neutral-50/95 px-4 pb-2 pt-[max(0.5rem,env(safe-area-inset-top))] backdrop-blur lg:hidden">
+        <header className="sticky top-0 z-40 admin-glass border-b border-neutral-200 bg-neutral-50/95 px-4 pb-2 pt-[max(0.5rem,env(safe-area-inset-top))] backdrop-blur lg:hidden">
           <div className="flex items-center justify-between gap-3">
             <button
               type="button"
@@ -81,10 +81,10 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
           </div>
         </header>
 
-        <main className="min-w-0 flex-1 px-4 pb-[calc(5.5rem+env(safe-area-inset-bottom))] pt-5 sm:px-6 lg:min-h-0 lg:px-10 lg:py-8">{children}</main>
+        <main className="admin-main min-w-0 flex-1 px-4 pb-[calc(5.5rem+env(safe-area-inset-bottom))] pt-5 sm:px-6 lg:min-h-0 lg:px-10 lg:py-8">{children}</main>
 
         {/* Barre d'onglets mobile : les sections les plus utilisées à portée de pouce. */}
-        <nav aria-label="Navigation rapide" className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-5 border-t border-neutral-200 bg-white/95 pb-[env(safe-area-inset-bottom)] backdrop-blur lg:hidden">
+        <nav aria-label="Navigation rapide" className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-5 admin-glass border-t border-neutral-200 bg-white/95 pb-[env(safe-area-inset-bottom)] backdrop-blur lg:hidden">
           {MOBILE_TABS.map((tab) => {
             const Icon = tab.icon;
             const active = activeItem?.href === tab.href;

@@ -7,7 +7,7 @@ import { WeatherDisplay } from "./weather-display";
 
 export function SiteHeader() {
   return (
-    <header className="site-header bg-white w-full">
+    <header className="site-header bn-glass-bar bg-white w-full">
       <a
         href="#main-content"
         className="sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-4 focus:z-50 focus:bg-white focus:px-4 focus:py-2 focus:text-sm focus:font-semibold"
