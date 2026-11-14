@@ -26,7 +26,7 @@ export function getUniqueArticleImages(articles: Article[]): Article[] {
 
 type ArticleImageInput = Pick<Article, "id" | "slug" | "title" | "category" | "tags" | "imageUrl" | "imageAlt" | "imageCredit" | "imageSource" | "imageKind">;
 
-const allowedImageKinds: ArticleImageKind[] = ["specific", "source", "stock", "generated", "fallback", "serper", "openverse", "google-playwright", "google-cse", "unsplash", "pexels", "wikimedia"];
+const allowedImageKinds: ArticleImageKind[] = ["specific", "source", "stock", "generated", "fallback", "serper", "openverse", "google-playwright", "google-cse", "unsplash", "pexels", "wikimedia", "editorial"];
 
 /**
  * Domaines médias tiers INTERDITS pour le hotlinking côté frontend.
@@ -98,7 +98,7 @@ export function getArticleImage(article: ArticleImageInput): ResolvedArticleImag
 
   // Une image stock/générée déjà résolue par la recherche est propre à l'article.
   // Une image marquée source/RSS est ignorée et bascule vers le fallback local.
-  const isArticleSpecificImage = Boolean(imageUrl) && ["specific", "source", "opengraph", "wikimedia", "openverse", "pexels", "unsplash", "google-cse", "google-playwright", "generated", "stock"].includes(normalizedKind);
+  const isArticleSpecificImage = Boolean(imageUrl) && ["specific", "source", "opengraph", "wikimedia", "openverse", "pexels", "unsplash", "google-cse", "google-playwright", "generated", "stock", "editorial"].includes(normalizedKind);
   if (isArticleSpecificImage && imageUrl) {
     return {
       src: imageUrl,

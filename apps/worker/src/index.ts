@@ -22,6 +22,9 @@ import {
 import { getArticleSeo, saveArticleSeo } from "./article-seo";
 import { agentLogsHandler, officeHandler } from "./office";
 import { describeShare, logAgent, purgeAgentLogs } from "./agent-logs";
+import { computeFunnel } from "./content/publication-funnel";
+import { buildConference, findDuplicate, isSensitive, FORMAT_LABELS, type Candidate } from "./content/editorial-conference";
+import { ensureSupervisorSchema, runSupervisor, supervisorHealth } from "./supervisor";
 import { decideRecommendationHandler, generateInsightsHandler, latestInsightsHandler, metricsHandler, writerStatsHandler } from "./insights";
 
 type Env = {
@@ -50,6 +53,11 @@ type Env = {
   APIFY_API?: string;
   APIFY_API_2?: string;
   APIFY_ACTOR_ID?: string;
+  /** Alertes du superviseur (API Resend). */
+  RESEND_API_KEY?: string;
+  ALERT_EMAIL_TO?: string;
+  ALERT_EMAIL_ESCALATION?: string;
+  ALERT_EMAIL_FROM?: string;
 };
 
 type RouteContext = {
@@ -332,7 +340,7 @@ type AdminUserRow = {
 
 const allowedCategories = ["France", "International", "Tech", "Sport", "Politique", "Science", "Culture"] as const;
 
-const allowedPublicImageKinds = ["specific", "source", "opengraph", "wikimedia", "pexels", "unsplash", "openverse", "stock", "fallback"] as const;
+const allowedPublicImageKinds = ["specific", "source", "opengraph", "wikimedia", "pexels", "unsplash", "openverse", "stock", "fallback", "editorial"] as const;
 const PUBLIC_IMAGE_KIND_SQL = allowedPublicImageKinds.map((kind) => `'${kind}'`).join(", ");
 
 /**
@@ -622,6 +630,12 @@ const routes: Route[] = [
   route("GET", "/articles/slug/:slug", articlesBySlug),
   route("GET", "/articles/:slug", articlesBySlug),
   route("GET", "/publish/status", publishStatus),
+  route("GET", "/admin/pipeline/funnel", pipelineFunnelHandler),
+  route("GET", "/admin/editorial/conference", editorialConferenceHandler),
+  route("GET", "/admin/supervisor", supervisorStatusHandler),
+  route("POST", "/admin/supervisor/run", supervisorRunHandler),
+  route("POST", "/admin/drafts/:id/approve-sensitive", approveSensitiveDraftHandler),
+  route("GET", "/health/supervisor", publicSupervisorHealthHandler),
   route("POST", "/images/backfill", imagesBackfill),
   route("GET", "/admin/images/backfill-status", imagesBackfillStatus),
   route("GET", "/admin/images/photo-strategy", photoStrategyStatus),
@@ -701,6 +715,8 @@ export default {
   },
 
   scheduled(event: ScheduledController, env: Env, ctx: ExecutionContext): void {
+    // Superviseur dans sa propre tâche : il tourne même si le pipeline échoue.
+    ctx.waitUntil(runSupervisor(env).catch((error) => console.error(JSON.stringify({ stage: "supervisor", event: "crashed", error: error instanceof Error ? error.message : String(error) }))));
     ctx.waitUntil(ensurePerformanceIndexes(env).then(() => runScheduledAutomation(env, event.cron)));
   },
 };
@@ -1294,6 +1310,10 @@ async function autoPublishConformantDrafts(env: Env, limit = 100, options: { cat
       const name = draft.title || draft.slug || `draft #${draft.id}`;
       if (!ignoredReasons[name]) ignoredReasons[name] = [];
       ignoredReasons[name].push(validation.reason ?? "Inconnu");
+      // Trace la cause sur le brouillon : sans elle, un blocage avant relecture
+      // restait invisible (statut « draft », 0 refus, aucune alerte).
+      await env.DB.prepare("UPDATE article_drafts SET publication_blocked_reason = ? WHERE id = ? AND status = 'draft'")
+        .bind(String(validation.reason ?? "UNKNOWN").toUpperCase(), draft.id).run().catch(() => undefined);
     }
   }
 
@@ -3569,7 +3589,36 @@ async function validateDraftForPublication(env: Env, draft: ClusterDraftRow) {
   }
 
   if (draft.id === undefined || !(await hasPublicationPhoto(env.DB, "article_drafts", draft.id))) return { ok: false, reason: "PHOTO_RIGHTS_OR_HD_UNVERIFIED", contentLength };
+  const guard = await editorialGuard(env, draft);
+  if (guard) return { ok: false, reason: guard, contentLength };
   return { ok: true, reason: undefined, contentLength };
+}
+
+async function ensureEditorialGuardColumns(env: Env) {
+  await ensureColumn(env, "articles", await getTableColumns(env, "articles"), "image_strategy", "TEXT");
+  const columns = await getTableColumns(env, "article_drafts");
+  await ensureColumn(env, "article_drafts", columns, "image_strategy", "TEXT");
+  await ensureColumn(env, "article_drafts", columns, "sensitive_topic", "INTEGER NOT NULL DEFAULT 0");
+  await ensureColumn(env, "article_drafts", columns, "human_approved_at", "TEXT");
+}
+
+/**
+ * Garde-fous ajoutés (documentés dans le rapport, pas silencieux) :
+ * sujet sensible sans validation humaine, ou doublon d'un article publié
+ * dans les 72 dernières heures.
+ */
+async function editorialGuard(env: Env, draft: ClusterDraftRow): Promise<"SENSITIVE_REQUIRES_HUMAN" | "DUPLICATE_RECENT" | null> {
+  await ensureEditorialGuardColumns(env);
+  const title = draft.title ?? "";
+  if (isSensitive(title)) {
+    const row = await env.DB.prepare("SELECT human_approved_at FROM article_drafts WHERE id = ?").bind(draft.id).first<{ human_approved_at: string | null }>();
+    await env.DB.prepare("UPDATE article_drafts SET sensitive_topic = 1 WHERE id = ?").bind(draft.id).run();
+    if (!row?.human_approved_at) return "SENSITIVE_REQUIRES_HUMAN";
+  }
+  const recent = await env.DB.prepare(`SELECT title FROM article_drafts WHERE status = 'published' AND id <> ? AND published_at >= datetime('now', '-72 hours')
+    UNION ALL SELECT title FROM articles WHERE status = 'published' AND published_at >= datetime('now', '-72 hours')`).bind(draft.id ?? -1).all<{ title: string }>().catch(() => ({ results: [] as Array<{ title: string }> }));
+  if (findDuplicate(title, (recent.results ?? []).map((row) => row.title ?? ""))) return "DUPLICATE_RECENT";
+  return null;
 }
 
 async function generateDraftForCluster(
@@ -4166,6 +4215,11 @@ function isValidImageUrl(value?: string) {
 
   // Extension image explicite : on garde.
   if (/\.(jpe?g|png|webp|gif|avif)(\?.*)?$/i.test(trimmed)) {
+    return true;
+  }
+
+  // Seul SVG accepté : le visuel éditorial généré par le site lui-même.
+  if (/\/media\/articles\/[^/]+\/editorial-[0-9a-f]{16}\.svg$/i.test(trimmed)) {
     return true;
   }
 
@@ -6723,10 +6777,15 @@ async function resolveArticleImageHandler(context: RouteContext): Promise<Respon
   if (!requireAdmin(context.request, context.env)) return json({ ok: false, error: "Unauthorized" }, 401);
   await ensureArticlesSchema(context.env);
   await ensureMediaLibrarySchema(context.env);
-  const article = await context.env.DB.prepare("SELECT id, title, category, image_url, image_alt, featured_image_media_id, featured_image_locked FROM articles WHERE id = ?").bind(context.params.id).first<any>();
+  // ?draft=1 : même recherche pour un brouillon (table article_drafts).
+  const isDraft = context.url.searchParams.get("draft") === "1";
+  const table = isDraft ? "article_drafts" : "articles";
+  if (isDraft) await ensureEditorialMediaSchema(context.env);
+  await ensureEditorialGuardColumns(context.env);
+  const article = await context.env.DB.prepare(`SELECT id, title, category, image_url, image_alt, featured_image_media_id, featured_image_locked FROM ${table} WHERE id = ?`).bind(context.params.id).first<any>();
   if (!article) return json({ ok: false, error: "ARTICLE_NOT_FOUND" }, 404);
   const { resolveAndPersistArticleImage } = await import("./media/article-image-pipeline");
-  const result = await resolveAndPersistArticleImage(context.env, article);
+  const result = await resolveAndPersistArticleImage(context.env, article, table);
   return json({ ok: true, articleId: article.id, ...result });
 }
 
@@ -9158,4 +9217,69 @@ async function writerUpload(context: RouteContext): Promise<Response> {
   if (grant.kind === "image") await context.env.DB.prepare("UPDATE writer_submissions SET image_url = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?").bind(url, row.id).run();
   else await context.env.DB.prepare("UPDATE writer_submissions SET video_url = ?, video_kind = 'file', updated_at = CURRENT_TIMESTAMP WHERE id = ?").bind(url, row.id).run();
   return json({ ok: true, url, kind: grant.kind });
+}
+
+
+// --- Supervision, entonnoir éditorial et conférence de rédaction ---
+
+async function pipelineFunnelHandler({ request, env, url }: RouteContext): Promise<Response> {
+  if (!requireAdmin(request, env)) return json({ ok: false, error: "Unauthorized" }, 401);
+  await ensureEditorialMediaSchema(env);
+  await ensureEditorialGuardColumns(env);
+  const hours = Number(url.searchParams.get("hours") ?? 24) || 24;
+  const [funnel, agents] = await Promise.all([
+    computeFunnel(env.DB, hours),
+    env.DB.prepare("SELECT agent, MAX(created_at) AS last_at, SUM(CASE WHEN level = 'error' THEN 1 ELSE 0 END) AS errors FROM agent_logs WHERE created_at >= datetime('now', '-24 hours') GROUP BY agent")
+      .all<{ agent: string; last_at: string; errors: number }>().catch(() => ({ results: [] as Array<{ agent: string; last_at: string; errors: number }> })),
+  ]);
+  // État technique (les agents tournent) distinct du succès métier (publications).
+  return json({ ok: true, business: funnel, technical: agents.results ?? [] });
+}
+
+async function editorialConferenceHandler({ request, env }: RouteContext): Promise<Response> {
+  if (!requireAdmin(request, env)) return json({ ok: false, error: "Unauthorized" }, 401);
+  const clusters = await env.DB.prepare(`SELECT c.id, COALESCE(c.main_title, MAX(r.title)) AS title, COALESCE(c.category, MAX(r.category), 'france') AS category,
+      GROUP_CONCAT(DISTINCT r.url) AS urls, MAX(r.published_at) AS published_at
+    FROM clusters c JOIN cluster_items ci ON ci.cluster_id = c.id JOIN raw_items r ON r.id = ci.raw_item_id
+    WHERE r.published_at >= datetime('now', '-24 hours') GROUP BY c.id ORDER BY MAX(r.published_at) DESC LIMIT 300`)
+    .all<{ id: number; title: string; category: string; urls: string | null; published_at: string }>().catch(() => ({ results: [] as any[] }));
+  const published = await env.DB.prepare("SELECT title FROM article_drafts WHERE status = 'published' AND published_at >= datetime('now', '-72 hours') UNION ALL SELECT title FROM articles WHERE status = 'published' AND published_at >= datetime('now', '-72 hours')")
+    .all<{ title: string }>().catch(() => ({ results: [] as Array<{ title: string }> }));
+  const candidates: Candidate[] = (clusters.results ?? []).map((row: any) => ({
+    id: row.id, title: decodeHtmlEntities(String(row.title ?? "")), category: String(row.category ?? "france").toLowerCase(), publishedAt: row.published_at,
+    sourceDomains: String(row.urls ?? "").split(",").map((value: string) => { try { return new URL(value).hostname; } catch { return ""; } }).filter(Boolean),
+  }));
+  const plan = buildConference(candidates, (published.results ?? []).map((row) => row.title ?? ""), { date: getTodayParisDateStr() });
+  return json({ ok: true, formats: FORMAT_LABELS, ...plan });
+}
+
+async function supervisorStatusHandler({ request, env }: RouteContext): Promise<Response> {
+  if (!requireAdmin(request, env)) return json({ ok: false, error: "Unauthorized" }, 401);
+  await ensureSupervisorSchema(env.DB);
+  const [health, incidents, log] = await Promise.all([
+    supervisorHealth(env.DB),
+    env.DB.prepare("SELECT * FROM supervisor_incidents ORDER BY status = 'open' DESC, last_seen DESC LIMIT 30").all(),
+    env.DB.prepare("SELECT * FROM supervisor_incident_log ORDER BY id DESC LIMIT 50").all(),
+  ]);
+  return json({ ok: true, health, incidents: incidents.results ?? [], log: log.results ?? [], notificationsConfigured: Boolean(env.RESEND_API_KEY && env.ALERT_EMAIL_TO) });
+}
+
+async function supervisorRunHandler({ request, env }: RouteContext): Promise<Response> {
+  if (!requireAdmin(request, env)) return json({ ok: false, error: "Unauthorized" }, 401);
+  return json({ ok: true, report: await runSupervisor(env) });
+}
+
+async function approveSensitiveDraftHandler({ request, env, params }: RouteContext): Promise<Response> {
+  if (!requireAdmin(request, env)) return json({ ok: false, error: "Unauthorized" }, 401);
+  await ensureEditorialGuardColumns(env);
+  const result = await env.DB.prepare("UPDATE article_drafts SET human_approved_at = CURRENT_TIMESTAMP, publication_blocked_reason = NULL WHERE id = ? AND status <> 'published'").bind(Number(params.id)).run();
+  if (!(result.meta.changes ?? 0)) return json({ ok: false, error: "Brouillon introuvable ou déjà publié" }, 404);
+  await logAgent(env, "publication", "info", `Sujet sensible validé par un humain (brouillon #${params.id})`);
+  return json({ ok: true });
+}
+
+/** Public, sans détail sensible : à brancher sur un moniteur externe. */
+async function publicSupervisorHealthHandler({ env }: RouteContext): Promise<Response> {
+  const health = await supervisorHealth(env.DB);
+  return json({ ok: health.healthy, heartbeatAgeMinutes: health.heartbeatAgeMinutes, openIncidents: health.openIncidents.map((row) => row.key) }, health.healthy ? 200 : 503);
 }

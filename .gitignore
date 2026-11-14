@@ -17,3 +17,4 @@ tmp/
 apps/worker/.dev.vars
 .env.local
 .env*.local
+apps/worker/.test-build/

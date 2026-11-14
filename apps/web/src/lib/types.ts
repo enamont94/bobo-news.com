@@ -21,6 +21,7 @@ export type ArticleImageKind =
   | "unsplash"
   | "serper"
   | "openverse"
+  | "editorial"
   | "google-playwright"
   | "google-cse"
   | "search";

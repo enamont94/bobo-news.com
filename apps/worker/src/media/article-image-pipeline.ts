@@ -8,6 +8,7 @@ import { appendExcludedTerms, cleanArticleTitleForImageSearch, generateImageSear
 import type { ArticleEntities } from "./image-query-generator";
 import { isFromBlockedDomain, isPressDomain, isStockOrSocialDomain, scoreImageCandidate } from "./image-search";
 import { reviewPhoto } from "./photo-review";
+import { assignEditorialVisual } from "./editorial-visual";
 import type { AiBinding } from "../content/workers-ai";
 import type { ImageCandidate } from "./media-types";
 
@@ -524,6 +525,19 @@ export async function resolveAndPersistArticleImage(env: PipelineEnv, article: A
       if (force && !currentRejected && current?.image_url) {
         await mark(env.DB, table, id, "rights-review-pending", false);
         return { status: "review-pending", imageUrl: current.image_url as string, provider, errorCode: lastSearchError || "NO_BETTER_PHOTO" };
+      }
+      // Aucune photo libre de droits : visuel éditorial neutre (typographique,
+      // aucune scène inventée) pour un nouveau brouillon, plutôt qu'un blocage
+      // définitif. Les articles déjà publiés gardent la règle d'origine.
+      if (table === "article_drafts" && !currentRejected && env.MEDIA_BUCKET && env.MEDIA_PUBLIC_URL) {
+        try {
+          const visual = await assignEditorialVisual(env as any, table, id, { title: article.title, category: article.category });
+          log("editorial_visual", { articleId: id, url: visual.publicUrl, trace: trace.join(" | ").slice(0, 300) });
+          await env.DB.prepare(`UPDATE ${table} SET publication_blocked_reason = CASE WHEN publication_blocked_reason LIKE 'PHOTO_%' THEN NULL ELSE publication_blocked_reason END WHERE id = ?`).bind(id).run();
+          return { status: "editorial-visual", imageUrl: visual.publicUrl, provider: "bobo-editorial", mediaId: visual.mediaId };
+        } catch (error) {
+          lastSearchError = `EDITORIAL_VISUAL_FAILED: ${error instanceof Error ? error.message : String(error)}`;
+        }
       }
       const status = "failed";
       await env.DB.prepare(`UPDATE ${table} SET publication_blocked_reason = CASE WHEN publication_blocked_reason IS NULL OR publication_blocked_reason LIKE 'PHOTO_%' THEN 'PHOTO_NO_VALID_IMAGE' ELSE publication_blocked_reason END WHERE id = ?`).bind(id).run();

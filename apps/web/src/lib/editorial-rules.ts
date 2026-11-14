@@ -58,7 +58,7 @@ export function hasDisplayableImage(
   return (CATEGORY_SLUGS as readonly string[]).includes(article.category);
 }
 
-const REAL_IMAGE_KINDS: string[] = ["specific", "source", "opengraph", "wikimedia", "pexels", "unsplash", "serper", "openverse", "stock", "fallback"];
+const REAL_IMAGE_KINDS: string[] = ["specific", "source", "opengraph", "wikimedia", "pexels", "unsplash", "serper", "openverse", "stock", "fallback", "editorial"];
 
 export type ArticleComplianceIssue =
   | "content_too_short"

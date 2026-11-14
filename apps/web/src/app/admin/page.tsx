@@ -6,6 +6,7 @@ import { PipelineControlPanel } from "@/components/admin/pipeline-control-panel"
 import { RepairArticlesPanel } from "@/components/admin/repair-articles-panel";
 import { StatCard } from "@/components/admin/stat-card";
 import { DashboardLiveKpis } from "@/components/admin/dashboard-live-kpis";
+import { EditorialHealthPanel } from "@/components/admin/editorial-health-panel";
 import { StatusBadge } from "@/components/admin/status-badge";
 import { categoryLabels, formatAdminDate, getAdminStats, getDailyEditorialStatus, getLatestAdminArticles } from "@/lib/admin";
 import type { CategorySlug } from "@/lib/types";
@@ -77,6 +78,7 @@ export default async function AdminDashboardPage() {
           ))}
         </ul>
       </section>
+      <EditorialHealthPanel />
       <section aria-label="Chiffres clés" className="grid grid-cols-2 gap-2 sm:gap-4 xl:grid-cols-4">
         <StatCard label="Articles publiés" value={totalPublishedInBase} detail="Tous les articles publiés en base" />
         <StatCard label="Visibles en ligne" value={publicConforming} detail="Conformes aux règles éditoriales" />

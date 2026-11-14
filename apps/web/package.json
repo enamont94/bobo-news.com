@@ -13,7 +13,8 @@
     "test:agent-readiness": "node scripts/test-agent-readiness.mjs",
     "test:routes": "node --test scripts/test-public-routes.mjs",
     "test:editorial-text": "tsx --test scripts/test-editorial-text.ts",
-    "test:share-metadata": "tsx --test scripts/test-share-metadata.ts"
+    "test:share-metadata": "tsx --test scripts/test-share-metadata.ts",
+    "test:responsive": "node scripts/test-responsive.mjs"
   },
   "dependencies": {
     "@base-ui/react": "^1.6.0",
