@@ -1713,7 +1713,14 @@ async function ensureColumn(env: Env, table: string, columns: Set<string>, name:
 
 let mediaLibrarySchemaPromise: Promise<void> | null = null;
 
-const PHOTO_UPGRADES_PER_RUN = 6;
+const PHOTO_UPGRADES_PER_RUN = 12;
+/**
+ * Priorité de la recherche photo. Avant : les ~1 800 articles déjà publiés
+ * passaient en premier, 6 par exécution, et les brouillons du jour (encore
+ * publiables) n'étaient jamais traités. Désormais : brouillons récents, puis
+ * articles publiés, puis le reste.
+ */
+const PHOTO_DRAFT_PRIORITY_SQL = `CASE WHEN status = 'draft' AND created_at >= datetime('now', '-48 hours') THEN 0 WHEN status = 'published' THEN 1 ELSE 2 END`;
 // Articles illustrés par l'ancien repli générique, ou sans image.
 const PHOTO_UPGRADE_WHERE = PHOTO_DUE_WHERE;
 
@@ -1726,9 +1733,9 @@ async function enqueuePhotoUpgrades(env: Env, limit: number) {
   // One queue for both catalogues. Oldest checked first: failures are dated
   // again on every attempt so they cannot starve unchecked articles.
   const jobs = (await env.DB.prepare(`
-    SELECT 'articles' AS "table", id, image_strategy, updated_at, CASE WHEN status = 'published' THEN 0 ELSE 1 END AS publication_priority FROM articles WHERE ${PHOTO_UPGRADE_WHERE}
+    SELECT 'articles' AS "table", id, image_strategy, updated_at, CASE WHEN status = 'published' THEN 1 ELSE 2 END AS publication_priority FROM articles WHERE ${PHOTO_UPGRADE_WHERE}
     UNION ALL
-    SELECT 'article_drafts' AS "table", id, image_strategy, updated_at, CASE WHEN status = 'published' THEN 0 ELSE 1 END AS publication_priority FROM article_drafts WHERE ${PHOTO_UPGRADE_WHERE}
+    SELECT 'article_drafts' AS "table", id, image_strategy, updated_at, ${PHOTO_DRAFT_PRIORITY_SQL} AS publication_priority FROM article_drafts WHERE ${PHOTO_UPGRADE_WHERE}
     ORDER BY publication_priority ASC, updated_at ASC LIMIT ?
   `).bind(limit).all<{ table: "articles" | "article_drafts"; id: string | number }>()).results ?? [];
   if (!jobs.length) return { queued: 0, remaining: 0 };
