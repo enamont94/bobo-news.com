@@ -11,7 +11,7 @@ export function CategoryNav() {
   const pathname = usePathname();
 
   return (
-    <nav id="category-navigation" aria-label="Navigation des rubriques" className="hidden border-y border-neutral-200 bg-white lg:block">
+    <nav id="category-navigation" aria-label="Navigation des rubriques" className="bn-glass-bar hidden border-y border-neutral-200 bg-white lg:block">
       <div className="mx-auto flex max-w-7xl items-center justify-center gap-1 px-[var(--container-pad)]">
         <Link
           href={routes.actualites}
@@ -39,7 +39,7 @@ export function CategoryNav() {
             </Link>
           );
         })}
-        <Link href="/reportages" aria-current={pathname === "/reportages" ? "page" : undefined} className="px-3 text-sm font-bold text-blue-800">Reportages</Link>
+        <Link href="/reportages" aria-current={pathname === "/reportages" ? "page" : undefined} className="inline-flex min-h-11 items-center self-center px-3 text-sm font-bold text-blue-800">Reportages</Link>
         <Link
           href={routes.podcasts}
           className={cn(

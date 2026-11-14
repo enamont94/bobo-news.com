@@ -1690,3 +1690,110 @@ p, li { text-wrap: pretty; }
   .page-enter, .page-enter *, .admin-main dl > div, [role="progressbar"] > div { animation: none !important; }
   .bn-bento:hover, .public-shell article:hover, .public-shell article:hover img { transform: none !important; }
 }
+
+/* ---------- Rafraîchissement 2026 · niveau 2 (web app News) ---------- */
+
+/* Verre liquide : halos flous aux couleurs de la marque derrière l'accueil. */
+.homepage-intro { position: relative; isolation: isolate; }
+.homepage-intro::before {
+  content: ""; position: absolute; z-index: -1; inset: -10% -6% -10% 30%; pointer-events: none;
+  background:
+    radial-gradient(38% 55% at 30% 45%, rgba(37, 99, 235, .30), transparent 70%),
+    radial-gradient(32% 50% at 72% 35%, rgba(11, 47, 138, .22), transparent 70%),
+    radial-gradient(28% 40% at 60% 80%, rgba(219, 234, 254, .9), transparent 70%);
+  filter: blur(40px); animation: bn-drift 18s ease-in-out infinite alternate;
+}
+@keyframes bn-drift { from { transform: translate3d(0, 0, 0) scale(1); } to { transform: translate3d(-4%, 3%, 0) scale(1.08); } }
+.homepage-intro__tools {
+  background: rgba(255, 255, 255, .55) !important;
+  -webkit-backdrop-filter: blur(22px) saturate(170%); backdrop-filter: blur(22px) saturate(170%);
+  border: 1px solid rgba(255, 255, 255, .7); border-radius: 24px;
+  box-shadow: var(--bn-glass-edge), 0 30px 60px -36px rgba(11, 47, 138, .45);
+}
+
+/* Grande typo : titres d'accueil et de sections. */
+.homepage-intro h1, #homepage-fallback-title {
+  font-size: clamp(3rem, 1.6rem + 6vw, 6.5rem) !important; line-height: .95 !important;
+  letter-spacing: -.05em !important; font-weight: 800;
+}
+.homepage-intro h1 em { color: var(--bn-blue); }
+.homepage-section__header h2, .bn-giant-sm, .podcasts-hero h1 { letter-spacing: -.04em; line-height: 1; }
+.homepage-section__header h2 { font-size: clamp(1.75rem, 1.2rem + 2vw, 2.75rem); }
+.bn-giant-sm { font-size: clamp(1.9rem, 1.3rem + 2.4vw, 3.25rem) !important; }
+
+/* Bento : reportages en grille, la première vidéo occupe un grand bloc. */
+.bn-liquid {
+  position: relative; overflow: hidden; isolation: isolate; border-radius: 28px !important;
+  background: linear-gradient(160deg, #fff 0%, var(--bn-blue-50) 100%) !important;
+  box-shadow: var(--bn-shadow-soft), var(--bn-glass-edge);
+}
+.bn-liquid::after {
+  content: ""; position: absolute; z-index: -1; width: 420px; height: 420px; right: -120px; top: -160px;
+  background: radial-gradient(circle, rgba(37, 99, 235, .22), transparent 65%); filter: blur(30px); pointer-events: none;
+}
+.bn-bento-tile { padding: 10px 10px 14px; border-radius: 22px; background: rgba(255, 255, 255, .7); box-shadow: var(--bn-shadow-soft), var(--bn-glass-edge); transition: transform .35s var(--bn-ease), box-shadow .35s var(--bn-ease); }
+.bn-bento-tile:hover { transform: translateY(-4px); box-shadow: var(--bn-shadow-lift), var(--bn-glass-edge); }
+.bn-bento-tile > div:first-child { border-radius: 16px; }
+.bn-bento-tile :is(h3, p) { padding-inline: 4px; }
+@media (min-width: 1024px) {
+  .bn-bento-grid > .bn-bento-tile:first-child { grid-column: span 2; grid-row: span 2; }
+  .bn-bento-grid > .bn-bento-tile:first-child h3 { font-size: 1.5rem; letter-spacing: -.02em; }
+}
+
+/* 3D douce : article à la une et cartes éditoriales. */
+.homepage-hero-new__media, .homepage-essential-card { border-radius: 24px; overflow: hidden; box-shadow: 0 2px 6px rgba(15, 23, 42, .06), 0 40px 70px -40px rgba(11, 47, 138, .55); }
+.homepage-hero-new__media img { transition: transform .8s var(--bn-ease); }
+.homepage-hero-new__media:hover img { transform: scale(1.035); }
+.homepage-essential-card { transition: transform .35s var(--bn-ease); background: #fff; }
+.homepage-essential-card:hover { transform: translateY(-4px); }
+
+/* Boutons en verre avec reflet. */
+.homepage-podcasts-cta, .podcasts-hero__shows a {
+  border-radius: 999px !important; position: relative; overflow: hidden;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .45), 0 14px 30px -16px rgba(11, 47, 138, .6);
+}
+.homepage-podcasts-cta::after { content: ""; position: absolute; inset: 0 0 50% 0; background: linear-gradient(180deg, rgba(255, 255, 255, .22), transparent); pointer-events: none; }
+.homepage-popular-tags a { border-radius: 999px; transition: transform .2s var(--bn-ease), background-color .2s; }
+.homepage-popular-tags a:hover { transform: translateY(-1px); }
+
+/* Barre mobile : pilule de verre flottante. */
+.mobile-bottom-nav {
+  left: 12px !important; right: 12px !important; bottom: calc(10px + env(safe-area-inset-bottom)) !important; width: auto !important;
+  border-radius: 24px; border: 1px solid rgba(255, 255, 255, .7) !important;
+  background: rgba(255, 255, 255, .7) !important;
+  -webkit-backdrop-filter: blur(22px) saturate(180%); backdrop-filter: blur(22px) saturate(180%);
+  box-shadow: var(--bn-glass-edge), 0 18px 40px -18px rgba(11, 47, 138, .5);
+}
+.mobile-bottom-nav a { transition: transform .2s var(--bn-ease), color .2s; }
+.mobile-bottom-nav a:active { transform: scale(.92); }
+
+/* Apparition des sections au défilement (navigateurs compatibles). */
+@supports (animation-timeline: view()) {
+  .homepage-section, .homepage-secondary-stories, .homepage-hero-new, .bn-liquid, .podcast-show {
+    animation: bn-rise linear both; animation-timeline: view(); animation-range: entry 0% entry 35%;
+  }
+}
+
+/* Admin : bloc « Publications du jour » en verre sur halo. */
+.admin-main section[class*="rounded-xl"]:first-of-type { position: relative; isolation: isolate; overflow: hidden; }
+.admin-main section[class*="rounded-xl"]:first-of-type::before {
+  content: ""; position: absolute; z-index: -1; inset: -40% -10% auto 45%; height: 260px; pointer-events: none;
+  background: radial-gradient(closest-side, rgba(37, 99, 235, .18), transparent); filter: blur(24px);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .homepage-intro::before, .homepage-section, .homepage-secondary-stories, .homepage-hero-new, .bn-liquid, .podcast-show { animation: none !important; }
+  .bn-bento-tile:hover, .homepage-essential-card:hover, .homepage-hero-new__media:hover img { transform: none !important; }
+}
+
+/* Bandeau cookies : panneau de verre arrondi, boutons en pilule. */
+.cookie-banner > div {
+  border-radius: 24px; border-color: rgba(255, 255, 255, .75) !important;
+  background: rgba(255, 255, 255, .78) !important;
+  -webkit-backdrop-filter: blur(22px) saturate(180%); backdrop-filter: blur(22px) saturate(180%);
+  box-shadow: var(--bn-glass-edge), 0 30px 60px -28px rgba(11, 47, 138, .45) !important;
+  animation: bn-rise .6s var(--bn-ease) .3s both;
+}
+.cookie-banner button { border-radius: 999px; }
+@media (max-width: 1023px) { .cookie-banner { bottom: calc(var(--mobile-nav-height, 4rem) + 14px); } }
+@media (prefers-reduced-motion: reduce) { .cookie-banner > div { animation: none; } }
