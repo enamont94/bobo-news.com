@@ -190,6 +190,9 @@ export async function runSupervisor(env: SupervisorEnv, options: { now?: number;
       if (!row) continue;
       const decision = decideNotification(row, now);
       if (!decision.notify) continue;
+      // E-mail en veille tant que Resend n'est pas configuré : l'incident reste
+      // visible dans l'admin, sans fabriquer un faux « échec d'envoi ».
+      if (!env.RESEND_API_KEY || !recipients.length) continue;
       const to = decision.escalate ? [...new Set([...recipients, ...escalation])] : recipients;
       const prefix = decision.escalate ? "[ESCALADE] " : incident.severity === "critical" ? "[CRITIQUE] " : "[Alerte] ";
       const result = await notifier({

@@ -83,7 +83,7 @@ export function EditorialHealthPanel() {
         </ul>
       ) : supervisor?.ok ? <p className="mt-4 rounded-lg bg-emerald-50 p-3 text-sm font-medium text-emerald-800">Aucun incident ouvert.</p> : null}
       {supervisor?.ok && !supervisor.notificationsConfigured ? (
-        <p className="mt-2 text-sm text-amber-800">Alertes e-mail non configurées : renseigner RESEND_API_KEY et ALERT_EMAIL_TO sur le worker.</p>
+        <p className="mt-2 text-xs text-neutral-500">Alertes e-mail en veille : les incidents s’affichent uniquement ici.</p>
       ) : null}
 
       {business ? (

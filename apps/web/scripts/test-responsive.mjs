@@ -4,7 +4,7 @@ import { chromium } from "playwright";
 
 const base = process.env.BASE_URL ?? "http://localhost:3000";
 const widths = [320, 375, 414, 768, 1024, 1280, 1440];
-const pages = ["/", "/actualites", "/reportages", "/podcasts", "/a-propos", "/search?q=france", "/admin-login"];
+const pages = ["/", "/actualites", "/france", "/articles/apercu-0", "/reportages", "/podcasts", "/a-propos", "/search?q=france", "/admin-login"];
 const adminPages = ["/admin", "/admin/articles", "/admin/pilotage"];
 
 const browser = await chromium.launch(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : {});

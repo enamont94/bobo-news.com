@@ -163,17 +163,22 @@ textarea {
   outline-offset: 3px;
 }
 
-img,
-svg,
-video,
-canvas {
-  max-width: 100%;
-  height: auto;
-  object-fit: contain;
-}
+/* Réinitialisation de base, en couche « base » : sans couche, elle passait
+   devant les classes Tailwind (h-full, object-cover) et laissait des bandes
+   blanches dans les vignettes. */
+@layer base {
+  img,
+  svg,
+  video,
+  canvas {
+    max-width: 100%;
+    height: auto;
+    object-fit: contain;
+  }
 
-iframe {
-  max-width: 100%;
+  iframe {
+    max-width: 100%;
+  }
 }
 
 .touch-target {
@@ -225,6 +230,11 @@ iframe {
   margin-top: 1em;
   padding-left: 1.5em;
 }
+
+/* La réinitialisation Tailwind retire les puces : on les rétablit dans le texte. */
+.prose-news ul { list-style: disc; }
+.prose-news ol { list-style: decimal; }
+.prose-news li::marker { color: var(--bn-blue); }
 
 .prose-news li {
   margin-top: 0.375em;
@@ -371,7 +381,7 @@ div {
 .article-markdown-image figcaption { margin-top: .6rem; color: #737373; font-size: .75rem; line-height: 1.5; }
 .article-markdown-table { margin: 2rem 0; overflow-x: auto; border-block: 1px solid #d4d4d4; }
 .article-markdown-table table { min-width: 36rem; width: 100%; border-collapse: collapse; font-size: .9em; }
-.article-markdown-table th, .article-markdown-table td { border-bottom: 1px solid #e5e5e5; padding: .75rem 1rem; text-align: left; vertical-align: top; }
+.article-markdown-table th, .article-markdown-table td { border-bottom: 1px solid #e5e5e5; padding: .75rem 1rem; text-align: left; vertical-align: top; overflow-wrap: normal; word-break: normal; hyphens: auto; min-width: 7.5rem; }
 .article-markdown-table th { background: #f5f5f5; color: #171717; font-weight: 700; }
 .article-markdown-callout { margin: 2.5rem 0; border: 1px solid #d4d4d4; border-left: 4px solid #2563eb; background: #eff6ff; padding: 1.25rem 1.5rem; color: #172554; font-style: normal; }
 .article-markdown-rule { margin: 3rem 0; border: 0; border-top: 1px solid #d4d4d4; }
@@ -1100,7 +1110,9 @@ p, li { text-wrap: pretty; }
 .last24 { margin: 0 0 2.5rem; border-radius: 20px; background: #0b1220; padding: 1.25rem 0 1.25rem 1.25rem; color: #fff; }
 .last24__head { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding-right: 1.25rem; }
 .last24__head h2 { display: flex; align-items: center; gap: .6rem; font-size: clamp(1.25rem, 2.6vw, 1.75rem); font-weight: 900; letter-spacing: -.02em; }
-.last24__head > a { display: inline-flex; align-items: center; gap: .3rem; min-height: 2.5rem; font-size: .85rem; font-weight: 700; color: #93c5fd; }
+.last24__head > a { display: inline-flex; flex: none; align-items: center; gap: .3rem; min-height: 2.5rem; font-size: .85rem; font-weight: 700; color: #93c5fd; white-space: nowrap; }
+.last24__head h2 { min-width: 0; }
+@media (max-width: 419px) { .last24__head h2 { font-size: 1.15rem; gap: .45rem; } }
 .last24__live { display: grid; place-items: center; width: 2rem; height: 2rem; border-radius: 999px; background: #dc2626; animation: flash-info-pulse 1.6s ease-in-out infinite; }
 .last24__count { border-radius: 999px; background: #dc2626; padding: .15rem .6rem; font-size: .8rem; font-variant-numeric: tabular-nums; }
 .last24__track { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(15rem, 70%); gap: 1rem; margin-top: 1rem; overflow-x: auto; scroll-snap-type: x mandatory; scrollbar-width: none; padding-right: 1.25rem; overscroll-behavior-x: contain; }
@@ -1669,14 +1681,14 @@ p, li { text-wrap: pretty; }
 .bn-bento,
 .admin-main :is(section, details).rounded-xl,
 .admin-main :is(section, details).rounded-md,
-.public-shell article:has(> a img, img) {
+.public-shell article:has(img):not(:has(article)) {
   border-radius: var(--bn-radius);
   box-shadow: var(--bn-shadow-soft), var(--bn-glass-edge);
   transition: transform .35s var(--bn-ease), box-shadow .35s var(--bn-ease), border-color .35s var(--bn-ease);
 }
 .bn-bento { border-color: var(--bn-line); background: linear-gradient(180deg, #fff 0%, var(--bn-surface) 100%); }
-.bn-bento:hover, .public-shell article:has(> a img, img):hover { transform: translateY(-3px); box-shadow: var(--bn-shadow-lift), var(--bn-glass-edge); }
-.public-shell article:has(> a img, img) { overflow: hidden; }
+.bn-bento:hover, .public-shell article:has(img):not(:has(article)):hover { transform: translateY(-3px); box-shadow: var(--bn-shadow-lift), var(--bn-glass-edge); }
+.public-shell article:has(img):not(:has(article)) { overflow: hidden; }
 .public-shell article img { transition: transform .6s var(--bn-ease); }
 .public-shell article:hover img { transform: scale(1.03); }
 .admin-main dl > div { border-radius: 14px; animation: bn-pop .5s var(--bn-ease) both; }
