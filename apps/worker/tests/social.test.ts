@@ -46,14 +46,18 @@ test("identifiant lu dans l'adresse", () => {
 test("connexions : selon les secrets du Worker", () => {
   const db = {} as D1Database;
   assert.deepEqual(
-    { ...capabilities({ DB: db }, "facebook"), missing: undefined },
-    { canStats: false, canPublish: false, publishSupported: true, statsSupported: true, missing: undefined },
+    { ...capabilities({ DB: db }, "telegram"), missing: undefined },
+    { canStats: false, canPublish: false, publishSupported: true, statsSupported: true, studio: false, missing: undefined },
   );
-  assert.equal(capabilities({ DB: db, FACEBOOK_PAGE_ID: "1", FACEBOOK_PAGE_TOKEN: "t" }, "facebook").canPublish, true);
-  // Instagram : le jeton de la Page suffit, mais il faut le stockage pour le visuel.
-  const ig = capabilities({ DB: db, INSTAGRAM_USER_ID: "1", FACEBOOK_PAGE_TOKEN: "t" }, "instagram");
-  assert.equal(ig.canStats, true);
-  assert.equal(ig.canPublish, false);
+  // Facebook, Instagram, TikTok et X : publication confiée au Studio (pas de doublon).
+  for (const platform of ["facebook", "instagram", "tiktok", "x"] as const) {
+    const caps = capabilities({ DB: db, FACEBOOK_PAGE_ID: "1", FACEBOOK_PAGE_TOKEN: "t", INSTAGRAM_USER_ID: "1", X_API_KEY: "k", X_API_SECRET: "s", X_ACCESS_TOKEN: "t", X_ACCESS_SECRET: "s" }, platform);
+    assert.equal(caps.studio, true, platform);
+    assert.equal(caps.canPublish, false, platform);
+    assert.equal(caps.publishSupported, false, platform);
+  }
+  // Instagram : le jeton de la Page suffit pour les statistiques.
+  assert.equal(capabilities({ DB: db, INSTAGRAM_USER_ID: "1", FACEBOOK_PAGE_TOKEN: "t" }, "instagram").canStats, true);
   // Bluesky : statistiques publiques dès que l'adresse est connue.
   assert.equal(capabilities({ DB: db }, "bluesky", "https://bsky.app/profile/bobonews.bsky.social").canStats, true);
   assert.equal(capabilities({ DB: db }, "bluesky").canStats, false);

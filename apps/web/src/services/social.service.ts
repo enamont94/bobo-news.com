@@ -55,6 +55,8 @@ export type AdminSocialAccount = {
   canPublish: boolean;
   statsSupported: boolean;
   publishSupported: boolean;
+  /** Publication confiée au Studio Bobo News. */
+  studio: boolean;
 };
 
 export type AdminSocialPost = {

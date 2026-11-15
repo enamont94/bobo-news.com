@@ -6,6 +6,8 @@ import { AlertTriangle, CheckCircle2, ExternalLink, KeyRound, Link2, Loader2, Re
 import { SocialIcon } from "@/components/social/social-icon";
 import type { AdminSocialAccount, AdminSocialData, AdminSocialPost } from "@/services/social.service";
 
+const STUDIO_URL = "https://gestionbobo-newscom.vercel.app";
+
 type Feedback = { tone: "success" | "error"; message: string } | null;
 
 const numberFormat = new Intl.NumberFormat("fr-FR");
@@ -206,6 +208,8 @@ export function SocialAccountsManager({ initial, loadError }: { initial: AdminSo
                     <input type="checkbox" checked={account.autoPublish} disabled={busy !== null || (!account.canPublish && !account.autoPublish)} onChange={(event) => save(account, { autoPublish: event.target.checked })} />
                     Publier automatiquement les nouveaux articles
                   </label>
+                ) : account.studio ? (
+                  <p className="social-admin__note">Publication gérée par le <a href={STUDIO_URL} target="_blank" rel="noopener noreferrer">Studio Bobo News</a> (carrousels, stories, fil X), pour éviter les doublons.</p>
                 ) : (
                   <p className="social-admin__note">Pas de publication automatique possible : utilisez l’espace Diffusion.</p>
                 )}
@@ -289,7 +293,7 @@ export function SocialAccountsManager({ initial, loadError }: { initial: AdminSo
             <p className="social-admin__note">Aucun article publié pour l’instant.</p>
           )
         ) : (
-          <p className="social-admin__note">Aucun réseau n’est encore connecté pour publier. Ouvrez « Connexion » sous Facebook, Instagram, Threads, X, LinkedIn, Bluesky ou Telegram pour savoir quelles clés ajouter. En attendant, l’espace <Link href="/admin/diffusion">Diffusion</Link> fournit les textes et visuels à copier.</p>
+          <p className="social-admin__note">Aucun réseau n’est encore connecté pour publier. Ouvrez « Connexion » sous Threads, LinkedIn, Bluesky ou Telegram pour savoir quelles clés ajouter. Facebook, Instagram, TikTok et X sont publiés par le <a href={STUDIO_URL} target="_blank" rel="noopener noreferrer">Studio Bobo News</a>. En attendant, l’espace <Link href="/admin/diffusion">Diffusion</Link> fournit les textes et visuels à copier.</p>
         )}
       </section>
 

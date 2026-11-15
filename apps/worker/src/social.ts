@@ -80,7 +80,12 @@ type PlatformInfo = {
   setup: string;
   /** Exemple d'adresse de profil. */
   example: string;
+  /** Publication confiée au Studio Bobo News (gestion) : ici, statistiques seulement, pour éviter les doublons. */
+  studio?: boolean;
 };
+
+/** Adresse du Studio Bobo News, qui publie sur Facebook, Instagram, TikTok et X. */
+export const STUDIO_URL = "https://gestionbobo-newscom.vercel.app";
 
 const GRAPH = "https://graph.facebook.com/v23.0";
 const THREADS = "https://graph.threads.net/v1.0";
@@ -91,16 +96,18 @@ export const PLATFORMS: Record<SocialPlatform, PlatformInfo> = {
     label: "Facebook",
     hosts: /(^|\.)(facebook\.com|fb\.com)$/,
     statsSecrets: ["FACEBOOK_PAGE_ID", "FACEBOOK_PAGE_TOKEN"],
-    publishSecrets: ["FACEBOOK_PAGE_ID", "FACEBOOK_PAGE_TOKEN"],
-    setup: "Créez une application sur developers.facebook.com, générez un jeton de Page longue durée avec les droits pages_manage_posts, pages_read_engagement et pages_show_list, puis enregistrez FACEBOOK_PAGE_ID et FACEBOOK_PAGE_TOKEN.",
+    publishSecrets: null,
+    studio: true,
+    setup: "La publication sur Facebook passe par le Studio Bobo News. Ici, seulement les statistiques : avec l'application Meta du Studio, générez un jeton de Page (droits pages_read_engagement et pages_show_list), puis enregistrez FACEBOOK_PAGE_ID et FACEBOOK_PAGE_TOKEN.",
   },
   instagram: {
     example: "https://www.instagram.com/bobonews",
     label: "Instagram",
     hosts: /(^|\.)instagram\.com$/,
     statsSecrets: ["INSTAGRAM_USER_ID"],
-    publishSecrets: ["INSTAGRAM_USER_ID", "MEDIA_BUCKET", "MEDIA_PUBLIC_URL", "IMAGES"],
-    setup: "Passez le compte Instagram en compte professionnel relié à la Page Facebook. Avec la même application Meta (droits instagram_basic et instagram_content_publish), enregistrez INSTAGRAM_USER_ID. Le jeton de la Page sert aussi pour Instagram, sauf si vous enregistrez INSTAGRAM_TOKEN.",
+    publishSecrets: null,
+    studio: true,
+    setup: "La publication sur Instagram (carrousels et stories) passe par le Studio Bobo News. Ici, seulement les statistiques : enregistrez INSTAGRAM_USER_ID ; le jeton de la Page Facebook (droit instagram_basic) sert aussi pour Instagram, sauf si vous enregistrez INSTAGRAM_TOKEN.",
   },
   threads: {
     example: "https://www.threads.net/@bobonews",
@@ -115,8 +122,9 @@ export const PLATFORMS: Record<SocialPlatform, PlatformInfo> = {
     label: "X",
     hosts: /(^|\.)(x\.com|twitter\.com)$/,
     statsSecrets: ["X_API_KEY", "X_API_SECRET", "X_ACCESS_TOKEN", "X_ACCESS_SECRET"],
-    publishSecrets: ["X_API_KEY", "X_API_SECRET", "X_ACCESS_TOKEN", "X_ACCESS_SECRET"],
-    setup: "Sur developer.x.com, créez une application avec les droits « Read and write », puis générez les clés du compte Bobo News : X_API_KEY, X_API_SECRET, X_ACCESS_TOKEN et X_ACCESS_SECRET.",
+    publishSecrets: null,
+    studio: true,
+    setup: "La publication sur X (fil horaire et alertes) passe par le Studio Bobo News. Ici, seulement le nombre d'abonnés : générez les clés en lecture du compte Bobo News (X_API_KEY, X_API_SECRET, X_ACCESS_TOKEN, X_ACCESS_SECRET). Chaque lecture est facturée par X : vous pouvez aussi vous en passer.",
   },
   linkedin: {
     example: "https://www.linkedin.com/company/bobonews",
@@ -132,7 +140,8 @@ export const PLATFORMS: Record<SocialPlatform, PlatformInfo> = {
     hosts: /(^|\.)tiktok\.com$/,
     statsSecrets: ["TIKTOK_CLIENT_KEY", "TIKTOK_CLIENT_SECRET", "TIKTOK_REFRESH_TOKEN"],
     publishSecrets: null,
-    setup: "Sur developers.tiktok.com, créez une application avec Login Kit (droits user.info.basic et user.info.stats), connectez le compte Bobo News une fois, puis enregistrez TIKTOK_CLIENT_KEY, TIKTOK_CLIENT_SECRET et TIKTOK_REFRESH_TOKEN. TikTok n'accepte que des vidéos ou des carrousels validés par un audit : la publication se fait depuis l'espace Diffusion.",
+    studio: true,
+    setup: "Sur developers.tiktok.com, créez une application avec Login Kit (droits user.info.basic et user.info.stats), connectez le compte Bobo News une fois, puis enregistrez TIKTOK_CLIENT_KEY, TIKTOK_CLIENT_SECRET et TIKTOK_REFRESH_TOKEN. Les carrousels TikTok sont publiés par le Studio Bobo News.",
   },
   youtube: {
     example: "https://www.youtube.com/@bobonews",
@@ -315,7 +324,7 @@ export function capabilities(env: SocialEnv, platform: SocialPlatform, url?: str
   // YouTube : il faut connaître la chaîne.
   if (platform === "youtube") canStats &&= Boolean(env.YOUTUBE_CHANNEL_ID || handleFromUrl("youtube", url));
   const missing = [...new Set([...(info.statsSecrets ?? []), ...(info.publishSecrets ?? [])])].filter((name) => !env[name]);
-  return { canStats, canPublish, publishSupported: info.publishSecrets !== null, statsSupported: info.statsSecrets !== null, missing };
+  return { canStats, canPublish, publishSupported: info.publishSecrets !== null, statsSupported: info.statsSecrets !== null, studio: Boolean(info.studio), missing };
 }
 
 export function siteUrl(env: Pick<SocialEnv, "PUBLIC_SITE_URL">) {
