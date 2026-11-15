@@ -21,7 +21,7 @@ import {
 } from "./podcasts";
 import { getArticleSeo, saveArticleSeo } from "./article-seo";
 import { agentLogsHandler, officeHandler } from "./office";
-import { adminPublishSocialHandler, adminRefreshSocialHandler, adminSaveSocialAccountHandler, adminSocialHandler, publicSocialAccountsHandler, runSocialAutomation, type SocialEnv } from "./social";
+import { adminSaveSocialAccountHandler, adminSocialHandler, publicSocialAccountsHandler } from "./social";
 import { describeShare, logAgent, purgeAgentLogs } from "./agent-logs";
 import { computeFunnel } from "./content/publication-funnel";
 import { buildConference, findDuplicate, isSensitive, FORMAT_LABELS, type Candidate } from "./content/editorial-conference";
@@ -60,7 +60,7 @@ type Env = {
   ALERT_EMAIL_TO?: string;
   ALERT_EMAIL_ESCALATION?: string;
   ALERT_EMAIL_FROM?: string;
-} & Omit<SocialEnv, "DB" | "ADMIN_SECRET" | "PUBLIC_SITE_URL" | "MEDIA_BUCKET" | "MEDIA_PUBLIC_URL" | "IMAGES">;
+};
 
 type RouteContext = {
   request: Request;
@@ -525,9 +525,6 @@ Structure obligatoire :
 Regles de structure : aucun titre ne doit etre recopie dans excerpt, introduction, keyTakeaways ou conclusion. Les titres de sections vont uniquement dans heading. Les contenus doivent etre des phrases completes, sans coupure au milieu d'un mot. keyTakeaways contient 3 a 5 points distincts, sans Markdown ni HTML. Ne concatene jamais plusieurs champs.`;
 let editorialMediaSchemaPromise: Promise<void> | null = null;
 let analyticsSchemaPromise: Promise<void> | null = null;
-/** Exécution planifiée dédiée aux réseaux sociaux (voir wrangler.toml). */
-const SOCIAL_CRON = "20 * * * *";
-
 const protectedPaths = new Set([
   "/ingest",
   "/cluster",
@@ -609,8 +606,6 @@ const routes: Route[] = [
   route("GET", "/social/accounts", publicSocialAccountsHandler),
   route("GET", "/admin/social", adminSocialHandler),
   route("PUT", "/admin/social/accounts/:platform", adminSaveSocialAccountHandler),
-  route("POST", "/admin/social/refresh", adminRefreshSocialHandler),
-  route("POST", "/admin/social/publish", adminPublishSocialHandler),
   route("GET", "/admin/office", officeHandler),
   route("GET", "/admin/agent-logs", agentLogsHandler),
   route("GET", "/admin/insights/metrics", metricsHandler),
@@ -725,12 +720,6 @@ export default {
   },
 
   scheduled(event: ScheduledController, env: Env, ctx: ExecutionContext): void {
-    // Réseaux sociaux (statistiques, publication des nouveaux articles) : exécution
-    // à part, qui ne relance ni la collecte RSS ni la rédaction.
-    if (event.cron === SOCIAL_CRON) {
-      ctx.waitUntil(runSocialAutomation(env));
-      return;
-    }
     // Superviseur dans sa propre tâche : il tourne même si le pipeline échoue.
     ctx.waitUntil(runSupervisor(env).catch((error) => console.error(JSON.stringify({ stage: "supervisor", event: "crashed", error: error instanceof Error ? error.message : String(error) }))));
     ctx.waitUntil(ensurePerformanceIndexes(env).then(() => runScheduledAutomation(env, event.cron)));

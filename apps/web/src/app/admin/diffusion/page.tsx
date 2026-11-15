@@ -45,7 +45,7 @@ export default async function AdminDiffusionPage() {
         <p>
           <strong>Comptes affichés sur le site :</strong>{" "}
           {accounts.length ? accounts.map((account) => account.label).join(", ") : "aucun pour l’instant"}.
-          {" "}Ajoutez ou modifiez les comptes, suivez les abonnés et activez la publication automatique dans <Link href="/admin/reseaux">Réseaux sociaux</Link>.
+          {" "}Ajoutez ou modifiez les comptes dans <Link href="/admin/reseaux">Réseaux sociaux</Link>. La publication automatique et les statistiques se font dans le Studio Bobo News.
         </p>
         <p>
           <strong>Autres outils :</strong> le flux <a href="/rss.xml">bobo-news.com/rss.xml</a> peut être branché sur Meta Business Suite, LinkedIn, Buffer, Make ou Zapier pour publier chaque nouvel article.

@@ -33,58 +33,16 @@ export const getLiveSocialAccounts = cache(async (): Promise<SocialAccount[]> =>
   }
 });
 
-export type RecentSocialPost = { url: string | null; text: string; publishedAt: string | null; likes?: number | null; comments?: number | null };
-
 export type AdminSocialAccount = {
   platform: SocialAccount["platform"];
   label: string;
   url: string | null;
   enabled: boolean;
-  autoPublish: boolean;
-  autoPublishSince: string | null;
-  profileName: string | null;
-  followers: number | null;
-  postsCount: number | null;
-  recentPosts: RecentSocialPost[];
-  statsError: string | null;
-  statsUpdatedAt: string | null;
-  setup: string;
-  secrets: string[];
-  missing: string[];
-  canStats: boolean;
-  canPublish: boolean;
-  statsSupported: boolean;
-  publishSupported: boolean;
-  /** Publication confiée au Studio Bobo News. */
-  studio: boolean;
+  example: string;
+  updatedAt: string | null;
 };
 
-export type AdminSocialPost = {
-  id: string;
-  slug: string;
-  title: string;
-  platform: SocialAccount["platform"];
-  status: "pending" | "sent" | "failed";
-  attempts: number;
-  trigger: "auto" | "manual";
-  url: string | null;
-  error: string | null;
-  createdAt: string;
-  updatedAt: string;
-};
-
-export type AdminSocialData = {
-  accounts: AdminSocialAccount[];
-  posts: AdminSocialPost[];
-  articles: Array<{ slug: string; title: string; publishedAt: string | null }>;
-};
-
-export async function getAdminSocialData(): Promise<AdminSocialData & { error?: string }> {
-  const result = await callWorkerAdmin<Partial<AdminSocialData>>("/admin/social");
-  return {
-    accounts: result.data.accounts ?? [],
-    posts: result.data.posts ?? [],
-    articles: result.data.articles ?? [],
-    error: result.ok ? undefined : result.data.error ?? "Chargement impossible.",
-  };
+export async function getAdminSocialAccounts(): Promise<{ accounts: AdminSocialAccount[]; error?: string }> {
+  const result = await callWorkerAdmin<{ accounts?: AdminSocialAccount[] }>("/admin/social");
+  return { accounts: result.data.accounts ?? [], error: result.ok ? undefined : result.data.error ?? "Chargement impossible." };
 }

@@ -59,7 +59,7 @@ async function getChecklist(): Promise<Step[]> {
     {
       done: socialAccounts.length > 0,
       title: "Relier les comptes réseaux sociaux",
-      text: "Collez l’adresse de chaque compte officiel dans « Réseaux sociaux » : les icônes apparaissent en bas du site et des articles, et les statistiques remontent dans l’administration.",
+      text: "Collez l’adresse de chaque compte officiel dans « Réseaux sociaux » : les icônes apparaissent en bas du site et des articles.",
       href: "/admin/reseaux",
       action: "Gérer les réseaux",
     },
@@ -201,8 +201,7 @@ export default async function AdminGuidePage() {
         <p className="mt-1 text-sm text-neutral-700">Tout se règle dans l’espace <Link className="font-semibold underline" href="/admin/reseaux">Réseaux sociaux</Link>, sans redéployer le site :</p>
         <ol className="mt-3 grid list-decimal gap-1.5 pl-5 text-sm text-neutral-700">
           <li><strong>Comptes</strong> : collez l’adresse complète de chaque compte (https://…) puis Enregistrer. Les icônes apparaissent en bas du site, dans le menu mobile, sur la page Contact et sous chaque article (délai de 5 minutes au plus).</li>
-          <li><strong>Connexion</strong> : pour lire les statistiques et publier, chaque réseau demande une clé d’accès. Le mode d’emploi est affiché sous chaque réseau ; les clés s’enregistrent comme secrets du Worker, jamais dans l’administration.</li>
-          <li><strong>Publication automatique</strong> : une fois le réseau connecté, cochez la case : chaque nouvel article y est publié dans l’heure.</li>
+          <li><strong>Publication et statistiques</strong> : elles se font dans le Studio Bobo News (bouton « Ouvrir le Studio » de la page Réseaux sociaux), qui se connecte directement à Instagram, Facebook, TikTok et X.</li>
         </ol>
         <p className="mt-2 text-sm text-neutral-600">Un réseau sans adresse n’est pas affiché sur le site. Les anciennes variables Vercel NEXT_PUBLIC_*_URL restent lues en secours.</p>
       </section>

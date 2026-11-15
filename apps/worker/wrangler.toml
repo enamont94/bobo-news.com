@@ -4,8 +4,7 @@ compatibility_date = "2026-07-03"
 
 [triggers]
 # :05 collecte RSS + regroupement ; :35 redaction, relecture et publication.
-# :20 reseaux sociaux (statistiques toutes les 6 h, publication des nouveaux articles).
-crons = ["5 * * * *", "20 * * * *", "35 * * * *", "50 * * * *"]
+crons = ["5 * * * *", "35 * * * *", "50 * * * *"]
 
 [[d1_databases]]
 binding = "DB"

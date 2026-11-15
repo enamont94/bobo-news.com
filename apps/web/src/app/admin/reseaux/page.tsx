@@ -1,20 +1,20 @@
 import { AdminHeader } from "@/components/admin/admin-header";
 import { SocialAccountsManager } from "@/components/admin/social-accounts-manager";
 import { adminMetadata } from "@/lib/admin-pages";
-import { getAdminSocialData } from "@/services/social.service";
+import { getAdminSocialAccounts } from "@/services/social.service";
 
 export const metadata = adminMetadata("/admin/reseaux");
 export const dynamic = "force-dynamic";
 
 export default async function AdminSocialPage() {
-  const { error, ...data } = await getAdminSocialData();
+  const { accounts, error } = await getAdminSocialAccounts();
   return (
     <>
       <AdminHeader
         title="Réseaux sociaux"
-        description="Tous les comptes Bobo News au même endroit : adresses affichées sur le site, abonnés et dernières publications, publication automatique des nouveaux articles."
+        description="Les comptes officiels affichés sur le site. La publication et les statistiques se font dans le Studio Bobo News."
       />
-      <SocialAccountsManager initial={data} loadError={error} />
+      <SocialAccountsManager initialAccounts={accounts} loadError={error} />
     </>
   );
 }
