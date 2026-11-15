@@ -3,7 +3,7 @@ import { ArrowRight, CheckCircle2, Circle } from "lucide-react";
 import { AdminHeader } from "@/components/admin/admin-header";
 import { ReplayTourButton } from "@/components/onboarding/replay-tour-button";
 import { callWorkerAdmin } from "@/lib/worker-admin";
-import { getSocialAccounts } from "@/lib/social";
+import { getLiveSocialAccounts } from "@/services/social.service";
 import { adminMetadata } from "@/lib/admin-pages";
 
 export const dynamic = "force-dynamic";
@@ -13,11 +13,12 @@ type Step = { done: boolean; title: string; text: string; href: string; action: 
 
 /** Premiers pas : chaque étape se coche toute seule d'après les données réelles du site. */
 async function getChecklist(): Promise<Step[]> {
-  const [writers, submissions, podcasts, insights] = await Promise.all([
+  const [writers, submissions, podcasts, insights, socialAccounts] = await Promise.all([
     callWorkerAdmin<{ writers?: unknown[] }>("/writers"),
     callWorkerAdmin<{ submissions?: Array<{ status: string }> }>("/writer-submissions"),
     callWorkerAdmin<{ episodes?: Array<{ status: string }> }>("/admin/podcast-episodes"),
     callWorkerAdmin<{ report?: unknown; history?: unknown[] }>("/admin/insights/latest"),
+    getLiveSocialAccounts(),
   ]);
   return [
     {
@@ -56,11 +57,11 @@ async function getChecklist(): Promise<Step[]> {
       action: "Voir les recommandations",
     },
     {
-      done: getSocialAccounts().length > 0,
+      done: socialAccounts.length > 0,
       title: "Relier les comptes réseaux sociaux",
-      text: "Ajoutez l’adresse de chaque compte officiel dans Vercel (voir « Réseaux sociaux » plus bas) : les icônes apparaissent alors en bas du site et des articles.",
-      href: "#reseaux",
-      action: "Voir comment faire",
+      text: "Collez l’adresse de chaque compte officiel dans « Réseaux sociaux » : les icônes apparaissent en bas du site et des articles, et les statistiques remontent dans l’administration.",
+      href: "/admin/reseaux",
+      action: "Gérer les réseaux",
     },
   ];
 }
@@ -197,15 +198,13 @@ export default async function AdminGuidePage() {
 
       <section id="reseaux" className="mb-8 scroll-mt-20 rounded-xl border border-neutral-200 bg-white p-4 sm:p-5" aria-labelledby="social-title">
         <h2 id="social-title" className="text-lg font-bold text-neutral-950">Réseaux sociaux</h2>
-        <p className="mt-1 text-sm text-neutral-700">Les liens vers vos comptes officiels se règlent une seule fois, dans Vercel (l’hébergeur du site) :</p>
+        <p className="mt-1 text-sm text-neutral-700">Tout se règle dans l’espace <Link className="font-semibold underline" href="/admin/reseaux">Réseaux sociaux</Link>, sans redéployer le site :</p>
         <ol className="mt-3 grid list-decimal gap-1.5 pl-5 text-sm text-neutral-700">
-          <li>Ouvrez vercel.com → le projet Bobo News → <strong>Settings</strong> → <strong>Environment Variables</strong>.</li>
-          <li>Ajoutez une ligne par réseau, avec l’adresse complète du compte (qui commence par https://) :
-            <code className="mt-1 block rounded bg-neutral-100 px-2 py-1 text-xs">NEXT_PUBLIC_FACEBOOK_URL · NEXT_PUBLIC_INSTAGRAM_URL · NEXT_PUBLIC_TIKTOK_URL · NEXT_PUBLIC_LINKEDIN_URL · NEXT_PUBLIC_X_URL · NEXT_PUBLIC_YOUTUBE_URL</code>
-          </li>
-          <li>Onglet <strong>Deployments</strong> → menu « … » du dernier déploiement → <strong>Redeploy</strong>.</li>
+          <li><strong>Comptes</strong> : collez l’adresse complète de chaque compte (https://…) puis Enregistrer. Les icônes apparaissent en bas du site, dans le menu mobile, sur la page Contact et sous chaque article (délai de 5 minutes au plus).</li>
+          <li><strong>Connexion</strong> : pour lire les statistiques et publier, chaque réseau demande une clé d’accès. Le mode d’emploi est affiché sous chaque réseau ; les clés s’enregistrent comme secrets du Worker, jamais dans l’administration.</li>
+          <li><strong>Publication automatique</strong> : une fois le réseau connecté, cochez la case : chaque nouvel article y est publié dans l’heure.</li>
         </ol>
-        <p className="mt-2 text-sm text-neutral-600">Les icônes apparaissent alors en bas du site, dans le menu mobile, sur la page Contact et sous chaque article. Un réseau sans adresse n’est simplement pas affiché.</p>
+        <p className="mt-2 text-sm text-neutral-600">Un réseau sans adresse n’est pas affiché sur le site. Les anciennes variables Vercel NEXT_PUBLIC_*_URL restent lues en secours.</p>
       </section>
 
       <section aria-labelledby="faq-title">

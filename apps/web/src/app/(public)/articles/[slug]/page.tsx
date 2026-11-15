@@ -10,7 +10,7 @@ import { ContentNatureBadge } from "@/components/article/content-nature-badge";
 import { EditorialBadge } from "@/components/article/editorial-badge";
 import { RelatedArticles } from "@/components/article/related-articles";
 import { ShareLinks } from "@/components/social/share-links";
-import { FollowLinks } from "@/components/social/follow-links";
+import { LiveFollowLinks } from "@/components/social/live-follow-links";
 import { getArticleSeoOverride } from "@/services/article-seo.service";
 import { ArticleAssistantPlaceholder } from "@/components/assistant/article-assistant-placeholder";
 import { ArticleImage } from "@/components/media/article-image";
@@ -126,7 +126,7 @@ export default async function ArticlePage({ params }: { params: Promise<{ slug: 
           {article.updatedAt ? <p className="article-source-note text-xs text-neutral-500">Mis à jour le {new Date(article.updatedAt).toLocaleDateString("fr-FR")}</p> : null}
           <section className="article-share-end" aria-label="Partager et suivre Bobo News">
             <ShareLinks canonical={getArticleCanonical(article)} title={article.title} excerpt={article.excerpt} />
-            <FollowLinks title="Suivez Bobo News" />
+            <LiveFollowLinks title="Suivez Bobo News" />
           </section>
           <section className="article-author-card" aria-label="Auteur de l’article"><div className="article-author-card__avatar" aria-hidden="true">BN</div><div><p className="article-rail__label">Rédaction</p><h2>Bobo News</h2><p>Une rédaction indépendante qui privilégie les faits, le contexte et la clarté.</p></div></section>
           <RelatedArticles articles={related} />

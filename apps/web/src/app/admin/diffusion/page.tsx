@@ -1,9 +1,11 @@
+import Link from "next/link";
 import { AdminHeader } from "@/components/admin/admin-header";
 import { SocialKit, type SocialKitItem } from "@/components/admin/social-kit";
 import { getCategoryLabel } from "@/config/categories";
 import { getArticleCanonical } from "@/lib/article-seo";
 import { shareImageUrl } from "@/lib/page-metadata";
-import { getSocialAccounts, socialCaptions } from "@/lib/social";
+import { socialCaptions } from "@/lib/social";
+import { getLiveSocialAccounts } from "@/services/social.service";
 import { getAllArticles } from "@/services/articles.service";
 import { adminMetadata } from "@/lib/admin-pages";
 
@@ -15,7 +17,7 @@ export default async function AdminDiffusionPage() {
     .filter((article) => article.publishedAt)
     .sort((a, b) => new Date(b.publishedAt ?? 0).getTime() - new Date(a.publishedAt ?? 0).getTime())
     .slice(0, 15);
-  const accounts = getSocialAccounts();
+  const accounts = await getLiveSocialAccounts();
 
   const items: SocialKitItem[] = articles.map((article) => {
     const canonical = getArticleCanonical(article);
@@ -43,10 +45,10 @@ export default async function AdminDiffusionPage() {
         <p>
           <strong>Comptes affichés sur le site :</strong>{" "}
           {accounts.length ? accounts.map((account) => account.label).join(", ") : "aucun pour l’instant"}.
-          {" "}Pour ajouter un compte officiel, renseignez sa variable dans Vercel (NEXT_PUBLIC_FACEBOOK_URL, NEXT_PUBLIC_INSTAGRAM_URL, NEXT_PUBLIC_TIKTOK_URL, NEXT_PUBLIC_LINKEDIN_URL, NEXT_PUBLIC_X_URL, NEXT_PUBLIC_YOUTUBE_URL) puis redéployez.
+          {" "}Ajoutez ou modifiez les comptes, suivez les abonnés et activez la publication automatique dans <Link href="/admin/reseaux">Réseaux sociaux</Link>.
         </p>
         <p>
-          <strong>Publication automatique :</strong> le flux <a href="/rss.xml">bobo-news.com/rss.xml</a> peut être branché sur Meta Business Suite, LinkedIn, Buffer, Make ou Zapier pour publier chaque nouvel article.
+          <strong>Autres outils :</strong> le flux <a href="/rss.xml">bobo-news.com/rss.xml</a> peut être branché sur Meta Business Suite, LinkedIn, Buffer, Make ou Zapier pour publier chaque nouvel article.
         </p>
       </section>
       <SocialKit items={items} />

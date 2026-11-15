@@ -1,22 +1,28 @@
 /**
  * Comptes officiels Bobo News sur les réseaux sociaux.
  *
- * Aucun compte n'est écrit en dur : chaque lien vient d'une variable
- * d'environnement Vercel (NEXT_PUBLIC_FACEBOOK_URL, …). Un réseau sans
- * variable, ou dont l'adresse n'appartient pas au bon domaine, n'est jamais
+ * Les comptes se gèrent dans l'administration (/admin/reseaux) et sont stockés
+ * par le Worker ; voir services/social.service.ts. Les variables Vercel
+ * (NEXT_PUBLIC_FACEBOOK_URL, …) restent lues en secours, si le Worker ne répond
+ * pas. Un réseau dont l'adresse n'appartient pas au bon domaine n'est jamais
  * affiché : le site ne peut donc pas pointer vers un compte inexistant.
  */
-export type SocialPlatform = "facebook" | "instagram" | "tiktok" | "linkedin" | "x" | "youtube";
+export type SocialPlatform = "facebook" | "instagram" | "threads" | "tiktok" | "linkedin" | "x" | "youtube" | "bluesky" | "telegram" | "whatsapp";
 
 export type SocialAccount = { platform: SocialPlatform; label: string; url: string };
 
-const PLATFORMS: Array<{ platform: SocialPlatform; label: string; value: string | undefined; hosts: RegExp }> = [
-  { platform: "instagram", label: "Instagram", value: process.env.NEXT_PUBLIC_INSTAGRAM_URL, hosts: /(^|\.)instagram\.com$/ },
-  { platform: "tiktok", label: "TikTok", value: process.env.NEXT_PUBLIC_TIKTOK_URL, hosts: /(^|\.)tiktok\.com$/ },
-  { platform: "facebook", label: "Facebook", value: process.env.NEXT_PUBLIC_FACEBOOK_URL, hosts: /(^|\.)(facebook\.com|fb\.com)$/ },
-  { platform: "linkedin", label: "LinkedIn", value: process.env.NEXT_PUBLIC_LINKEDIN_URL, hosts: /(^|\.)linkedin\.com$/ },
-  { platform: "x", label: "X", value: process.env.NEXT_PUBLIC_X_URL, hosts: /(^|\.)(x\.com|twitter\.com)$/ },
-  { platform: "youtube", label: "YouTube", value: process.env.NEXT_PUBLIC_YOUTUBE_URL, hosts: /(^|\.)youtube\.com$/ },
+/** Ordre d'affichage, libellés et domaines autorisés. */
+export const SOCIAL_PLATFORMS: Array<{ platform: SocialPlatform; label: string; hosts: RegExp; envValue: string | undefined }> = [
+  { platform: "instagram", label: "Instagram", hosts: /(^|\.)instagram\.com$/, envValue: process.env.NEXT_PUBLIC_INSTAGRAM_URL },
+  { platform: "tiktok", label: "TikTok", hosts: /(^|\.)tiktok\.com$/, envValue: process.env.NEXT_PUBLIC_TIKTOK_URL },
+  { platform: "facebook", label: "Facebook", hosts: /(^|\.)(facebook\.com|fb\.com)$/, envValue: process.env.NEXT_PUBLIC_FACEBOOK_URL },
+  { platform: "threads", label: "Threads", hosts: /(^|\.)threads\.(net|com)$/, envValue: process.env.NEXT_PUBLIC_THREADS_URL },
+  { platform: "linkedin", label: "LinkedIn", hosts: /(^|\.)linkedin\.com$/, envValue: process.env.NEXT_PUBLIC_LINKEDIN_URL },
+  { platform: "x", label: "X", hosts: /(^|\.)(x\.com|twitter\.com)$/, envValue: process.env.NEXT_PUBLIC_X_URL },
+  { platform: "youtube", label: "YouTube", hosts: /(^|\.)youtube\.com$/, envValue: process.env.NEXT_PUBLIC_YOUTUBE_URL },
+  { platform: "bluesky", label: "Bluesky", hosts: /(^|\.)bsky\.app$/, envValue: process.env.NEXT_PUBLIC_BLUESKY_URL },
+  { platform: "telegram", label: "Telegram", hosts: /(^|\.)(t\.me|telegram\.me)$/, envValue: process.env.NEXT_PUBLIC_TELEGRAM_URL },
+  { platform: "whatsapp", label: "WhatsApp", hosts: /(^|\.)(whatsapp\.com|wa\.me)$/, envValue: process.env.NEXT_PUBLIC_WHATSAPP_URL },
 ];
 
 export function isValidSocialUrl(value: string | undefined, hosts: RegExp) {
@@ -29,8 +35,18 @@ export function isValidSocialUrl(value: string | undefined, hosts: RegExp) {
   }
 }
 
+/** Comptes déclarés dans les variables Vercel (secours si le Worker ne répond pas). */
 export function getSocialAccounts(): SocialAccount[] {
-  return PLATFORMS.filter((entry) => isValidSocialUrl(entry.value, entry.hosts)).map((entry) => ({ platform: entry.platform, label: entry.label, url: entry.value!.trim() }));
+  return SOCIAL_PLATFORMS.filter((entry) => isValidSocialUrl(entry.envValue, entry.hosts)).map((entry) => ({ platform: entry.platform, label: entry.label, url: entry.envValue!.trim() }));
+}
+
+/** Garde les comptes valides, dans l'ordre d'affichage du site. */
+export function sanitizeSocialAccounts(values: Array<{ platform?: unknown; url?: unknown }>): SocialAccount[] {
+  return SOCIAL_PLATFORMS.flatMap((entry) => {
+    const found = values.find((value) => value.platform === entry.platform);
+    const url = typeof found?.url === "string" ? found.url.trim() : undefined;
+    return url && isValidSocialUrl(url, entry.hosts) ? [{ platform: entry.platform, label: entry.label, url }] : [];
+  });
 }
 
 export type ShareNetwork = "facebook" | "x" | "linkedin" | "whatsapp";

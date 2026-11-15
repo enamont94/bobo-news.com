@@ -1,9 +1,11 @@
-import { getSocialAccounts } from "@/lib/social";
+import { getSocialAccounts, type SocialAccount } from "@/lib/social";
 import { SocialIcon } from "./social-icon";
 
-/** Comptes officiels configurés, plus le flux RSS du site (toujours disponible). */
-export function FollowLinks({ variant = "light", title }: { variant?: "light" | "dark"; title?: string }) {
-  const accounts = getSocialAccounts();
+/**
+ * Comptes officiels configurés, plus le flux RSS du site (toujours disponible).
+ * Côté serveur, utilisez LiveFollowLinks : il lit les comptes gérés dans l'administration.
+ */
+export function FollowLinks({ variant = "light", title, accounts = getSocialAccounts() }: { variant?: "light" | "dark"; title?: string; accounts?: SocialAccount[] }) {
   return (
     <div className={`follow-links follow-links--${variant}`}>
       {title ? <p className="follow-links__title">{title}</p> : null}

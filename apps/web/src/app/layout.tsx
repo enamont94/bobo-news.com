@@ -1,5 +1,5 @@
 import type { Metadata, Viewport } from "next";
-import { getSocialAccounts } from "@/lib/social";
+import { getLiveSocialAccounts } from "@/services/social.service";
 import { Geist, Geist_Mono } from "next/font/google";
 import { CookieBanner } from "@/components/consent/cookie-banner";
 import "./globals.css";
@@ -79,11 +79,12 @@ export const metadata: Metadata = {
   manifest: "/manifest.json",
 };
 
-export default function RootLayout({
+export default async function RootLayout({
   children,
 }: Readonly<{
   children: React.ReactNode;
 }>) {
+  const socialAccounts = await getLiveSocialAccounts();
   return (
     <html
       lang="fr"
@@ -102,7 +103,7 @@ export default function RootLayout({
               description: SITE_DESCRIPTION,
               url: SITE_URL,
               logo: `${SITE_URL}/logo-mark.png`,
-              ...(getSocialAccounts().length ? { sameAs: getSocialAccounts().map((account) => account.url) } : {}),
+              ...(socialAccounts.length ? { sameAs: socialAccounts.map((account) => account.url) } : {}),
               contactPoint: {
                 "@type": "ContactPoint",
                 email: "contact@bobo-news.com",

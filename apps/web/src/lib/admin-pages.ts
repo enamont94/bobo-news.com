@@ -16,6 +16,7 @@ const PAGES: Record<string, AdminPageInfo> = {
   "/admin/redaction": { title: "Rédaction", description: "Relecture et publication des articles envoyés par les rédacteurs." },
   "/admin/redacteurs": { title: "Rédacteurs", description: "Comptes des rédacteurs et statistiques de lecture de leurs articles." },
   "/admin/podcasts": { title: "Podcasts", description: "Gestion des épisodes affichés sur la page Podcasts du site." },
+  "/admin/reseaux": { title: "Réseaux sociaux", description: "Comptes officiels, abonnés et publication automatique des articles sur les réseaux sociaux." },
   "/admin/diffusion": { title: "Diffusion", description: "Textes et visuels prêts à publier pour chaque réseau social." },
   "/admin/media": { title: "Médias", description: "Photographies et licences des articles." },
   "/admin/ads": { title: "Publicités", description: "Encarts publicitaires affichés sur le site." },

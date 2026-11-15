@@ -1,11 +1,13 @@
 import { CategoryNav } from "./category-nav";
 import { MobileCategoryMenu } from "./mobile-category-menu";
+import { getLiveSocialAccounts } from "@/services/social.service";
 import { SearchBox } from "./search-box";
 import { TopbarDate } from "./topbar-date";
 import { SiteLogo } from "./site-logo";
 import { WeatherDisplay } from "./weather-display";
 
-export function SiteHeader() {
+export async function SiteHeader() {
+  const socialAccounts = await getLiveSocialAccounts();
   return (
     <header className="site-header bn-glass-bar bg-white w-full">
       <a
@@ -25,7 +27,7 @@ export function SiteHeader() {
           <div className="col-start-3 flex items-center justify-end gap-4 justify-self-end">
             <div className="hidden lg:block"><SearchBox /></div>
             <WeatherDisplay />
-            <MobileCategoryMenu />
+            <MobileCategoryMenu socialAccounts={socialAccounts} />
           </div>
         </div>
       </div>

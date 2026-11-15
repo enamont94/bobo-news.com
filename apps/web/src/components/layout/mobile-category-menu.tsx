@@ -8,12 +8,13 @@ import { categories } from "@/data/mock-categories";
 import { routes } from "@/lib/routes";
 import { cn } from "@/lib/utils";
 import { FollowLinks } from "@/components/social/follow-links";
+import type { SocialAccount } from "@/lib/social";
 
 /**
  * Menu mobile plein écran : recherche, rubriques en grandes cibles tactiles
  * et accès aux podcasts. Se ferme à la navigation et avec Échap.
  */
-export function MobileCategoryMenu() {
+export function MobileCategoryMenu({ socialAccounts }: { socialAccounts?: SocialAccount[] }) {
   const [open, setOpen] = useState(false);
   const pathname = usePathname();
 
@@ -88,7 +89,7 @@ export function MobileCategoryMenu() {
             })}
           </nav>
 
-          <div className="mobile-menu__follow"><FollowLinks title="Suivez Bobo News" /></div>
+          <div className="mobile-menu__follow"><FollowLinks title="Suivez Bobo News" accounts={socialAccounts} /></div>
         </div>
       ) : null}
     </div>
