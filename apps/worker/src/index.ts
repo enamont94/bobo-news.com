@@ -7481,7 +7481,11 @@ async function repairImageForArticle(env: Env, candidate: {
 async function photoStrategyStatus(context: RouteContext): Promise<Response> {
   if (!requireAdmin(context.request, context.env)) return json({ ok: false, error: "Unauthorized" }, 401);
   for (const table of ["articles", "article_drafts"] as const) {
-    await ensureColumn(context.env, table, await getTableColumns(context.env, table), "image_strategy", "TEXT");
+    const columns = await getTableColumns(context.env, table);
+    await ensureColumn(context.env, table, columns, "image_strategy", "TEXT");
+    await ensureColumn(context.env, table, columns, "image_kind", "TEXT");
+    await ensureColumn(context.env, table, columns, "image_search_completed_at", "TEXT");
+    await ensureColumn(context.env, table, columns, "updated_at", "TEXT");
   }
   const counts = await context.env.DB.prepare(`
     SELECT
@@ -7492,9 +7496,9 @@ async function photoStrategyStatus(context: RouteContext): Promise<Response> {
       SUM(CASE WHEN ${PHOTO_PENDING_WHERE} AND COALESCE(image_strategy, '') NOT IN ('v4-retry', 'v4-queued') THEN 1 ELSE 0 END) AS remaining,
       SUM(CASE WHEN status = 'published' AND (image_url IS NULL OR TRIM(image_url) = '') THEN 1 ELSE 0 END) AS without_photo
     FROM (
-      SELECT status, image_strategy, publication_blocked_reason, image_url FROM articles
+      SELECT status, image_strategy, image_kind, image_search_completed_at, updated_at, publication_blocked_reason, image_url FROM articles
       UNION ALL
-      SELECT status, image_strategy, publication_blocked_reason, image_url FROM article_drafts
+      SELECT status, image_strategy, image_kind, image_search_completed_at, updated_at, publication_blocked_reason, image_url FROM article_drafts
     ) WHERE ${PHOTO_TRACKED_WHERE}
   `).first<Record<string, number>>();
   const recent = await context.env.DB.prepare(`
