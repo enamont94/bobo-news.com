@@ -40,5 +40,54 @@ jobs:
           npm --prefix apps/worker run typecheck
           npm --prefix apps/worker test
 
+      - name: Mettre à niveau le schéma D1 du suivi photo
+        working-directory: apps/worker
+        run: |
+          node --input-type=module <<'NODE'
+          import { execFileSync } from "node:child_process";
+
+          function query(sql) {
+            const output = execFileSync("npx", [
+              "--no-install", "wrangler", "d1", "execute", "bobonews-db",
+              "--remote", "--json", "--command", sql,
+            ], { encoding: "utf8" });
+            const [result] = JSON.parse(output);
+            if (!result?.success) throw new Error("La requête D1 a échoué.");
+            return result.results;
+          }
+
+          const sharedColumns = {
+            image_strategy: "TEXT",
+            image_search_completed_at: "TEXT",
+            updated_at: "TEXT",
+            publication_blocked_reason: "TEXT",
+            image_url: "TEXT",
+          };
+          const photoColumns = {
+            articles: { ...sharedColumns, image_kind: "TEXT" },
+            article_drafts: {
+              ...sharedColumns,
+              image_kind: "TEXT DEFAULT 'fallback'",
+              image_credit: "TEXT",
+              image_search_provider: "TEXT",
+              image_source_page: "TEXT",
+            },
+          };
+
+          for (const [table, required] of Object.entries(photoColumns)) {
+            const existing = new Set(query(`PRAGMA table_info(${table})`).map(({ name }) => name));
+            if (!existing.size) throw new Error(`Table D1 introuvable : ${table}`);
+            for (const [column, definition] of Object.entries(required)) {
+              if (!existing.has(column)) {
+                query(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`);
+              }
+            }
+          }
+
+          const tracking = "status, image_strategy, image_kind, image_search_completed_at, updated_at, publication_blocked_reason, image_url";
+          query(`SELECT ${tracking} FROM articles UNION ALL SELECT ${tracking} FROM article_drafts LIMIT 0`);
+          query("SELECT id, title, slug, image_url, image_credit, image_search_provider, image_source_page, updated_at FROM article_drafts LIMIT 0");
+          NODE
+
       - name: Déployer sur Cloudflare
         run: npm --prefix apps/worker run deploy
