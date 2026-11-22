@@ -2,7 +2,7 @@ import { OriginalReportages } from "@/components/home/original-reportages";
 import { buildPageMetadata } from "@/lib/page-metadata";
 import type { Metadata } from "next";
 import Link from "next/link";
-import { ArrowRight, Clock3, Headphones } from "lucide-react";
+import { ArrowRight, Clock3, Search } from "lucide-react";
 import { AdSlot } from "@/components/ads/ad-slot";
 import { ArticleImage } from "@/components/media/article-image";
 import { ArticleMeta } from "@/components/article/article-meta";
@@ -12,7 +12,6 @@ import { PersonalizedNews, type SelectionArticle } from "@/components/home/perso
 import type { Article } from "@/lib/types";
 import { HomepageSidebar } from "@/components/home/homepage-sidebar";
 import { Last24hStrip } from "@/components/home/last-24h-strip";
-import { SearchBox } from "@/components/layout/search-box";
 import { Container } from "@/components/ui/container";
 import { OFFICIAL_CATEGORIES } from "@/config/categories";
 import { routes } from "@/lib/routes";
@@ -105,9 +104,58 @@ export default async function HomePage() {
   return <>
     <div className="homepage-shell">
       <Container className="homepage-container">
-        <section className="homepage-intro" aria-labelledby="homepage-title">
-          <div className="homepage-intro__copy"><p className="homepage-intro__eyebrow">Les rubriques de Bobo News</p><h1 id="homepage-title">L’actualité,<br /><em>en clair.</em></h1><p>Les faits, le contexte et les histoires qui méritent votre attention. Une lecture plus simple du monde qui nous entoure.</p><Link href={routes.podcasts} className="homepage-podcasts-cta"><span className="homepage-podcasts-cta__icon"><Headphones aria-hidden="true" className="h-5 w-5" /></span><span><strong>Nos podcasts</strong><small>Actu Clap, Long Format, Bobo Prod, Objectif Planète Propre…</small></span><ArrowRight aria-hidden="true" className="ml-auto h-5 w-5" /></Link></div>
-          <div className="homepage-intro__tools"><SearchBox /><p>À la recherche d’un sujet précis ?</p><div className="homepage-popular-tags"><span>Sujets populaires</span>{["France", "International", "Technologie", "Économie"].map((tag) => <Link key={tag} href={`/search?q=${encodeURIComponent(tag)}`}>{tag}</Link>)}</div></div>
+        <section
+          aria-labelledby="homepage-title"
+          className="my-6 grid min-w-0 items-center gap-8 rounded-3xl bg-[linear-gradient(115deg,#f8fafc,#e4edfc)] px-4 py-8 sm:my-8 sm:gap-10 sm:px-8 sm:py-12 lg:grid-cols-2 lg:px-10 lg:py-16 xl:px-14"
+        >
+          <div className="min-w-0">
+            <p className="mb-4 text-sm font-extrabold tracking-widest text-blue-700 uppercase">Bobo News</p>
+            <h1 id="homepage-title" className="text-[clamp(2.25rem,8.7vw,5rem)] leading-none font-extrabold tracking-tight text-slate-950 lg:text-[clamp(3rem,5.3vw,5rem)]">
+              L’actualité,<br />
+              <span className="text-blue-700">en clair.</span>
+            </h1>
+            <p className="mt-4 text-base leading-relaxed text-slate-700 sm:text-lg">
+              Les faits et les histoires qui méritent votre attention.
+            </p>
+            <Link
+              href={routes.podcasts}
+              className="mt-6 inline-flex min-h-11 items-center gap-3 rounded-full bg-blue-700 px-4 py-2.5 text-sm font-bold text-white hover:bg-blue-800 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-blue-700 sm:px-5 sm:text-base"
+            >
+              Découvrir les podcasts
+              <ArrowRight aria-hidden="true" className="h-5 w-5 shrink-0" />
+            </Link>
+          </div>
+          <div className="min-w-0 rounded-2xl border border-slate-200 bg-white p-4 shadow-lg shadow-slate-900/10 sm:p-7">
+            <h2 id="homepage-search-title" className="mb-4 text-xl font-extrabold tracking-tight text-slate-950 sm:text-3xl">
+              Rechercher un sujet
+            </h2>
+            <form action="/search" role="search" aria-labelledby="homepage-search-title" className="flex">
+              <label htmlFor="homepage-search" className="sr-only">Sujet ou mot-clé</label>
+              <input
+                id="homepage-search"
+                name="q"
+                type="search"
+                placeholder="Sujet, mot-clé…"
+                autoComplete="off"
+                enterKeyHint="search"
+                required
+                className="h-12 min-w-0 flex-1 rounded-l-xl border border-r-0 border-slate-400 bg-white px-3 text-base text-slate-950 placeholder:text-slate-600 focus-visible:z-10 focus-visible:outline-2 focus-visible:outline-blue-700"
+              />
+              <button type="submit" aria-label="Lancer la recherche" className="grid h-12 w-12 shrink-0 place-items-center rounded-r-xl bg-blue-700 text-white hover:bg-blue-800 focus-visible:z-10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-700 sm:w-14">
+                <Search aria-hidden="true" className="h-5 w-5" />
+              </button>
+            </form>
+            <p className="mt-5 mb-2 text-sm font-bold text-slate-950">Sujets populaires</p>
+            <ul className="flex flex-wrap gap-2">
+              {["France", "International", "Technologie", "Économie"].map((tag) => (
+                <li key={tag}>
+                  <Link href={`/search?q=${encodeURIComponent(tag)}`} className="inline-flex min-h-11 items-center rounded-full border border-slate-400 px-3 text-sm font-medium text-slate-800 hover:border-blue-700 hover:bg-blue-50 hover:text-blue-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-700">
+                    {tag}
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </div>
         </section>
 
         <OriginalReportages />
