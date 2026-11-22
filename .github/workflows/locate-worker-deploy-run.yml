@@ -1,0 +1,21 @@
+name: Locate Worker deployment
+on:
+  pull_request:
+    branches: [main]
+permissions:
+  actions: read
+jobs:
+  locate:
+    runs-on: ubuntu-latest
+    if: github.head_ref == 'codex/locate-worker-deploy-run' && github.event.pull_request.head.repo.full_name == github.repository
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TARGET_SHA: a89973279cab277fbdba097788512b9e7b986cc6
+    steps:
+      - name: Find push deployment and failed steps
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/actions/workflows/deploy-worker.yml/runs?head_sha=$TARGET_SHA&event=push" --jq '.workflow_runs[] | [.id, .html_url, .status, .conclusion] | @tsv' | tee "$RUNNER_TEMP/worker-runs"
+          test -s "$RUNNER_TEMP/worker-runs"
+          while IFS=$'\t' read -r run_id _; do
+            gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run_id/jobs" --jq '.jobs[] | {id, name, conclusion, steps: [.steps[] | select(.conclusion == "failure") | .name]}'
+          done < "$RUNNER_TEMP/worker-runs"
