@@ -43,8 +43,9 @@ jobs:
       - name: Mettre à niveau le schéma D1 du suivi photo
         working-directory: apps/worker
         run: |
-          node --input-type=module <<'NODE'
+          node --experimental-strip-types --input-type=module <<'NODE'
           import { execFileSync } from "node:child_process";
+          import { PHOTO_STRATEGY_COUNTS_SQL, PHOTO_STRATEGY_RECENT_SQL } from "./src/media/photo-automation.ts";
 
           function query(sql) {
             const output = execFileSync("npx", [
@@ -84,10 +85,21 @@ jobs:
             }
           }
 
-          const tracking = "status, image_strategy, image_kind, image_search_completed_at, updated_at, publication_blocked_reason, image_url";
-          query(`SELECT ${tracking} FROM articles UNION ALL SELECT ${tracking} FROM article_drafts LIMIT 0`);
-          query("SELECT id, title, slug, image_url, image_credit, image_search_provider, image_source_page, updated_at FROM article_drafts LIMIT 0");
+          query(PHOTO_STRATEGY_COUNTS_SQL);
+          query(PHOTO_STRATEGY_RECENT_SQL);
           NODE
 
       - name: Déployer sur Cloudflare
         run: npm --prefix apps/worker run deploy
+
+      - name: Vérifier la version du Worker en production
+        run: |
+          for attempt in {1..6}; do
+            if curl -fsS --max-time 15 -H 'Cache-Control: no-cache' \
+              https://bobonews-automation.nessimrami123.workers.dev/health \
+              | node -e 'const data = JSON.parse(require("node:fs").readFileSync(0, "utf8")); process.exit(data.ok && data.photoTrackingVersion === 2 ? 0 : 1)'; then
+              exit 0
+            fi
+            sleep 10
+          done
+          exit 1

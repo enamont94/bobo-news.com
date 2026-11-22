@@ -1,7 +1,7 @@
 import { articleIdentifierFromUnknown } from "./article-id";
 import { hasPublicationPhoto } from "./media/publication-photo";
 import { isEditorialPublicationHour } from "./content/publication-window";
-import { PHOTO_DUE_WHERE, PHOTO_PENDING_WHERE, PHOTO_TRACKED_WHERE } from "./media/photo-automation";
+import { PHOTO_DUE_WHERE, PHOTO_STRATEGY_COUNTS_SQL, PHOTO_STRATEGY_RECENT_SQL } from "./media/photo-automation";
 import { normalizeStructuredArticleResponse, type StructuredSection } from "./content/structured-content";
 import { getFreeModelCatalog, getModelStats, rankModels, recordLlmCall } from "./content/model-router";
 import { canSpendNeurons, DEFAULT_ASSIST_MODELS, DEFAULT_REVIEW_MODELS, DEFAULT_WRITE_MODELS, estimateTokens, FREE_DAILY_NEURONS, neuronCost, neuronsUsedToday, recordNeurons, runWorkersAi, tierForStage, usageSummary, WorkersAiError, type AiBinding } from "./content/workers-ai";
@@ -736,7 +736,7 @@ function requireAdmin(request: Request, env: Env) {
 }
 
 function health() {
-  return json({ ok: true, service: "bobonews-automation" });
+  return json({ ok: true, service: "bobonews-automation", photoTrackingVersion: 2 });
 }
 
 async function pipelineHealth({ env }: RouteContext) {
@@ -7480,32 +7480,10 @@ async function repairImageForArticle(env: Env, candidate: {
 /** Suivi du remplacement des photos génériques par de vraies photos (stratégie v2). */
 async function photoStrategyStatus(context: RouteContext): Promise<Response> {
   if (!requireAdmin(context.request, context.env)) return json({ ok: false, error: "Unauthorized" }, 401);
-  for (const table of ["articles", "article_drafts"] as const) {
-    const columns = await getTableColumns(context.env, table);
-    await ensureColumn(context.env, table, columns, "image_strategy", "TEXT");
-    await ensureColumn(context.env, table, columns, "image_kind", "TEXT");
-    await ensureColumn(context.env, table, columns, "image_search_completed_at", "TEXT");
-    await ensureColumn(context.env, table, columns, "updated_at", "TEXT");
-  }
-  const counts = await context.env.DB.prepare(`
-    SELECT
-      SUM(CASE WHEN status = 'published' THEN 1 ELSE 0 END) AS published,
-      SUM(CASE WHEN image_strategy = 'v4' THEN 1 ELSE 0 END) AS replaced,
-      SUM(CASE WHEN image_strategy = 'v4-queued' THEN 1 ELSE 0 END) AS queued,
-      SUM(CASE WHEN image_strategy = 'v4-retry' THEN 1 ELSE 0 END) AS kept,
-      SUM(CASE WHEN ${PHOTO_PENDING_WHERE} AND COALESCE(image_strategy, '') NOT IN ('v4-retry', 'v4-queued') THEN 1 ELSE 0 END) AS remaining,
-      SUM(CASE WHEN status = 'published' AND (image_url IS NULL OR TRIM(image_url) = '') THEN 1 ELSE 0 END) AS without_photo
-    FROM (
-      SELECT status, image_strategy, image_kind, image_search_completed_at, updated_at, publication_blocked_reason, image_url FROM articles
-      UNION ALL
-      SELECT status, image_strategy, image_kind, image_search_completed_at, updated_at, publication_blocked_reason, image_url FROM article_drafts
-    ) WHERE ${PHOTO_TRACKED_WHERE}
-  `).first<Record<string, number>>();
-  const recent = await context.env.DB.prepare(`
-    SELECT id, title, slug, image_url, image_credit, image_search_provider AS provider, image_source_page AS source_page, updated_at
-    FROM article_drafts WHERE image_strategy = 'v4' AND status = 'published'
-    ORDER BY updated_at DESC LIMIT 12
-  `).all();
+  const [counts, recent] = await Promise.all([
+    context.env.DB.prepare(PHOTO_STRATEGY_COUNTS_SQL).first<Record<string, number>>(),
+    context.env.DB.prepare(PHOTO_STRATEGY_RECENT_SQL).all(),
+  ]);
   const { googleQuotaDay, GOOGLE_DAILY_QUERY_LIMIT, GOOGLE_RESERVED_FOR_NEW } = await import("./media/article-image-pipeline");
   const budget = await context.env.DB.prepare("SELECT used, used_new, used_backfill, exhausted FROM image_google_budget WHERE day = ?").bind(googleQuotaDay()).first<Record<string, number | string>>().catch(() => null);
   return json({ ok: true, perRun: PHOTO_UPGRADES_PER_RUN, counts: counts ?? {}, recent: recent.results ?? [], google: { day: googleQuotaDay(), limit: GOOGLE_DAILY_QUERY_LIMIT, reservedForNew: GOOGLE_RESERVED_FOR_NEW, used: budget?.used ?? 0, usedNew: budget?.used_new ?? 0, usedBackfill: budget?.used_backfill ?? 0, exhausted: budget?.exhausted ?? "" } });
