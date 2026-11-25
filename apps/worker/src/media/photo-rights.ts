@@ -1,5 +1,16 @@
 import type { ImageCandidate } from "./media-types";
 
+/**
+ * Photos trouvées sur internet (recherche Google Images et équivalents) :
+ * retenues en priorité par choix éditorial, créditées « Photo DR / site »,
+ * jamais reprises d'un média concurrent, d'une banque d'images filigranée ni
+ * d'un réseau social (filtrage isUsablePhoto + relecture visuelle).
+ */
+export const INTERNET_PHOTO_PROVIDERS = ["google-cse", "google-playwright", "apify", "bright-data"] as const;
+export function isInternetPhoto(candidate: Pick<ImageCandidate, "provider" | "sourcePageUrl">): boolean {
+  return (INTERNET_PHOTO_PROVIDERS as readonly string[]).includes(candidate.provider) && /^https:\/\//.test(candidate.sourcePageUrl ?? "");
+}
+
 /** Search engines and official domains never establish permission to reuse. */
 export function hasReusableLicense(candidate: Pick<ImageCandidate, "provider" | "license" | "licenseUrl" | "creator" | "sourcePageUrl">): boolean {
   if (!candidate.sourcePageUrl?.startsWith("https://")) return false;

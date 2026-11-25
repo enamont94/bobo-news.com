@@ -14,7 +14,7 @@ export default async function MediaPage() {
     <div className="space-y-6">
       <AdminHeader
         title="Médiathèque"
-        description="Gérez les photographies et les licences des articles récents."
+        description="Photos internet en priorité, images générées par IA quand le quota du jour est épuisé."
       />
       <PhotoStrategyPanel />
       <MediaDashboard initialArticles={articles} />

@@ -40,10 +40,14 @@ test("photo monitoring counts articles and drafts using the production queries",
         VALUES ('approved', 'published', 'v4', 'photo', 'photo.webp');
       INSERT INTO article_drafts (id, status, image_strategy) VALUES ('queued', 'ready', 'v4-queued');
       INSERT INTO article_drafts (id, status) VALUES ('excluded', 'archived');
+      INSERT INTO article_drafts (id, status, image_strategy, image_kind, image_url, image_search_provider)
+        VALUES ('web', 'ready', 'v4', 'specific', 'web.webp', 'google-cse');
+      INSERT INTO article_drafts (id, status, image_strategy, image_kind, image_url, image_search_provider, updated_at)
+        VALUES ('ai', 'ready', 'v4', 'editorial', 'ai.webp', 'bobo-ai', datetime('now'));
     `);
 
     const totals = db.prepare(PHOTO_STRATEGY_COUNTS_SQL).get();
-    assert.deepEqual({ ...totals }, { published: 2, replaced: 1, queued: 1, kept: 1, remaining: 1, without_photo: 1 });
+    assert.deepEqual({ ...totals }, { published: 2, replaced: 3, queued: 1, kept: 1, remaining: 1, without_photo: 1, internet: 1, ai_generated: 1 });
     assert.deepEqual(db.prepare(PHOTO_STRATEGY_RECENT_SQL).all().map(({ id }) => id), ["approved"]);
   } finally {
     db.close();

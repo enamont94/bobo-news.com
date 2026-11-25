@@ -1,5 +1,4 @@
 import { readStoredPhoto } from "./stored-photo";
-import { hasReusableLicense } from "./photo-rights";
 import type { D1Database, R2Bucket } from "@cloudflare/workers-types";
 import { convertToWebp, downloadImage } from "./remote-image";
 import { createMediaStorage } from "./media-storage";
@@ -9,6 +8,8 @@ import type { ArticleEntities } from "./image-query-generator";
 import { isFromBlockedDomain, isPressDomain, isStockOrSocialDomain, scoreImageCandidate } from "./image-search";
 import { reviewPhoto } from "./photo-review";
 import { assignEditorialVisual, EDITORIAL_VISUAL_PROVIDER } from "./editorial-visual";
+import { assignAiPhoto, AI_PHOTO_PROVIDER } from "./ai-photo";
+import { hasReusableLicense as licensed, isInternetPhoto } from "./photo-rights";
 import type { AiBinding } from "../content/workers-ai";
 import type { ImageCandidate } from "./media-types";
 
@@ -252,7 +253,16 @@ async function searchGoogleImages(env: PipelineEnv, query: string, articleKey: s
       if (/credit|quota|429|402|401|403|limit|insufficient|payment|unauthori|invalid token|does not have the access/i.test(message)) await markGoogleProviderExhausted(env.DB, name);
     }
   }
-  throw new Error(errors.length ? errors.join(" ; ").slice(0, 300) : "GOOGLE_IMAGES_NOT_CONFIGURED");
+  const configured = providers.filter(([isConfigured]) => isConfigured).map(([, , name]) => name);
+  if (!configured.length) throw new Error("GOOGLE_IMAGES_NOT_CONFIGURED");
+  const nowExhausted = await exhaustedGoogleProviders(env.DB);
+  if (configured.every((name) => nowExhausted.has(name))) throw new Error(`INTERNET_QUOTA_EXHAUSTED${errors.length ? `: ${errors.join(" ; ")}` : ""}`.slice(0, 300));
+  throw new Error(errors.join(" ; ").slice(0, 300) || "GOOGLE_IMAGES_NO_RESULT");
+}
+
+/** Au moins un fournisseur de recherche d'images sur internet est-il configuré ? */
+export function hasInternetPhotoSearch(env: Pick<PipelineEnv, "SERPER_API_KEY" | "GOOGLE_IMAGE_SEARCH_API_KEY" | "GOOGLE_IMAGE_SEARCH_CX" | "APIFY_API" | "APIFY_API_2" | "IMAGE_SCRAPER_SECRET" | "BRIGHT_DATA_API_KEY">): boolean {
+  return Boolean(env.SERPER_API_KEY || (env.GOOGLE_IMAGE_SEARCH_API_KEY && env.GOOGLE_IMAGE_SEARCH_CX) || env.APIFY_API || env.APIFY_API_2 || env.IMAGE_SCRAPER_SECRET || env.BRIGHT_DATA_API_KEY);
 }
 
 async function searchOpenverseImages(query: string): Promise<ImageCandidate[]> {
@@ -420,7 +430,7 @@ export async function resolveAndPersistArticleImage(env: PipelineEnv, article: A
     // Le visuel éditorial maison n'est pas une photo : on ne l'audite pas (le
     // relecteur visuel le refuserait et dépublierait l'article), on cherche
     // directement une vraie photo pour le remplacer.
-    const isEditorialVisual = asset?.original_provider === EDITORIAL_VISUAL_PROVIDER;
+    const isEditorialVisual = asset?.original_provider === EDITORIAL_VISUAL_PROVIDER || asset?.original_provider === AI_PHOTO_PROVIDER;
     if (force && !isEditorialVisual && asset?.rights_status === "authorized" && (current?.image_url || current?.featured_image_url)) {
       const existing = String(current?.image_url || current?.featured_image_url);
       try {
@@ -476,21 +486,24 @@ export async function resolveAndPersistArticleImage(env: PipelineEnv, article: A
     // Assignée dans tryCandidates : le cast empêche TypeScript de figer « null ».
     let selected = null as SelectedImage | null;
     let lastSearchError = "";
-    // Stratégie « photos gratuites et libres de droits uniquement » :
-    //   1. photo principale de la page Wikipedia du sujet (Wikimedia Commons) ;
-    //   2. archives Wikimedia Commons citant le sujet ;
-    //   3. Openverse (CC0, CC BY, CC BY-SA).
-    // Jamais de Google Images, de photo d'article source ni de photo d'un
-    // confrère (hasReusableLicense). Chaque photo doit faire au moins
-    // 1200×675 et passer la relecture visuelle (logo, filigrane, bandeau de
-    // chaîne, texte incrusté, image générée). Sans photo valable, l'article
-    // n'est pas publié et la recherche est relancée plus tard.
+    // Stratégie « photo internet d'abord, image générée si quota épuisé » :
+    //   1. photos trouvées sur internet (Google Images via Serper, Google CSE,
+    //      Apify, scraper interne ou Bright Data), dans la limite du quota du
+    //      jour ; jamais de photo d'un confrère, d'une banque filigranée ni
+    //      d'un réseau social ;
+    //   2. compléments gratuits sans quota : photo d'article source sous
+    //      licence CC, Wikipedia, Wikimedia Commons, Openverse, Pexels ;
+    //   3. aucune photo retenue (quota épuisé ou rien de valable) : image
+    //      générée par IA (Workers AI), signalée comme telle ;
+    //   4. IA indisponible : visuel éditorial typographique.
+    // Chaque photo doit faire au moins 1200×675 et passer la relecture
+    // visuelle (logo, filigrane, bandeau de chaîne, texte incrusté).
     const terms = relevanceTerms(article.title, plan.entities);
     const trace: string[] = [];
     let visualAttempts = 0;
     let reviewUnavailable = false;
     const tryCandidates = async (candidates: ImageCandidate[], query: string, minRelevance: number, relaxed = false) => {
-      const usable = candidates.filter((candidate) => hasReusableLicense(candidate) && isUsablePhoto(candidate, relaxed));
+      const usable = candidates.filter((candidate) => (licensed(candidate) || isInternetPhoto(candidate)) && isUsablePhoto(candidate, relaxed));
       const scored = usable.map((candidate) => ({ candidate, relevance: relevanceOf(candidate, terms), score: scoreImageCandidate(candidate, query.split(/\s+/)) }));
       const relevant = scored.filter(({ relevance }) => relevance >= minRelevance);
       trace.push(`${candidates[0]?.provider ?? "?"}: ${candidates.length} res, ${usable.length} photos, ${relevant.length} pertinentes`);
@@ -515,12 +528,12 @@ export async function resolveAndPersistArticleImage(env: PipelineEnv, article: A
           const duplicate = await findDuplicateMedia(env.DB, optimized.sha256, candidate.imageUrl);
           if (duplicate && duplicate.sha256_hash !== optimized.sha256) throw new Error("PHOTO_DUPLICATE_SOURCE_CHANGED");
           if (duplicate && await isMediaAssignedToAnotherArticle(env.DB, duplicate.id, lockKey(table, id))) throw new Error("MEDIA_ALREADY_ASSIGNED_TO_ANOTHER_ARTICLE");
-          const credit = `${candidate.credit ?? photoCredit(candidate)} · Recadrage BoboNews · ${candidate.licenseUrl} · ${candidate.sourcePageUrl}`;
+          const credit = [candidate.credit ?? photoCredit(candidate), "Recadrage BoboNews", candidate.licenseUrl, candidate.sourcePageUrl].filter(Boolean).join(" · ");
           if (duplicate && duplicate.rights_status !== "authorized") {
             // The exact pixels have just passed HD, visual and licence checks.
             // Refresh their evidence instead of permanently rejecting legacy assets.
             await env.DB.prepare("UPDATE media_assets SET rights_status='authorized', copyright_notice=?, credit=?, original_provider=?, validation_status='validated' WHERE id=? AND sha256_hash=?")
-              .bind(candidate.copyrightNotice ?? candidate.licenseUrl, credit, candidate.provider, duplicate.id, optimized.sha256).run();
+              .bind(candidate.copyrightNotice ?? candidate.licenseUrl ?? `Droits réservés à l'auteur — ${candidate.sourcePageUrl}`, credit, candidate.provider, duplicate.id, optimized.sha256).run();
           }
           const media = duplicate ?? await createMediaAsset(env.DB, storage!, optimized, { ...candidate, credit }, query, article.category ?? "", article.title, id);
           selected = { mediaId: media.id, url: duplicate?.public_url_article ?? media.publicUrl, query, score: score + relevance * 20, sourceUrl: candidate.imageUrl, sourcePage: candidate.sourcePageUrl, provider: candidate.provider, sourceName: candidate.sourceName, credit };
@@ -529,7 +542,27 @@ export async function resolveAndPersistArticleImage(env: PipelineEnv, article: A
       }
     };
 
-    // 1. Photo des articles sources, uniquement sous licence Creative Commons déclarée.
+    // 1. Photos trouvées sur internet, en priorité, tant que le quota le permet.
+    let internetQuotaExhausted = false;
+    if (!selected && !reviewUnavailable && !forceOpenverse && hasInternetPhotoSearch(env)) {
+      const reservation = await reserveGoogleQuery(env, options.purpose ?? "new");
+      if (!reservation.ok) {
+        internetQuotaExhausted = true;
+        trace.push(`internet: ${reservation.reason}`);
+      } else {
+        try {
+          const found = await searchGoogleImages(env, selectedQuery, lockId);
+          // Dimensions parfois inconnues avant téléchargement : contrôle HD après conversion.
+          await tryCandidates(found.map((candidate) => candidate.width && candidate.height ? candidate : { ...candidate, width: 1200, height: 675 }), selectedQuery, 1);
+        } catch (error) {
+          lastSearchError = error instanceof Error ? error.message : String(error);
+          if (lastSearchError.startsWith("INTERNET_QUOTA_EXHAUSTED")) internetQuotaExhausted = true;
+          trace.push(`internet KO: ${lastSearchError.slice(0, 80)}`);
+        }
+      }
+    }
+
+    // 2. Photo des articles sources, uniquement sous licence Creative Commons déclarée.
     if (!selected && !reviewUnavailable) {
       for (const sourceUrl of (await articleSourceUrls(env.DB, table, id, article)).slice(0, 3)) {
         if (selected || reviewUnavailable || visualAttempts >= 5) break;
@@ -575,8 +608,33 @@ export async function resolveAndPersistArticleImage(env: PipelineEnv, article: A
       catch (error) { lastSearchError = String(error) || "PEXELS_SEARCH_FAILED"; }
     }
     if (!selected) {
-      // Aucune meilleure photo : le visuel éditorial déjà en place reste valide.
-      if (isEditorialVisual && current?.image_url) {
+      const isAiPhoto = asset?.original_provider === AI_PHOTO_PROVIDER;
+      const isTypographicVisual = asset?.original_provider === EDITORIAL_VISUAL_PROVIDER;
+      // Aucune meilleure photo : l'image générée déjà en place reste valide.
+      if (isAiPhoto && current?.image_url) {
+        await setImageStrategy(env.DB, table, id, "v4", `Image IA conservée : ${trace.join(" | ")}`.slice(0, 900));
+        await mark(env.DB, table, id, "ready", true);
+        return { status: "kept", imageUrl: current.image_url as string, provider: AI_PHOTO_PROVIDER };
+      }
+      // Aucune photo internet retenue (quota épuisé ou rien de valable) :
+      // image générée par IA, signalée comme telle. Remplace aussi un visuel
+      // typographique ou un ancien repli générique.
+      const canGenerate = !currentRejected && (!current?.image_url || isTypographicVisual || ["fallback", "stock", "placeholder"].includes(current?.image_kind));
+      if (canGenerate && env.AI && env.MEDIA_BUCKET && env.MEDIA_PUBLIC_URL && env.IMAGES) {
+        try {
+          const imagePrompt = await env.DB.prepare(`SELECT image_prompt FROM ${table} WHERE id = ?`).bind(id).first<{ image_prompt: string | null }>().then((row) => row?.image_prompt ?? null).catch(() => null);
+          const generated = await assignAiPhoto(env, table, id, { title: article.title, category: article.category, excerpt: article.excerpt, summary: article.summary, imagePrompt });
+          await setImageStrategy(env.DB, table, id, "v4", `Image générée par IA (${internetQuotaExhausted ? "quota internet épuisé" : "aucune photo internet valable"}) : ${trace.join(" | ")}`.slice(0, 900));
+          await env.DB.prepare(`UPDATE ${table} SET publication_blocked_reason = CASE WHEN publication_blocked_reason LIKE 'PHOTO_%' THEN NULL ELSE publication_blocked_reason END WHERE id = ?`).bind(id).run();
+          log("ai_photo", { articleId: id, url: generated.publicUrl, quotaExhausted: internetQuotaExhausted });
+          return { status: "ai-generated", imageUrl: generated.publicUrl, provider: AI_PHOTO_PROVIDER, mediaId: generated.mediaId };
+        } catch (error) {
+          lastSearchError = error instanceof Error ? error.message : String(error);
+          trace.push(`IA KO: ${lastSearchError.slice(0, 60)}`);
+        }
+      }
+      // IA indisponible : le visuel typographique déjà en place reste valide.
+      if (isTypographicVisual && current?.image_url) {
         await setImageStrategy(env.DB, table, id, "v4", `Visuel éditorial conservé : ${trace.join(" | ")}`.slice(0, 900));
         await mark(env.DB, table, id, "ready", true);
         return { status: "kept", imageUrl: current.image_url as string, provider: EDITORIAL_VISUAL_PROVIDER };
@@ -588,9 +646,8 @@ export async function resolveAndPersistArticleImage(env: PipelineEnv, article: A
         await mark(env.DB, table, id, "rights-review-pending", false);
         return { status: "review-pending", imageUrl: current.image_url as string, provider, errorCode: lastSearchError || "NO_BETTER_PHOTO" };
       }
-      // Aucune photo libre de droits : visuel éditorial neutre (typographique,
-      // aucune scène inventée) pour un nouveau brouillon, plutôt qu'un blocage
-      // définitif. Les articles déjà publiés gardent la règle d'origine.
+      // IA indisponible : visuel éditorial neutre (typographique, aucune scène
+      // inventée) pour un nouveau brouillon, plutôt qu'un blocage définitif.
       if (table === "article_drafts" && !currentRejected && env.MEDIA_BUCKET && env.MEDIA_PUBLIC_URL) {
         try {
           const visual = await assignEditorialVisual(env as any, table, id, { title: article.title, category: article.category });

@@ -4,7 +4,7 @@ import { isEditorialPublicationHour } from "./content/publication-window";
 import { PHOTO_DUE_WHERE, PHOTO_STRATEGY_COUNTS_SQL, PHOTO_STRATEGY_RECENT_SQL } from "./media/photo-automation";
 import { normalizeStructuredArticleResponse, type StructuredSection } from "./content/structured-content";
 import { getFreeModelCatalog, getModelStats, rankModels, recordLlmCall } from "./content/model-router";
-import { canSpendNeurons, DEFAULT_ASSIST_MODELS, DEFAULT_REVIEW_MODELS, DEFAULT_WRITE_MODELS, estimateTokens, FREE_DAILY_NEURONS, neuronCost, neuronsUsedToday, recordNeurons, runWorkersAi, tierForStage, usageSummary, WorkersAiError, type AiBinding } from "./content/workers-ai";
+import { aiDay, canSpendNeurons, DEFAULT_ASSIST_MODELS, DEFAULT_REVIEW_MODELS, DEFAULT_WRITE_MODELS, estimateTokens, FREE_DAILY_NEURONS, neuronCost, neuronsUsedToday, recordNeurons, runWorkersAi, tierForStage, usageSummary, WorkersAiError, type AiBinding } from "./content/workers-ai";
 import { hasMalformedStructuredContent } from "./content/structured-content";
 import { editorialPreflight, buildReviewPrompt, formatReviewNotes, parseReviewResponse, REVIEW_SYSTEM_PROMPT, type ReviewResult } from "./content/editorial-review";
 import {
@@ -7484,9 +7484,15 @@ async function photoStrategyStatus(context: RouteContext): Promise<Response> {
     context.env.DB.prepare(PHOTO_STRATEGY_COUNTS_SQL).first<Record<string, number>>(),
     context.env.DB.prepare(PHOTO_STRATEGY_RECENT_SQL).all(),
   ]);
-  const { googleQuotaDay, GOOGLE_DAILY_QUERY_LIMIT, GOOGLE_RESERVED_FOR_NEW } = await import("./media/article-image-pipeline");
+  const { googleQuotaDay, GOOGLE_DAILY_QUERY_LIMIT, GOOGLE_RESERVED_FOR_NEW, hasInternetPhotoSearch } = await import("./media/article-image-pipeline");
   const budget = await context.env.DB.prepare("SELECT used, used_new, used_backfill, exhausted FROM image_google_budget WHERE day = ?").bind(googleQuotaDay()).first<Record<string, number | string>>().catch(() => null);
-  return json({ ok: true, perRun: PHOTO_UPGRADES_PER_RUN, counts: counts ?? {}, recent: recent.results ?? [], google: { day: googleQuotaDay(), limit: GOOGLE_DAILY_QUERY_LIMIT, reservedForNew: GOOGLE_RESERVED_FOR_NEW, used: budget?.used ?? 0, usedNew: budget?.used_new ?? 0, usedBackfill: budget?.used_backfill ?? 0, exhausted: budget?.exhausted ?? "" } });
+  const limit = Number(context.env.IMAGE_SEARCH_DAILY_LIMIT ?? GOOGLE_DAILY_QUERY_LIMIT) || GOOGLE_DAILY_QUERY_LIMIT;
+  const aiGenerated = await context.env.DB.prepare("SELECT COALESCE(SUM(calls), 0) AS calls, COALESCE(SUM(failures), 0) AS failures FROM workers_ai_usage WHERE day = ? AND stage = 'photo_generation'").bind(aiDay()).first<{ calls: number; failures: number }>().catch(() => null);
+  return json({
+    ok: true, perRun: PHOTO_UPGRADES_PER_RUN, counts: counts ?? {}, recent: recent.results ?? [],
+    google: { day: googleQuotaDay(), configured: hasInternetPhotoSearch(context.env), limit, reservedForNew: GOOGLE_RESERVED_FOR_NEW, used: budget?.used ?? 0, usedNew: budget?.used_new ?? 0, usedBackfill: budget?.used_backfill ?? 0, exhausted: budget?.exhausted ?? "" },
+    ai: { configured: Boolean(context.env.AI), generatedToday: Math.max(0, (aiGenerated?.calls ?? 0) - (aiGenerated?.failures ?? 0)), failedToday: aiGenerated?.failures ?? 0 },
+  });
 }
 
 /** Lance tout de suite un lot de remplacement (sans attendre le passage horaire). */
