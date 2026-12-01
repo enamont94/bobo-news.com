@@ -524,7 +524,7 @@ export async function resolveAndPersistArticleImage(env: PipelineEnv, article: A
           if (duplicate && duplicate.sha256_hash !== optimized.sha256) throw new Error("PHOTO_DUPLICATE_SOURCE_CHANGED");
           if (duplicate && await isMediaAssignedToAnotherArticle(env.DB, duplicate.id, lockKey(table, id))) throw new Error("MEDIA_ALREADY_ASSIGNED_TO_ANOTHER_ARTICLE");
           const credit = googleOnly
-            ? `${photoCredit(candidate)} · Recadrage BoboNews · ${candidate.sourcePageUrl}`
+            ? `Source : ${hostOf(candidate.sourcePageUrl || candidate.imageUrl).replace(/^www\./, "") || "Google Images"} (via Google Images) · Recadrage BoboNews · ${candidate.sourcePageUrl}`
             : `${candidate.credit ?? photoCredit(candidate)} · Recadrage BoboNews · ${candidate.licenseUrl} · ${candidate.sourcePageUrl}`;
           if (duplicate && duplicate.rights_status !== "authorized") {
             // The exact pixels have just passed HD, visual and licence checks.
