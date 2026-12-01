@@ -41,3 +41,13 @@ Pour piloter cela, une nouvelle route `apps/web/src/app/(admin)/admin/media/page
 
 Le système de remplacement des images a été corrigé et fiabilisé sur la branche `feature/smart-image-engine`. Le script de réparation massive `scripts/repair-images.ts` a été testé avec succès pour patcher l'existant.
 Aucun appel vers des scrapers externes illégaux n'est conservé. Le stockage se fait 100% sur le bucket R2/Cloudflare existant via l'API Worker.
+
+## 6. Mode « Google uniquement » (par défaut)
+
+`IMAGE_SOURCE_MODE` (secret/variable du Worker) : `google` (défaut) ou `licensed`.
+
+* `google` : seules les photos de Google Images (Serper, Google CSE, Apify, scraper, Bright Data — premier fournisseur disponible, quota quotidien géré) sont utilisées. Wikimedia, Openverse, Pexels et les photos d'articles sources sont désactivés.
+* Aucun logo/filigrane : adresses et titres filtrés (logo, icon, watermark, banner…), banques d'images et réseaux sociaux exclus, médias concurrents exclus, minimum 1200×675, puis relecture visuelle des pixels (logo de chaîne, filigrane, texte incrusté, image générée) avec refus au moindre doute.
+* Sans photo valable, l'article garde le visuel éditorial neutre (jamais d'image douteuse).
+* **Droits** : Google Images ne donne aucune licence. Les photos sont enregistrées avec la notice « Google Images — droits non vérifiés » ; le risque de réclamation est à la charge de l'éditeur. Repasser à `IMAGE_SOURCE_MODE=licensed` rétablit les archives libres.
+* Outil de récupération/remplacement des photos existantes : `npm run images:google -- --limit=20 [--category=...] [--article-id=...] [--dry-run]` (nécessite `ADMIN_SECRET`).

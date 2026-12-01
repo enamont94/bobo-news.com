@@ -20,6 +20,8 @@ type PipelineEnv = {
   APIFY_API?: string; APIFY_API_2?: string; APIFY_ACTOR_ID?: string;
   GOOGLE_IMAGE_SEARCH_API_KEY?: string; GOOGLE_IMAGE_SEARCH_CX?: string;
   SERPER_API_KEY?: string;
+  /** "google" (défaut) : uniquement des photos Google Images ; "licensed" : archives libres de droits. */
+  IMAGE_SOURCE_MODE?: string;
   IMAGE_SCRAPER_SECRET?: string; IMAGE_SCRAPER_URL?: string;
   PUBLIC_SITE_URL?: string;
 };
@@ -458,6 +460,12 @@ export async function resolveAndPersistArticleImage(env: PipelineEnv, article: A
     const hasScraper = Boolean(env.IMAGE_SCRAPER_SECRET);
     const forceOpenverse = options.provider === "openverse";
     const hasApify = !forceOpenverse && Boolean(env.APIFY_API || env.APIFY_API_2);
+    const googleOnly = !forceOpenverse && (env.IMAGE_SOURCE_MODE ?? "google").toLowerCase() !== "licensed";
+    if (googleOnly && !(hasSerper || hasGoogleCse || hasApify || hasScraper || env.BRIGHT_DATA_API_KEY)) {
+      await mark(env.DB, table, id, "image-provider-not-configured", true);
+      log("image_provider_not_configured", { articleId: id, provider: "google", required: true });
+      return { status: "image-provider-not-configured", imageUrl: null, provider: "google-cse", errorCode: "GOOGLE_IMAGES_NOT_CONFIGURED" };
+    }
     if (options.requireApify && !hasApify) {
       const errorCode = "APIFY_NOT_CONFIGURED";
       await mark(env.DB, table, id, errorCode, true);
@@ -490,7 +498,7 @@ export async function resolveAndPersistArticleImage(env: PipelineEnv, article: A
     let visualAttempts = 0;
     let reviewUnavailable = false;
     const tryCandidates = async (candidates: ImageCandidate[], query: string, minRelevance: number, relaxed = false) => {
-      const usable = candidates.filter((candidate) => hasReusableLicense(candidate) && isUsablePhoto(candidate, relaxed));
+      const usable = candidates.filter((candidate) => (googleOnly || hasReusableLicense(candidate)) && isUsablePhoto(candidate, relaxed));
       const scored = usable.map((candidate) => ({ candidate, relevance: relevanceOf(candidate, terms), score: scoreImageCandidate(candidate, query.split(/\s+/)) }));
       const relevant = scored.filter(({ relevance }) => relevance >= minRelevance);
       trace.push(`${candidates[0]?.provider ?? "?"}: ${candidates.length} res, ${usable.length} photos, ${relevant.length} pertinentes`);
@@ -515,22 +523,38 @@ export async function resolveAndPersistArticleImage(env: PipelineEnv, article: A
           const duplicate = await findDuplicateMedia(env.DB, optimized.sha256, candidate.imageUrl);
           if (duplicate && duplicate.sha256_hash !== optimized.sha256) throw new Error("PHOTO_DUPLICATE_SOURCE_CHANGED");
           if (duplicate && await isMediaAssignedToAnotherArticle(env.DB, duplicate.id, lockKey(table, id))) throw new Error("MEDIA_ALREADY_ASSIGNED_TO_ANOTHER_ARTICLE");
-          const credit = `${candidate.credit ?? photoCredit(candidate)} · Recadrage BoboNews · ${candidate.licenseUrl} · ${candidate.sourcePageUrl}`;
+          const credit = googleOnly
+            ? `${photoCredit(candidate)} · Recadrage BoboNews · ${candidate.sourcePageUrl}`
+            : `${candidate.credit ?? photoCredit(candidate)} · Recadrage BoboNews · ${candidate.licenseUrl} · ${candidate.sourcePageUrl}`;
           if (duplicate && duplicate.rights_status !== "authorized") {
             // The exact pixels have just passed HD, visual and licence checks.
             // Refresh their evidence instead of permanently rejecting legacy assets.
             await env.DB.prepare("UPDATE media_assets SET rights_status='authorized', copyright_notice=?, credit=?, original_provider=?, validation_status='validated' WHERE id=? AND sha256_hash=?")
-              .bind(candidate.copyrightNotice ?? candidate.licenseUrl, credit, candidate.provider, duplicate.id, optimized.sha256).run();
+              .bind(candidate.copyrightNotice ?? candidate.licenseUrl ?? "Google Images — droits non vérifiés", credit, candidate.provider, duplicate.id, optimized.sha256).run();
           }
-          const media = duplicate ?? await createMediaAsset(env.DB, storage!, optimized, { ...candidate, credit }, query, article.category ?? "", article.title, id);
+          const media = duplicate ?? await createMediaAsset(env.DB, storage!, optimized, { ...candidate, credit, copyrightNotice: candidate.copyrightNotice ?? (googleOnly ? "Google Images — droits non vérifiés" : undefined) }, query, article.category ?? "", article.title, id, googleOnly ? "google-editorial" : "licensed");
           selected = { mediaId: media.id, url: duplicate?.public_url_article ?? media.publicUrl, query, score: score + relevance * 20, sourceUrl: candidate.imageUrl, sourcePage: candidate.sourcePageUrl, provider: candidate.provider, sourceName: candidate.sourceName, credit };
           log("selected", { articleId: id, query, provider: candidate.provider, relevance, score, sourceUrl: candidate.imageUrl });
         } catch (error) { lastSearchError = error instanceof Error ? error.message : String(error); trace.push(`rejet ${hostOf(candidate.imageUrl)}: ${lastSearchError.slice(0, 60)}`); log("candidate_rejected", { articleId: id, provider: candidate.provider, reason: lastSearchError }); }
       }
     };
 
+    // 0. Mode « Google uniquement » : photos de Google Images, sans logo ni
+    //    filigrane (filtres d'adresse/domaine + relecture visuelle des pixels).
+    if (googleOnly) {
+      const googleQueries = [...new Set([selectedQuery, query, plan.exactEntityQuery].map((value) => value.trim()).filter(Boolean))].slice(0, 3);
+      const purpose = options.purpose ?? "new";
+      for (const googleQuery of googleQueries) {
+        if (selected || reviewUnavailable || visualAttempts >= 5) break;
+        const budget = await reserveGoogleQuery(env, purpose);
+        if (!budget.ok) { lastSearchError = `GOOGLE_QUOTA: ${budget.reason}`; trace.push(`google: ${budget.reason}`); break; }
+        try { await tryCandidates(await searchGoogleImages(env, googleQuery, `${table}:${id}`), googleQuery, purpose === "new" ? 1 : 2, true); }
+        catch (error) { lastSearchError = error instanceof Error ? error.message : String(error); trace.push(`google KO: ${lastSearchError.slice(0, 80)}`); log("search_failed", { articleId: id, query: googleQuery, provider: "google", reason: lastSearchError }); }
+      }
+    }
+
     // 1. Photo des articles sources, uniquement sous licence Creative Commons déclarée.
-    if (!selected && !reviewUnavailable) {
+    if (!googleOnly && !selected && !reviewUnavailable) {
       for (const sourceUrl of (await articleSourceUrls(env.DB, table, id, article)).slice(0, 3)) {
         if (selected || reviewUnavailable || visualAttempts >= 5) break;
         const candidate = await extractSourceArticleImage(sourceUrl, article.title);
@@ -544,7 +568,7 @@ export async function resolveAndPersistArticleImage(env: PipelineEnv, article: A
     // Only catalogues providing explicit reusable licences are eligible.
     // Google results, RSS enclosures and official domains are not permissions.
     // 3a. Photo principale de la page Wikipedia du sujet (personne, lieu, institution).
-    if (!selected && !reviewUnavailable) {
+    if (!googleOnly && !selected && !reviewUnavailable) {
       const entityQueries = [...new Set([...plan.entities.people, ...plan.entities.locations, ...plan.entities.organizations, ...plan.entities.events].map((value) => value.trim()).filter((value) => value.length > 2))].slice(0, 2);
       for (const rawQuery of entityQueries) {
         if (selected || reviewUnavailable || visualAttempts >= 5) break;
@@ -554,7 +578,7 @@ export async function resolveAndPersistArticleImage(env: PipelineEnv, article: A
     }
 
     // 3b. Archives Wikimedia Commons : seulement des photos qui citent le sujet.
-    if (!selected && !reviewUnavailable) {
+    if (!googleOnly && !selected && !reviewUnavailable) {
       const archiveQueries = [...new Set([plan.exactEntityQuery, plan.entities.mainTopic].map((value) => value.replace(/\s+-\S+/g, "").trim()).filter(Boolean))].slice(0, 2);
       for (const rawQuery of archiveQueries) {
         if (selected || reviewUnavailable || visualAttempts >= 5) break;
@@ -565,12 +589,12 @@ export async function resolveAndPersistArticleImage(env: PipelineEnv, article: A
 
     // Openverse uniquement sur demande explicite, et jamais avec une requête
     // de catégorie générique (source des images « bizarres »).
-    if (!selected && !reviewUnavailable) {
+    if (!googleOnly && !selected && !reviewUnavailable) {
       try { await tryCandidates(await searchOpenverseImages(plan.entities.mainTopic), plan.entities.mainTopic, 2); }
       catch (error) { lastSearchError = String(error) || "OPENVERSE_SEARCH_FAILED"; }
     }
     // Pexels en dernier recours photo (clé requise, licence Pexels).
-    if (!selected && !reviewUnavailable && env.PEXELS_API_KEY) {
+    if (!googleOnly && !selected && !reviewUnavailable && env.PEXELS_API_KEY) {
       try { await tryCandidates(await searchPexelsImages(env.PEXELS_API_KEY, plan.entities.mainTopic), plan.entities.mainTopic, 1); }
       catch (error) { lastSearchError = String(error) || "PEXELS_SEARCH_FAILED"; }
     }

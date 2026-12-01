@@ -12,6 +12,7 @@
     "test": "npm --prefix apps/worker test",
     "typecheck": "npm --prefix apps/worker run typecheck && npm --prefix apps/web run typecheck",
     "backfill:article-images": "tsx scripts/backfill-article-images.ts",
+    "images:google": "node --env-file=.env.local --import tsx scripts/backfill-google-images.ts",
     "images:backfill": "node --env-file=.env.local --import tsx scripts/backfill-google-images.ts",
     "images:audit": "node --env-file=.env.local --import tsx scripts/audit-images.ts",
     "images:repair": "node --env-file=.env.local --import tsx scripts/repair-images.ts",

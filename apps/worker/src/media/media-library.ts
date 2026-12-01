@@ -21,8 +21,18 @@ export async function isMediaAssignedToAnotherArticle(db: D1Database, mediaId: s
   return Boolean(usage);
 }
 
-export async function createMediaAsset(db: D1Database, storage: MediaStorage, image: DownloadedImage, candidate: ImageCandidate, query: string, category: string, altText: string, articleId: string): Promise<StoredMedia> {
-  if (!hasReusableLicense(candidate)) throw new Error("PHOTO_RIGHTS_UNVERIFIED");
+const GOOGLE_PROVIDERS: ReadonlyArray<ImageCandidate["provider"]> = ["google-cse", "google-playwright", "bright-data", "apify"];
+
+/**
+ * « licensed » : licence réutilisable vérifiée (défaut).
+ * « google-editorial » : décision éditoriale du site de ne publier que des
+ * photos issues de Google Images ; les droits ne sont PAS vérifiés et la
+ * notice de la photo le dit.
+ */
+export type RightsBasis = "licensed" | "google-editorial";
+
+export async function createMediaAsset(db: D1Database, storage: MediaStorage, image: DownloadedImage, candidate: ImageCandidate, query: string, category: string, altText: string, articleId: string, basis: RightsBasis = "licensed"): Promise<StoredMedia> {
+  if (basis === "google-editorial" ? !GOOGLE_PROVIDERS.includes(candidate.provider) : !hasReusableLicense(candidate)) throw new Error("PHOTO_RIGHTS_UNVERIFIED");
   const mediaId = id("media");
   const key = `articles/${articleId}/cover-${image.sha256.slice(0, 16)}.webp`;
   await storage.upload(key, image, { sourceUrl: candidate.imageUrl, sourcePageUrl: candidate.sourcePageUrl, provider: candidate.provider, rightsStatus: "authorized" });
