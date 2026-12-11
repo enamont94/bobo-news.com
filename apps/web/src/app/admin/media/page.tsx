@@ -2,6 +2,7 @@
 import { MediaDashboard, type MediaArticle } from "./media-dashboard";
 import { AdminHeader } from "@/components/admin/admin-header";
 import { PhotoStrategyPanel } from "@/components/admin/photo-strategy-panel";
+import { PhotoRetrofitPanel } from "@/components/admin/photo-retrofit-panel";
 import { adminMetadata } from "@/lib/admin-pages";
 
 export const metadata = adminMetadata("/admin/media");
@@ -16,6 +17,7 @@ export default async function MediaPage() {
         title="Médiathèque"
         description="Gérez les photographies et les licences des articles récents."
       />
+      <PhotoRetrofitPanel />
       <PhotoStrategyPanel />
       <MediaDashboard initialArticles={articles} />
     </div>

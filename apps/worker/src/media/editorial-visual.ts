@@ -1,4 +1,6 @@
 import type { D1Database, R2Bucket } from "@cloudflare/workers-types";
+import { BRAND_CATEGORY_BADGES, BRAND_LOGO_BADGE } from "./brand-assets.generated";
+import { BRAND_LAYOUT, brandCategorySlug } from "./brand-layout";
 
 /**
  * Visuel éditorial neutre, utilisé seulement quand aucune photo aux droits
@@ -13,11 +15,6 @@ export const EDITORIAL_VISUAL_KIND = "editorial";
 export const EDITORIAL_VISUAL_CREDIT = "Visuel éditorial Bobo News (illustration typographique, aucune photographie)";
 const WIDTH = 1200;
 const HEIGHT = 675;
-
-const CATEGORY_LABELS: Record<string, string> = {
-  france: "France", international: "International", politique: "Politique", tech: "Tech",
-  sport: "Sport", science: "Science", culture: "Culture",
-};
 
 export function escapeXml(text: string) {
   return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&apos;");
@@ -41,22 +38,33 @@ export function wrapTitle(title: string, max = 30, maxLines = 4): string[] {
   return lines;
 }
 
+/**
+ * Visuel typographique portant la signature graphique Bobo News : logo
+ * « Bobo-News.com » en haut à gauche, rubrique en haut à droite (mêmes
+ * pastilles, mêmes marges que sur les photographies).
+ */
 export function buildEditorialSvg(input: { title: string; category?: string | null }): string {
-  const category = CATEGORY_LABELS[(input.category ?? "").toLowerCase()] ?? "Actualité";
+  const slug = brandCategorySlug(input.category);
+  const badge = BRAND_CATEGORY_BADGES[slug];
+  const label = brandCategoryLabel(slug);
   const lines = wrapTitle(input.title || "Bobo News");
   const size = lines.length > 3 ? 58 : 66;
-  const startY = 330 - ((lines.length - 1) * size * 1.08) / 2;
+  const startY = 360 - ((lines.length - 1) * size * 1.08) / 2;
   const text = lines.map((line, index) => `<tspan x="80" y="${Math.round(startY + index * size * 1.08)}">${escapeXml(line)}</tspan>`).join("");
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${WIDTH}" height="${HEIGHT}" viewBox="0 0 ${WIDTH} ${HEIGHT}" role="img" aria-label="${escapeXml(`${category} : ${input.title}`)}">
+  const logo = BRAND_LOGO_BADGE;
+  return `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="${WIDTH}" height="${HEIGHT}" viewBox="0 0 ${WIDTH} ${HEIGHT}" role="img" aria-label="${escapeXml(`Bobo-News.com · ${label} : ${input.title}`)}">
 <defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#0b2f8a"/><stop offset="1" stop-color="#1d4ed8"/></linearGradient>
 <radialGradient id="h" cx=".85" cy=".1" r=".7"><stop offset="0" stop-color="#60a5fa" stop-opacity=".45"/><stop offset="1" stop-color="#60a5fa" stop-opacity="0"/></radialGradient></defs>
 <rect width="${WIDTH}" height="${HEIGHT}" fill="url(#g)"/><rect width="${WIDTH}" height="${HEIGHT}" fill="url(#h)"/>
-<rect x="80" y="80" rx="22" width="${Math.max(170, category.length * 19 + 56)}" height="44" fill="#ffffff" fill-opacity=".16" stroke="#ffffff" stroke-opacity=".5"/>
-<text x="108" y="110" font-family="Inter, Arial, sans-serif" font-size="22" font-weight="700" letter-spacing="2" fill="#ffffff">${escapeXml(category.toUpperCase())}</text>
+<image x="${BRAND_LAYOUT.logoLeft}" y="${BRAND_LAYOUT.logoTop}" width="${logo.width}" height="${logo.height}" href="data:image/png;base64,${logo.png}" xlink:href="data:image/png;base64,${logo.png}"/>
+<image x="${WIDTH - BRAND_LAYOUT.categoryRight - badge.width}" y="${BRAND_LAYOUT.categoryTop}" width="${badge.width}" height="${badge.height}" href="data:image/png;base64,${badge.png}" xlink:href="data:image/png;base64,${badge.png}"/>
 <text font-family="Inter, Arial, sans-serif" font-size="${size}" font-weight="800" letter-spacing="-1.5" fill="#ffffff">${text}</text>
-<text x="80" y="610" font-family="Inter, Arial, sans-serif" font-size="26" font-weight="700" fill="#dbeafe">Bobo News</text>
-<text x="1120" y="610" text-anchor="end" font-family="Inter, Arial, sans-serif" font-size="18" fill="#dbeafe" fill-opacity=".8">Illustration éditoriale</text>
+<text x="1120" y="625" text-anchor="end" font-family="Inter, Arial, sans-serif" font-size="18" fill="#dbeafe" fill-opacity=".8">Illustration éditoriale</text>
 </svg>`;
+}
+
+function brandCategoryLabel(slug: string) {
+  return ({ france: "France", international: "International", politique: "Politique", tech: "Tech", sport: "Sport", science: "Science", culture: "Culture", economie: "Économie", societe: "Société", sante: "Santé", environnement: "Environnement" } as Record<string, string>)[slug] ?? "Actualité";
 }
 
 async function sha256Hex(text: string) {
@@ -68,7 +76,7 @@ async function sha256Hex(text: string) {
  * Crée le visuel, le range dans la médiathèque (R2 + media_assets) et
  * l'associe à l'article. Retourne l'URL publique.
  */
-export async function assignEditorialVisual(env: { DB: D1Database; MEDIA_BUCKET?: R2Bucket; MEDIA_PUBLIC_URL?: string }, table: "articles" | "article_drafts", articleId: string | number, article: { title: string; category?: string | null }) {
+export async function assignEditorialVisual(env: { DB: D1Database; MEDIA_BUCKET?: R2Bucket; MEDIA_PUBLIC_URL?: string }, table: "articles" | "article_drafts", articleId: string | number, article: { title: string; category?: string | null }, options: { touchUpdatedAt?: boolean } = {}) {
   if (!env.MEDIA_BUCKET || !env.MEDIA_PUBLIC_URL) throw new Error("MEDIA_STORAGE_NOT_CONFIGURED");
   const svg = buildEditorialSvg(article);
   const hash = await sha256Hex(svg);
@@ -82,7 +90,7 @@ export async function assignEditorialVisual(env: { DB: D1Database; MEDIA_BUCKET?
     VALUES (?, ?, 'bobo-news.com', ?, 'generated', 'r2', ?, ?, 'image/svg+xml', 'svg', ?, ?, ?, ?, ?, ?, ?, ?, ?, '', '', ?, 'authorized', 'validated')`)
     .bind(mediaId, publicUrl, EDITORIAL_VISUAL_PROVIDER, key, publicUrl, WIDTH, HEIGHT, WIDTH / HEIGHT, bytes, hash, article.title, `Illustration éditoriale : ${article.title}`, EDITORIAL_VISUAL_CREDIT, "Création Bobo News — usage libre sur bobo-news.com", article.category ?? null).run();
   await env.DB.prepare(`UPDATE ${table} SET image_url = ?, featured_image_url = ?, featured_image_media_id = ?, image_alt = ?, image_credit = ?, image_source = 'Bobo News',
-      image_kind = '${EDITORIAL_VISUAL_KIND}', image_strategy = 'v4', image_status = 'ready', image_search_status = 'ready', updated_at = CURRENT_TIMESTAMP WHERE id = ?`)
+      image_kind = '${EDITORIAL_VISUAL_KIND}', image_strategy = 'v4', image_status = 'ready', image_search_status = 'ready'${options.touchUpdatedAt === false ? "" : ", updated_at = CURRENT_TIMESTAMP"} WHERE id = ?`)
     .bind(publicUrl, publicUrl, mediaId, `Illustration éditoriale : ${article.title}`, EDITORIAL_VISUAL_CREDIT, articleId).run();
   return { mediaId, publicUrl };
 }

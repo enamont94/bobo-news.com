@@ -1,4 +1,5 @@
 import { getCategoryLabel } from "@/config/categories";
+import { isBrandedVisualUrl } from "@/lib/article-image";
 import { loadSharePhoto, renderShareCard } from "@/lib/share-card";
 import { getArticleBySlug } from "@/services/articles.service";
 
@@ -8,5 +9,5 @@ export async function GET(_request: Request, { params }: { params: Promise<{ slu
   const article = await getArticleBySlug(slug).catch(() => undefined);
   if (!article) return renderShareCard({ title: "L’actualité, en clair", kicker: "Bobo News", photo: null });
   const title = (article.seoTitle?.trim() || article.title).replace(/\s*[-–—|]\s*Bobo News\s*$/i, "");
-  return renderShareCard({ title, kicker: getCategoryLabel(article.category) || "Actualité", photo: await loadSharePhoto(article.imageUrl) });
+  return renderShareCard({ title, kicker: getCategoryLabel(article.category) || "Actualité", photo: await loadSharePhoto(article.imageUrl), signedPhoto: isBrandedVisualUrl(article.imageUrl) });
 }
