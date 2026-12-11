@@ -29,7 +29,8 @@ export function publicCacheRule(method: string, url: URL, hasAuthorization: bool
   if (method !== "GET" || hasAuthorization) return null;
   const path = url.pathname.replace(/\/$/, "") || "/";
   if (path.startsWith("/articles/admin")) return null;
-  if (path === "/articles" || path === "/articles/published" || path.startsWith("/articles/category/")) return { ttlMs: 45_000, snapshotEveryMs: 5 * 60_000 };
+  // Les listes ont leur propre copie R2 versionnée (catalog.ts) : ici, simple filet de sécurité.
+  if (path === "/articles" || path === "/articles/published" || path.startsWith("/articles/category/")) return { ttlMs: 30_000, snapshotEveryMs: 6 * 3_600_000 };
   if (path === "/articles/search") return { ttlMs: 60_000, snapshotEveryMs: 30 * 60_000 };
   if (/^\/articles\/(slug\/)?[^/]+$/.test(path) && !/^\/articles\/(id|ask)$/.test(path)) return { ttlMs: 120_000, snapshotEveryMs: 6 * 3_600_000 };
   if (path.startsWith("/article-seo/")) return { ttlMs: 300_000, snapshotEveryMs: 6 * 3_600_000 };
@@ -171,6 +172,13 @@ export async function storeSnapshot(env: PublicCacheEnv, url: URL, response: Res
 export async function hasSnapshot(env: PublicCacheEnv, url: URL) {
   if (!env.MEDIA_BUCKET) return false;
   return Boolean(await env.MEDIA_BUCKET.head(await snapshotObjectKey(cacheKey(url))).catch(() => null));
+}
+
+/** Supprime la copie de secours (article dépublié). */
+export async function deleteSnapshot(env: PublicCacheEnv, url: URL) {
+  if (!env.MEDIA_BUCKET) return;
+  await env.MEDIA_BUCKET.delete(await snapshotObjectKey(cacheKey(url))).catch(() => undefined);
+  memory.delete(cacheKey(url));
 }
 
 /** Vide le cache mémoire (tests, publication d'un article). */

@@ -3,8 +3,9 @@ import { hasPublicationPhoto } from "./media/publication-photo";
 import { isEditorialPublicationHour } from "./content/publication-window";
 import { PHOTO_DUE_WHERE, PHOTO_STRATEGY_COUNTS_SQL, PHOTO_STRATEGY_RECENT_SQL } from "./media/photo-automation";
 import { retrofitStatus, rollbackRetrofit } from "./media/photo-retrofit";
-import { hasSnapshot, publicCacheRule, servePublicCached, storeSnapshot } from "./cache/public-cache";
-import { d1BudgetState, flushD1Budget, meterD1 } from "./cache/d1-budget";
+import { deleteSnapshot, hasSnapshot, publicCacheRule, servePublicCached, storeSnapshot } from "./cache/public-cache";
+import { d1BudgetState, flushD1Budget, meterD1, unavailableD1 } from "./cache/d1-budget";
+import { catalogEntryKey, ensureCatalogSchema, serveList, type CatalogDeps, type ListEntry, type ListSpec } from "./cache/catalog";
 import { brandArticle, brandingStatus, runBrandingSweep } from "./media/photo-branding";
 import { normalizeStructuredArticleResponse, type StructuredSection } from "./content/structured-content";
 import { getFreeModelCatalog, getModelStats, rankModels, recordLlmCall } from "./content/model-router";
@@ -664,6 +665,7 @@ const routes: Route[] = [
   route("GET", "/admin/image-usage", imageUsageHandler),
   route("GET", "/admin/images/audit", imageAuditHandler),
   route("GET", "/admin/images/retrofit", retrofitStatusHandler),
+  route("GET", "/admin/resilience", resilienceStatusHandler),
   route("POST", "/admin/images/retrofit/run", retrofitRunHandler),
   route("POST", "/admin/images/retrofit/rollback", retrofitRollbackHandler),
   route("GET", "/admin/images/branding", brandingStatusHandler),
@@ -687,9 +689,13 @@ const routes: Route[] = [
 export default {
   async fetch(request: Request, rawEnv: Env, ctx?: ExecutionContext): Promise<Response> {
     // Toutes les lectures D1 sont comptées dans le budget quotidien.
-    const env: Env = { ...rawEnv, DB: meterD1(rawEnv.DB) };
+    // D1_OUTAGE_SIMULATION = "1" : panne complète simulée (test du secours en production).
+    const env: Env = { ...rawEnv, DB: outageSimulated(rawEnv) ? unavailableD1() : meterD1(rawEnv.DB) };
     try {
-      return await handleFetch(request, env, ctx);
+      const response = await handleFetch(request, env, ctx);
+      // Publication ou modification depuis l'administration : copie de secours immédiate.
+      if (request.method !== "GET" && request.method !== "OPTIONS" && ctx && !/^\/(analytics|ads)\b/.test(new URL(request.url).pathname)) ctx.waitUntil(syncResilience(env, { migrate: false, lists: false }).catch(() => undefined));
+      return response;
     } finally {
       const flush = flushD1Budget(rawEnv.DB);
       if (ctx) ctx.waitUntil(flush); else await flush;
@@ -697,6 +703,7 @@ export default {
   },
 
   async queue(batch: MessageBatch, rawEnv: Env): Promise<void> {
+    if (outageSimulated(rawEnv)) { for (const message of batch.messages) message.retry({ delaySeconds: 600 }); return; }
     const env: Env = { ...rawEnv, DB: meterD1(rawEnv.DB) };
     const budget = await d1BudgetState(rawEnv.DB);
     for (const message of batch.messages) {
@@ -724,17 +731,23 @@ export default {
         message.retry();
       }
     }
+    // Article publié ou modifié par ce message : copie de secours immédiate.
+    if (budget.level !== "critical") await syncResilience(env, { migrate: false, lists: false }).catch(() => undefined);
     await flushD1Budget(rawEnv.DB, true);
   },
 
   scheduled(event: ScheduledController, rawEnv: Env, ctx: ExecutionContext): void {
     // Ancien créneau de la refonte photographique du catalogue, arrêtée définitivement :
     // les anciens articles gardent leur image. Le créneau reste libre (moins de lectures D1).
-    if (event.cron === PHOTO_RETROFIT_CRON) return;
+    if (event.cron === PHOTO_RETROFIT_CRON || outageSimulated(rawEnv)) return;
     const env: Env = { ...rawEnv, DB: meterD1(rawEnv.DB) };
     ctx.waitUntil(runScheduledWithBudget(event, env, rawEnv, ctx));
   },
 };
+
+function outageSimulated(env: Env) {
+  return (env as unknown as Record<string, unknown>).D1_OUTAGE_SIMULATION === "1";
+}
 
 async function runScheduledWithBudget(event: ScheduledController, env: Env, rawEnv: Env, ctx: ExecutionContext) {
   const budget = await d1BudgetState(rawEnv.DB);
@@ -746,34 +759,108 @@ async function runScheduledWithBudget(event: ScheduledController, env: Env, rawE
       // Signature graphique des articles publiés ces 3 derniers jours.
       await runBrandingSweep(env, { chain: true }).then((result) => { if (result.processed) console.log(JSON.stringify({ stage: "photo_branding", ...result })); })
         .catch((error) => console.error(JSON.stringify({ stage: "photo_branding", event: "failed", error: error instanceof Error ? error.message : String(error) })));
-      // Copies de secours des pages les plus lues (une fois par heure).
-      if (event.cron === "50 * * * *") await warmPublicSnapshots(env).catch((error) => console.error(JSON.stringify({ stage: "snapshot_warm", error: error instanceof Error ? error.message : String(error) })));
     }
     // Superviseur dans sa propre tâche : il tourne même si le pipeline échoue.
     ctx.waitUntil(runSupervisor(env).catch((error) => console.error(JSON.stringify({ stage: "supervisor", event: "crashed", error: error instanceof Error ? error.message : String(error) }))));
     await ensurePerformanceIndexes(env);
     await runScheduledAutomation(env, event.cron);
+    // Copies de secours : articles publiés ou modifiés pendant ce passage, listes, migration.
+    await syncResilience(env, { migrate: budget.level === "ok", lists: true }).catch((error) => console.error(JSON.stringify({ stage: "resilience_sync", error: error instanceof Error ? error.message : String(error) })));
   } finally {
     await flushD1Budget(rawEnv.DB, true);
   }
 }
 
-/** Écrit dans R2 la copie de secours des listes publiques et des derniers articles. */
-async function warmPublicSnapshots(env: Env) {
-  const lists = ["", "France", "International", "Tech", "Sport", "Politique", "Science", "Culture"].map((category) => `/articles?limit=500&summary=1${category ? `&category=${encodeURIComponent(category)}` : ""}`);
-  const slugs = ((await env.DB.prepare("SELECT slug FROM article_drafts WHERE status = 'published' AND slug IS NOT NULL ORDER BY published_at DESC LIMIT 60").all<{ slug: string }>()).results ?? []).map((row) => row.slug);
-  let written = 0;
-  for (const path of [...lists, ...slugs.map((slug) => `/articles/${encodeURIComponent(slug)}`)]) {
-    const url = new URL(`https://snapshot.internal${path}`);
-    const isList = url.pathname === "/articles";
-    if (!isList && await hasSnapshot(env, url)) continue;
-    const matched = matchRoute("GET", url.pathname);
-    if (!matched) continue;
-    const response = await matched.route.handler({ request: new Request(url.toString()), env, url, params: matched.params });
-    if (await storeSnapshot(env, url, response)) written++;
+const RESILIENCE_LISTS = ["", "France", "International", "Tech", "Sport", "Politique", "Science", "Culture"].map((category) => `/articles?limit=500&summary=1${category ? `&category=${encodeURIComponent(category)}` : ""}`);
+/** Anciens articles copiés dans R2 par passage du cron (migration progressive et bornée). */
+const MIGRATION_PER_RUN = 40;
+
+async function resilienceState(env: Env) {
+  await env.DB.prepare("CREATE TABLE IF NOT EXISTS resilience_state (key TEXT PRIMARY KEY, value TEXT, updated_at TEXT DEFAULT CURRENT_TIMESTAMP)").run();
+  const rows = (await env.DB.prepare("SELECT key, value FROM resilience_state").all<{ key: string; value: string }>()).results ?? [];
+  const state = Object.fromEntries(rows.map((row) => [row.key, row.value]));
+  const set = (key: string, value: string | number) => env.DB.prepare("INSERT INTO resilience_state (key, value, updated_at) VALUES (?, ?, CURRENT_TIMESTAMP) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = CURRENT_TIMESTAMP").bind(key, String(value)).run();
+  return { state, set };
+}
+
+/** Copie R2 de la page publique d'un article (même réponse que l'API). */
+async function snapshotArticle(env: Env, slug: string) {
+  const url = new URL(`https://snapshot.internal/articles/${encodeURIComponent(slug)}`);
+  const matched = matchRoute("GET", url.pathname);
+  if (!matched) return "missing-route" as const;
+  const response = await matched.route.handler({ request: new Request(url.toString()), env, url, params: matched.params });
+  if (response.status === 404) { await deleteSnapshot(env, url); return "removed" as const; }
+  return (await storeSnapshot(env, url, response)) ? "written" as const : "failed" as const;
+}
+
+/**
+ * Copies de secours :
+ * 1. tout article publié ou modifié depuis le dernier passage (journal catalog_changes) ;
+ * 2. les listes du site (mise à jour partielle) ;
+ * 3. quelques anciens articles par passage, jusqu'à couvrir tout le catalogue.
+ */
+async function syncResilience(env: Env, options: { migrate: boolean; lists: boolean }) {
+  await ensureCatalogSchema(env.DB);
+  const { state, set } = await resilienceState(env);
+  const report = { changed: 0, written: 0, removed: 0, lists: 0, migrated: 0, migrationDone: state.migration_done === "1" };
+
+  // 1. Articles modifiés ou publiés (copie immédiate).
+  const cursor = Number(state.detail_cursor ?? 0);
+  const changes = (await env.DB.prepare("SELECT id, tbl, row_id FROM catalog_changes WHERE id > ? ORDER BY id LIMIT 200").bind(cursor).all<{ id: number; tbl: string; row_id: string }>()).results ?? [];
+  if (changes.length) {
+    const slugs = new Set<string>();
+    for (const tbl of ["articles", "article_drafts"]) {
+      const ids = [...new Set(changes.filter((change) => change.tbl === tbl).map((change) => String(change.row_id)))];
+      for (let start = 0; start < ids.length; start += 50) {
+        const chunk = ids.slice(start, start + 50);
+        const rows = (await env.DB.prepare(`SELECT slug FROM ${tbl} WHERE id IN (${chunk.map(() => "?").join(",")}) AND slug IS NOT NULL`).bind(...chunk).all<{ slug: string }>()).results ?? [];
+        for (const row of rows) slugs.add(row.slug);
+      }
+    }
+    report.changed = slugs.size;
+    for (const slug of slugs) {
+      const outcome = await snapshotArticle(env, slug);
+      if (outcome === "written") report.written++;
+      if (outcome === "removed") report.removed++;
+    }
+    await set("detail_cursor", changes[changes.length - 1].id);
   }
-  console.log(JSON.stringify({ stage: "snapshot_warm", written, lists: lists.length, articles: slugs.length }));
-  return written;
+
+  // 2. Listes du site : à jour même sans visite (mise à jour partielle, peu de lignes lues).
+  if (options.lists) {
+    for (const path of RESILIENCE_LISTS) {
+      const url = new URL(`https://snapshot.internal${path}`);
+      await catalogListResponse({ env, url, request: new Request(url.toString()), params: {} } as RouteContext).then(() => report.lists++).catch(() => undefined);
+    }
+  }
+
+  // 3. Migration progressive des anciens articles (sans toucher à leurs images ni relancer d'IA).
+  if (options.migrate && state.migration_done !== "1") {
+    let budget = MIGRATION_PER_RUN;
+    for (const tbl of ["article_drafts", "articles"] as const) {
+      if (budget <= 0) break;
+      const key = `migration_cursor_${tbl}`;
+      const from = Number(state[key] ?? 0);
+      if (state[`${key}_done`] === "1") continue;
+      const requested = budget;
+      const rows = (await env.DB.prepare(`SELECT id, slug FROM ${tbl} WHERE status = 'published' AND id > ? AND slug IS NOT NULL ORDER BY id LIMIT ?`).bind(from, requested).all<{ id: number; slug: string }>()).results ?? [];
+      for (const row of rows) {
+        const url = new URL(`https://snapshot.internal/articles/${encodeURIComponent(row.slug)}`);
+        if (!(await hasSnapshot(env, url))) { if ((await snapshotArticle(env, row.slug)) === "written") report.migrated++; }
+        budget--;
+      }
+      if (rows.length) await set(key, rows[rows.length - 1].id);
+      if (rows.length < requested) await set(`${key}_done`, "1");
+    }
+    const after = await resilienceState(env);
+    if (after.state.migration_cursor_article_drafts_done === "1" && after.state.migration_cursor_articles_done === "1") { await set("migration_done", "1"); report.migrationDone = true; }
+    await set("migrated_total", Number(state.migrated_total ?? 0) + report.migrated);
+  }
+
+  // Journal borné : seuls les 5 000 derniers changements sont gardés.
+  if (changes.length) await env.DB.prepare("DELETE FROM catalog_changes WHERE id < ?").bind(changes[changes.length - 1].id - 5000).run();
+  console.log(JSON.stringify({ stage: "resilience_sync", ...report }));
+  return report;
 }
 
 async function handleFetch(request: Request, env: Env, ctx?: ExecutionContext): Promise<Response> {
@@ -5929,7 +6016,82 @@ async function getDraftRowById(env: Env, id: string) {
 }
 
 async function articlesList(context: RouteContext): Promise<Response> {
+  // Listes du site (limit, summary, category) : copie R2 versionnée, D1 relu seulement pour les articles modifiés.
+  const params = [...context.url.searchParams.keys()];
+  if (params.every((name) => ["limit", "summary", "category"].includes(name))) {
+    try {
+      return await catalogListResponse(context);
+    } catch (error) {
+      console.warn(JSON.stringify({ stage: "catalog_list", event: "fallback_sql", error: error instanceof Error ? error.message : String(error) }));
+    }
+  }
   return listPublishedArticles(context);
+}
+
+const DRAFT_PUBLIC_COLUMNS = "id, title, slug, excerpt, content, tags, category, quality_score, created_at, published_at, image_url, image_alt, image_credit, image_source, image_query, image_prompt, image_kind, content_length, publication_blocked_reason";
+
+function isPublicListRow(row: { status?: string | null; image_url?: string | null; image_kind?: string | null }) {
+  return row.status === "published" && Boolean(row.image_url?.trim()) && (allowedPublicImageKinds as readonly string[]).includes(String(row.image_kind ?? ""));
+}
+
+function presentListItem(item: unknown, spec: ListSpec) {
+  if (!spec.summary) return item;
+  const { content, sections, introduction, conclusion, keyTakeaways, ...summary } = item as Record<string, unknown>;
+  void sections; void introduction; void conclusion; void keyTakeaways;
+  // Le texte est retiré pour alléger la liste : on garde sa durée de lecture (≈ 200 mots par minute).
+  const words = typeof content === "string" ? content.trim().split(/\s+/).filter(Boolean).length : 0;
+  return { ...summary, reading_time: Math.max(1, Math.ceil(words / 200)) };
+}
+
+function catalogEntryFromRow(tbl: "articles" | "article_drafts", row: Record<string, unknown>): ListEntry {
+  const item = tbl === "articles" ? mapArticleRowToPublicArticle(row as unknown as ArticleRow) : mapDraftRowToPublicArticle(row as unknown as ClusterDraftRow);
+  return { meta: { tbl, id: String(row.id), slug: String((item as { slug?: string }).slug ?? row.slug ?? ""), time: getPublicArticleTime(item), category: String(row.category ?? "") }, item };
+}
+
+function catalogDeps(env: Env): CatalogDeps {
+  return {
+    db: env.DB,
+    bucket: env.MEDIA_BUCKET,
+    present: presentListItem,
+    fullBuild: async (spec) => {
+      const categoryFilter = spec.category ? " AND LOWER(category) = LOWER(?)" : "";
+      const bind = (limit: number) => (spec.category ? [spec.category, limit] : [limit]);
+      const articleRows = (await env.DB.prepare(`SELECT * FROM articles WHERE status = 'published' AND image_url IS NOT NULL AND image_url != '' AND image_kind IN (${PUBLIC_IMAGE_KIND_SQL})${categoryFilter} ORDER BY published_at DESC LIMIT ?`).bind(...bind(spec.limit)).all<Record<string, unknown>>()).results ?? [];
+      const draftRows = (await env.DB.prepare(`SELECT ${DRAFT_PUBLIC_COLUMNS} FROM article_drafts WHERE status = 'published' AND image_url IS NOT NULL AND image_url != '' AND image_kind IN (${PUBLIC_IMAGE_KIND_SQL})${categoryFilter} ORDER BY published_at DESC LIMIT ?`).bind(...bind(spec.limit)).all<Record<string, unknown>>()).results ?? [];
+      const bySlug = new Map<string, ListEntry>();
+      for (const row of articleRows) { const entry = catalogEntryFromRow("articles", row); bySlug.set(entry.meta.slug, entry); }
+      for (const row of draftRows) { const entry = catalogEntryFromRow("article_drafts", row); if (entry.meta.slug && !bySlug.has(entry.meta.slug)) bySlug.set(entry.meta.slug, entry); }
+      return [...bySlug.values()];
+    },
+    loadChanged: async (keys) => {
+      const result = new Map<string, ListEntry | null>();
+      for (const tbl of ["articles", "article_drafts"] as const) {
+        const ids = keys.filter((key) => key.tbl === tbl).map((key) => key.id);
+        for (let start = 0; start < ids.length; start += 50) {
+          const chunk = ids.slice(start, start + 50);
+          const columns = tbl === "articles" ? "*" : `${DRAFT_PUBLIC_COLUMNS}, status`;
+          const rows = (await env.DB.prepare(`SELECT ${columns} FROM ${tbl} WHERE id IN (${chunk.map(() => "?").join(",")})`).bind(...chunk).all<Record<string, unknown>>()).results ?? [];
+          const found = new Map(rows.map((row) => [String(row.id), row]));
+          for (const id of chunk) {
+            const row = found.get(id);
+            result.set(catalogEntryKey(tbl, id), row && isPublicListRow(row as never) ? catalogEntryFromRow(tbl, row) : null);
+          }
+        }
+      }
+      return result;
+    },
+  };
+}
+
+async function catalogListResponse({ env, url }: RouteContext): Promise<Response> {
+  const category = url.searchParams.get("category");
+  const normalizedCategory = category ? normalizeCategorySlug(category) : undefined;
+  if (category && !isAllowedCategory(category) && !isAllowedCategory(normalizedCategory ?? "")) return json([]);
+  const limit = limitFromUrl(url, 50);
+  const summary = url.searchParams.get("summary") === "1";
+  const spec: ListSpec = { key: `list|${normalizedCategory ?? ""}|${limit}|${summary ? 1 : 0}`, category: normalizedCategory, limit, summary };
+  const served = await serveList(catalogDeps(env), spec);
+  return new Response(served.body, { status: 200, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "public, max-age=30, stale-if-error=86400", "x-bobo-cache": `catalog-${served.source}`, "x-bobo-catalog-version": String(served.version) } });
 }
 
 async function searchPublishedArticles({ env, url }: RouteContext): Promise<Response> {
@@ -7586,6 +7748,15 @@ async function repairImageForArticle(env: Env, candidate: {
     imageSource: stored.image_source ?? undefined,
     imageKind: stored.image_kind ?? "openverse",
   };
+}
+
+/** Budget D1 du jour, version du catalogue et avancement des copies de secours. */
+async function resilienceStatusHandler(context: RouteContext): Promise<Response> {
+  if (!requireAdmin(context.request, context.env)) return json({ ok: false, error: "Unauthorized" }, 401);
+  const budget = await d1BudgetState(context.env.DB);
+  const { state } = await resilienceState(context.env);
+  const version = await context.env.DB.prepare("SELECT MAX(id) AS v FROM catalog_changes").first<{ v: number }>().catch(() => null);
+  return json({ ok: true, budget, catalogVersion: version?.v ?? 0, state });
 }
 
 /** Tableau de bord de la refonte photographique du catalogue. */

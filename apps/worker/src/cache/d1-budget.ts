@@ -136,3 +136,10 @@ export async function d1BudgetState(db: D1Database): Promise<{ day: string; rows
 export function resetD1BudgetForTests() {
   pendingRows = 0; lastFlush = 0; schemaReady = false; cachedState = null; exhaustedDay = "";
 }
+
+/** Base « en panne » : toute requête échoue comme un quota D1 épuisé (simulation de secours). */
+export function unavailableD1(): D1Database {
+  const fail = async () => { throw new Error("D1_ERROR: database is unavailable (D1_OUTAGE_SIMULATION)"); };
+  const statement: any = { bind: () => statement, all: fail, first: fail, run: fail, raw: fail };
+  return { prepare: () => statement, batch: fail, exec: fail, dump: fail } as unknown as D1Database;
+}
