@@ -78,3 +78,13 @@ test("description Wikidata : entités nommées seulement", () => {
   assert.equal(isNamedEntityDescription("page d'homonymie d'un projet Wikimédia"), false);
   assert.equal(isNamedEntityDescription(undefined), false);
 });
+
+test("mot en début de phrase : nom commun ignoré", () => {
+  assert.ok(!entityCandidates({ title: "Défense aérienne : les États-Unis ouvrent la voie" }).includes("Défense"));
+  assert.ok(entityCandidates({ title: "Défense aérienne : les États-Unis ouvrent la voie" }).includes("États-Unis"));
+  assert.ok(!entityCandidates({ title: "Adaptation urbaine : Comment la ville de Niort fait face" }).includes("Adaptation"));
+  assert.ok(entityCandidates({ title: "Adaptation urbaine : Comment la ville de Niort fait face" }).includes("Niort"));
+  assert.ok(entityCandidates({ title: "Marseille : la colère des opposants" }).includes("Marseille"));
+  assert.ok(entityCandidates({ title: "Aigues-Mortes : la récolte de la fleur de sel" }).includes("Aigues-Mortes"));
+  assert.ok(entityCandidates({ title: "Tour de France 2026 : Pedersen gagne" }).includes("Tour de France 2026"));
+});

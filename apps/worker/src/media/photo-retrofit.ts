@@ -85,6 +85,16 @@ export function entityCandidates(article: { title: string; excerpt?: string | nu
       while (parts.length > 1 && SENTENCE_STARTERS.has(normalizeWords(parts[0]))) parts.shift();
       value = parts.join(" ");
       if (parts.length === 1 && SENTENCE_STARTERS.has(normalizeWords(value))) continue;
+      // Mot capitalisé seulement parce qu'il ouvre une phrase (« Défense
+      // aérienne… », « Adaptation urbaine… ») : nom commun, sauf s'il réapparaît
+      // avec une majuscule ailleurs dans la phrase ou s'il est en capitales.
+      const atSentenceStart = (match.index ?? 0) === 0 || /[:.!?«"“—–-]\s*(?:[dl][’'])?$/i.test(source.slice(0, match.index));
+      const label = /^\s*:/.test(source.slice((match.index ?? 0) + match[0].length)) || value.includes("-");
+      if (parts.length === 1 && value.length < 4 && value !== value.toUpperCase()) continue;
+      if (parts.length === 1 && atSentenceStart && !label && value !== value.toUpperCase()) {
+        const elsewhere = [...source.matchAll(new RegExp(`(?<![:.!?«"“]\\s*)\\b${value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "gu"))].some((other) => (other.index ?? 0) !== match.index && (other.index ?? 0) > 0);
+        if (!elsewhere) continue;
+      }
       (parts.length > 1 ? multi : single).push(value);
     }
     multi.forEach(add);
