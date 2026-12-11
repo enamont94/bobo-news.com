@@ -72,6 +72,7 @@ export default async function ArticlePage({ params }: { params: Promise<{ slug: 
     <>
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(buildArticleJsonLd(article)) }} />
       <ReadingProgress />
+      <div className="article-assistant-layout">
       <Container className="article-page-shell py-[var(--space-page-y)]">
         <article className="mx-auto max-w-[1280px] px-0">
           <nav className="article-breadcrumb" aria-label="Fil d’Ariane"><Link href="/">Accueil</Link><span aria-hidden="true">/</span><Link href={`/${article.category}`}>{getCategoryLabel(article.category)}</Link><span aria-hidden="true">/</span><span aria-current="page">Lecture</span></nav>
@@ -134,6 +135,7 @@ export default async function ArticlePage({ params }: { params: Promise<{ slug: 
         </article>
       </Container>
       <ArticleAssistantPlaceholder
+        key={article.slug}
         article={{
           title: article.title,
           slug: article.slug,
@@ -142,6 +144,7 @@ export default async function ArticlePage({ params }: { params: Promise<{ slug: 
           category: article.category,
         }}
       />
+      </div>
     </>
   );
 }
