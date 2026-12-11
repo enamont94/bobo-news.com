@@ -18,8 +18,8 @@ queue = "bobonews-news-queue"
 
 [[queues.consumers]]
 queue = "bobonews-news-queue"
-max_batch_size = 2
-max_concurrency = 3
+max_batch_size = 1
+max_concurrency = 5
 
 [[r2_buckets]]
 binding = "MEDIA_BUCKET"

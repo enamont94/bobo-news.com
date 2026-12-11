@@ -252,15 +252,19 @@ async function incrementState(db: D1Database, key: string, by = 1) {
 }
 
 /** Un seul traitement à la fois (bail de 15 min, repris automatiquement s'il expire). */
-async function acquireLease(db: D1Database, owner: string) {
+/** Files parallèles : chacune a sa propre limite de requêtes par exécution. */
+export const RETROFIT_SHARDS = 3;
+const leaseKey = (shard: number) => (shard === 0 ? "lease" : `lease:${shard}`);
+
+async function acquireLease(db: D1Database, owner: string, key = "lease") {
   const expires = new Date(Date.now() + 3 * 60_000).toISOString();
-  const result = await db.prepare(`INSERT INTO photo_retrofit_state (key, value, updated_at) VALUES ('lease', ?, CURRENT_TIMESTAMP)
+  const result = await db.prepare(`INSERT INTO photo_retrofit_state (key, value, updated_at) VALUES ('${key}', ?, CURRENT_TIMESTAMP)
     ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = CURRENT_TIMESTAMP
     WHERE photo_retrofit_state.value IS NULL OR photo_retrofit_state.value = '' OR substr(photo_retrofit_state.value, 1, 24) <= ?`).bind(`${expires}|${owner}`, new Date().toISOString()).run();
   return (result.meta.changes ?? 0) > 0;
 }
-async function releaseLease(db: D1Database, owner: string) {
-  await db.prepare("UPDATE photo_retrofit_state SET value = '' WHERE key = 'lease' AND value LIKE ?").bind(`%|${owner}`).run();
+async function releaseLease(db: D1Database, owner: string, key = "lease") {
+  await db.prepare("UPDATE photo_retrofit_state SET value = '' WHERE key = ? AND value LIKE ?").bind(key, `%|${owner}`).run();
 }
 
 /** Inscrit tous les articles publiés (y compris les futurs) dans le suivi. */
@@ -332,7 +336,7 @@ async function commonsInfo(files: string[], counter: Counter): Promise<Map<strin
 async function wikipediaEntityCandidates(article: RetrofitArticle, counter: Counter): Promise<ScoredCandidate[]> {
   const terms = articleTerms(article);
   const pages: Array<{ title: string; image: string; entity: string; order: number }> = [];
-  const entities = entityCandidates(article).slice(0, 4);
+  const entities = entityCandidates(article).slice(0, 3);
   for (const [index, entity] of entities.entries()) {
     const url = new URL("https://fr.wikipedia.org/w/api.php");
     url.search = new URLSearchParams({ action: "query", generator: "search", gsrsearch: entity, gsrlimit: "3", prop: "pageimages|description", piprop: "name", format: "json", origin: "*" }).toString();
@@ -792,9 +796,17 @@ export async function storeFoundPhoto(env: RetrofitEnv, articleId: number | stri
     if (!duplicate.public_url_article) throw new Error("MEDIA_EXISTANT_SANS_URL");
     mediaId = duplicate.id; publicUrl = duplicate.public_url_article;
   } else {
-    const media = await createMediaAsset(env.DB, storage, optimized, { ...candidate, credit }, candidate.title, category ?? "", candidate.alt, `retrofit-${articleId}`, "licensed");
-    await env.DB.prepare("UPDATE media_assets SET caption = ?, relevance_score = ?, quality_score = 100, storage_key_original = ? WHERE id = ?").bind(candidate.caption, score, originalKey, media.id).run();
-    mediaId = media.id; publicUrl = media.publicUrl;
+    try {
+      const media = await createMediaAsset(env.DB, storage, optimized, { ...candidate, credit }, candidate.title, category ?? "", candidate.alt, `retrofit-${articleId}`, "licensed");
+      await env.DB.prepare("UPDATE media_assets SET caption = ?, relevance_score = ?, quality_score = 100, storage_key_original = ? WHERE id = ?").bind(candidate.caption, score, originalKey, media.id).run();
+      mediaId = media.id; publicUrl = media.publicUrl;
+    } catch (error) {
+      // Même visuel créé au même instant par une autre file : on le réutilise.
+      if (!/UNIQUE/i.test(String(error))) throw error;
+      const same = await env.DB.prepare("SELECT id, public_url_article FROM media_assets WHERE sha256_hash = ?").bind(optimized.sha256).first<{ id: string; public_url_article: string }>();
+      if (!same) throw error;
+      mediaId = same.id; publicUrl = same.public_url_article;
+    }
   }
   await env.DB.prepare("INSERT INTO article_media (id, article_id, media_id, role, assigned_by, assignment_reason) VALUES (?, ?, ?, 'featured', 'automatic', 'photo-engine') ON CONFLICT(article_id, role) DO UPDATE SET media_id = excluded.media_id, assignment_reason = excluded.assignment_reason")
     .bind(`article_media_${crypto.randomUUID().replace(/-/g, "")}`, `draft:${articleId}`, mediaId).run();
@@ -809,7 +821,9 @@ export async function storeFoundPhoto(env: RetrofitEnv, articleId: number | stri
 export async function runRetrofitBatch(env: RetrofitEnv, options: { limit?: number; chain?: boolean; source?: string } = {}) {
   await ensureRetrofitSchema(env.DB);
   const owner = crypto.randomUUID().slice(0, 8);
-  if (!(await acquireLease(env.DB, owner))) return { ok: true, skipped: "LOT_DEJA_EN_COURS" };
+  let shard = -1;
+  for (let candidate = 0; candidate < RETROFIT_SHARDS; candidate++) if (await acquireLease(env.DB, owner, leaseKey(candidate))) { shard = candidate; break; }
+  if (shard < 0) return { ok: true, skipped: "LOTS_DEJA_EN_COURS" };
   const started = Date.now();
   const counter: Counter = { n: 0, ext: 0 };
   const outcome: Record<string, number> = { kept: 0, replaced: 0, no_photo: 0, skipped: 0, error: 0 };
@@ -829,7 +843,7 @@ export async function runRetrofitBatch(env: RetrofitEnv, options: { limit?: numb
       await env.DB.prepare(`UPDATE photo_retrofit_items SET state = 'pending', attempts = 0 WHERE article_id IN (
         SELECT article_id FROM photo_retrofit_items WHERE state = 'no_photo' AND processed_at <= datetime('now', '-2 hours') ORDER BY processed_at LIMIT ?)`).bind(limit).run();
     }
-    const rows = (await env.DB.prepare(`SELECT article_id FROM photo_retrofit_items WHERE state = 'pending' OR (state = 'error' AND attempts < ?) ORDER BY attempts ASC, article_id ASC LIMIT ?`).bind(MAX_ATTEMPTS, limit).all<{ article_id: number }>()).results ?? [];
+    const rows = (await env.DB.prepare(`SELECT article_id FROM photo_retrofit_items WHERE (state = 'pending' OR (state = 'error' AND attempts < ?)) AND article_id % ? = ? ORDER BY attempts ASC, article_id ASC LIMIT ?`).bind(MAX_ATTEMPTS, RETROFIT_SHARDS, shard, limit).all<{ article_id: number }>()).results ?? [];
     for (const row of rows) {
       if (Date.now() - started > RETROFIT_TIME_BUDGET_MS) { stopReason = "BUDGET_TEMPS"; break; }
       if (counter.n > RETROFIT_SUBREQUEST_BUDGET - 40 || counter.ext > EXTERNAL_FETCH_STOP) { stopReason = "BUDGET_SOUS_REQUETES"; break; }
@@ -855,15 +869,17 @@ export async function runRetrofitBatch(env: RetrofitEnv, options: { limit?: numb
     const remaining = (await env.DB.prepare(`SELECT COUNT(*) AS n FROM photo_retrofit_items WHERE state = 'pending' OR (state = 'error' AND attempts < ?)`).bind(MAX_ATTEMPTS).first<{ n: number }>())?.n ?? 0;
     if (!remaining && !(await getState(env.DB, "completed_at"))) await setState(env.DB, "completed_at", new Date().toISOString());
     await setState(env.DB, "live_metrics", JSON.stringify(await computeLiveMetrics(env)));
-    await setState(env.DB, "last_batch", JSON.stringify({ at: new Date().toISOString(), batchNo, source: options.source ?? "manual", enrolled, processed: rows.length, outcome, processedNow: Object.values(outcome).reduce((a, b) => a + b, 0), stopReason, subrequests: counter.n, externalFetches: counter.ext, durationMs: Date.now() - started, remaining }));
+    await setState(env.DB, `last_batch_at:${shard}`, new Date().toISOString());
+    await setState(env.DB, "last_batch", JSON.stringify({ at: new Date().toISOString(), batchNo, shard, source: options.source ?? "manual", enrolled, processed: rows.length, outcome, processedNow: Object.values(outcome).reduce((a, b) => a + b, 0), stopReason, subrequests: counter.n, externalFetches: counter.ext, durationMs: Date.now() - started, remaining }));
     // Enchaînement autonome : le lot suivant est programmé tant qu'il reste des articles.
-    if (options.chain && remaining > 0 && env.NEWS_QUEUE) {
+    const shardRemaining = (await env.DB.prepare(`SELECT COUNT(*) AS n FROM photo_retrofit_items WHERE (state = 'pending' OR (state = 'error' AND attempts < ?)) AND article_id % ? = ?`).bind(MAX_ATTEMPTS, RETROFIT_SHARDS, shard).first<{ n: number }>())?.n ?? 0;
+    if (options.chain && remaining > 0 && shardRemaining > 0 && env.NEWS_QUEUE) {
       const delaySeconds = /QUOTA/.test(stopReason) ? 900 : 2;
       await env.NEWS_QUEUE.send({ type: "photo_retrofit", created_at: new Date().toISOString() }, { delaySeconds });
     }
     return { ok: true, batchNo, enrolled, processed: rows.length, outcome, stopReason, subrequests: counter.n, durationMs: Date.now() - started, remaining };
   } finally {
-    await releaseLease(env.DB, owner);
+    await releaseLease(env.DB, owner, leaseKey(shard));
   }
 }
 
@@ -875,13 +891,17 @@ export async function retrofitWatchdog(env: RetrofitEnv) {
   await ensureRetrofitSchema(env.DB);
   const pending = (await env.DB.prepare(`SELECT COUNT(*) AS n FROM photo_retrofit_items WHERE state = 'pending' OR (state = 'error' AND attempts < ?)`).bind(MAX_ATTEMPTS).first<{ n: number }>())?.n ?? 0;
   if (!pending || !env.NEWS_QUEUE) return { kicked: false, pending };
-  const lease = (await getState(env.DB, "lease")) ?? "";
-  const leaseActive = lease.slice(0, 24) > new Date().toISOString();
-  const last = (await env.DB.prepare("SELECT updated_at FROM photo_retrofit_state WHERE key = 'last_batch'").first<{ updated_at: string }>())?.updated_at;
-  const stale = !last || Date.parse(`${last.replace(" ", "T")}Z`) < Date.now() - 4 * 60_000;
-  if (leaseActive || !stale) return { kicked: false, pending };
-  await env.NEWS_QUEUE.send({ type: "photo_retrofit", chain: true, created_at: new Date().toISOString() });
-  return { kicked: true, pending };
+  let kicked = 0;
+  const now = new Date().toISOString();
+  for (let shard = 0; shard < RETROFIT_SHARDS; shard++) {
+    const lease = (await getState(env.DB, leaseKey(shard))) ?? "";
+    if (lease.slice(0, 24) > now) continue;
+    const last = (await getState(env.DB, `last_batch_at:${shard}`)) ?? "";
+    if (last && Date.parse(last) > Date.now() - 4 * 60_000) continue;
+    await env.NEWS_QUEUE.send({ type: "photo_retrofit", chain: true, created_at: now });
+    kicked++;
+  }
+  return { kicked: kicked > 0, shards: kicked, pending };
 }
 
 /** Retour arrière d'un article (ou de tous) vers sa photo d'origine. */
