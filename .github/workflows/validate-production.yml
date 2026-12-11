@@ -1,0 +1,91 @@
+name: Validation production (résilience D1, R2, quotas)
+# Lecture seule. Relance : 0
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/validate-production.yml"
+      - "scripts/production-metrics.py"
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: 914b73d3a3b4fd72cf878708c7f982af
+      WORKER_URL: https://bobonews-automation.nessimrami123.workers.dev
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+
+      - name: 1. Disponibilité réelle (Worker et site)
+        continue-on-error: true
+        run: |
+          probe() { curl -sS -m 40 -A "Mozilla/5.0 (Validation)" -o /tmp/body -D /tmp/head -w '%{http_code} %{time_total}s %{size_download}o' "$1" || echo "ÉCHEC"; }
+          src() { grep -i '^x-bobo-cache:' /tmp/head | tr -d '\r' | cut -d' ' -f2; }
+          echo "== /health : $(curl -sS -m 20 $WORKER_URL/health)"
+          for path in "/articles?limit=500&summary=1" "/articles?limit=500&summary=1&category=France" "/articles?limit=500&summary=1&category=Sport" "/articles/search?q=france"; do
+            echo "$(probe "$WORKER_URL$path") cache=$(src) $path"
+          done
+          curl -sS -m 30 "$WORKER_URL/articles?limit=500&summary=1" > list.json
+          python3 -c 'import json;a=json.load(open("list.json"));print("articles dans la liste principale :",len(a));open("slugs.txt","w").write("\n".join([x["slug"] for x in a[:5]]+[x["slug"] for x in a[-5:]]))'
+          while read -r slug; do echo "$(probe "$WORKER_URL/articles/$slug") cache=$(src) /articles/$slug"; done < slugs.txt
+          for path in / /actualites /france /sport "/articles/$(head -1 slugs.txt)" "/articles/$(tail -1 slugs.txt)"; do
+            echo "$(probe "https://bobo-news.com$path") site$path"
+          done
+
+      - name: 2. Index SQL et plans d'exécution
+        continue-on-error: true
+        working-directory: apps/worker
+        run: |
+          q() { echo; echo "== $1"; npx wrangler d1 execute bobonews-db --remote --command "$2" 2>&1 | grep -v -E '^\s*$|Executing on|To execute on|wrangler|─|Resource location' | head -40; }
+          q "Index des tables lues par le site" "SELECT tbl_name, name FROM sqlite_master WHERE type='index' AND tbl_name IN ('articles','article_drafts','catalog_changes','llm_calls','media_assets','d1_budget') AND name NOT LIKE 'sqlite_autoindex%' ORDER BY tbl_name, name"
+          q "Plan : liste publique (articles)" "EXPLAIN QUERY PLAN SELECT * FROM articles WHERE status = 'published' AND image_url IS NOT NULL AND image_url != '' ORDER BY published_at DESC LIMIT 500"
+          q "Plan : liste publique (brouillons publiés)" "EXPLAIN QUERY PLAN SELECT id FROM article_drafts WHERE status = 'published' AND image_url IS NOT NULL AND image_url != '' ORDER BY published_at DESC LIMIT 500"
+          q "Plan : article par slug" "EXPLAIN QUERY PLAN SELECT * FROM article_drafts WHERE slug = 'x' AND status = 'published'"
+          q "Plan : version du catalogue" "EXPLAIN QUERY PLAN SELECT MAX(id) FROM catalog_changes"
+          q "Plan : changements depuis une version" "EXPLAIN QUERY PLAN SELECT tbl, row_id FROM catalog_changes WHERE id > 1 AND id <= 2 ORDER BY id"
+          q "Plan : appels LLM du jour" "EXPLAIN QUERY PLAN SELECT model, COUNT(*) FROM llm_calls WHERE created_at >= datetime('now','-24 hours') GROUP BY model"
+          q "Lignes lues : version du catalogue" "SELECT MAX(id) v FROM catalog_changes"
+
+      - name: 3. Compteur interne, état de la migration, couverture
+        continue-on-error: true
+        working-directory: apps/worker
+        run: |
+          q() { echo; echo "== $1"; npx wrangler d1 execute bobonews-db --remote --command "$2" 2>&1 | grep -v -E '^\s*$|Executing on|To execute on|wrangler|─|Resource location' | head -40; }
+          q "Compteur D1 interne (d1_budget)" "SELECT day, rows_read, updated_at FROM d1_budget ORDER BY day DESC LIMIT 7"
+          q "État de la résilience" "SELECT key, value, updated_at FROM resilience_state ORDER BY key"
+          q "Articles publiés à couvrir" "SELECT (SELECT COUNT(*) FROM articles WHERE status='published') articles, (SELECT COUNT(*) FROM article_drafts WHERE status='published') drafts, (SELECT MAX(id) FROM article_drafts WHERE status='published') max_draft_id"
+          q "Articles publiés (24 h) avec image" "SELECT id, substr(published_at,1,16) pub, category, image_kind, image_search_provider prov, substr(image_credit,1,40) credit, substr(image_source_page,1,70) page, substr(title,1,70) title FROM article_drafts WHERE status='published' AND published_at >= datetime('now','-24 hours') ORDER BY published_at DESC LIMIT 15"
+
+      - name: 4. Copies R2 (persistance)
+        continue-on-error: true
+        working-directory: apps/worker
+        run: |
+          for prefix in api-cache/v1/ catalog/v1/; do
+            total=0; cursor=""
+            for page in $(seq 1 40); do
+              url="https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/r2/buckets/bobonews-media/objects?prefix=$prefix&per_page=1000${cursor:+&cursor=$cursor}"
+              curl -sS -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "$url" > objs.json
+              n=$(python3 -c 'import json;d=json.load(open("objs.json"));print(len(d.get("result") or []))')
+              total=$((total+n))
+              cursor=$(python3 -c 'import json;d=json.load(open("objs.json"));i=d.get("result_info") or {};print(i.get("cursor","") if i.get("is_truncated") else "")')
+              [ -z "$cursor" ] && break
+            done
+            echo "Objets R2 $prefix : $total"
+            python3 -c 'import json;d=json.load(open("objs.json"));r=d.get("result") or [];print("  erreurs:",d.get("errors")) if d.get("errors") else None;[print("  ",o.get("key"),o.get("size"),o.get("last_modified")) for o in sorted(r,key=lambda o:o.get("last_modified",""))[-3:]]'
+          done
+          key=$(python3 -c 'import json;d=json.load(open("objs.json"));r=d.get("result") or [];print(r[0]["key"] if r else "")')
+          if [ -n "$key" ]; then
+            npx wrangler r2 object get "bobonews-media/$key" --remote --pipe 2>/dev/null | python3 -c 'import json,sys;d=json.load(sys.stdin);print("Copie de liste lisible : version",d.get("version"),"entrées",len(d.get("entries",[])),"spec",d.get("spec"))' || echo "lecture de la copie impossible"
+          fi
+
+      - name: 5. Mesures Cloudflare (D1 par jour, par heure, par fonctionnalité ; R2 ; Workers)
+        continue-on-error: true
+        run: python3 scripts/production-metrics.py

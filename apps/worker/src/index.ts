@@ -909,8 +909,9 @@ function requireAdmin(request: Request, env: Env) {
   return Boolean(env.ADMIN_SECRET && auth === `Bearer ${env.ADMIN_SECRET}`);
 }
 
-function health() {
-  return json({ ok: true, service: "bobonews-automation", photoTrackingVersion: 2 });
+function health({ env }: RouteContext) {
+  // Aucune lecture D1 : indique seulement la version et si la panne D1 simulée est active.
+  return json({ ok: true, service: "bobonews-automation", photoTrackingVersion: 2, resilienceVersion: 2, d1OutageSimulation: outageSimulated(env) });
 }
 
 async function pipelineHealth({ env }: RouteContext) {

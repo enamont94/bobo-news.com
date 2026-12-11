@@ -40,18 +40,30 @@ jobs:
           npm --prefix apps/worker run typecheck
           npm --prefix apps/worker test
 
-      - name: Mettre à niveau le schéma D1 du suivi photo
+      # Le déploiement ne dépend plus de D1 : si le quota gratuit du jour est épuisé,
+      # la mise à niveau du schéma est reportée (le Worker crée ses tables lui-même)
+      # au lieu de bloquer la mise en production du correctif.
+      - name: Mettre à niveau le schéma D1 du suivi photo (non bloquant si quota épuisé)
         working-directory: apps/worker
         run: |
-          node --experimental-strip-types --input-type=module <<'NODE'
+          node --input-type=module <<'NODE'
           import { execFileSync } from "node:child_process";
-          import { PHOTO_STRATEGY_COUNTS_SQL, PHOTO_STRATEGY_RECENT_SQL } from "./src/media/photo-automation.ts";
 
           function query(sql) {
-            const output = execFileSync("npx", [
-              "--no-install", "wrangler", "d1", "execute", "bobonews-db",
-              "--remote", "--json", "--command", sql,
-            ], { encoding: "utf8" });
+            let output;
+            try {
+              output = execFileSync("npx", [
+                "--no-install", "wrangler", "d1", "execute", "bobonews-db",
+                "--remote", "--json", "--command", sql,
+              ], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+            } catch (error) {
+              const text = `${error.stdout ?? ""}${error.stderr ?? ""}`;
+              if (/7500|row read limit|exceeded D1/i.test(text)) {
+                console.log("::warning::Quota D1 du jour épuisé : schéma vérifié au prochain déploiement, déploiement maintenu.");
+                process.exit(0);
+              }
+              throw new Error(text.slice(0, 2000));
+            }
             const [result] = JSON.parse(output);
             if (!result?.success) throw new Error("La requête D1 a échoué.");
             return result.results;
@@ -75,6 +87,7 @@ jobs:
             },
           };
 
+          // PRAGMA table_info ne lit que le schéma (aucune ligne d'article).
           for (const [table, required] of Object.entries(photoColumns)) {
             const existing = new Set(query(`PRAGMA table_info(${table})`).map(({ name }) => name));
             if (!existing.size) throw new Error(`Table D1 introuvable : ${table}`);
@@ -84,9 +97,6 @@ jobs:
               }
             }
           }
-
-          query(PHOTO_STRATEGY_COUNTS_SQL);
-          query(PHOTO_STRATEGY_RECENT_SQL);
           NODE
 
       - name: Déployer sur Cloudflare
