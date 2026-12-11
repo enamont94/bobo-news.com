@@ -250,8 +250,11 @@ def d1_execute(sql, params):
         data=json.dumps({"sql": sql, "params": params}).encode(),
         headers={"Authorization": f"Bearer {TOKEN}", "content-type": "application/json"},
     )
-    with urllib.request.urlopen(request, timeout=60) as response:
-        data = json.load(response)
+    try:
+        with urllib.request.urlopen(request, timeout=60) as response:
+            data = json.load(response)
+    except urllib.error.HTTPError as error:
+        raise RuntimeError(f"HTTP {error.code} : {error.read().decode(errors='replace')[:400]}") from None
     if not data.get("success"):
         raise RuntimeError(json.dumps(data.get("errors"))[:500])
 
