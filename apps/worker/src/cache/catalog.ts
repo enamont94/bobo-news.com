@@ -53,15 +53,22 @@ export async function ensureCatalogSchema(db: D1Database) {
 }
 
 async function catalogVersionUncached(db: D1Database): Promise<number> {
-  const row = await db.prepare("SELECT MAX(id) AS v FROM catalog_changes").first<{ v: number | null }>();
-  return Number(row?.v ?? 0);
+  try {
+    const row = await db.prepare("SELECT MAX(id) AS v FROM catalog_changes").first<{ v: number | null }>();
+    return Number(row?.v ?? 0);
+  } catch (error) {
+    // Base neuve (ou première visite avant le premier cron) : le journal est créé ici.
+    if (!/no such table: catalog_changes/i.test(String(error))) throw error;
+    schemaReady = false;
+    await ensureCatalogSchema(db);
+    return 0;
+  }
 }
 
 /** Dernier changement noté (lecture d'une ligne, gardée 15 s par instance). */
 export async function catalogVersion(db: D1Database): Promise<number> {
   if (versionCache && Date.now() - versionCache.at < VERSION_TTL_MS) return versionCache.value;
-  const row = await db.prepare("SELECT MAX(id) AS v FROM catalog_changes").first<{ v: number | null }>();
-  versionCache = { value: Number(row?.v ?? 0), at: Date.now() };
+  versionCache = { value: await catalogVersionUncached(db), at: Date.now() };
   return versionCache.value;
 }
 

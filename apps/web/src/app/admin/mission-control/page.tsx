@@ -35,10 +35,13 @@ type MissionControl = {
   workers: null | { days: Array<{ day: string; requests: number; errors: number }>; limit: number };
   resilience: { state: Record<string, string>; lastSync: string; searchIndex: null | { segments: string[]; entries: number; complete: boolean; updatedAt: string } };
   availability: null | { checkedAt: string; ok: number; total: number; checks: Check[] };
-  deployments: null | { lastDeploy: null | { at: string; sha: string; conclusion: string | null; status: string; url: string }; recent: Array<{ name: string; at: string; sha: string; conclusion: string | null; status: string }> };
+  deployments: null | { actions?: { runs: number; minutes: number; projection30: number; limit: number }; lastDeploy: null | { at: string; sha: string; conclusion: string | null; status: string; url: string }; recent: Array<{ name: string; at: string; sha: string; conclusion: string | null; status: string }> };
   latestArticles: Array<{ title: string; slug: string; category: string; publishedAt: string; imageKind?: string; imageCredit?: string }>;
-  pipeline: { runs: Run[]; errors: Run[] };
+  pipeline: { runs: Run[]; errors: Run[]; today: PipelineStats; yesterday: PipelineStats; pending: Record<string, number>; pendingTotal: number };
+  crons: Array<{ cron: string; label: string; lastRunAt: string | null; ageMinutes: number | null; level: string | null; outcome: string | null; healthy: boolean }>;
+  mode: { label: string; budgetLevel: string; degraded: boolean };
 };
+type PipelineStats = { collected: number; published: number; runFailures: number; images: { total: number; photo: number; editorial: number; failed: number; photoRate: number | null; successRate: number | null } };
 
 const nf = new Intl.NumberFormat("fr-FR");
 const n = (value: number | null | undefined) => (value === null || value === undefined ? "—" : nf.format(value));
@@ -109,7 +112,35 @@ export default async function MissionControlPage({ searchParams }: { searchParam
         description={`Généré ${when(data.generatedAt)}${data.cached ? " (cache 60 s)" : ""} · mesures Cloudflare ${when(data.metricsUpdatedAt)} (toutes les 2 h).`}
         action={action}
       />
-      {data.outageSimulation ? <p className="rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">Panne D1 simulée en cours : le site est servi par les copies de secours.</p> : null}
+      <p className={`rounded-md border p-3 text-sm ${data.mode.degraded ? "border-amber-300 bg-amber-50 text-amber-900" : data.mode.budgetLevel === "ok" ? "border-emerald-200 bg-emerald-50 text-emerald-900" : "border-amber-200 bg-amber-50 text-amber-900"}`}>
+        Mode de fonctionnement : <strong>{data.mode.label}</strong>{data.mode.degraded ? " — le site est servi par les copies de secours R2." : ""}
+      </p>
+
+      <div className="grid gap-4 lg:grid-cols-2">
+        <Card title="Publication automatique (aujourd’hui)">
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+            <Stat label="Sujets collectés" value={n(data.pipeline.today.collected)} hint={`hier : ${n(data.pipeline.yesterday.collected)}`} />
+            <Stat label="Articles publiés" value={n(data.pipeline.today.published)} hint={`hier : ${n(data.pipeline.yesterday.published)}`} />
+            <Stat label="En attente (3 j)" value={n(data.pipeline.pendingTotal)} hint={Object.entries(data.pipeline.pending).map(([k, v]) => `${k} ${v}`).join(" · ") || "—"} />
+            <Stat label="Exécutions en échec" value={n(data.pipeline.today.runFailures)} hint={`hier : ${n(data.pipeline.yesterday.runFailures)}`} />
+          </div>
+          <div className="mt-3 grid grid-cols-3 gap-3">
+            <Stat label="Images traitées" value={n(data.pipeline.today.images.total)} />
+            <Stat label="Vraie photo" value={data.pipeline.today.images.photoRate === null ? "—" : `${data.pipeline.today.images.photoRate} %`} hint={`${n(data.pipeline.today.images.photo)} photo(s) · ${n(data.pipeline.today.images.editorial)} illustration(s)`} />
+            <Stat label="Réussite image" value={data.pipeline.today.images.successRate === null ? "—" : `${data.pipeline.today.images.successRate} %`} hint={`${n(data.pipeline.today.images.failed)} échec(s)`} />
+          </div>
+        </Card>
+        <Card title="Tâches CRON">
+          <ul className="space-y-1 text-sm">
+            {data.crons.map((cron) => (
+              <li key={cron.cron} className="flex justify-between gap-3">
+                <span><span className={`mr-2 inline-block h-2 w-2 rounded-full ${cron.healthy ? "bg-emerald-500" : "bg-red-500"}`} />{cron.label}</span>
+                <span className="text-xs text-neutral-500">{cron.lastRunAt ? `${when(cron.lastRunAt)} (il y a ${cron.ageMinutes} min) · ${cron.outcome}` : cron.cron === "20 * * * *" ? "désactivé" : "aucun passage enregistré"}</span>
+              </li>
+            ))}
+          </ul>
+        </Card>
+      </div>
 
       <div className="grid gap-4 lg:grid-cols-3">
         <Card title="Consommation D1 aujourd’hui">
@@ -190,16 +221,18 @@ export default async function MissionControlPage({ searchParams }: { searchParam
             </div>
           ) : <p className="text-sm text-neutral-500">En attente du relevé.</p>}
         </Card>
-        <Card title="Workers (100 000 requêtes/jour)">
+        <Card title="Workers (100 000 requêtes/jour) · Vercel">
           {data.workers ? (
             <div className="space-y-1 text-sm">
               {data.workers.days.map((day) => <div key={day.day} className="flex justify-between"><span>{day.day}</span><span className="tabular-nums">{n(day.requests)} ({pct(day.requests, data.workers!.limit)}) · {n(day.errors)} erreurs</span></div>)}
             </div>
           ) : <p className="text-sm text-neutral-500">En attente du relevé.</p>}
+          <p className="mt-2 text-xs text-neutral-500">Vercel : non mesuré automatiquement (aucun jeton d’API Vercel configuré) ; à consulter dans le tableau de bord Vercel.</p>
         </Card>
         <Card title="Déploiements">
           {lastDeploy ? (
             <div className="text-sm">
+              {data.deployments!.actions ? <div className="mb-2">GitHub Actions : ≈ {n(data.deployments!.actions.minutes)} min ce mois ({n(data.deployments!.actions.runs)} runs) · projection {n(data.deployments!.actions.projection30)} / {n(data.deployments!.actions.limit)} min</div> : null}
               <div>Dernier déploiement du Worker : <a className="underline" href={lastDeploy.url}>{lastDeploy.sha}</a> — <strong>{lastDeploy.conclusion ?? lastDeploy.status}</strong> ({when(lastDeploy.at)})</div>
               <ul className="mt-2 space-y-0.5 text-xs text-neutral-600">
                 {data.deployments!.recent.slice(0, 6).map((run) => <li key={`${run.name}-${run.at}`}>{when(run.at)} · {run.name} · {run.conclusion ?? run.status}</li>)}

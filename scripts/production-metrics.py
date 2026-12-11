@@ -242,6 +242,25 @@ def deployments():
     RESULT["deployments"] = {"lastDeploy": deploys[0] if deploys else None, "deploys": deploys, "recent": keep[:10]}
     for r in deploys:
         print(f"  {r['at']} {r['sha']} {r['status']} {r['conclusion']} {r['name']}")
+    # Minutes GitHub Actions du mois (dépôt privé : 2 000 min gratuites/mois), estimées par
+    # la durée de chaque run arrondie à la minute supérieure (facturation par job).
+    month = f"{TODAY.replace(day=1)}"
+    minutes, runs_count, page = 0, 0, 1
+    while page <= 10:
+        url = f"https://api.github.com/repos/{repo}/actions/runs?per_page=100&page={page}&created=%3E%3D{month}"
+        with urllib.request.urlopen(urllib.request.Request(url, headers={"Authorization": f"Bearer {token}", "Accept": "application/vnd.github+json"}), timeout=30) as response:
+            batch = json.load(response)["workflow_runs"]
+        for r in batch:
+            if r.get("run_started_at") and r.get("updated_at") and r["status"] == "completed":
+                seconds = (dt.datetime.fromisoformat(r["updated_at"].replace("Z", "+00:00")) - dt.datetime.fromisoformat(r["run_started_at"].replace("Z", "+00:00"))).total_seconds()
+                minutes += max(1, -(-int(seconds) // 60))
+                runs_count += 1
+        if len(batch) < 100:
+            break
+        page += 1
+    projection = minutes * 30 // max(TODAY.day, 1)
+    RESULT["deployments"]["actions"] = {"month": month, "runs": runs_count, "minutes": minutes, "projection30": projection, "limit": 2000}
+    print(f"  GitHub Actions ce mois : {runs_count} runs, ≈ {minutes} min (projection 30 j ≈ {projection} min sur 2 000 gratuites)")
 
 
 def d1_execute(sql, params):

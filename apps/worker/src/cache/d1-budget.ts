@@ -73,7 +73,7 @@ let pendingRows = 0;
 let pendingFeatures = new Map<string, [number, number]>();
 let lastFlush = 0;
 let schemaReady = false;
-let cachedState: { day: string; rowsRead: number; features: Record<string, number>; at: number } | null = null;
+let cachedState: { day: string; rowsRead: number; features: Record<string, number>; featuresAt?: number; at: number } | null = null;
 /** Quota atteint (erreur D1 vue) : critique jusqu'à minuit UTC. */
 let exhaustedDay = "";
 
@@ -202,32 +202,41 @@ export function levelFor(rowsRead: number): BudgetLevel {
 
 export type BudgetState = { day: string; rowsRead: number; level: BudgetLevel; limit: number; features: Record<string, number> };
 
-/** Consommation du jour (lue au plus une fois par minute et par instance). */
-export async function d1BudgetState(db: D1Database): Promise<BudgetState> {
+/**
+ * Consommation du jour, lue au plus une fois par minute et par instance.
+ * Par défaut une seule ligne (le total) : c'est ce que lit chaque visite publique.
+ * `{ features: true }` relit aussi la ventilation (crons et file d'attente seulement),
+ * pour que le suivi du budget ne devienne pas lui-même une source de lectures.
+ */
+export async function d1BudgetState(db: D1Database, options: { features?: boolean } = {}): Promise<BudgetState> {
   const day = today();
   if (exhaustedDay === day) return { day, rowsRead: D1_DAILY_ROW_LIMIT, level: "critical", limit: D1_DAILY_ROW_LIMIT, features: cachedState?.features ?? {} };
-  if (!cachedState || cachedState.day !== day || Date.now() - cachedState.at > 60_000) {
+  const stale = !cachedState || cachedState.day !== day || Date.now() - cachedState.at > 60_000;
+  const needFeatures = options.features && (stale || cachedState?.featuresAt === undefined || Date.now() - (cachedState.featuresAt ?? 0) > 60_000);
+  if (stale || needFeatures) {
     try {
       await ensureSchema(db);
-      const [total, features] = await db.batch([
-        db.prepare("SELECT rows_read FROM d1_budget WHERE day = ?").bind(day),
-        db.prepare("SELECT feature, rows_read FROM d1_budget_features WHERE day = ?").bind(day),
-      ]) as Array<D1Result<Record<string, unknown>>>;
+      const statements = [db.prepare("SELECT rows_read FROM d1_budget WHERE day = ?").bind(day)];
+      if (needFeatures) statements.push(db.prepare("SELECT feature, rows_read FROM d1_budget_features WHERE day = ? AND feature NOT LIKE '%:%'").bind(day));
+      const [total, features] = await db.batch(statements) as Array<D1Result<Record<string, unknown>>>;
+      const previous = cachedState?.day === day ? cachedState : null;
       cachedState = {
         day,
         rowsRead: Number(total?.results?.[0]?.rows_read ?? 0),
-        features: Object.fromEntries((features?.results ?? []).map((row) => [String(row.feature), Number(row.rows_read ?? 0)])),
+        features: features ? Object.fromEntries((features.results ?? []).map((row) => [String(row.feature), Number(row.rows_read ?? 0)])) : previous?.features ?? {},
+        featuresAt: features ? Date.now() : previous?.featuresAt,
         at: Date.now(),
       };
     } catch (error) {
       noteD1Error(String(error));
       if (exhaustedDay === day) return { day, rowsRead: D1_DAILY_ROW_LIMIT, level: "critical", limit: D1_DAILY_ROW_LIMIT, features: {} };
-      cachedState = { day, rowsRead: cachedState?.day === day ? cachedState.rowsRead : 0, features: cachedState?.day === day ? cachedState.features : {}, at: Date.now() };
+      cachedState = { day, rowsRead: cachedState?.day === day ? cachedState.rowsRead : 0, features: cachedState?.day === day ? cachedState.features : {}, featuresAt: cachedState?.featuresAt, at: Date.now() };
     }
   }
-  const rowsRead = cachedState.rowsRead + pendingRows;
-  const features = { ...cachedState.features };
-  for (const [feature, [rows]] of pendingFeatures) features[feature] = (features[feature] ?? 0) + rows;
+  const state = cachedState!;
+  const rowsRead = state.rowsRead + pendingRows;
+  const features = { ...state.features };
+  for (const [feature, [rows]] of pendingFeatures) if (!feature.includes(":")) features[feature] = (features[feature] ?? 0) + rows;
   return { day, rowsRead, level: levelFor(rowsRead), limit: D1_DAILY_ROW_LIMIT, features };
 }
 
@@ -259,4 +268,12 @@ export function outageSimulationUntil(value: unknown, now = Date.now()): number 
   if (!/^\d{4}-\d{2}-\d{2}T/.test(text)) return null;
   const until = Date.parse(text);
   return Number.isFinite(until) && until > now ? until : null;
+}
+
+/**
+ * Événement du pipeline (collecte, publication, résultat d'image, échec…) : compteur
+ * incrémental versé avec le budget, sans aucune requête de comptage sur les tables.
+ */
+export function recordPipelineEvent(kind: string, count = 1) {
+  if (count > 0) addFeature(`evt:${kind}`, 0, count);
 }

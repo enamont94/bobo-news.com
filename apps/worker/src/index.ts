@@ -3,11 +3,11 @@ import { hasPublicationPhoto } from "./media/publication-photo";
 import { isEditorialPublicationHour } from "./content/publication-window";
 import { PHOTO_DUE_WHERE, PHOTO_STRATEGY_COUNTS_SQL, PHOTO_STRATEGY_RECENT_SQL } from "./media/photo-automation";
 import { retrofitStatus, rollbackRetrofit } from "./media/photo-retrofit";
-import { deleteSnapshot, hasSnapshot, publicCacheRule, servePublicCached, storeSnapshot } from "./cache/public-cache";
-import { atLeast, d1BudgetState, featureOverBudget, flushD1Budget, meterD1, outageSimulationUntil, recordCacheEvent, unavailableD1 } from "./cache/d1-budget";
+import { databaseDegraded, deleteSnapshot, hasSnapshot, publicCacheRule, servePublicCached, storeSnapshot } from "./cache/public-cache";
+import { atLeast, d1BudgetState, featureOverBudget, flushD1Budget, meterD1, outageSimulationUntil, recordCacheEvent, recordPipelineEvent, unavailableD1 } from "./cache/d1-budget";
 import { catalogEntryKey, ensureCatalogSchema, serveList, type CatalogDeps, type ListEntry, type ListSpec } from "./cache/catalog";
 import { searchCatalogItems } from "./cache/catalog-search";
-import { cacheStats, featureBreakdown, projectDaily, THRESHOLDS, type FeatureRow } from "./ops/mission-control";
+import { cacheStats, cronStates, featureBreakdown, pipelineStats, projectDaily, THRESHOLDS, type FeatureRow } from "./ops/mission-control";
 import { loadSearchIndex, readManifest, searchIndexEntries, toSearchEntry, updateSearchIndex, type SearchEntry, type SearchTable } from "./cache/search-index";
 import { brandArticle, brandingStatus, runBrandingSweep } from "./media/photo-branding";
 import { normalizeStructuredArticleResponse, type StructuredSection } from "./content/structured-content";
@@ -670,6 +670,7 @@ const routes: Route[] = [
   route("GET", "/admin/images/retrofit", retrofitStatusHandler),
   route("GET", "/admin/resilience", resilienceStatusHandler),
   route("GET", "/admin/mission-control", missionControlHandler),
+  route("POST", "/admin/resilience/sync", resilienceSyncHandler),
   route("POST", "/admin/images/retrofit/run", retrofitRunHandler),
   route("POST", "/admin/images/retrofit/rollback", retrofitRollbackHandler),
   route("GET", "/admin/images/branding", brandingStatusHandler),
@@ -702,7 +703,7 @@ export default {
     try {
       const response = await handleFetch(request, env, ctx);
       // Publication ou modification depuis l'administration : copie de secours immédiate.
-      if (!simulated && request.method !== "GET" && request.method !== "OPTIONS" && ctx && !/^\/(analytics|ads)\b/.test(new URL(request.url).pathname)) ctx.waitUntil(syncResilience(env, { migrate: false, lists: false }).catch(() => undefined));
+      if (!simulated && request.method !== "GET" && request.method !== "OPTIONS" && ctx && !/^\/(analytics|ads|admin\/resilience)\b/.test(new URL(request.url).pathname)) ctx.waitUntil(syncResilience(env, { migrate: false, lists: false }).catch(() => undefined));
       return response;
     } finally {
       const flush = flushD1Budget(rawEnv.DB);
@@ -713,7 +714,7 @@ export default {
   async queue(batch: MessageBatch, rawEnv: Env): Promise<void> {
     if (outageSimulated(rawEnv)) { for (const message of batch.messages) message.retry({ delaySeconds: 600 }); return; }
     const env: Env = { ...rawEnv, DB: meterD1(rawEnv.DB) };
-    const budget = await d1BudgetState(rawEnv.DB);
+    const budget = await d1BudgetState(rawEnv.DB, { features: true });
     for (const message of batch.messages) {
       const job = normalizeQueueJob(message.body);
 
@@ -764,7 +765,8 @@ function requestSimulated(env: Env) {
 }
 
 async function runScheduledWithBudget(event: ScheduledController, env: Env, rawEnv: Env, ctx: ExecutionContext) {
-  const budget = await d1BudgetState(rawEnv.DB);
+  const budget = await d1BudgetState(rawEnv.DB, { features: true });
+  let cronOutcome = "ignoré (budget)";
   console.log(JSON.stringify({ stage: "d1_budget", cron: event.cron, ...budget }));
   if (budget.level !== "ok") console.warn(JSON.stringify({ stage: "d1_budget_alert", level: budget.level, rowsRead: budget.rowsRead }));
   try {
@@ -786,7 +788,15 @@ async function runScheduledWithBudget(event: ScheduledController, env: Env, rawE
     await runScheduledAutomation(env, event.cron);
     // Copies de secours : articles publiés ou modifiés pendant ce passage, listes, migration.
     await syncResilience(env, { migrate: !economy && !featureOverBudget(budget, "resilience"), lists: true }).catch((error) => console.error(JSON.stringify({ stage: "resilience_sync", error: error instanceof Error ? error.message : String(error) })));
+    cronOutcome = "ok";
+  } catch (error) {
+    cronOutcome = `erreur : ${error instanceof Error ? error.message : String(error)}`.slice(0, 200);
+    throw error;
   } finally {
+    // État des CRON pour Mission Control : une écriture par passage, aucune lecture.
+    recordPipelineEvent(`cron_${event.cron.split(" ")[0]}`);
+    await env.DB.prepare("INSERT INTO resilience_state (key, value, updated_at) VALUES (?, ?, CURRENT_TIMESTAMP) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = CURRENT_TIMESTAMP")
+      .bind(`cron:${event.cron}`, JSON.stringify({ at: new Date().toISOString(), level: budget.level, outcome: cronOutcome })).run().catch(() => undefined);
     await flushD1Budget(rawEnv.DB, true);
   }
 }
@@ -794,7 +804,7 @@ async function runScheduledWithBudget(event: ScheduledController, env: Env, rawE
 const RESILIENCE_LISTS = ["", "France", "International", "Tech", "Sport", "Politique", "Science", "Culture"].map((category) => `/articles?limit=500&summary=1${category ? `&category=${encodeURIComponent(category)}` : ""}`);
 const SEARCH_SPEC: ListSpec = { key: "search", limit: 1, summary: true };
 /** Articles ajoutés à l'index de recherche par passage du cron (lecture bornée). */
-const SEARCH_BUILD_PER_RUN = 200;
+const SEARCH_BUILD_PER_RUN = 500;
 /** Anciens articles copiés dans R2 par passage du cron (migration progressive et bornée). */
 const MIGRATION_PER_RUN = 40;
 
@@ -894,7 +904,7 @@ async function syncResilience(env: Env, options: { migrate: boolean; lists: bool
     await set("migrated_total", Number(state.migrated_total ?? 0) + report.migrated);
   }
 
-  // 4. Index de recherche : construction progressive (200 articles par passage, lus une fois).
+  // 4. Index de recherche : construction progressive (500 articles par passage, lus une fois).
   if (options.migrate && state.search_complete !== "1" && env.MEDIA_BUCKET) {
     const upserts: SearchEntry[] = [];
     const done: Record<string, boolean> = {};
@@ -1194,7 +1204,10 @@ async function salvageRecentDraft(env: Env): Promise<{ published: boolean; reaso
     return { published: false, reason: `#${id} relecture ${review.status}${review.status === "rejected" ? ` : ${formatReviewNotes(review.result).slice(0, 160)}` : ""}` };
   }
 
-  await env.DB.prepare("UPDATE article_drafts SET status = 'published', published_at = CURRENT_TIMESTAMP, publication_blocked_reason = NULL, updated_at = CURRENT_TIMESTAMP WHERE id = ?").bind(id).run();
+  // Garde d'idempotence : un brouillon déjà publié par un passage concurrent n'est pas republié.
+  const salvaged = await env.DB.prepare("UPDATE article_drafts SET status = 'published', published_at = CURRENT_TIMESTAMP, publication_blocked_reason = NULL, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND status <> 'published'").bind(id).run();
+  if (!salvaged.meta?.changes) return { published: false, reason: `#${id} déjà publié par un autre passage` };
+  recordPipelineEvent("published");
   console.log(JSON.stringify({ stage: "scheduled", event: "draft_salvaged", draftId: id, length: content.trim().length }));
   return { published: true, reason: `#${id} publie apres rattrapage`, category: draft.category ?? undefined };
 }
@@ -1438,6 +1451,7 @@ async function runScheduledAutomation(env: Env, cron: string) {
       completedAt,
     }));
 
+    recordPipelineEvent("run_failed");
     try {
       await env.DB.prepare(`
         UPDATE automation_runs
@@ -1546,9 +1560,11 @@ async function autoPublishConformantDrafts(env: Env, limit = 100, options: { cat
         (ignoredReasons[name] ??= []).push(review.status === "rejected" ? `relecture refusee : ${formatReviewNotes(review.result)}` : `relecteur indisponible : ${review.error}`);
         continue;
       }
-      await env.DB.prepare(
-        "UPDATE article_drafts SET status = 'published', published_at = CURRENT_TIMESTAMP, publication_blocked_reason = NULL WHERE id = ?"
+      const update = await env.DB.prepare(
+        "UPDATE article_drafts SET status = 'published', published_at = CURRENT_TIMESTAMP, publication_blocked_reason = NULL WHERE id = ? AND status <> 'published'"
       ).bind(draft.id).run();
+      if (!update.meta?.changes) continue; // déjà publié par un passage concurrent
+      recordPipelineEvent("published");
       published++;
       remainingToday--;
       remainingByCategory.set(category, (remainingByCategory.get(category) ?? 0) - 1);
@@ -2480,6 +2496,7 @@ async function ingestActiveSources(env: Env) {
       ).run();
 
         inserted += Number(result.meta.changes ?? 0);
+        recordPipelineEvent("collected", Number(result.meta.changes ?? 0));
       }
     } catch (error) {
       failedSourceIds.push(source.id);
@@ -3579,6 +3596,8 @@ async function ensurePerformanceIndexes(env: Env) {
     "CREATE INDEX IF NOT EXISTS idx_media_assets_source_url ON media_assets(original_source_url)",
     "CREATE INDEX IF NOT EXISTS idx_articles_created ON articles(created_at)",
     "CREATE INDEX IF NOT EXISTS idx_runs_started ON automation_runs(started_at)",
+    "CREATE INDEX IF NOT EXISTS idx_drafts_status_cat_pub ON article_drafts(status, category COLLATE NOCASE, published_at)",
+    "CREATE INDEX IF NOT EXISTS idx_articles_status_cat_pub ON articles(status, category COLLATE NOCASE, published_at)",
   ];
   try {
     // On ne relance que les index absents : un CREATE INDEX relit toute la table.
@@ -6122,7 +6141,9 @@ function catalogDeps(env: Env): CatalogDeps {
     bypassMemory: requestSimulated(env),
     present: presentListItem,
     fullBuild: async (spec) => {
-      const categoryFilter = spec.category ? " AND LOWER(category) = LOWER(?)" : "";
+      // COLLATE NOCASE : servi par l'index (status, category COLLATE NOCASE, published_at),
+      // au lieu de parcourir toutes les rubriques jusqu'à trouver 500 articles.
+      const categoryFilter = spec.category ? " AND category = ? COLLATE NOCASE" : "";
       const bind = (limit: number) => (spec.category ? [spec.category, limit] : [limit]);
       const articleRows = (await env.DB.prepare(`SELECT * FROM articles WHERE status = 'published' AND image_url IS NOT NULL AND image_url != '' AND image_kind IN (${PUBLIC_IMAGE_KIND_SQL})${categoryFilter} ORDER BY published_at DESC LIMIT ?`).bind(...bind(spec.limit)).all<Record<string, unknown>>()).results ?? [];
       const draftRows = (await env.DB.prepare(`SELECT ${DRAFT_PUBLIC_COLUMNS} FROM article_drafts WHERE status = 'published' AND image_url IS NOT NULL AND image_url != '' AND image_kind IN (${PUBLIC_IMAGE_KIND_SQL})${categoryFilter} ORDER BY published_at DESC LIMIT ?`).bind(...bind(spec.limit)).all<Record<string, unknown>>()).results ?? [];
@@ -7005,9 +7026,10 @@ async function adminPostToday(context: RouteContext): Promise<Response> {
         status: dryRun ? "would_publish" : "published",
       });
       if (!dryRun) {
-        await env.DB.prepare(
-          "UPDATE article_drafts SET status = 'published', published_at = COALESCE(published_at, CURRENT_TIMESTAMP) WHERE id = ?"
+        const update = await env.DB.prepare(
+          "UPDATE article_drafts SET status = 'published', published_at = COALESCE(published_at, CURRENT_TIMESTAMP) WHERE id = ? AND status <> 'published'"
         ).bind(draft.id).run();
+        if (update.meta?.changes) recordPipelineEvent("published");
       }
     } else {
       blocked++;
@@ -7815,6 +7837,16 @@ async function resilienceStatusHandler(context: RouteContext): Promise<Response>
   return json({ ok: true, budget, catalogVersion: version?.v ?? 0, state });
 }
 
+/** Synchronisation des copies de secours à la demande (initialisation, test de charge). */
+async function resilienceSyncHandler(context: RouteContext): Promise<Response> {
+  if (!requireAdmin(context.request, context.env)) return json({ ok: false, error: "Unauthorized" }, 401);
+  const body = await context.request.json().catch(() => ({})) as { migrate?: boolean; lists?: boolean };
+  const started = Date.now();
+  const report = await syncResilience(context.env, { migrate: body.migrate !== false, lists: body.lists !== false });
+  await flushD1Budget(context.env.DB, true);
+  return json({ ok: true, durationMs: Date.now() - started, report });
+}
+
 let missionControlCache: { at: number; body: unknown } | null = null;
 
 /**
@@ -7832,13 +7864,15 @@ async function missionControlHandler(context: RouteContext): Promise<Response> {
   const yesterday = new Date(now.getTime() - 86_400_000).toISOString().slice(0, 10);
   const safe = async <T>(promise: Promise<T>, fallback: T) => { try { return await promise; } catch { return fallback; } };
   await flushD1Budget(env.DB, true);
-  const budget = await d1BudgetState(env.DB);
+  const budget = await d1BudgetState(env.DB, { features: true });
   await safe(env.DB.prepare("CREATE TABLE IF NOT EXISTS ops_metrics (key TEXT PRIMARY KEY, value TEXT, updated_at TEXT DEFAULT CURRENT_TIMESTAMP)").run(), null);
-  const [features, ops, resilience, runs] = await Promise.all([
+  const [features, ops, resilience, runs, pending] = await Promise.all([
     safe(env.DB.prepare("SELECT day, feature, rows_read, calls FROM d1_budget_features WHERE day IN (?, ?)").bind(day, yesterday).all<FeatureRow>().then((r) => r.results ?? []), [] as FeatureRow[]),
     safe(env.DB.prepare("SELECT key, value, updated_at FROM ops_metrics").all<{ key: string; value: string; updated_at: string }>().then((r) => r.results ?? []), []),
     safe(env.DB.prepare("SELECT key, value, updated_at FROM resilience_state").all<{ key: string; value: string; updated_at: string }>().then((r) => r.results ?? []), []),
     safe(env.DB.prepare("SELECT id, status, started_at, completed_at, articles_published, substr(error_message, 1, 300) AS error FROM automation_runs ORDER BY started_at DESC LIMIT 6").all<Record<string, unknown>>().then((r) => r.results ?? []), []),
+    // Brouillons en attente des 3 derniers jours (index status + created_at : lecture bornée).
+    safe(env.DB.prepare("SELECT status, COUNT(*) AS n FROM article_drafts WHERE status IN ('draft', 'ready', 'reviewed', 'review_pending', 'repair_needed') AND created_at >= datetime('now', '-3 days') GROUP BY status").all<{ status: string; n: number }>().then((r) => r.results ?? []), []),
   ]);
   const opsData = Object.fromEntries(ops.map((row) => { try { return [row.key, { ...JSON.parse(row.value), updatedAt: row.updated_at }]; } catch { return [row.key, { updatedAt: row.updated_at }]; } }));
   const searchManifest = env.MEDIA_BUCKET ? await safe(readManifest(env.MEDIA_BUCKET), null) : null;
@@ -7866,7 +7900,20 @@ async function missionControlHandler(context: RouteContext): Promise<Response> {
     deployments: opsData.deployments ?? null,
     metricsUpdatedAt: opsData.cloudflare?.updatedAt ?? null,
     latestArticles: latest,
-    pipeline: { runs, errors: runs.filter((run) => run.status === "failed" || run.error) },
+    pipeline: {
+      runs,
+      errors: runs.filter((run) => run.status === "failed" || run.error),
+      today: pipelineStats(features, day),
+      yesterday: pipelineStats(features, yesterday),
+      pending: Object.fromEntries(pending.map((row) => [row.status, Number(row.n)])),
+      pendingTotal: pending.reduce((sum, row) => sum + Number(row.n), 0),
+    },
+    crons: cronStates(Object.fromEntries(resilience.map((row) => [row.key, row.value]))),
+    mode: {
+      label: outageSimulated(env) ? "dégradé (panne D1 simulée)" : databaseDegraded() ? "dégradé (D1 indisponible : copies de secours)" : budget.level === "ok" ? "normal" : `économie D1 (${budget.level})`,
+      budgetLevel: budget.level,
+      degraded: databaseDegraded() || outageSimulated(env),
+    },
     outageSimulation: outageSimulated(env),
   };
   missionControlCache = { at: Date.now(), body };
@@ -9148,11 +9195,12 @@ async function runGenerateMissing(env: Env, options: {
               }
 
               if (validation.valid && publishIfValid && review?.status === "approved") {
-                await env.DB.prepare(`
+                const update = await env.DB.prepare(`
                   UPDATE article_drafts
                   SET status = 'published', published_at = CURRENT_TIMESTAMP, publication_blocked_reason = NULL
-                  WHERE id = ?
+                  WHERE id = ? AND status <> 'published'
                 `).bind(Number(draft.id)).run();
+                if (update.meta?.changes) recordPipelineEvent("published");
 
                 catTarget.published++;
                 remainingDaily--;

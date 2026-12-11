@@ -98,7 +98,7 @@ test("budget D1 : lignes lues comptées par fonctionnalité, seuils et versement
     batch: async (list: any[]) => list.map((st) => {
       if (st.sql.startsWith("INSERT INTO d1_budget_features")) { featureWrites.push(st.values); return { results: [], meta: {} }; }
       if (st.sql.startsWith("SELECT rows_read")) return { results: [{ rows_read: stored }], meta: { rows_read: 1 } };
-      return { results: featureWrites.map((v) => ({ feature: v[1], rows_read: v[2] })), meta: { rows_read: 1 } };
+      return { results: featureWrites.filter((v) => !(st.sql.includes("NOT LIKE") && String(v[1]).includes(":"))).map((v) => ({ feature: v[1], rows_read: v[2] })), meta: { rows_read: 1 } };
     }),
   } as unknown as D1Database;
   const metered = meterD1(raw);
@@ -109,10 +109,15 @@ test("budget D1 : lignes lues comptées par fonctionnalité, seuils et versement
   assert.equal(writes.length, 1);
   assert.equal(writes[0][1], 500);
   assert.deepEqual(featureWrites.map((v) => [v[1], v[2], v[3]]).sort(), [["ai", 250, 1], ["cache:memory", 0, 1], ["pipeline", 250, 1]]);
-  const state = await d1BudgetState(raw);
+  const light = await d1BudgetState(raw);
+  assert.equal(light.rowsRead, 500);
+  assert.deepEqual(light.features, {}); // chemin public : total seul (1 ligne)
+  resetD1BudgetForTests();
+  const state = await d1BudgetState(raw, { features: true });
   assert.equal(state.rowsRead, 500);
   assert.equal(state.level, "ok");
   assert.equal(state.features.ai, 250);
+  assert.equal(state.features["cache:memory"], undefined);
   assert.ok(!featureOverBudget(state, "ai"));
   assert.ok(featureOverBudget({ features: { ai: 60_000 } }, "ai"));
 });

@@ -21,7 +21,7 @@ export function projectDaily(rowsRead: number, now = new Date()) {
 /** Lectures du jour par fonctionnalité (les compteurs « cache:… » sont traités à part). */
 export function featureBreakdown(rows: FeatureRow[], day: string) {
   return rows
-    .filter((row) => row.day === day && !row.feature.startsWith("cache:"))
+    .filter((row) => row.day === day && !row.feature.includes(":"))
     .map((row) => ({ key: row.feature, label: featureLabel(row.feature), rowsRead: Number(row.rows_read), calls: Number(row.calls), budget: featureBudget(row.feature), overBudget: Number(row.rows_read) >= featureBudget(row.feature) }))
     .sort((a, b) => b.rowsRead - a.rowsRead);
 }
@@ -35,4 +35,32 @@ export function cacheStats(rows: FeatureRow[], day: string) {
   const hits = avoidedKinds.reduce((sum, kind) => sum + (counts[kind] ?? 0), 0);
   const misses = missKinds.reduce((sum, kind) => sum + (counts[kind] ?? 0), 0);
   return { counts, hits, misses, hitRate: hits + misses ? Math.round((1000 * hits) / (hits + misses)) / 10 : null, avoidedRequests: hits };
+}
+
+/** Compteurs incrémentaux du pipeline (evt:…) : collecte, publication, images, échecs, CRON. */
+export function pipelineStats(rows: FeatureRow[], day: string) {
+  const events: Record<string, number> = {};
+  for (const row of rows) if (row.day === day && row.feature.startsWith("evt:")) events[row.feature.slice(4)] = Number(row.calls);
+  const photo = ["image_external", "image_internal", "image_cache", "image_kept", "image_already-stored"].reduce((sum, key) => sum + (events[key] ?? 0), 0);
+  const editorial = events.image_editorial ?? 0;
+  const imageTotal = Object.entries(events).filter(([key]) => key.startsWith("image_") && !["image_in_progress", "image_locked", "image_search_already_completed"].includes(key)).reduce((sum, [, value]) => sum + value, 0);
+  return {
+    events,
+    collected: events.collected ?? 0,
+    published: events.published ?? 0,
+    runFailures: events.run_failed ?? 0,
+    images: { total: imageTotal, photo, editorial, failed: Math.max(0, imageTotal - photo - editorial), photoRate: imageTotal ? Math.round((1000 * photo) / imageTotal) / 10 : null, successRate: imageTotal ? Math.round((1000 * (photo + editorial)) / imageTotal) / 10 : null },
+  };
+}
+
+/** Les 4 CRON du Worker et leur dernier passage (clé resilience_state « cron:<expression> »). */
+export function cronStates(state: Record<string, string>, now = Date.now()) {
+  const expected: Record<string, string> = { "5 * * * *": "Collecte RSS (:05)", "35 * * * *": "Rédaction et publication (:35)", "50 * * * *": "Rattrapage (:50)", "20 * * * *": "Créneau libre (:20, ancienne refonte photo arrêtée)" };
+  return Object.entries(expected).map(([cron, label]) => {
+    let last: { at?: string; level?: string; outcome?: string } = {};
+    try { last = JSON.parse(state[`cron:${cron}`] ?? "{}"); } catch { /* valeur ancienne */ }
+    const ageMin = last.at ? Math.round((now - Date.parse(last.at)) / 60_000) : null;
+    const healthy = cron === "20 * * * *" ? true : ageMin !== null && ageMin <= 75 && last.outcome === "ok";
+    return { cron, label, lastRunAt: last.at ?? null, ageMinutes: ageMin, level: last.level ?? null, outcome: last.outcome ?? null, healthy };
+  });
 }
