@@ -15,6 +15,9 @@ on:
       # Lancée volontairement : modifier ce fichier (pas à chaque changement du workflow).
       - ".github/outage-simulation.trigger"
 
+permissions:
+  contents: write
+
 concurrency:
   group: deploy-worker
   cancel-in-progress: false
@@ -159,6 +162,17 @@ jobs:
           echo "Panne par requête : ${{ steps.request.outputs.ok }} OK / ${{ steps.request.outputs.ko }} échecs"
           echo "Site pendant la panne globale : ${{ steps.site.outputs.ok }} OK / ${{ steps.site.outputs.ko }} échecs"
           [ "${{ steps.request.outputs.ko }}" = "0" ] && [ "${{ steps.site.outputs.ko }}" = "0" ]
+
+      - name: Publier les captures (branche claude/validation-captures-panne)
+        if: always()
+        continue-on-error: true
+        run: |
+          [ -d captures ] && [ "$(ls captures)" ] || exit 0
+          cd captures
+          git init -q && git checkout -q -b claude/validation-captures-panne
+          git config user.name "github-actions" && git config user.email "github-actions@users.noreply.github.com"
+          git add -A && git commit -q -m "Captures panne $(date -u +%FT%TZ)"
+          git push -q -f "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git" claude/validation-captures-panne
 
       - uses: actions/upload-artifact@v4
         if: always()

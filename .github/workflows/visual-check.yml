@@ -1,0 +1,34 @@
+name: Contrôle visuel des images (30 derniers articles)
+# Planche-contact des images servies aux lecteurs, poussée sur la branche
+# claude/validation-captures (consultation hors de la production). Lancé en modifiant
+# .github/visual-check.trigger (première ligne facultative : date ISO minimale de publication).
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - ".github/visual-check.trigger"
+
+permissions:
+  contents: write
+
+jobs:
+  sheet:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - name: Planche-contact
+        run: |
+          pip install --quiet pillow
+          mkdir -p captures
+          after=$(head -1 .github/visual-check.trigger 2>/dev/null | tr -d '\r' || true)
+          python3 scripts/contact-sheet.py captures 30 "$after"
+      - name: Publier sur la branche claude/validation-captures
+        run: |
+          cd captures
+          git init -q && git checkout -q -b claude/validation-captures
+          git config user.name "github-actions" && git config user.email "github-actions@users.noreply.github.com"
+          git add -A && git commit -q -m "Contrôle visuel $(date -u +%FT%TZ)"
+          git push -q -f "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git" claude/validation-captures

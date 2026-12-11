@@ -66,6 +66,10 @@ jobs:
           q "Compteur D1 interne (d1_budget)" "SELECT day, rows_read, updated_at FROM d1_budget ORDER BY day DESC LIMIT 7"
           q "État de la résilience" "SELECT key, value, updated_at FROM resilience_state ORDER BY key"
           q "Articles publiés à couvrir" "SELECT (SELECT COUNT(*) FROM articles WHERE status='published') articles, (SELECT COUNT(*) FROM article_drafts WHERE status='published') drafts, (SELECT MAX(id) FROM article_drafts WHERE status='published') max_draft_id"
+          q "Doublons : même sujet publié deux fois (7 j)" "SELECT cluster_id, COUNT(*) n FROM article_drafts WHERE status='published' AND published_at >= datetime('now','-7 days') AND cluster_id IS NOT NULL GROUP BY cluster_id HAVING n > 1 LIMIT 20"
+          q "Doublons : même titre publié deux fois (7 j)" "SELECT LOWER(title) t, COUNT(*) n FROM article_drafts WHERE status='published' AND published_at >= datetime('now','-7 days') GROUP BY t HAVING n > 1 LIMIT 20"
+          q "Brouillons en attente (3 j)" "SELECT status, COUNT(*) n, MIN(created_at) oldest FROM article_drafts WHERE status IN ('draft','ready','reviewed','review_pending','repair_needed') AND created_at >= datetime('now','-3 days') GROUP BY status"
+          q "Passages CRON enregistrés" "SELECT key, value, updated_at FROM resilience_state WHERE key LIKE 'cron:%'"
           q "Articles publiés (24 h) avec image" "SELECT id, substr(published_at,1,16) pub, category, image_kind, image_search_provider prov, substr(image_credit,1,40) credit, substr(image_source_page,1,70) page, substr(title,1,70) title FROM article_drafts WHERE status='published' AND published_at >= datetime('now','-24 hours') ORDER BY published_at DESC LIMIT 15"
 
       - name: 4. Copies R2 (persistance)
