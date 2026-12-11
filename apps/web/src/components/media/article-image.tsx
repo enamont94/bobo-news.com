@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import type { ArticleImageRatio } from "@/lib/article-image";
-import { isValidArticleImageUrl, getFallbackImageForArticle } from "@/lib/article-image";
+import { isBrandedVisualUrl, isValidArticleImageUrl, getFallbackImageForArticle } from "@/lib/article-image";
 import type { ArticleImageKind, CategorySlug } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { getCategoryLabel } from "@/config/categories";
@@ -57,6 +57,9 @@ export function ArticleImage({
   });
 
   const displaySrc = activeSrc || fallback.imageUrl;
+  // Visuel signé : affiché en entier (logo et rubrique toujours visibles), les
+  // marges éventuelles du cadre étant comblées par la même image floutée.
+  const branded = isBrandedVisualUrl(displaySrc);
 
   return (
     <figure className="m-0 select-none">
@@ -67,6 +70,9 @@ export function ArticleImage({
           className,
         )}
       >
+        {!fallbackFailed && displaySrc && branded ? (
+          <img src={displaySrc} alt="" aria-hidden="true" decoding="async" loading={priority ? "eager" : "lazy"} className="absolute inset-0 h-full w-full scale-110 object-cover opacity-70 blur-xl" />
+        ) : null}
         {!fallbackFailed && displaySrc ? (
           <img
             src={displaySrc}
@@ -74,7 +80,7 @@ export function ArticleImage({
             width={1200}
             height={675}
             decoding="async"
-            className="absolute inset-0 h-full w-full object-cover"
+            className={cn("absolute inset-0 h-full w-full", branded ? "object-contain" : "object-cover")}
             loading={priority ? "eager" : "lazy"}
             fetchPriority={priority ? "high" : "auto"}
             onError={() => {

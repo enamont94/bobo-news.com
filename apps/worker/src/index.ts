@@ -3,6 +3,7 @@ import { hasPublicationPhoto } from "./media/publication-photo";
 import { isEditorialPublicationHour } from "./content/publication-window";
 import { PHOTO_DUE_WHERE, PHOTO_STRATEGY_COUNTS_SQL, PHOTO_STRATEGY_RECENT_SQL } from "./media/photo-automation";
 import { retrofitStatus, retrofitWatchdog, rollbackRetrofit, runRetrofitBatch } from "./media/photo-retrofit";
+import { brandArticle, brandingStatus, runBrandingSweep } from "./media/photo-branding";
 import { normalizeStructuredArticleResponse, type StructuredSection } from "./content/structured-content";
 import { getFreeModelCatalog, getModelStats, rankModels, recordLlmCall } from "./content/model-router";
 import { canSpendNeurons, DEFAULT_ASSIST_MODELS, DEFAULT_REVIEW_MODELS, DEFAULT_WRITE_MODELS, estimateTokens, FREE_DAILY_NEURONS, neuronCost, neuronsUsedToday, recordNeurons, runWorkersAi, tierForStage, usageSummary, WorkersAiError, type AiBinding } from "./content/workers-ai";
@@ -663,6 +664,8 @@ const routes: Route[] = [
   route("GET", "/admin/images/retrofit", retrofitStatusHandler),
   route("POST", "/admin/images/retrofit/run", retrofitRunHandler),
   route("POST", "/admin/images/retrofit/rollback", retrofitRollbackHandler),
+  route("GET", "/admin/images/branding", brandingStatusHandler),
+  route("POST", "/admin/images/branding/run", brandingRunHandler),
   route("GET", "/admin/images/provider-test", imageProviderTestHandler),
   route("GET", "/admin/images/download-test", imageDownloadTestHandler),
   route("POST", "/admin/editorial/images/repair-branded", adminRepairBrandedImages),
@@ -733,6 +736,9 @@ export default {
         .catch((error) => console.error(JSON.stringify({ stage: "photo_retrofit", event: "failed", error: error instanceof Error ? error.message : String(error) }))));
       return;
     }
+    // Signature graphique : marque les visuels des articles publiés depuis le dernier passage.
+    ctx.waitUntil(runBrandingSweep(env, { chain: true }).then((result) => { if (result.processed) console.log(JSON.stringify({ stage: "photo_branding", ...result })); })
+      .catch((error) => console.error(JSON.stringify({ stage: "photo_branding", event: "failed", error: error instanceof Error ? error.message : String(error) }))));
     ctx.waitUntil(retrofitWatchdog(env).then((result) => { if (result.kicked) console.log(JSON.stringify({ stage: "photo_retrofit", event: "watchdog_kick", ...result })); }).catch(() => undefined));
     // Superviseur dans sa propre tâche : il tourne même si le pipeline échoue.
     ctx.waitUntil(runSupervisor(env).catch((error) => console.error(JSON.stringify({ stage: "supervisor", event: "crashed", error: error instanceof Error ? error.message : String(error) }))));
@@ -1361,6 +1367,11 @@ async function runCluster(env: Env, source: "cron" | "http", payload?: Record<st
 
 async function processQueueJob(env: Env, job: QueueJob) {
   switch (job.type) {
+    case "photo_branding": {
+      const result = job.article_id !== undefined ? await brandArticle(env, Number(job.article_id)) : await runBrandingSweep(env, { limit: job.limit, chain: job.chain !== false });
+      console.log(JSON.stringify({ stage: "photo_branding", ...result }));
+      return;
+    }
     case "photo_retrofit": {
       const result = await runRetrofitBatch(env, { limit: job.limit, chain: job.chain !== false, source: "queue" });
       console.log(JSON.stringify({ stage: "photo_retrofit", ...result }));
@@ -7511,6 +7522,18 @@ async function retrofitRunHandler(context: RouteContext): Promise<Response> {
   if (!requireAdmin(context.request, context.env)) return json({ ok: false, error: "Unauthorized" }, 401);
   const body = await context.request.json().catch(() => ({})) as { limit?: number; chain?: boolean };
   return json(await runRetrofitBatch(context.env, { limit: body.limit, chain: body.chain !== false, source: "admin" }));
+}
+
+async function brandingStatusHandler(context: RouteContext): Promise<Response> {
+  if (!requireAdmin(context.request, context.env)) return json({ ok: false, error: "Unauthorized" }, 401);
+  return json(await brandingStatus(context.env.DB));
+}
+
+async function brandingRunHandler(context: RouteContext): Promise<Response> {
+  if (!requireAdmin(context.request, context.env)) return json({ ok: false, error: "Unauthorized" }, 401);
+  const body = await context.request.json().catch(() => ({})) as { limit?: number; chain?: boolean; article_id?: number };
+  if (body.article_id) return json(await brandArticle(context.env, Number(body.article_id)));
+  return json(await runBrandingSweep(context.env, { limit: body.limit, chain: body.chain !== false }));
 }
 
 async function retrofitRollbackHandler(context: RouteContext): Promise<Response> {

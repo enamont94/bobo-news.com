@@ -640,7 +640,7 @@ export async function processArticle(env: RetrofitEnv, articleId: number, batchN
   }
 
   // 4. Aucune photo libre et pertinente : visuel éditorial typographique.
-  const visual = await assignEditorialVisual(env, "article_drafts", article.id, { title: article.title, category: article.category });
+  const visual = await assignEditorialVisual(env, "article_drafts", article.id, { title: article.title, category: article.category }, { touchUpdatedAt: false });
   counter.n += 4;
   await env.DB.prepare(`UPDATE photo_retrofit_items SET state = 'no_photo', score_after = 0, rights_after = 'own', has_photo_after = 0, license_after = 'creation-bobo-news', provider_after = ?, new_json = ?, trace = ?, error = NULL, processed_at = CURRENT_TIMESTAMP WHERE article_id = ?`)
     .bind(EDITORIAL_VISUAL_PROVIDER, JSON.stringify({ image_url: visual.publicUrl, featured_image_media_id: visual.mediaId }), `Aucune photo libre et pertinente | ${trace.join(" | ")}`.slice(0, 900), article.id).run();

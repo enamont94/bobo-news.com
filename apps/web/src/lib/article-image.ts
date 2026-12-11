@@ -185,6 +185,16 @@ export function normalizeArticleImageKind(value?: string, hasImage = false): Art
   return hasImage ? "source" : "fallback";
 }
 
+/**
+ * Visuel portant la signature Bobo News (logo en haut à gauche, rubrique en
+ * haut à droite) : photo marquée par le Worker ou visuel éditorial. Il doit
+ * être affiché en entier, jamais recadré, pour que les deux pastilles restent
+ * visibles quel que soit le format du cadre.
+ */
+export function isBrandedVisualUrl(src?: string | null) {
+  return Boolean(src && (/\/branded-v\d+-[a-z]+-[0-9a-f]{16}\.webp(?:\?.*)?$/i.test(src) || /\/editorial-[0-9a-f]{16}\.svg(?:\?.*)?$/i.test(src)));
+}
+
 export function isValidArticleImageUrl(src?: string) {
   return Boolean(normalizeArticleImageUrl(src));
 }
