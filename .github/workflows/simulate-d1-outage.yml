@@ -1,0 +1,90 @@
+name: Simulation de panne D1 complète
+# Active D1_OUTAGE_SIMULATION quelques minutes (toute requête D1 échoue), vérifie que le
+# site reste consultable depuis les copies R2, puis rétablit toujours la base. Relance : 0
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/simulate-d1-outage.yml"
+
+concurrency:
+  group: deploy-worker
+  cancel-in-progress: false
+
+jobs:
+  outage:
+    runs-on: ubuntu-latest
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: 914b73d3a3b4fd72cf878708c7f982af
+      WORKER_URL: https://bobonews-automation.nessimrami123.workers.dev
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+
+      - name: Articles à tester (avant la panne)
+        run: |
+          curl -sS -m 30 "$WORKER_URL/articles?limit=500&summary=1" > list.json
+          python3 - <<'PY'
+          import json, random
+          a = json.load(open("list.json"))
+          random.seed(7)
+          recent = [x["slug"] for x in a[:10]]
+          older = random.sample([x["slug"] for x in a[10:]], min(15, max(len(a) - 10, 0)))
+          open("slugs.txt", "w").write("\n".join(recent + older) + "\n")
+          print(f"{len(a)} articles dans la liste ; {len(recent)} récents et {len(older)} plus anciens testés")
+          PY
+
+      - name: Activer la panne D1 simulée
+        working-directory: apps/worker
+        run: |
+          echo 1 | npx wrangler secret put D1_OUTAGE_SIMULATION
+          for i in $(seq 1 30); do
+            curl -sS -m 10 "$WORKER_URL/health" | grep -q '"d1OutageSimulation":true' && { echo "Panne active (tentative $i)"; exit 0; }
+            sleep 5
+          done
+          echo "::error::La panne simulée n'est pas visible sur /health"; exit 1
+
+      - name: Consultation pendant la panne
+        run: |
+          ok=0; ko=0
+          probe() {
+            local code src
+            code=$(curl -sS -m 40 -A "Mozilla/5.0 (Validation)" -o /tmp/body -D /tmp/head -w '%{http_code}' "$1" || echo 000)
+            src=$(grep -i '^x-bobo-cache:' /tmp/head | tr -d '\r' | cut -d' ' -f2)
+            if [ "$code" = "200" ]; then ok=$((ok+1)); else ko=$((ko+1)); fi
+            echo "$code cache=${src:--} $(head -c 90 /tmp/body | tr '\n' ' ') :: $2"
+          }
+          echo "== Listes"
+          for c in "" France International Tech Sport Politique Science Culture; do probe "$WORKER_URL/articles?limit=500&summary=1${c:+&category=$c}" "liste ${c:-accueil}"; done
+          echo "== Articles"
+          while read -r slug; do [ -n "$slug" ] && probe "$WORKER_URL/articles/$slug" "$slug"; done < slugs.txt
+          echo "== Site public"
+          for path in / /france /sport "/articles/$(head -1 slugs.txt)" "/articles/$(tail -1 slugs.txt)"; do probe "https://bobo-news.com$path" "site$path"; done
+          echo "RÉSULTAT PANNE : $ok réponses 200, $ko en échec"
+          echo "ok=$ok" >> "$GITHUB_OUTPUT"; echo "ko=$ko" >> "$GITHUB_OUTPUT"
+
+      - name: Rétablir D1 (toujours exécuté)
+        if: always()
+        working-directory: apps/worker
+        run: |
+          echo 0 | npx wrangler secret put D1_OUTAGE_SIMULATION
+          for i in $(seq 1 30); do
+            curl -sS -m 10 "$WORKER_URL/health" | grep -q '"d1OutageSimulation":false' && { echo "D1 rétabli (tentative $i)"; exit 0; }
+            sleep 5
+          done
+          echo "::error::Le Worker indique toujours la panne simulée"; exit 1
+
+      - name: Après rétablissement
+        if: always()
+        run: |
+          slug=$(head -1 slugs.txt)
+          for path in "/articles?limit=5&summary=1" "/articles/$slug"; do
+            echo "$(curl -sS -m 30 -o /dev/null -D /tmp/h -w '%{http_code}' "$WORKER_URL$path") cache=$(grep -i '^x-bobo-cache:' /tmp/h | tr -d '\r' | cut -d' ' -f2) $path"
+          done
