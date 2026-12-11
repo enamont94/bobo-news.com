@@ -88,3 +88,15 @@ test("mot en début de phrase : nom commun ignoré", () => {
   assert.ok(entityCandidates({ title: "Aigues-Mortes : la récolte de la fleur de sel" }).includes("Aigues-Mortes"));
   assert.ok(entityCandidates({ title: "Tour de France 2026 : Pedersen gagne" }).includes("Tour de France 2026"));
 });
+
+test("entité citée comme nom propre dans le titre ou le chapô", async () => {
+  const { properNounMatch } = await import("../src/media/photo-retrofit");
+  const cv = { title: "Mondial 2026 : le Cap-Vert frôle l'exploit en faisant trembler l'Argentine", excerpt: "Le Cap-Vert a bousculé l'Argentine de Lionel Messi lors d'un match épique." };
+  assert.equal(properNounMatch("Lionel Messi", cv), true);
+  const ac = { title: "À peine sorti, le dernier Assassin’s Creed est déjà ciblé sur Steam", excerpt: "Les joueurs pointent une monétisation intrusive dans ce gaming." };
+  assert.equal(properNounMatch("Gaming (Autriche)", ac), false);
+  assert.equal(properNounMatch("Steam", ac), true);
+  const ld = { title: "Pétition contre la présomption de légitime défense des policiers", excerpt: "" };
+  assert.equal(properNounMatch("Légitime défense", ld), false);
+  assert.equal(properNounMatch("Gavarnie", { title: "Tour de France : l'étape Pau-Gavarnie-Gèdre", excerpt: "" }), true);
+});

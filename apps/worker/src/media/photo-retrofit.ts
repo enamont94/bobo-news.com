@@ -138,6 +138,22 @@ export function pageMatchesArticle(pageTitle: string, articleText: string): bool
   return words.every((word) => haystack.includes(` ${word} `));
 }
 
+/**
+ * L'entité de la page est citée comme nom propre dans le titre ou le chapô :
+ * tous ses mots significatifs y figurent et le premier y apparaît avec une
+ * majuscule (« Gavarnie », « Lionel Messi »), pas seulement en minuscules
+ * (« gaming », « légitime défense ») ni seulement dans les mots-clés.
+ */
+export function properNounMatch(pageTitle: string, article: { title: string; excerpt?: string | null }): boolean {
+  const label = pageTitle.replace(/\s*\([^)]*\)\s*$/, "").trim();
+  const text = `${article.title} ${article.excerpt ?? ""}`;
+  if (!pageMatchesArticle(label, text)) return false;
+  const first = label.split(/[\s'’-]+/).find((word) => word.length > 1 && !SENTENCE_STARTERS.has(normalizeWords(word)));
+  if (!first) return false;
+  const bare = (word: string) => word.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+  return text.split(/[^\p{L}\p{N}]+/u).some((word) => bare(word) === bare(first) && /^\p{Lu}/u.test(word));
+}
+
 /** Mots significatifs du titre de l'article et de ses mots-clés. */
 export function articleTerms(article: { title: string; tags?: string | null }): string[] {
   const stop = new Set([...SENTENCE_STARTERS, ..."avec dans pour sans sous vers chez entre apres avant depuis pendant contre selon cette sont etre avoir fait faire plus moins alors ainsi comme mais donc encore aussi tres trop quand comment pourquoi elle elles nous vous fois veut peut doit dont ceux celle celui est ont the and for with from that this what into over".split(" ")]);
@@ -309,7 +325,6 @@ async function commonsInfo(files: string[], counter: Counter): Promise<Map<strin
  * mot pour mot dans l'article (pas de rapprochement hasardeux).
  */
 async function wikipediaEntityCandidates(article: RetrofitArticle, counter: Counter): Promise<ScoredCandidate[]> {
-  const text = `${article.title} ${article.excerpt ?? ""} ${(article.tags ?? "").replace(/,/g, " ")}`;
   const terms = articleTerms(article);
   const pages: Array<{ title: string; image: string; entity: string; order: number }> = [];
   const entities = entityCandidates(article).slice(0, 4);
@@ -322,14 +337,11 @@ async function wikipediaEntityCandidates(article: RetrofitArticle, counter: Coun
       for (const [position, hit] of hits.entries()) {
         if (!hit.title || !hit.pageimage || /\.(svg|png|gif|tiff?)$/i.test(hit.pageimage)) continue;
         const named = isNamedEntityDescription(hit.description);
-        const singleWord = normalizeWords(hit.title.replace(/\s*\([^)]*\)\s*$/, "")).split(" ").length === 1;
-        // Page d'un seul mot : seulement une entité nommée (pas une notion
-        // homonyme d'un mot du titre). Premier résultat contenant le nom cité
-        // (« Macron » → « Emmanuel Macron ») : seulement une entité nommée.
-        // Notion de plusieurs mots (« Canicule en France ») : seulement si elle
-        // figure dans le titre même de l'article.
-        const strict = named ? pageMatchesArticle(hit.title, text) : !singleWord && pageMatchesArticle(hit.title, article.title);
-        if (!strict && !(position === 0 && named && entityMatchesTopPage(entity, hit.title))) continue;
+        // Entité nommée seulement (une page « notion » a une image d'illustration
+        // arbitraire), citée comme nom propre dans le titre ou le chapô, ou
+        // premier résultat complétant le nom cité (« Macron » → « Emmanuel Macron »).
+        if (!named) continue;
+        if (!properNounMatch(hit.title, article) && !(position === 0 && entityMatchesTopPage(entity, hit.title))) continue;
         if (!pages.some((page) => page.image === hit.pageimage)) pages.push({ title: hit.title, image: hit.pageimage, entity, order: index });
         break; // meilleure page pour cette entité
       }
