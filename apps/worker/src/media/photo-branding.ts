@@ -154,7 +154,8 @@ export async function registerBrandedPhoto(db: D1Database, data: { articleId: nu
 }
 
 /** Articles publiés dont l'image servie n'est pas la déclinaison marquée à jour. */
-const NEEDS_BRANDING = `a.status = 'published' AND a.image_url IS NOT NULL AND TRIM(a.image_url) != '' AND COALESCE(a.image_kind, '') != 'editorial'
+// Seuls les articles récents sont signés automatiquement : le catalogue ancien n'est plus retraité.
+const NEEDS_BRANDING = `a.status = 'published' AND a.published_at >= date('now', '-3 days') AND a.image_url IS NOT NULL AND TRIM(a.image_url) != '' AND COALESCE(a.image_kind, '') != 'editorial'
   AND (b.article_id IS NULL OR b.version != ? OR b.branded_url IS NULL OR b.branded_url != a.image_url OR COALESCE(b.category, '') != COALESCE(a.category, ''))
   AND NOT (b.state = 'error' AND b.attempts >= ${MAX_ATTEMPTS} AND b.branded_at > datetime('now', '-1 day'))`;
 

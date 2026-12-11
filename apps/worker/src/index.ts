@@ -732,6 +732,7 @@ export default {
   scheduled(event: ScheduledController, env: Env, ctx: ExecutionContext): void {
     // Refonte photographique du catalogue : créneau dédié, sans collecte RSS.
     if (event.cron === PHOTO_RETROFIT_CRON) {
+      if (!photoBatchEnabled(env)) return;
       ctx.waitUntil(runRetrofitBatch(env, { chain: true, source: "cron" }).then((result) => console.log(JSON.stringify({ stage: "photo_retrofit", ...result })))
         .catch((error) => console.error(JSON.stringify({ stage: "photo_retrofit", event: "failed", error: error instanceof Error ? error.message : String(error) }))));
       return;
@@ -739,7 +740,7 @@ export default {
     // Signature graphique : marque les visuels des articles publiés depuis le dernier passage.
     ctx.waitUntil(runBrandingSweep(env, { chain: true }).then((result) => { if (result.processed) console.log(JSON.stringify({ stage: "photo_branding", ...result })); })
       .catch((error) => console.error(JSON.stringify({ stage: "photo_branding", event: "failed", error: error instanceof Error ? error.message : String(error) }))));
-    ctx.waitUntil(retrofitWatchdog(env).then((result) => { if (result.kicked) console.log(JSON.stringify({ stage: "photo_retrofit", event: "watchdog_kick", ...result })); }).catch(() => undefined));
+    if (photoBatchEnabled(env)) ctx.waitUntil(retrofitWatchdog(env).then((result) => { if (result.kicked) console.log(JSON.stringify({ stage: "photo_retrofit", event: "watchdog_kick", ...result })); }).catch(() => undefined));
     // Superviseur dans sa propre tâche : il tourne même si le pipeline échoue.
     ctx.waitUntil(runSupervisor(env).catch((error) => console.error(JSON.stringify({ stage: "supervisor", event: "crashed", error: error instanceof Error ? error.message : String(error) }))));
     ctx.waitUntil(ensurePerformanceIndexes(env).then(() => runScheduledAutomation(env, event.cron)));
@@ -1365,6 +1366,12 @@ async function runCluster(env: Env, source: "cron" | "http", payload?: Record<st
   });
 }
 
+// Interrupteur des traitements photo de masse (refonte du catalogue, signature en lot) :
+// ils lisent beaucoup de lignes D1 et ne doivent pas épuiser le quota gratuit du site.
+function photoBatchEnabled(env: Env) {
+  return (env as unknown as Record<string, unknown>).PHOTO_BATCH_ENABLED === "true";
+}
+
 async function processQueueJob(env: Env, job: QueueJob) {
   switch (job.type) {
     case "photo_branding": {
@@ -1373,6 +1380,7 @@ async function processQueueJob(env: Env, job: QueueJob) {
       return;
     }
     case "photo_retrofit": {
+      if (!photoBatchEnabled(env)) return;
       const result = await runRetrofitBatch(env, { limit: job.limit, chain: job.chain !== false, source: "queue" });
       console.log(JSON.stringify({ stage: "photo_retrofit", ...result }));
       return;

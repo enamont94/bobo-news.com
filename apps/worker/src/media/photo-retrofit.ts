@@ -396,12 +396,16 @@ export function isPhotoFile(fileName: string): boolean {
 
 /** Moins utilisées d'abord, puis ordre de préférence. */
 async function rankByUsage(env: RetrofitEnv, article: RetrofitArticle, candidates: ScoredCandidate[]) {
+  // Une seule requête pour tous les candidats (lectures D1 limitées).
+  const urls = [...new Set(candidates.map((candidate) => candidate.imageUrl))].slice(0, 90);
   const usage = new Map<string, number>();
-  for (const candidate of candidates) {
-    usage.set(candidate.imageUrl, (await env.DB.prepare(`SELECT COUNT(*) AS n FROM article_drafts a JOIN media_assets m ON m.id = a.featured_image_media_id
-      WHERE a.status = 'published' AND a.id != ? AND m.original_source_url = ?`).bind(article.id, candidate.imageUrl).first<{ n: number }>())?.n ?? 0);
+  if (urls.length) {
+    const rows = (await env.DB.prepare(`SELECT m.original_source_url AS u, COUNT(*) AS n FROM media_assets m JOIN article_drafts a ON a.featured_image_media_id = m.id
+      WHERE m.original_source_url IN (${urls.map(() => "?").join(",")}) AND a.status = 'published' AND a.id != ? GROUP BY m.original_source_url`)
+      .bind(...urls, article.id).all<{ u: string; n: number }>()).results ?? [];
+    for (const row of rows) usage.set(row.u, row.n);
   }
-  return candidates.sort((a, b) => (usage.get(a.imageUrl)! - usage.get(b.imageUrl)!) || a.providerPosition - b.providerPosition);
+  return candidates.sort((a, b) => ((usage.get(a.imageUrl) ?? 0) - (usage.get(b.imageUrl) ?? 0)) || a.providerPosition - b.providerPosition);
 }
 
 type WikiPage = { title?: string; pageimage?: string; images?: Array<{ title?: string }>; missing?: string };
