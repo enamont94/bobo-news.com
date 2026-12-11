@@ -1,0 +1,64 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { articleTerms, entityCandidates, licenseLabel, pageMatchesArticle, photoScore, verifiedRights } from "../src/media/photo-retrofit";
+import { hasReusableLicense } from "../src/media/photo-rights";
+
+test("entités : noms propres du titre avant les mots-clés", () => {
+  const entities = entityCandidates({ title: "Après la défaite, Emmanuel Macron reçoit Olaf Scholz à l'Élysée", excerpt: "Le président français", tags: "diplomatie,allemagne" });
+  assert.equal(entities[0], "Emmanuel Macron");
+  assert.ok(entities.includes("Olaf Scholz"));
+  assert.ok(entities.includes("Élysée"));
+  assert.ok(!entities.includes("Après"));
+  assert.ok(!entities.includes("Le"));
+});
+
+test("entités : départements composés et sigles", () => {
+  const entities = entityCandidates({ title: "Incendie massif dans les Pyrénées-Orientales : 12 000 évacués", tags: "incendie,pyrénées-orientales" });
+  assert.ok(entities.includes("Pyrénées-Orientales"));
+  const sigles = entityCandidates({ title: "L'OTAN renforce son flanc est" });
+  assert.ok(sigles.includes("OTAN"));
+});
+
+test("page Wikipédia retenue seulement si son nom figure dans l'article", () => {
+  const text = "Incendie massif dans les Pyrénées-Orientales : 12 000 évacués";
+  assert.equal(pageMatchesArticle("Pyrénées-Orientales", text), true);
+  assert.equal(pageMatchesArticle("Pyrénées-Atlantiques", text), false);
+  assert.equal(pageMatchesArticle("Emmanuel Macron", "Macron reçoit le chancelier"), false);
+  assert.equal(pageMatchesArticle("Emmanuel Macron", "Emmanuel Macron reçoit le chancelier"), true);
+  assert.equal(pageMatchesArticle("Paris (France)", "Grève des transports à Paris"), true);
+});
+
+test("droits : licences commerciales vérifiées, NC/ND et Google refusés", () => {
+  const page = "https://commons.wikimedia.org/wiki/File:X.jpg";
+  assert.equal(verifiedRights({ original_provider: "wikimedia-commons", credit: "Jeff Gogarty / Wikimedia Commons (CC BY-SA 4.0)", copyright_notice: "CC BY-SA 4.0 | https://creativecommons.org/licenses/by-sa/4.0" }, page).verified, true);
+  assert.equal(verifiedRights({ original_provider: "openverse", credit: "jean louis mazieres (by-nc-sa)", copyright_notice: "by-nc-sa | https://creativecommons.org/licenses/by-nc-sa/2.0/ | https://www.flickr.com/photos/x/1" }).verified, false);
+  assert.equal(verifiedRights({ original_provider: "openverse", credit: "dalbera (by)", copyright_notice: "by | https://creativecommons.org/licenses/by/2.0/ | https://www.flickr.com/photos/dalbera/1" }).verified, true);
+  assert.equal(verifiedRights({ original_provider: "serper", credit: "L'Opinion Indépendante", copyright_notice: "Google Images — droits non vérifiés" }).verified, false);
+  assert.equal(verifiedRights({ original_provider: "article-source", credit: "Photo DR", copyright_notice: null }).verified, false);
+  assert.equal(verifiedRights({ original_provider: "bobo-editorial" }).verified, true);
+  assert.equal(verifiedRights(null).verified, false);
+});
+
+test("licence Commons sans barre finale et CC BY 2.5 acceptées", () => {
+  const base = { provider: "wikimedia-commons" as const, creator: "Auteur", sourcePageUrl: "https://commons.wikimedia.org/wiki/File:X.jpg" };
+  assert.equal(hasReusableLicense({ ...base, license: "cc-by-sa-3.0", licenseUrl: "https://creativecommons.org/licenses/by-sa/3.0" }), true);
+  assert.equal(hasReusableLicense({ ...base, license: "cc-by-2.5", licenseUrl: "http://creativecommons.org/licenses/by/2.5" }), true);
+  assert.equal(hasReusableLicense({ ...base, license: "cc-by-sa-3.0-de", licenseUrl: "https://creativecommons.org/licenses/by-sa/3.0/de/" }), false);
+  assert.equal(hasReusableLicense({ ...base, license: "public-domain", licenseUrl: "" }), false);
+});
+
+test("score photo", () => {
+  assert.equal(photoScore({ hasPhoto: false, relevance: 3, rightsVerified: true, hd: true }), 0);
+  assert.equal(photoScore({ hasPhoto: true, broken: true, relevance: 3, rightsVerified: true, hd: true }), 0);
+  assert.equal(photoScore({ hasPhoto: true, relevance: 0, rightsVerified: false, hd: true }), 20);
+  assert.equal(photoScore({ hasPhoto: true, relevance: 2, rightsVerified: true, hd: true }), 80);
+  assert.equal(photoScore({ hasPhoto: true, relevance: 1, entityMatch: true, rightsVerified: true, hd: true }), 100);
+  assert.equal(photoScore({ hasPhoto: true, relevance: 3, rightsVerified: true, hd: true, duplicate: true }), 80);
+});
+
+test("termes et libellés", () => {
+  assert.deepEqual(articleTerms({ title: "Le PSG bat Marseille au Parc des Princes", tags: "football" }), ["marseille", "parc", "princes", "football"]);
+  assert.equal(licenseLabel("cc-by-sa-4.0"), "CC BY-SA 4.0");
+  assert.equal(licenseLabel("by"), "CC BY");
+  assert.equal(licenseLabel("cc0"), "CC0");
+});

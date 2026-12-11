@@ -2,6 +2,7 @@ import { articleIdentifierFromUnknown } from "./article-id";
 import { hasPublicationPhoto } from "./media/publication-photo";
 import { isEditorialPublicationHour } from "./content/publication-window";
 import { PHOTO_DUE_WHERE, PHOTO_STRATEGY_COUNTS_SQL, PHOTO_STRATEGY_RECENT_SQL } from "./media/photo-automation";
+import { retrofitStatus, rollbackRetrofit, runRetrofitBatch } from "./media/photo-retrofit";
 import { normalizeStructuredArticleResponse, type StructuredSection } from "./content/structured-content";
 import { getFreeModelCatalog, getModelStats, rankModels, recordLlmCall } from "./content/model-router";
 import { canSpendNeurons, DEFAULT_ASSIST_MODELS, DEFAULT_REVIEW_MODELS, DEFAULT_WRITE_MODELS, estimateTokens, FREE_DAILY_NEURONS, neuronCost, neuronsUsedToday, recordNeurons, runWorkersAi, tierForStage, usageSummary, WorkersAiError, type AiBinding } from "./content/workers-ai";
@@ -86,6 +87,9 @@ type QueueJob = {
   force?: boolean | number | string;
   require_apify?: boolean;
   created_at?: string;
+  /** Refonte photo : taille du lot et enchaînement automatique. */
+  limit?: number;
+  chain?: boolean;
 };
 
 type ClusterDraftRow = {
@@ -656,6 +660,9 @@ const routes: Route[] = [
   route("POST", "/media/:id/archive", archiveMediaHandler),
   route("GET", "/admin/image-usage", imageUsageHandler),
   route("GET", "/admin/images/audit", imageAuditHandler),
+  route("GET", "/admin/images/retrofit", retrofitStatusHandler),
+  route("POST", "/admin/images/retrofit/run", retrofitRunHandler),
+  route("POST", "/admin/images/retrofit/rollback", retrofitRollbackHandler),
   route("GET", "/admin/images/provider-test", imageProviderTestHandler),
   route("GET", "/admin/images/download-test", imageDownloadTestHandler),
   route("POST", "/admin/editorial/images/repair-branded", adminRepairBrandedImages),
@@ -720,6 +727,12 @@ export default {
   },
 
   scheduled(event: ScheduledController, env: Env, ctx: ExecutionContext): void {
+    // Refonte photographique du catalogue : créneau dédié, sans collecte RSS.
+    if (event.cron === PHOTO_RETROFIT_CRON) {
+      ctx.waitUntil(runRetrofitBatch(env, { chain: true, source: "cron" }).then((result) => console.log(JSON.stringify({ stage: "photo_retrofit", ...result })))
+        .catch((error) => console.error(JSON.stringify({ stage: "photo_retrofit", event: "failed", error: error instanceof Error ? error.message : String(error) }))));
+      return;
+    }
     // Superviseur dans sa propre tâche : il tourne même si le pipeline échoue.
     ctx.waitUntil(runSupervisor(env).catch((error) => console.error(JSON.stringify({ stage: "supervisor", event: "crashed", error: error instanceof Error ? error.message : String(error) }))));
     ctx.waitUntil(ensurePerformanceIndexes(env).then(() => runScheduledAutomation(env, event.cron)));
@@ -815,6 +828,8 @@ async function purgeExpiredAnalytics(env: Env) {
 }
 
 const GENERATION_CRON = "35 * * * *";
+/** Lot horaire de la refonte photographique (filet de sécurité de l'enchaînement automatique). */
+const PHOTO_RETROFIT_CRON = "20 * * * *";
 // Seconde chance a :50, uniquement si rien n'a ete publie a :35.
 const GENERATION_RETRY_CRON = "50 * * * *";
 /** Un article par heure de 6 h a 23 h (Paris), avec rotation des rubriques. */
@@ -1345,6 +1360,11 @@ async function runCluster(env: Env, source: "cron" | "http", payload?: Record<st
 
 async function processQueueJob(env: Env, job: QueueJob) {
   switch (job.type) {
+    case "photo_retrofit": {
+      const result = await runRetrofitBatch(env, { limit: job.limit, chain: job.chain !== false, source: "queue" });
+      console.log(JSON.stringify({ stage: "photo_retrofit", ...result }));
+      return;
+    }
     case "ingest_rss": {
       const result = await ingestActiveSources(env);
       console.log("[queue] ingest job completed", result);
@@ -1739,7 +1759,7 @@ async function enqueuePhotoUpgrades(env: Env, limit: number) {
   const jobs = (await env.DB.prepare(`
     SELECT 'articles' AS "table", id, image_strategy, updated_at, CASE WHEN status = 'published' THEN 1 ELSE 2 END AS publication_priority FROM articles WHERE ${PHOTO_UPGRADE_WHERE}
     UNION ALL
-    SELECT 'article_drafts' AS "table", id, image_strategy, updated_at, ${PHOTO_DRAFT_PRIORITY_SQL} AS publication_priority FROM article_drafts WHERE ${PHOTO_UPGRADE_WHERE}
+    SELECT 'article_drafts' AS "table", id, image_strategy, updated_at, ${PHOTO_DRAFT_PRIORITY_SQL} AS publication_priority FROM article_drafts WHERE ${PHOTO_UPGRADE_WHERE} AND status <> 'published'
     ORDER BY publication_priority ASC, updated_at ASC LIMIT ?
   `).bind(limit).all<{ table: "articles" | "article_drafts"; id: string | number }>()).results ?? [];
   if (!jobs.length) return { queued: 0, remaining: 0 };
@@ -1747,7 +1767,7 @@ async function enqueuePhotoUpgrades(env: Env, limit: number) {
     await env.DB.prepare(`UPDATE ${job.table} SET image_strategy = 'v4-queued', image_search_completed_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP WHERE id = ?`).bind(job.id).run();
   }
   await env.NEWS_QUEUE.sendBatch(jobs.map((job) => ({ body: { type: "image_backfill", article_id: job.id, source_table: job.table, created_at: new Date().toISOString() } })));
-  const remaining = await env.DB.prepare(`SELECT (SELECT COUNT(*) FROM article_drafts WHERE ${PHOTO_UPGRADE_WHERE}) + (SELECT COUNT(*) FROM articles WHERE ${PHOTO_UPGRADE_WHERE}) AS n`).first<{ n: number }>();
+  const remaining = await env.DB.prepare(`SELECT (SELECT COUNT(*) FROM article_drafts WHERE ${PHOTO_UPGRADE_WHERE} AND status <> 'published') + (SELECT COUNT(*) FROM articles WHERE ${PHOTO_UPGRADE_WHERE}) AS n`).first<{ n: number }>();
   return { queued: jobs.length, remaining: remaining?.n ?? 0 };
 }
 
@@ -4571,6 +4591,8 @@ function normalizeQueueJob(body: unknown): QueueJob {
     force: booleanFromUnknown(candidate.force ?? getNestedValue(candidate.payload, "force")),
     require_apify: booleanFromUnknown(candidate.require_apify ?? getNestedValue(candidate.payload, "require_apify")),
     created_at: typeof candidate.created_at === "string" ? candidate.created_at : undefined,
+    limit: typeof candidate.limit === "number" ? candidate.limit : undefined,
+    chain: typeof candidate.chain === "boolean" ? candidate.chain : undefined,
   };
 }
 
@@ -7475,6 +7497,26 @@ async function repairImageForArticle(env: Env, candidate: {
     imageSource: stored.image_source ?? undefined,
     imageKind: stored.image_kind ?? "openverse",
   };
+}
+
+/** Tableau de bord de la refonte photographique du catalogue. */
+async function retrofitStatusHandler(context: RouteContext): Promise<Response> {
+  if (!requireAdmin(context.request, context.env)) return json({ ok: false, error: "Unauthorized" }, 401);
+  return json(await retrofitStatus(context.env, { refresh: context.url.searchParams.get("refresh") === "1", flaggedLimit: Number(context.url.searchParams.get("flagged") ?? 100) || 100 }));
+}
+
+/** Lance un lot tout de suite ; `chain: true` programme les lots suivants. */
+async function retrofitRunHandler(context: RouteContext): Promise<Response> {
+  if (!requireAdmin(context.request, context.env)) return json({ ok: false, error: "Unauthorized" }, 401);
+  const body = await context.request.json().catch(() => ({})) as { limit?: number; chain?: boolean };
+  return json(await runRetrofitBatch(context.env, { limit: body.limit, chain: body.chain !== false, source: "admin" }));
+}
+
+async function retrofitRollbackHandler(context: RouteContext): Promise<Response> {
+  if (!requireAdmin(context.request, context.env)) return json({ ok: false, error: "Unauthorized" }, 401);
+  const body = await context.request.json().catch(() => ({})) as { articleId?: number; all?: boolean };
+  if (!body.all && !body.articleId) return json({ ok: false, error: "articleId ou all: true requis" }, 400);
+  return json(await rollbackRetrofit(context.env, body.all ? undefined : Number(body.articleId)));
 }
 
 /** Suivi du remplacement des photos génériques par de vraies photos (stratégie v2). */

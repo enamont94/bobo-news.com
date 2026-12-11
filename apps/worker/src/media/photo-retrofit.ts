@@ -1,0 +1,713 @@
+/**
+ * Refonte photographique rétroactive du catalogue publié.
+ *
+ * Chaque article publié est audité puis traité une seule fois (lots de 50,
+ * reprise automatique, état persistant dans D1) :
+ *   1. audit de la photo actuelle : présence, lien R2, droits (licence libre
+ *      compatible avec un site financé par la publicité), pertinence, HD,
+ *      doublon ;
+ *   2. si la photo actuelle n'est pas conforme, recherche gratuite d'une
+ *      meilleure photo libre de droits : photo principale de la page Wikipédia
+ *      d'une personne, d'un lieu ou d'une institution cités, puis archives
+ *      Wikimedia Commons, puis Openverse (licences commerciales uniquement) ;
+ *   3. sans photo conforme : visuel éditorial typographique (aucune photo
+ *      trompeuse, aucune photo aux droits incertains), article signalé.
+ *
+ * Les textes, URL et dates de publication ne sont jamais modifiés. L'ancienne
+ * référence photo est sauvegardée pour permettre un retour arrière.
+ * Aucun fournisseur payant (Google, Serper, Apify, Bright Data) n'est appelé.
+ */
+import type { D1Database, R2Bucket } from "@cloudflare/workers-types";
+import type { AiBinding } from "../content/workers-ai";
+import type { DownloadedImage, ImageCandidate } from "./media-types";
+import { hasReusableLicense } from "./photo-rights";
+import { downloadImage, hashBytes } from "./remote-image";
+import { createMediaStorage } from "./media-storage";
+import { createMediaAsset, findDuplicateMedia } from "./media-library";
+import { isUsablePhoto, relevanceOf } from "./article-image-pipeline";
+import { cleanArticleTitleForImageSearch } from "./image-query-generator";
+import { reviewPhoto } from "./photo-review";
+import { assignEditorialVisual, EDITORIAL_VISUAL_PROVIDER } from "./editorial-visual";
+
+export type RetrofitEnv = {
+  DB: D1Database; MEDIA_BUCKET?: R2Bucket; IMAGES?: ImagesBinding; MEDIA_PUBLIC_URL?: string; PUBLIC_SITE_URL?: string;
+  AI?: AiBinding; WORKERS_AI_DAILY_NEURONS?: string; OPENROUTER_API_KEY?: string;
+  NEWS_QUEUE?: { send(body: any, options?: { delaySeconds?: number }): Promise<unknown> };
+};
+
+export const RETROFIT_BATCH_SIZE = 50;
+const RETROFIT_TIME_BUDGET_MS = 11 * 60_000;
+/** Marge sous la limite de sous-requêtes d'une exécution Cloudflare. */
+const RETROFIT_SUBREQUEST_BUDGET = 850;
+const OPENVERSE_DAILY_LIMIT = 150;
+const MAX_ATTEMPTS = 3;
+const USER_AGENT = "BoboNewsPhotoRetrofit/1.0 (https://bobo-news.com; photo libre de droits)";
+
+/* ------------------------------------------------------------------ */
+/* Fonctions pures (testées)                                            */
+/* ------------------------------------------------------------------ */
+
+export function normalizeWords(value: string): string {
+  return value.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+}
+
+const SENTENCE_STARTERS = new Set("le la les un une des du de d l au aux en et ou ce cet cette ces son sa ses leur leurs apres avant pourquoi comment quand qui que quoi face pres vers sous sur dans pour avec sans contre selon malgre entre depuis pendant alors ainsi mais donc encore voici voila nouvel nouvelle nouveau nouvelles nouveaux premier premiere derniers dernier derniere trois deux quatre cinq six sept huit neuf dix plus moins tout tous toute toutes il elle ils elles on nous vous je tu".split(" "));
+const GENERIC_SINGLE = new Set("france etat gouvernement president ministre europe monde paris sport culture science tech politique international actualite direct video photo".split(" "));
+
+/**
+ * Noms propres probables (personnes, lieux, institutions, événements) du
+ * titre puis du chapô, du plus spécifique au plus général. Les mots-clés de
+ * l'article complètent la liste.
+ */
+export function entityCandidates(article: { title: string; excerpt?: string | null; tags?: string | null }): string[] {
+  const found: string[] = [];
+  const add = (value: string) => {
+    const cleaned = value.replace(/^[’'\s-]+|[’'\s-]+$/g, "").replace(/\s+/g, " ").trim();
+    const norm = normalizeWords(cleaned);
+    if (cleaned.length < 3 || !norm) return;
+    const words = norm.split(" ");
+    if (words.length === 1 && (SENTENCE_STARTERS.has(norm) || norm.length < 3)) return;
+    if (!found.some((item) => normalizeWords(item) === norm)) found.push(cleaned);
+  };
+  const capitalized = /(?:\b[dl][’'])?([A-ZÀ-ÖØ-Ý][\p{L}’'.-]+(?:\s+(?:de|du|des|la|le|d[’']|l[’']|von|van|bin|al|el)?\s*[A-ZÀ-ÖØ-Ý0-9][\p{L}0-9’'.-]*){0,4})/gu;
+  for (const source of [article.title, article.excerpt ?? ""]) {
+    const multi: string[] = [];
+    const single: string[] = [];
+    for (const match of source.matchAll(capitalized)) {
+      let value = match[1].replace(/[’']s$/, "").replace(/^(?:[DdLl]|[Qq]u)[’'](?=\p{Lu})/u, "");
+      // Retire un mot de début de phrase capitalisé (« Après Macron » → « Macron »).
+      const parts = value.split(/\s+/);
+      while (parts.length > 1 && SENTENCE_STARTERS.has(normalizeWords(parts[0]))) parts.shift();
+      value = parts.join(" ");
+      if (parts.length === 1 && SENTENCE_STARTERS.has(normalizeWords(value))) continue;
+      (parts.length > 1 ? multi : single).push(value);
+    }
+    multi.forEach(add);
+    single.filter((value) => !GENERIC_SINGLE.has(normalizeWords(value)) || value === value.toUpperCase()).forEach(add);
+  }
+  for (const tag of (article.tags ?? "").split(",")) {
+    const value = tag.trim();
+    if (value.length > 3 && !GENERIC_SINGLE.has(normalizeWords(value))) add(value);
+  }
+  return found.slice(0, 8);
+}
+
+/** Tous les mots significatifs du titre de la page Wikipédia figurent dans l'article. */
+export function pageMatchesArticle(pageTitle: string, articleText: string): boolean {
+  const title = normalizeWords(pageTitle.replace(/\s*\([^)]*\)\s*$/, ""));
+  if (!title) return false;
+  const haystack = ` ${normalizeWords(articleText)} `;
+  const words = title.split(" ").filter((word) => word.length > 1 && !SENTENCE_STARTERS.has(word));
+  if (!words.length) return false;
+  return words.every((word) => haystack.includes(` ${word} `));
+}
+
+/** Mots significatifs du titre de l'article et de ses mots-clés. */
+export function articleTerms(article: { title: string; tags?: string | null }): string[] {
+  const stop = new Set([...SENTENCE_STARTERS, ..."avec dans pour sans sous vers chez entre apres avant depuis pendant contre selon cette sont etre avoir fait faire plus moins alors ainsi comme mais donc encore aussi tres trop quand comment pourquoi elle elles nous vous fois veut peut doit dont ceux celle celui est ont the and for with from that this what into over".split(" ")]);
+  const words = [cleanArticleTitleForImageSearch(article.title), (article.tags ?? "").replace(/,/g, " ")].join(" ");
+  return [...new Set(normalizeWords(words).split(" ").filter((word) => word.length > 3 && !stop.has(word)))];
+}
+
+export type MediaRow = {
+  id?: string | null; original_provider?: string | null; original_source_url?: string | null; title?: string | null; alt_text?: string | null;
+  credit?: string | null; copyright_notice?: string | null; width?: number | null; height?: number | null; sha256_hash?: string | null;
+  storage_key_article?: string | null; public_url_article?: string | null; rights_status?: string | null;
+};
+
+/**
+ * Droits vérifiés d'une photo déjà en base : la licence, son adresse
+ * creativecommons.org, l'auteur et la page source doivent être connus et la
+ * licence doit permettre l'usage commercial et le recadrage.
+ */
+export function verifiedRights(media: MediaRow | null | undefined, sourcePage?: string | null): { verified: boolean; license?: string; reason: string } {
+  if (!media) return { verified: false, reason: "AUCUN_MEDIA" };
+  const provider = (media.original_provider ?? "").toLowerCase();
+  if (provider === EDITORIAL_VISUAL_PROVIDER) return { verified: true, license: "creation-bobo-news", reason: "CREATION_BOBO_NEWS" };
+  if (!["openverse", "wikimedia-commons", "article-source", "pexels"].includes(provider)) return { verified: false, reason: `SOURCE_SANS_LICENCE:${provider || "inconnue"}` };
+  const parts = (media.copyright_notice ?? "").split("|").map((part) => part.trim()).filter(Boolean);
+  const licenseUrl = parts.find((part) => /^https?:\/\/(www\.)?creativecommons\.org\//i.test(part))?.replace(/^http:/i, "https:");
+  const license = parts.find((part) => !/^https?:/i.test(part)) ?? "";
+  const page = sourcePage && /^https:\/\//.test(sourcePage) ? sourcePage : parts.find((part) => /^https:\/\//.test(part) && !/creativecommons\.org/i.test(part));
+  const creator = (media.credit ?? "").replace(/\s*\(.*$/, "").replace(/\s*\/\s*Wikimedia Commons.*$/i, "").replace(/\s*·.*$/, "").trim();
+  if (!license) return { verified: false, reason: "LICENCE_ABSENTE" };
+  if (/\b(nc|nd)\b/i.test(license.replace(/[_\s]+/g, "-"))) return { verified: false, license, reason: "LICENCE_NON_COMMERCIALE_OU_SANS_MODIFICATION" };
+  const ok = hasReusableLicense({ provider: provider as ImageCandidate["provider"], license, licenseUrl, creator, sourcePageUrl: page ?? "" });
+  return ok ? { verified: true, license, reason: "LICENCE_VERIFIEE" } : { verified: false, license, reason: !licenseUrl ? "URL_LICENCE_ABSENTE" : !page ? "PAGE_SOURCE_ABSENTE" : !creator ? "AUTEUR_ABSENT" : "LICENCE_NON_RECONNUE" };
+}
+
+/**
+ * Score de pertinence photographique (0-100) :
+ *   pertinence du sujet 0-60 (20 par mot du sujet retrouvé autour de la photo,
+ *   ou 60 pour la photo de la page Wikipédia d'une entité citée), droits
+ *   vérifiés 20, haute définition 20 ; doublon -20 ; pas de photo ou lien
+ *   cassé : 0.
+ */
+export function photoScore(input: { hasPhoto: boolean; broken?: boolean; relevance: number; entityMatch?: boolean; rightsVerified: boolean; hd: boolean; duplicate?: boolean }): number {
+  if (!input.hasPhoto || input.broken) return 0;
+  const relevance = input.entityMatch ? 60 : Math.min(3, Math.max(0, input.relevance)) * 20;
+  const score = relevance + (input.rightsVerified ? 20 : 0) + (input.hd ? 20 : 0) - (input.duplicate ? 20 : 0);
+  return Math.max(0, Math.min(100, score));
+}
+
+export function licenseLabel(license: string): string {
+  const value = license.trim();
+  if (/^cc0/i.test(value)) return "CC0";
+  if (/^pdm|public/i.test(value)) return "Domaine public";
+  const match = value.toLowerCase().replace(/^cc[-\s]?/, "").match(/^(by(?:-sa)?)(?:[-\s]?([1-4]\.0))?/);
+  return match ? `CC ${match[1].toUpperCase()}${match[2] ? ` ${match[2]}` : ""}` : value;
+}
+
+/* ------------------------------------------------------------------ */
+/* Schéma et état                                                      */
+/* ------------------------------------------------------------------ */
+
+let schemaReady: Promise<void> | undefined;
+export function ensureRetrofitSchema(db: D1Database) {
+  schemaReady ??= (async () => {
+    await db.batch([
+      db.prepare(`CREATE TABLE IF NOT EXISTS photo_retrofit_items (
+        article_id INTEGER PRIMARY KEY,
+        slug TEXT, title TEXT, category TEXT,
+        state TEXT NOT NULL DEFAULT 'pending',
+        issues TEXT,
+        score_before INTEGER, score_after INTEGER,
+        rights_before TEXT, rights_after TEXT,
+        had_photo_before INTEGER, has_photo_after INTEGER,
+        license_after TEXT, provider_after TEXT, source_page_after TEXT,
+        old_json TEXT, new_json TEXT,
+        attempts INTEGER NOT NULL DEFAULT 0, error TEXT, trace TEXT,
+        batch_no INTEGER, audited_at TEXT, processed_at TEXT, rolled_back_at TEXT
+      )`),
+      db.prepare("CREATE INDEX IF NOT EXISTS idx_photo_retrofit_state ON photo_retrofit_items(state, article_id)"),
+      db.prepare("CREATE TABLE IF NOT EXISTS photo_retrofit_state (key TEXT PRIMARY KEY, value TEXT, updated_at TEXT DEFAULT CURRENT_TIMESTAMP)"),
+    ]);
+  })().catch((error) => { schemaReady = undefined; throw error; });
+  return schemaReady;
+}
+
+async function getState(db: D1Database, key: string) {
+  return (await db.prepare("SELECT value FROM photo_retrofit_state WHERE key = ?").bind(key).first<{ value: string }>())?.value ?? null;
+}
+async function setState(db: D1Database, key: string, value: string) {
+  await db.prepare("INSERT INTO photo_retrofit_state (key, value, updated_at) VALUES (?, ?, CURRENT_TIMESTAMP) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = CURRENT_TIMESTAMP").bind(key, value).run();
+}
+async function incrementState(db: D1Database, key: string, by = 1) {
+  await db.prepare("INSERT INTO photo_retrofit_state (key, value, updated_at) VALUES (?, ?, CURRENT_TIMESTAMP) ON CONFLICT(key) DO UPDATE SET value = CAST(COALESCE(value, '0') AS INTEGER) + ?, updated_at = CURRENT_TIMESTAMP").bind(key, String(by), by).run();
+}
+
+/** Un seul traitement à la fois (bail de 15 min, repris automatiquement s'il expire). */
+async function acquireLease(db: D1Database, owner: string) {
+  const expires = new Date(Date.now() + 15 * 60_000).toISOString();
+  const result = await db.prepare(`INSERT INTO photo_retrofit_state (key, value, updated_at) VALUES ('lease', ?, CURRENT_TIMESTAMP)
+    ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = CURRENT_TIMESTAMP
+    WHERE photo_retrofit_state.value IS NULL OR photo_retrofit_state.value = '' OR substr(photo_retrofit_state.value, 1, 24) <= ?`).bind(`${expires}|${owner}`, new Date().toISOString()).run();
+  return (result.meta.changes ?? 0) > 0;
+}
+async function releaseLease(db: D1Database, owner: string) {
+  await db.prepare("UPDATE photo_retrofit_state SET value = '' WHERE key = 'lease' AND value LIKE ?").bind(`%|${owner}`).run();
+}
+
+/** Inscrit tous les articles publiés (y compris les futurs) dans le suivi. */
+export async function enrollPublished(db: D1Database) {
+  const result = await db.prepare(`INSERT OR IGNORE INTO photo_retrofit_items (article_id, slug, title, category, state)
+    SELECT id, slug, title, category, 'pending' FROM article_drafts WHERE status = 'published'`).run();
+  return result.meta.changes ?? 0;
+}
+
+/* ------------------------------------------------------------------ */
+/* Recherche gratuite                                                  */
+/* ------------------------------------------------------------------ */
+
+type Counter = { n: number };
+type ScoredCandidate = ImageCandidate & { relevance: number; entityMatch: boolean; tier: "A" | "B"; caption: string; alt: string };
+
+async function getJson<T>(url: URL | string, counter: Counter): Promise<T> {
+  counter.n++;
+  const response = await fetch(url, { headers: { accept: "application/json", "user-agent": USER_AGENT }, signal: AbortSignal.timeout(12_000) });
+  if (!response.ok) throw new Error(`HTTP_${response.status}:${new URL(String(url)).hostname}`);
+  return response.json() as Promise<T>;
+}
+
+function stripHtml(value?: string) {
+  return (value ?? "").replace(/<[^>]*>/g, " ").replace(/&amp;/g, "&").replace(/&quot;/g, '"').replace(/&#0?39;/g, "'").replace(/\s+/g, " ").trim().slice(0, 140);
+}
+
+type CommonsInfo = { title?: string; imageinfo?: Array<{ thumburl?: string; url?: string; width?: number; height?: number; mime?: string; descriptionurl?: string; extmetadata?: Record<string, { value?: string }> }> };
+
+function commonsCandidate(file: CommonsInfo, extra: { title: string; tier: "A" | "B"; entityMatch: boolean; relevance: number; caption: string; alt: string; position: number }): ScoredCandidate | null {
+  const info = file.imageinfo?.[0];
+  const imageUrl = info?.thumburl ?? info?.url;
+  if (!imageUrl || !info?.width || !info?.height || !/^https:\/\//.test(imageUrl)) return null;
+  if (info.mime && !/jpe?g|webp/i.test(info.mime)) return null; // photos uniquement (pas de logo PNG/SVG)
+  const artist = stripHtml(info.extmetadata?.Artist?.value);
+  const license = stripHtml(info.extmetadata?.LicenseShortName?.value);
+  const licenseUrl = stripHtml(info.extmetadata?.LicenseUrl?.value).replace(/^http:/, "https:").replace(/^\/\//, "https://");
+  const sourcePageUrl = info.descriptionurl ?? `https://commons.wikimedia.org/wiki/${encodeURIComponent((file.title ?? "").replace(/ /g, "_"))}`;
+  const normalizedLicense = license.toLowerCase().replace(/\s+/g, "-");
+  return {
+    title: extra.title, imageUrl, thumbnailUrl: info.url ?? imageUrl, sourcePageUrl, sourceDomain: "commons.wikimedia.org", sourceName: "Wikimedia Commons",
+    width: Number(info.width), height: Number(info.height), provider: "wikimedia-commons", providerPosition: extra.position,
+    creator: artist || undefined, license: normalizedLicense, licenseUrl,
+    copyrightNotice: [normalizedLicense, licenseUrl, sourcePageUrl].filter(Boolean).join(" | "),
+    credit: `${artist || "Auteur inconnu"} / Wikimedia Commons (${licenseLabel(license)})`,
+    relevance: extra.relevance, entityMatch: extra.entityMatch, tier: extra.tier, caption: extra.caption, alt: extra.alt,
+  };
+}
+
+async function commonsInfo(files: string[], counter: Counter): Promise<Map<string, CommonsInfo>> {
+  if (!files.length) return new Map();
+  const url = new URL("https://commons.wikimedia.org/w/api.php");
+  url.search = new URLSearchParams({ action: "query", titles: files.map((file) => `File:${file}`).join("|"), prop: "imageinfo", iiprop: "url|size|mime|extmetadata", iiextmetadatafilter: "Artist|LicenseShortName|LicenseUrl", iiurlwidth: "1600", format: "json", origin: "*" }).toString();
+  const data = await getJson<{ query?: { pages?: Record<string, CommonsInfo> } }>(url, counter);
+  return new Map(Object.values(data.query?.pages ?? {}).map((page) => [normalizeWords((page.title ?? "").replace(/^(File|Fichier):/i, "")), page]));
+}
+
+/**
+ * Niveau A : photo principale de la page Wikipédia (fr) d'une entité citée
+ * dans le titre ou le chapô. La page n'est retenue que si son nom figure
+ * mot pour mot dans l'article (pas de rapprochement hasardeux).
+ */
+async function wikipediaEntityCandidates(article: RetrofitArticle, counter: Counter): Promise<ScoredCandidate[]> {
+  const text = `${article.title} ${article.excerpt ?? ""} ${(article.tags ?? "").replace(/,/g, " ")}`;
+  const terms = articleTerms(article);
+  const pages: Array<{ title: string; image: string; entity: string; order: number }> = [];
+  const entities = entityCandidates(article).slice(0, 4);
+  for (const [index, entity] of entities.entries()) {
+    const url = new URL("https://fr.wikipedia.org/w/api.php");
+    url.search = new URLSearchParams({ action: "query", generator: "search", gsrsearch: entity, gsrlimit: "3", prop: "pageimages", piprop: "name", format: "json", origin: "*" }).toString();
+    try {
+      const data = await getJson<{ query?: { pages?: Record<string, { title?: string; index?: number; pageimage?: string }> } }>(url, counter);
+      const hits = Object.values(data.query?.pages ?? {}).sort((a, b) => (a.index ?? 0) - (b.index ?? 0));
+      for (const hit of hits) {
+        if (!hit.title || !hit.pageimage || /\.(svg|png|gif|tiff?)$/i.test(hit.pageimage)) continue;
+        if (!pageMatchesArticle(hit.title, text)) continue;
+        if (!pages.some((page) => page.image === hit.pageimage)) pages.push({ title: hit.title, image: hit.pageimage, entity, order: index });
+        break; // meilleure page pour cette entité
+      }
+    } catch (error) {
+      if (/HTTP_429/.test(String(error))) throw error;
+    }
+    if (pages.length >= 3) break;
+  }
+  const infos = await commonsInfo(pages.map((page) => page.image), counter);
+  return pages.flatMap((page, position) => {
+    const info = infos.get(normalizeWords(page.image.replace(/_/g, " ")));
+    if (!info) return []; // image locale de Wikipédia (souvent non libre) : exclue
+    const pageWords = normalizeWords(page.title).split(" ");
+    const relevance = terms.filter((term) => pageWords.includes(term)).length;
+    const label = page.title.replace(/\s*\([^)]*\)\s*$/, "");
+    const candidate = commonsCandidate(info, {
+      title: `${page.title} ${page.image}`, tier: "A", entityMatch: true, relevance: Math.max(relevance, 1), position: position + 1,
+      caption: `${label} (photo d'archives, illustration)`,
+      alt: `${label}, photo d'archives illustrant l'article « ${article.title} »`.slice(0, 250),
+    });
+    return candidate ? [candidate] : [];
+  });
+}
+
+/** Niveau B : archives Wikimedia Commons dont le titre cite le sujet. */
+async function commonsSearchCandidates(article: RetrofitArticle, counter: Counter): Promise<ScoredCandidate[]> {
+  const terms = articleTerms(article);
+  const query = (entityCandidates(article)[0] ?? cleanArticleTitleForImageSearch(article.title).split(" ").slice(0, 5).join(" ")).trim();
+  if (!query) return [];
+  const url = new URL("https://commons.wikimedia.org/w/api.php");
+  url.search = new URLSearchParams({ action: "query", generator: "search", gsrsearch: `${query} filetype:bitmap`, gsrnamespace: "6", gsrlimit: "8", prop: "imageinfo", iiprop: "url|size|mime|extmetadata", iiextmetadatafilter: "Artist|LicenseShortName|LicenseUrl", iiurlwidth: "1600", format: "json", origin: "*" }).toString();
+  const data = await getJson<{ query?: { pages?: Record<string, CommonsInfo & { index?: number }> } }>(url, counter);
+  return Object.values(data.query?.pages ?? {}).sort((a, b) => (a.index ?? 0) - (b.index ?? 0)).flatMap((page, index) => {
+    const fileName = (page.title ?? "").replace(/^File:/i, "").replace(/\.[a-z]+$/i, "");
+    const relevance = relevanceOf({ title: fileName, sourcePageUrl: "", imageUrl: "" }, terms);
+    const candidate = commonsCandidate(page, {
+      title: fileName, tier: "B", entityMatch: false, relevance, position: index + 1,
+      caption: `${fileName.replace(/[_-]+/g, " ").slice(0, 120)} (photo d'archives, illustration)`,
+      alt: `Photo d'archives : ${fileName.replace(/[_-]+/g, " ").slice(0, 160)}`,
+    });
+    return candidate ? [candidate] : [];
+  });
+}
+
+/** Niveau B : Openverse, licences autorisant l'usage commercial et la modification. */
+async function openverseCandidates(db: D1Database, article: RetrofitArticle, counter: Counter): Promise<ScoredCandidate[]> {
+  const day = new Date().toISOString().slice(0, 10);
+  const used = Number(await getState(db, `openverse:${day}`) ?? 0);
+  if (used >= OPENVERSE_DAILY_LIMIT) return [];
+  await incrementState(db, `openverse:${day}`);
+  const terms = articleTerms(article);
+  const query = (entityCandidates(article)[0] ?? cleanArticleTitleForImageSearch(article.title).split(" ").slice(0, 4).join(" ")).trim();
+  const url = new URL("https://api.openverse.org/v1/images/");
+  url.search = new URLSearchParams({ q: query, license_type: "commercial,modification", category: "photograph", page_size: "20", mature: "false" }).toString();
+  const data = await getJson<{ results?: Array<{ title?: string; url?: string; thumbnail?: string; width?: number; height?: number; foreign_landing_url?: string; creator?: string; license?: string; license_version?: string; license_url?: string }> }>(url, counter);
+  return (data.results ?? []).flatMap((item, index): ScoredCandidate[] => {
+    if (!item.url || !/^https:\/\//.test(item.url)) return [];
+    let sourceDomain = "";
+    try { sourceDomain = new URL(item.url).hostname; } catch { return []; }
+    const relevance = relevanceOf({ title: item.title ?? "", sourcePageUrl: item.foreign_landing_url ?? "", imageUrl: "" }, terms);
+    const license = item.license ?? "";
+    return [{
+      title: item.title ?? query, imageUrl: item.url, thumbnailUrl: item.thumbnail ?? item.url, sourcePageUrl: item.foreign_landing_url ?? item.url, sourceDomain, sourceName: "Openverse",
+      width: Number(item.width ?? 0), height: Number(item.height ?? 0), provider: "openverse", providerPosition: index + 1,
+      creator: item.creator, license, licenseUrl: item.license_url,
+      copyrightNotice: [license, item.license_url, item.foreign_landing_url].filter(Boolean).join(" | "),
+      credit: `${item.creator ?? "Auteur inconnu"} / Openverse (${licenseLabel(`${license}${item.license_version ? `-${item.license_version}` : ""}`)})`,
+      relevance, entityMatch: false, tier: "B",
+      caption: `${(item.title ?? query).slice(0, 120)} (photo d'archives, illustration)`,
+      alt: `Photo d'archives : ${(item.title ?? query).slice(0, 160)}`,
+    }];
+  });
+}
+
+/** Recadrage 16:9 centré sur le sujet (visage ou zone saillante), WebP 1200×675. */
+async function convertWithSmartCrop(images: ImagesBinding, image: DownloadedImage): Promise<DownloadedImage> {
+  const info = await images.info(new Response(image.bytes).body!);
+  if (!("width" in info) || info.width < 1200 || info.height < 675) throw new Error("PHOTO_ORIGINAL_NOT_HD");
+  const transformed = await images.input(new Response(image.bytes).body!)
+    .transform({ width: 1200, height: 675, fit: "cover", gravity: "auto" } as any)
+    .output({ format: "image/webp", quality: 82 });
+  const bytes = await transformed.response().arrayBuffer();
+  if (!bytes.byteLength) throw new Error("IMAGE_PROCESSED_SIZE_INVALID");
+  return { bytes, mimeType: "image/webp", extension: "webp", width: 1200, height: 675, sha256: await hashBytes(bytes), sizeBytes: bytes.byteLength };
+}
+
+/* ------------------------------------------------------------------ */
+/* Traitement d'un article                                             */
+/* ------------------------------------------------------------------ */
+
+type RetrofitArticle = {
+  id: number; slug: string; title: string; excerpt?: string | null; tags?: string | null; category?: string | null;
+  image_url?: string | null; featured_image_url?: string | null; featured_image_media_id?: string | null; image_alt?: string | null; image_credit?: string | null;
+  image_source?: string | null; image_kind?: string | null; image_source_url?: string | null; image_source_page?: string | null; image_strategy?: string | null;
+  image_status?: string | null; image_query?: string | null; image_search_status?: string | null; image_search_provider?: string | null;
+};
+
+const OLD_FIELDS = ["image_url", "featured_image_url", "featured_image_media_id", "image_alt", "image_credit", "image_source", "image_kind", "image_source_url", "image_source_page", "image_strategy", "image_status", "image_query", "image_search_status", "image_search_provider"] as const;
+
+function storageKeyFromUrl(publicBase: string | undefined, url: string | null | undefined) {
+  if (!publicBase || !url) return null;
+  const base = publicBase.replace(/\/$/, "") + "/";
+  return url.startsWith(base) ? decodeURIComponent(url.slice(base.length)) : null;
+}
+
+type Audit = { hasPhoto: boolean; broken: boolean; rights: ReturnType<typeof verifiedRights>; relevance: number; hd: boolean; duplicate: boolean; score: number; issues: string[]; media: MediaRow | null };
+
+async function auditCurrent(env: RetrofitEnv, article: RetrofitArticle, counter: Counter): Promise<Audit> {
+  const media = article.featured_image_media_id
+    ? await env.DB.prepare("SELECT id, original_provider, original_source_url, title, alt_text, credit, copyright_notice, width, height, sha256_hash, storage_key_article, public_url_article, rights_status FROM media_assets WHERE id = ?").bind(article.featured_image_media_id).first<MediaRow>()
+    : null;
+  const issues: string[] = [];
+  const url = article.image_url || article.featured_image_url;
+  const isEditorial = (media?.original_provider ?? "") === EDITORIAL_VISUAL_PROVIDER || article.image_kind === "editorial";
+  const hasPhoto = Boolean(url) && !isEditorial;
+  if (!url) issues.push("SANS_IMAGE");
+  else if (isEditorial) issues.push("VISUEL_TYPOGRAPHIQUE_SANS_PHOTO");
+  let broken = false;
+  if (url) {
+    const key = storageKeyFromUrl(env.MEDIA_PUBLIC_URL, url);
+    try {
+      if (key && env.MEDIA_BUCKET) { counter.n++; broken = !(await env.MEDIA_BUCKET.head(key)); }
+      else if (!key) { counter.n++; const response = await fetch(url, { method: "HEAD", signal: AbortSignal.timeout(8000) }); broken = !response.ok; }
+    } catch { broken = true; }
+    if (broken) issues.push("LIEN_CASSE");
+  }
+  const rights = verifiedRights(media, article.image_source_page);
+  if (hasPhoto && !rights.verified) issues.push(`DROITS_NON_VERIFIES:${rights.reason}`);
+  const terms = articleTerms(article);
+  const relevance = hasPhoto && media ? relevanceOf({ title: `${media.title ?? ""}`, sourcePageUrl: article.image_source_page ?? "", imageUrl: media.original_source_url ?? "" }, terms) : 0;
+  if (hasPhoto && relevance < 2) issues.push(relevance === 0 ? "PHOTO_GENERIQUE_OU_SANS_RAPPORT" : "PERTINENCE_FAIBLE");
+  const hd = Boolean(media && Number(media.width) >= 1200 && Number(media.height) >= 675);
+  if (hasPhoto && !hd) issues.push("RESOLUTION_INSUFFISANTE");
+  let duplicate = false;
+  if (hasPhoto && media?.id) {
+    const other = await env.DB.prepare(`SELECT a.id FROM article_drafts a LEFT JOIN media_assets m ON m.id = a.featured_image_media_id
+      WHERE a.status = 'published' AND a.id < ? AND (a.featured_image_media_id = ? OR (? IS NOT NULL AND m.sha256_hash = ?)) LIMIT 1`).bind(article.id, media.id, media.sha256_hash ?? null, media.sha256_hash ?? null).first();
+    duplicate = Boolean(other);
+    if (duplicate) issues.push("PHOTO_DUPLIQUEE");
+  }
+  const score = photoScore({ hasPhoto, broken, relevance, rightsVerified: rights.verified, hd, duplicate });
+  return { hasPhoto, broken, rights, relevance, hd, duplicate, score, issues, media };
+}
+
+async function findReplacement(env: RetrofitEnv, article: RetrofitArticle, audit: Audit, counter: Counter, trace: string[]) {
+  const providers: Array<[string, () => Promise<ScoredCandidate[]>]> = [
+    ["wikipedia", () => wikipediaEntityCandidates(article, counter)],
+    ["commons", () => commonsSearchCandidates(article, counter)],
+    ["openverse", () => openverseCandidates(env.DB, article, counter)],
+  ];
+  let visualChecks = 0;
+  for (const [name, search] of providers) {
+    let candidates: ScoredCandidate[] = [];
+    try { candidates = await search(); }
+    catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      trace.push(`${name} KO ${message.slice(0, 60)}`);
+      if (/HTTP_429/.test(message)) throw new Error(`QUOTA_${name.toUpperCase()}`);
+      continue;
+    }
+    const eligible = candidates
+      .filter((candidate) => hasReusableLicense(candidate) && isUsablePhoto(candidate, true))
+      .filter((candidate) => candidate.tier === "A" || candidate.relevance >= 2)
+      .map((candidate) => ({ candidate, score: photoScore({ hasPhoto: true, relevance: candidate.relevance, entityMatch: candidate.entityMatch, rightsVerified: true, hd: true }) }))
+      .filter(({ score }) => score > audit.score || !audit.rights.verified || audit.broken || audit.duplicate)
+      .sort((a, b) => b.score - a.score || a.candidate.providerPosition - b.candidate.providerPosition)
+      .slice(0, 3);
+    trace.push(`${name}: ${candidates.length} résultats, ${eligible.length} éligibles`);
+    for (const { candidate, score } of eligible) {
+      if (counter.n > RETROFIT_SUBREQUEST_BUDGET) throw new Error("SUBREQUEST_BUDGET");
+      try {
+        counter.n++;
+        const original = await downloadImage(candidate.imageUrl);
+        const optimized = await convertWithSmartCrop(env.IMAGES!, original);
+        // Relecture visuelle gratuite (allocation Workers AI ou modèle gratuit) :
+        // obligatoire pour le niveau B, refus explicite bloquant pour le niveau A.
+        if (visualChecks < 2) {
+          visualChecks++;
+          counter.n += 2;
+          const review = await reviewPhoto(env as any, optimized, { title: article.title, excerpt: article.excerpt });
+          if (!review.accepted && !review.unavailable) throw new Error(review.reason);
+          if (!review.accepted && candidate.tier === "B") throw new Error(`REVUE_VISUELLE_INDISPONIBLE:${review.reason}`);
+          trace.push(`revue ${review.accepted ? "OK" : review.reason}`);
+        } else if (candidate.tier === "B") throw new Error("REVUE_VISUELLE_NON_FAITE");
+        const duplicate = await findDuplicateMedia(env.DB, optimized.sha256, candidate.imageUrl);
+        if (duplicate) {
+          const usedElsewhere = await env.DB.prepare("SELECT id FROM article_drafts WHERE status = 'published' AND featured_image_media_id = ? AND id != ? LIMIT 1").bind(duplicate.id, article.id).first();
+          if (usedElsewhere) throw new Error("PHOTO_DEJA_UTILISEE_PAR_UN_AUTRE_ARTICLE");
+        }
+        return { candidate, optimized, score, duplicate };
+      } catch (error) {
+        trace.push(`rejet ${candidate.provider}: ${(error instanceof Error ? error.message : String(error)).slice(0, 70)}`);
+      }
+    }
+    if (name === "wikipedia" && eligible.length === 0 && candidates.length === 0) continue;
+  }
+  return null;
+}
+
+async function backupAndWrite(env: RetrofitEnv, article: RetrofitArticle, fields: Record<string, unknown>) {
+  const sets = Object.keys(fields).map((key) => `${key} = ?`).join(", ");
+  // updated_at, published_at, slug, title et content ne sont jamais modifiés.
+  const result = await env.DB.prepare(`UPDATE article_drafts SET ${sets} WHERE id = ? AND status = 'published'`).bind(...Object.values(fields), article.id).run();
+  if ((result.meta.changes ?? 0) < 1) throw new Error("ARTICLE_NON_MIS_A_JOUR");
+}
+
+export async function processArticle(env: RetrofitEnv, articleId: number, batchNo: number, counter: Counter) {
+  const article = await env.DB.prepare(`SELECT id, slug, title, excerpt, tags, category, ${OLD_FIELDS.join(", ")} FROM article_drafts WHERE id = ? AND status = 'published'`).bind(articleId).first<RetrofitArticle>();
+  if (!article) {
+    await env.DB.prepare("UPDATE photo_retrofit_items SET state = 'skipped', error = 'ARTICLE_NON_PUBLIE', processed_at = CURRENT_TIMESTAMP WHERE article_id = ?").bind(articleId).run();
+    return "skipped";
+  }
+  counter.n += 8; // lectures/écritures D1 et R2 de l'article
+  const oldJson = JSON.stringify(Object.fromEntries(OLD_FIELDS.map((field) => [field, article[field] ?? null])));
+  const audit = await auditCurrent(env, article, counter);
+  const trace: string[] = [];
+  await env.DB.prepare(`UPDATE photo_retrofit_items SET slug = ?, title = ?, category = ?, issues = ?, score_before = ?, rights_before = ?, had_photo_before = ?,
+      old_json = COALESCE(old_json, ?), attempts = attempts + 1, batch_no = ?, audited_at = CURRENT_TIMESTAMP WHERE article_id = ?`)
+    .bind(article.slug, article.title, article.category ?? null, audit.issues.join(", "), audit.score, audit.hasPhoto ? (audit.rights.verified ? "verified" : "unverified") : "none", audit.hasPhoto ? 1 : 0, oldJson, batchNo, article.id).run();
+
+  // 1. Photo actuelle conforme : on la garde (alt et crédit complétés au besoin).
+  const conform = audit.hasPhoto && !audit.broken && audit.rights.verified && audit.hd && !audit.duplicate && audit.relevance >= 2;
+  if (conform) {
+    const alt = article.image_alt?.trim() || `Photo illustrant l'article « ${article.title} »`.slice(0, 250);
+    await backupAndWrite(env, article, { image_alt: alt, image_strategy: "v4", image_status: "ready", image_search_status: "ready", image_search_completed: 1, image_search_locked: 1 });
+    await env.DB.prepare(`UPDATE photo_retrofit_items SET state = 'kept', score_after = ?, rights_after = 'verified', has_photo_after = 1, license_after = ?, provider_after = ?, trace = 'Photo actuelle conforme', error = NULL, processed_at = CURRENT_TIMESTAMP WHERE article_id = ?`)
+      .bind(audit.score, audit.rights.license ?? null, audit.media?.original_provider ?? null, article.id).run();
+    return "kept";
+  }
+
+  // 2. Recherche d'une meilleure photo libre.
+  if (!env.IMAGES || !env.MEDIA_BUCKET || !env.MEDIA_PUBLIC_URL) throw new Error("MEDIA_NON_CONFIGURE");
+  const found = await findReplacement(env, article, audit, counter, trace);
+  if (found) {
+    const { candidate, optimized, score, duplicate } = found;
+    const credit = `${candidate.credit} · Recadrage BoboNews · ${candidate.licenseUrl} · ${candidate.sourcePageUrl}`;
+    const storage = createMediaStorage(env.MEDIA_BUCKET, env.MEDIA_PUBLIC_URL);
+    if (!storage) throw new Error("MEDIA_NON_CONFIGURE");
+    let mediaId: string; let publicUrl: string;
+    if (duplicate) {
+      await env.DB.prepare("UPDATE media_assets SET rights_status = 'authorized', validation_status = 'validated', status = 'active', copyright_notice = ?, credit = ?, caption = ?, original_provider = ? WHERE id = ?")
+        .bind(candidate.copyrightNotice ?? null, credit, candidate.caption, candidate.provider, duplicate.id).run();
+      if (!duplicate.public_url_article) throw new Error("MEDIA_EXISTANT_SANS_URL");
+      mediaId = duplicate.id; publicUrl = duplicate.public_url_article;
+    } else {
+      const media = await createMediaAsset(env.DB, storage, optimized, { ...candidate, credit }, candidate.title, article.category ?? "", candidate.alt, `retrofit-${article.id}`, "licensed");
+      await env.DB.prepare("UPDATE media_assets SET caption = ?, relevance_score = ?, quality_score = 100 WHERE id = ?").bind(candidate.caption, score, media.id).run();
+      mediaId = media.id; publicUrl = media.publicUrl;
+    }
+    counter.n += 4;
+    await env.DB.prepare("INSERT INTO article_media (id, article_id, media_id, role, assigned_by, assignment_reason) VALUES (?, ?, ?, 'featured', 'automatic', 'photo-retrofit') ON CONFLICT(article_id, role) DO UPDATE SET media_id = excluded.media_id, assignment_reason = excluded.assignment_reason")
+      .bind(`article_media_${crypto.randomUUID().replace(/-/g, "")}`, `draft:${article.id}`, mediaId).run();
+    await backupAndWrite(env, article, {
+      image_url: publicUrl, featured_image_url: publicUrl, featured_image_media_id: mediaId, image_alt: candidate.alt, image_credit: credit,
+      image_source: candidate.provider === "openverse" ? "Openverse" : "Wikimedia Commons", image_kind: "specific", image_source_url: candidate.imageUrl,
+      image_source_page: candidate.sourcePageUrl, image_strategy: "v4", image_status: "ready", image_search_status: "ready", image_search_provider: candidate.provider,
+      image_search_completed: 1, image_search_locked: 1, image_query: candidate.title.slice(0, 200),
+    });
+    const newJson = JSON.stringify({ image_url: publicUrl, featured_image_media_id: mediaId, image_alt: candidate.alt, image_credit: credit, caption: candidate.caption, source_page: candidate.sourcePageUrl, license: candidate.license, license_url: candidate.licenseUrl, tier: candidate.tier });
+    await env.DB.prepare(`UPDATE photo_retrofit_items SET state = 'replaced', score_after = ?, rights_after = 'verified', has_photo_after = 1, license_after = ?, provider_after = ?, source_page_after = ?, new_json = ?, trace = ?, error = NULL, processed_at = CURRENT_TIMESTAMP WHERE article_id = ?`)
+      .bind(score, candidate.license ?? null, candidate.provider, candidate.sourcePageUrl, newJson, trace.join(" | ").slice(0, 900), article.id).run();
+    return "replaced";
+  }
+
+  // 3. Rien de mieux : on garde une photo libre au moins en partie pertinente.
+  if (audit.hasPhoto && !audit.broken && audit.rights.verified && audit.hd && !audit.duplicate && audit.relevance >= 1) {
+    await backupAndWrite(env, article, { image_alt: article.image_alt?.trim() || `Photo d'archives illustrant l'article « ${article.title} »`.slice(0, 250), image_strategy: "v4", image_status: "ready", image_search_status: "ready" });
+    await env.DB.prepare(`UPDATE photo_retrofit_items SET state = 'kept', score_after = ?, rights_after = 'verified', has_photo_after = 1, license_after = ?, provider_after = ?, trace = ?, error = NULL, processed_at = CURRENT_TIMESTAMP WHERE article_id = ?`)
+      .bind(audit.score, audit.rights.license ?? null, audit.media?.original_provider ?? null, `Conservée (pertinence partielle, aucune meilleure photo libre) | ${trace.join(" | ")}`.slice(0, 900), article.id).run();
+    return "kept";
+  }
+
+  // 4. Aucune photo libre et pertinente : visuel éditorial typographique.
+  const visual = await assignEditorialVisual(env, "article_drafts", article.id, { title: article.title, category: article.category });
+  counter.n += 4;
+  await env.DB.prepare(`UPDATE photo_retrofit_items SET state = 'no_photo', score_after = 0, rights_after = 'own', has_photo_after = 0, license_after = 'creation-bobo-news', provider_after = ?, new_json = ?, trace = ?, error = NULL, processed_at = CURRENT_TIMESTAMP WHERE article_id = ?`)
+    .bind(EDITORIAL_VISUAL_PROVIDER, JSON.stringify({ image_url: visual.publicUrl, featured_image_media_id: visual.mediaId }), `Aucune photo libre et pertinente | ${trace.join(" | ")}`.slice(0, 900), article.id).run();
+  return "no_photo";
+}
+
+/* ------------------------------------------------------------------ */
+/* Lots                                                                */
+/* ------------------------------------------------------------------ */
+
+export async function runRetrofitBatch(env: RetrofitEnv, options: { limit?: number; chain?: boolean; source?: string } = {}) {
+  await ensureRetrofitSchema(env.DB);
+  const owner = crypto.randomUUID().slice(0, 8);
+  if (!(await acquireLease(env.DB, owner))) return { ok: true, skipped: "LOT_DEJA_EN_COURS" };
+  const started = Date.now();
+  const counter: Counter = { n: 0 };
+  const outcome: Record<string, number> = { kept: 0, replaced: 0, no_photo: 0, skipped: 0, error: 0 };
+  let stopReason = "";
+  let batchNo = 0;
+  try {
+    const enrolled = await enrollPublished(env.DB);
+    await incrementState(env.DB, "batches");
+    batchNo = Number(await getState(env.DB, "batches") ?? 1);
+    if (!(await getState(env.DB, "started_at"))) await setState(env.DB, "started_at", new Date().toISOString());
+    const limit = Math.max(1, Math.min(options.limit ?? RETROFIT_BATCH_SIZE, RETROFIT_BATCH_SIZE));
+    const rows = (await env.DB.prepare(`SELECT article_id FROM photo_retrofit_items WHERE state = 'pending' OR (state = 'error' AND attempts < ?) ORDER BY attempts ASC, article_id ASC LIMIT ?`).bind(MAX_ATTEMPTS, limit).all<{ article_id: number }>()).results ?? [];
+    for (const row of rows) {
+      if (Date.now() - started > RETROFIT_TIME_BUDGET_MS) { stopReason = "BUDGET_TEMPS"; break; }
+      if (counter.n > RETROFIT_SUBREQUEST_BUDGET - 40) { stopReason = "BUDGET_SOUS_REQUETES"; break; }
+      try {
+        const state = await processArticle(env, row.article_id, batchNo, counter);
+        outcome[state] = (outcome[state] ?? 0) + 1;
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        outcome.error++;
+        // Quota d'un fournisseur ou budget de l'exécution : l'article n'est pas
+        // pénalisé, il sera repris au lot suivant.
+        const transient = /^QUOTA_|SUBREQUEST|Too many subrequests/i.test(message);
+        await env.DB.prepare(`UPDATE photo_retrofit_items SET state = CASE WHEN ? THEN 'pending' ELSE 'error' END, attempts = CASE WHEN ? THEN MAX(attempts - 1, 0) ELSE attempts END, error = ?, processed_at = CURRENT_TIMESTAMP WHERE article_id = ?`)
+          .bind(transient ? 1 : 0, transient ? 1 : 0, message.slice(0, 300), row.article_id).run();
+        await incrementState(env.DB, "errors");
+        if (transient) { stopReason = message; break; }
+      }
+    }
+    const remaining = (await env.DB.prepare(`SELECT COUNT(*) AS n FROM photo_retrofit_items WHERE state = 'pending' OR (state = 'error' AND attempts < ?)`).bind(MAX_ATTEMPTS).first<{ n: number }>())?.n ?? 0;
+    if (!remaining && !(await getState(env.DB, "completed_at"))) await setState(env.DB, "completed_at", new Date().toISOString());
+    await setState(env.DB, "live_metrics", JSON.stringify(await computeLiveMetrics(env)));
+    await setState(env.DB, "last_batch", JSON.stringify({ at: new Date().toISOString(), batchNo, source: options.source ?? "manual", enrolled, processed: rows.length, outcome, stopReason, subrequests: counter.n, durationMs: Date.now() - started, remaining }));
+    // Enchaînement autonome : le lot suivant est programmé tant qu'il reste des articles.
+    if (options.chain && remaining > 0 && env.NEWS_QUEUE) {
+      const delaySeconds = /QUOTA/.test(stopReason) ? 900 : 30;
+      await env.NEWS_QUEUE.send({ type: "photo_retrofit", created_at: new Date().toISOString() }, { delaySeconds });
+    }
+    return { ok: true, batchNo, enrolled, processed: rows.length, outcome, stopReason, subrequests: counter.n, durationMs: Date.now() - started, remaining };
+  } finally {
+    await releaseLease(env.DB, owner);
+  }
+}
+
+/** Retour arrière d'un article (ou de tous) vers sa photo d'origine. */
+export async function rollbackRetrofit(env: RetrofitEnv, articleId?: number) {
+  await ensureRetrofitSchema(env.DB);
+  const rows = (await env.DB.prepare(`SELECT article_id, old_json FROM photo_retrofit_items WHERE state IN ('replaced', 'no_photo', 'kept') AND old_json IS NOT NULL AND rolled_back_at IS NULL ${articleId ? "AND article_id = ?" : ""} LIMIT 500`).bind(...(articleId ? [articleId] : [])).all<{ article_id: number; old_json: string }>()).results ?? [];
+  let restored = 0;
+  for (const row of rows) {
+    const old = JSON.parse(row.old_json) as Record<string, unknown>;
+    const fields = OLD_FIELDS.filter((field) => field in old);
+    await env.DB.prepare(`UPDATE article_drafts SET ${fields.map((field) => `${field} = ?`).join(", ")} WHERE id = ?`).bind(...fields.map((field) => old[field] ?? null), row.article_id).run();
+    await env.DB.prepare("UPDATE photo_retrofit_items SET state = 'rolled_back', rolled_back_at = CURRENT_TIMESTAMP WHERE article_id = ?").bind(row.article_id).run();
+    restored++;
+  }
+  return { ok: true, restored };
+}
+
+/* ------------------------------------------------------------------ */
+/* Tableau de bord                                                     */
+/* ------------------------------------------------------------------ */
+
+/** Mesure en direct du catalogue publié (lecture complète : mise en cache après chaque lot). */
+export async function computeLiveMetrics(env: RetrofitEnv) {
+  const rows = (await env.DB.prepare(`SELECT a.id, a.image_url, a.image_source_page, m.id AS media_id, m.original_provider, m.copyright_notice, m.credit, m.width, m.height, m.sha256_hash
+    FROM article_drafts a LEFT JOIN media_assets m ON m.id = a.featured_image_media_id WHERE a.status = 'published'`).all<MediaRow & { id: number; image_url: string | null; image_source_page: string | null; media_id: string | null }>()).results ?? [];
+  const published = rows.length;
+  let photos = 0, photosVerified = 0, rightsVerified = 0, withoutImage = 0, editorial = 0;
+  const hashes = new Map<string, number>();
+  for (const row of rows) {
+    if (!row.image_url) { withoutImage++; continue; }
+    const rights = verifiedRights(row.media_id ? row : null, row.image_source_page);
+    if (rights.verified) rightsVerified++;
+    if (row.original_provider === EDITORIAL_VISUAL_PROVIDER) { editorial++; continue; }
+    if (!row.media_id) continue;
+    photos++;
+    if (rights.verified) photosVerified++;
+    if (row.sha256_hash) hashes.set(row.sha256_hash, (hashes.get(row.sha256_hash) ?? 0) + 1);
+  }
+  const duplicates = [...hashes.values()].filter((n) => n > 1).reduce((sum, n) => sum + n - 1, 0);
+  const pct = (n: number) => (published ? Math.round((n / published) * 1000) / 10 : 0);
+  return {
+    at: new Date().toISOString(), published, photos, photosVerified, editorial, withoutImage, duplicates,
+    photosWithUnverifiedRights: photos - photosVerified,
+    livePhotoCoveragePercent: pct(photos), liveVerifiedPhotoCoveragePercent: pct(photosVerified), liveRightsVerifiedPercent: pct(rightsVerified),
+    verifiedRightsAmongPhotosPercent: photos ? Math.round((photosVerified / photos) * 1000) / 10 : 100,
+  };
+}
+
+export async function retrofitStatus(env: RetrofitEnv, options: { flaggedLimit?: number; refresh?: boolean } = {}) {
+  await ensureRetrofitSchema(env.DB);
+  const [states, scores, licenses, flagged, recent, state, errors] = await Promise.all([
+    env.DB.prepare("SELECT state, COUNT(*) AS n FROM photo_retrofit_items GROUP BY state").all<{ state: string; n: number }>(),
+    env.DB.prepare(`SELECT ROUND(AVG(CASE WHEN state IN ('kept','replaced','no_photo') THEN score_after END), 1) AS after_processed,
+      ROUND(AVG(CASE WHEN state IN ('kept','replaced','no_photo') THEN score_before END), 1) AS before_processed,
+      ROUND(AVG(CASE WHEN state = 'replaced' THEN score_before END), 1) AS before_replaced, ROUND(AVG(CASE WHEN state = 'replaced' THEN score_after END), 1) AS after_replaced,
+      SUM(CASE WHEN had_photo_before = 1 THEN 1 ELSE 0 END) AS had_photo_before, SUM(CASE WHEN rights_before = 'verified' AND had_photo_before = 1 THEN 1 ELSE 0 END) AS verified_before,
+      SUM(CASE WHEN state IN ('kept','replaced') AND rights_after = 'verified' THEN 1 ELSE 0 END) AS licenses_verified,
+      COUNT(CASE WHEN audited_at IS NOT NULL THEN 1 END) AS audited FROM photo_retrofit_items`).first<Record<string, number>>(),
+    env.DB.prepare("SELECT COALESCE(license_after, '?') AS license, provider_after AS provider, COUNT(*) AS n FROM photo_retrofit_items WHERE state IN ('kept','replaced','no_photo') GROUP BY 1, 2 ORDER BY n DESC LIMIT 30").all(),
+    env.DB.prepare("SELECT article_id, slug, title, category, issues, trace FROM photo_retrofit_items WHERE state = 'no_photo' ORDER BY article_id DESC LIMIT ?").bind(options.flaggedLimit ?? 100).all(),
+    env.DB.prepare("SELECT article_id, slug, title, state, score_before, score_after, provider_after, license_after, processed_at, error FROM photo_retrofit_items WHERE processed_at IS NOT NULL ORDER BY processed_at DESC LIMIT 12").all(),
+    env.DB.prepare("SELECT key, value, updated_at FROM photo_retrofit_state WHERE key NOT LIKE 'openverse:%'").all<{ key: string; value: string; updated_at: string }>(),
+    env.DB.prepare("SELECT article_id, title, error FROM photo_retrofit_items WHERE state = 'error' ORDER BY processed_at DESC LIMIT 20").all(),
+  ]);
+  const byState = Object.fromEntries((states.results ?? []).map((row) => [row.state, row.n]));
+  const kv = Object.fromEntries((state.results ?? []).map((row) => [row.key, row.value]));
+  let live = kv.live_metrics ? JSON.parse(kv.live_metrics) : null;
+  if (options.refresh || !live) { live = await computeLiveMetrics(env); await setState(env.DB, "live_metrics", JSON.stringify(live)); }
+  const enrolled = Object.values(byState).reduce((sum, n) => sum + n, 0);
+  const published = live.published ?? enrolled;
+  const done = (byState.kept ?? 0) + (byState.replaced ?? 0) + (byState.no_photo ?? 0) + (byState.skipped ?? 0);
+  const audited = scores?.audited ?? 0;
+  const pct = (n: number, d: number) => (d ? Math.round((n / d) * 1000) / 10 : 0);
+  return {
+    ok: true,
+    totals: {
+      published, enrolled, audited, processed: done,
+      kept: byState.kept ?? 0, replaced: byState.replaced ?? 0, noPhoto: byState.no_photo ?? 0,
+      errors: byState.error ?? 0, rolledBack: byState.rolled_back ?? 0,
+      remaining: (byState.pending ?? 0) + (byState.error ?? 0),
+      progressPercent: pct(done, enrolled),
+    },
+    coverage: {
+      photoCoverageBeforePercent: pct(scores?.had_photo_before ?? 0, audited),
+      verifiedPhotoCoverageBeforePercent: pct(scores?.verified_before ?? 0, audited),
+      ...live,
+    },
+    scores: { averageBefore: scores?.before_processed ?? null, averageAfter: scores?.after_processed ?? null, replacedBefore: scores?.before_replaced ?? null, replacedAfter: scores?.after_replaced ?? null },
+    licensesVerified: scores?.licenses_verified ?? 0,
+    licenses: licenses.results ?? [],
+    errorsTotal: Number(kv.errors ?? 0),
+    recentErrors: errors.results ?? [],
+    cost: { euros: 0, paidProvidersCalled: 0, note: "Wikipédia, Wikimedia Commons et Openverse sont gratuits ; relecture visuelle limitée à l'allocation gratuite Workers AI ou aux modèles OpenRouter à 0 $. Google, Serper, Apify et Bright Data ne sont jamais appelés par la refonte." },
+    run: { startedAt: kv.started_at ?? null, completedAt: kv.completed_at ?? null, batches: Number(kv.batches ?? 0), lastBatch: kv.last_batch ? JSON.parse(kv.last_batch) : null, leaseActive: Boolean(kv.lease && kv.lease.slice(0, 24) > new Date().toISOString()) },
+    flagged: flagged.results ?? [],
+    recent: recent.results ?? [],
+  };
+}

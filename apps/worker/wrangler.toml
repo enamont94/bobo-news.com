@@ -4,7 +4,8 @@ compatibility_date = "2026-07-03"
 
 [triggers]
 # :05 collecte RSS + regroupement ; :35 redaction, relecture et publication.
-crons = ["5 * * * *", "35 * * * *", "50 * * * *"]
+# :20 refonte photographique du catalogue (lots de 50, licences libres vérifiées).
+crons = ["5 * * * *", "20 * * * *", "35 * * * *", "50 * * * *"]
 
 [[d1_databases]]
 binding = "DB"
@@ -45,6 +46,9 @@ OPENROUTER_REVIEW_MODEL = "google/gemma-4-26b-a4b-it:free"
 MEDIA_PUBLIC_URL = "https://bobonews-automation.nessimrami123.workers.dev/media"
 PUBLIC_SITE_URL = "https://bobo-news.com"
 IMAGE_SEARCH_ENABLED = "true"
+# Photos uniquement sous licence libre vérifiée (Wikipédia/Commons, Openverse) :
+# 0 € et droits vérifiés. "google" réactiverait Google Images (droits non vérifiés).
+IMAGE_SOURCE_MODE = "licensed"
 APIFY_ACTOR_ID = "data_api/google-images-scraper-cheap"
 BRIGHT_DATA_ZONE = "bobo_news_images"
 BRIGHT_DATA_ENDPOINT = "https://api.brightdata.com/request"
