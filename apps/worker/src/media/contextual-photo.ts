@@ -108,7 +108,7 @@ const TOPICS: Array<{ keys: string[]; pages: string[] }> = [
   { keys: ["tribunal", "proces", "justice", "juge", "juges", "condamne", "condamnation", "cour d appel", "avocat", "magistrat", "parquet", "mis en examen"], pages: ["Palais de justice de Paris", "Cour de cassation (France)"] },
   { keys: ["prison", "detenu", "detenus", "incarcere", "penitentiaire"], pages: ["Prison de la Santé"] },
   { keys: ["police", "policier", "policiers", "gendarme", "gendarmerie", "commissariat"], pages: ["Préfecture de police de Paris"] },
-  { keys: ["pompiers", "sapeurs pompiers", "incendie", "incendies", "feu de foret"], pages: ["Brigade de sapeurs-pompiers de Paris"] },
+  { keys: ["pompiers", "pompier", "sapeur pompier", "sapeurs pompiers", "incendie", "incendies", "feu de foret"], pages: ["Brigade de sapeurs-pompiers de Paris"] },
   { keys: ["armee", "militaire", "militaires", "defense nationale", "soldats", "helicoptere", "helicopteres"], pages: ["Hôtel des Invalides"] },
   { keys: ["hopital", "hopitaux", "sante", "medecin", "medecins", "urgences", "patients", "soignants", "epidemie"], pages: ["Hôpital de la Pitié-Salpêtrière", "Hôtel-Dieu de Paris"] },
   { keys: ["ecole", "eleves", "enseignant", "enseignants", "education", "baccalaureat", "bac", "college", "lycee", "universite", "etudiants"], pages: ["Sorbonne"] },
@@ -201,9 +201,11 @@ export function contextualPages(article: { title: string; excerpt?: string | nul
   const pages: string[] = [];
   const add = (page: string) => { if (!pages.includes(page)) pages.push(page); };
   const title = normalizeText(article.title);
-  // Sujets cités dans le titre d'abord, puis dans le chapô et les mots-clés.
-  for (const pass of [title, text]) for (const topic of TOPICS) if (topic.keys.some((key) => contains(pass, key))) topic.pages.forEach(add);
+  // Sujet cité dans le titre, puis capitale des pays cités, puis sujet cité
+  // dans le chapô ou les mots-clés.
+  for (const topic of TOPICS) if (topic.keys.some((key) => contains(title, key))) topic.pages.forEach(add);
   for (const country of countriesIn(article).slice(0, 2)) if (country.capital !== "Paris" || categorySlugOf(article.category) === "france") add(country.capital);
+  for (const topic of TOPICS) if (topic.keys.some((key) => contains(text, key))) topic.pages.forEach(add);
   (CATEGORY_DEFAULTS[categorySlugOf(article.category)] ?? CATEGORY_DEFAULTS.actualite).forEach(add);
   return pages;
 }

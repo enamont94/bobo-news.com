@@ -333,7 +333,7 @@ async function commonsInfo(files: string[], counter: Counter): Promise<Map<strin
  * dans le titre ou le chapô. La page n'est retenue que si son nom figure
  * mot pour mot dans l'article (pas de rapprochement hasardeux).
  */
-async function wikipediaEntityCandidates(article: RetrofitArticle, counter: Counter): Promise<ScoredCandidate[]> {
+async function wikipediaEntityCandidates(env: RetrofitEnv, article: RetrofitArticle, counter: Counter): Promise<ScoredCandidate[]> {
   const terms = articleTerms(article);
   const pages: Array<{ title: string; image: string; entity: string; order: number }> = [];
   const entities = entityCandidates(article).slice(0, 3);
@@ -359,20 +359,49 @@ async function wikipediaEntityCandidates(article: RetrofitArticle, counter: Coun
     }
     if (pages.length >= 3) break;
   }
-  const infos = await commonsInfo(pages.map((page) => page.image), counter);
-  return pages.flatMap((page, position) => {
-    const info = infos.get(normalizeWords(page.image.replace(/_/g, " ")));
+  if (!pages.length) return [];
+  // Plusieurs photos de la même personnalité ou du même lieu (celles dont le
+  // nom de fichier la cite), alternées : pas toujours le même portrait.
+  const details = await wikiPages(pages.map((page) => page.title), counter, true).catch(() => new Map<string, WikiPage>());
+  const files: Array<{ page: typeof pages[number]; file: string }> = [];
+  for (const page of pages) {
+    const label = page.title.replace(/\s*\([^)]*\)\s*$/, "");
+    const extra = (details.get(page.title)?.images ?? []).map((image) => (image.title ?? "").replace(/^(Fichier|File):/i, "").replace(/_/g, " "))
+      .filter((name) => isPhotoFile(name) && fileNamesPlace(name, label));
+    const names = [page.image.replace(/_/g, " "), ...extra].filter((name, index, list) => list.indexOf(name) === index);
+    const start = rotationIndex(`${article.id}:${page.title}`, names.length);
+    for (const name of [page.image.replace(/_/g, " "), ...names.slice(start), ...names.slice(0, start)].filter((name, index, list) => list.indexOf(name) === index).slice(0, 6)) files.push({ page, file: name });
+  }
+  const infos = await commonsInfo(files.slice(0, 30).map((item) => item.file), counter);
+  const candidates = files.flatMap(({ page, file }, position) => {
+    const info = infos.get(normalizeWords(file));
     if (!info) return []; // image locale de Wikipédia (souvent non libre) : exclue
     const pageWords = normalizeWords(page.title).split(" ");
     const relevance = terms.filter((term) => pageWords.includes(term)).length;
     const label = page.title.replace(/\s*\([^)]*\)\s*$/, "");
     const candidate = commonsCandidate(info, {
-      title: `${page.title} ${page.image}`, tier: "A", entityMatch: true, relevance: Math.max(relevance, 1), position: position + 1,
-      caption: `${label} (photo d'archives, illustration)`,
+      title: `${page.title} ${file}`, tier: "A", entityMatch: true, relevance: Math.max(relevance, 1), position: page.order * 10 + position + 1, label,
+      caption: `${label} (photo d'archives)`,
       alt: `${label}, photo d'archives illustrant l'article « ${article.title} »`.slice(0, 250),
     });
     return candidate ? [candidate] : [];
   });
+  return rankByUsage(env, article, candidates);
+}
+
+/** Photo (pas logo, carte, drapeau, signature, blason). */
+export function isPhotoFile(fileName: string): boolean {
+  return /\.(jpe?g|webp)$/i.test(fileName) && !/(logo|flag|drapeau|carte|\bmap\b|locator|blason|armoiries|coat of arms|signature|seal|sceau|icon|diagram|sch[ée]ma)/i.test(fileName);
+}
+
+/** Moins utilisées d'abord, puis ordre de préférence. */
+async function rankByUsage(env: RetrofitEnv, article: RetrofitArticle, candidates: ScoredCandidate[]) {
+  const usage = new Map<string, number>();
+  for (const candidate of candidates) {
+    usage.set(candidate.imageUrl, (await env.DB.prepare(`SELECT COUNT(*) AS n FROM article_drafts a JOIN media_assets m ON m.id = a.featured_image_media_id
+      WHERE a.status = 'published' AND a.id != ? AND m.original_source_url = ?`).bind(article.id, candidate.imageUrl).first<{ n: number }>())?.n ?? 0);
+  }
+  return candidates.sort((a, b) => (usage.get(a.imageUrl)! - usage.get(b.imageUrl)!) || a.providerPosition - b.providerPosition);
 }
 
 type WikiPage = { title?: string; pageimage?: string; images?: Array<{ title?: string }>; missing?: string };
@@ -402,23 +431,34 @@ export function fileNamesPlace(fileName: string, label: string): boolean {
 }
 
 /** Niveau A : photo principale de la page de la sélection nationale citée (sport). */
-async function nationalTeamCandidates(article: RetrofitArticle, counter: Counter): Promise<ScoredCandidate[]> {
+async function nationalTeamCandidates(env: RetrofitEnv, article: RetrofitArticle, counter: Counter): Promise<ScoredCandidate[]> {
   const teams = nationalTeamPages(article);
   if (!teams.length) return [];
-  const pages = await wikiPages(teams.map((team) => team.page), counter, false);
-  const files = teams.map((team) => ({ team, image: pages.get(team.page)?.pageimage })).filter((item): item is { team: typeof teams[number]; image: string } => Boolean(item.image) && /\.(jpe?g|webp)$/i.test(item.image!));
+  const pages = await wikiPages(teams.map((team) => team.page), counter, true);
+  const files: Array<{ team: typeof teams[number]; file: string }> = [];
+  for (const team of teams) {
+    const page = pages.get(team.page);
+    if (!page) continue;
+    // Photos de la page de la sélection (équipe, joueurs, supporters) ; pas les
+    // logos ni les photos anciennes.
+    const names = [page.pageimage ?? "", ...(page.images ?? []).map((image) => (image.title ?? "").replace(/^(Fichier|File):/i, ""))]
+      .map((name) => name.replace(/_/g, " ")).filter((name, index, list) => name && list.indexOf(name) === index && isPhotoFile(name) && !/(1[0-9]{3}|200[0-9])/.test(name));
+    const start = rotationIndex(`${article.id}:${team.page}`, names.length);
+    for (const name of [...names.slice(start), ...names.slice(0, start)].slice(0, 8)) files.push({ team, file: name });
+  }
   if (!files.length) return [];
-  const infos = await commonsInfo(files.map((item) => item.image), counter);
-  return files.flatMap(({ team, image }, position) => {
-    const info = infos.get(normalizeWords(image.replace(/_/g, " ")));
+  const infos = await commonsInfo(files.map((item) => item.file), counter);
+  const candidates = files.flatMap(({ team, file }, position) => {
+    const info = infos.get(normalizeWords(file));
     if (!info) return [];
     const candidate = commonsCandidate(info, {
-      title: `${team.page} ${image}`, tier: "A", entityMatch: true, relevance: 2, position: position + 1, label: team.label,
+      title: `${team.page} ${file}`, tier: "A", entityMatch: true, relevance: 2, position: position + 1, label: team.label,
       caption: `${team.label} (photo d'archives)`,
       alt: `${team.label}, photo d'archives illustrant l'article « ${article.title} »`.slice(0, 250),
     });
     return candidate ? [candidate] : [];
   });
+  return rankByUsage(env, article, candidates);
 }
 
 /**
@@ -458,12 +498,7 @@ async function contextualCandidates(env: RetrofitEnv, article: RetrofitArticle, 
     return candidate ? [candidate] : [];
   });
   // Photos les moins utilisées d'abord (aucune réutilisation systématique).
-  const usage = new Map<string, number>();
-  for (const candidate of candidates) {
-    usage.set(candidate.imageUrl, (await env.DB.prepare(`SELECT COUNT(*) AS n FROM article_drafts a JOIN media_assets m ON m.id = a.featured_image_media_id
-      WHERE a.status = 'published' AND a.id != ? AND m.original_source_url = ?`).bind(article.id, candidate.imageUrl).first<{ n: number }>())?.n ?? 0);
-  }
-  return candidates.sort((a, b) => (usage.get(a.imageUrl)! - usage.get(b.imageUrl)!) || a.providerPosition - b.providerPosition);
+  return rankByUsage(env, article, candidates);
 }
 
 /** Niveau B : archives Wikimedia Commons dont le titre cite le sujet. */
@@ -619,8 +654,8 @@ async function auditCurrent(env: RetrofitEnv, article: RetrofitArticle, counter:
 
 export async function findReplacement(env: RetrofitEnv, article: RetrofitArticle, audit: Pick<Audit, "score" | "rights" | "broken" | "duplicate">, counter: Counter, trace: string[], options: { contextual?: boolean; only?: string[] } = {}) {
   const providers: Array<[string, () => Promise<ScoredCandidate[]>]> = [
-    ["wikipedia", () => wikipediaEntityCandidates(article, counter)],
-    ["selection", () => nationalTeamCandidates(article, counter)],
+    ["wikipedia", () => wikipediaEntityCandidates(env, article, counter)],
+    ["selection", () => nationalTeamCandidates(env, article, counter)],
     ["commons", () => commonsSearchCandidates(article, counter)],
     ["openverse", () => openverseCandidates(env.DB, article, counter)],
   ];
@@ -649,8 +684,8 @@ export async function findReplacement(env: RetrofitEnv, article: RetrofitArticle
       .filter((candidate) => candidate.tier !== "B" || candidate.relevance >= 2)
       .map((candidate) => ({ candidate, score: photoScore({ hasPhoto: true, relevance: candidate.relevance, entityMatch: candidate.entityMatch, rightsVerified: true, hd: true }) }))
       .filter(({ score }) => score > audit.score || !audit.rights.verified || audit.broken || audit.duplicate)
-      .sort((a, b) => b.score - a.score || a.candidate.providerPosition - b.candidate.providerPosition)
-      .slice(0, candidates.some((candidate) => candidate.tier === "C") ? 4 : 3);
+      .sort((a, b) => b.score - a.score) // tri stable : l'ordre du fournisseur (moins utilisées d'abord) est conservé
+      .slice(0, 4);
     trace.push(`${name}: ${candidates.length} résultats, ${eligible.length} éligibles`);
     for (const { candidate, score } of eligible) {
       try {
@@ -731,7 +766,8 @@ export async function processArticle(env: RetrofitEnv, articleId: number, batchN
     throw error;
   }
   // 3. Rien de plus précis : une photo libre au moins en partie pertinente est conservée.
-  if (!found && audit.hasPhoto && !audit.broken && audit.rights.verified && audit.hd && !audit.duplicate && audit.relevance >= 1) {
+  // Une photo de contexte déjà posée par le moteur (« wikimedia ») est aussi conservée.
+  if (!found && audit.hasPhoto && !audit.broken && audit.rights.verified && audit.hd && !audit.duplicate && (audit.relevance >= 1 || article.image_kind === "wikimedia")) {
     await backupAndWrite(env, article, { image_alt: article.image_alt?.trim() || `Photo d'archives illustrant l'article « ${article.title} »`.slice(0, 250), image_strategy: "v4", image_status: "ready", image_search_status: "ready" });
     await env.DB.prepare(`UPDATE photo_retrofit_items SET state = 'kept', score_after = ?, rights_after = 'verified', has_photo_after = 1, license_after = ?, provider_after = ?, trace = ?, error = NULL, processed_at = CURRENT_TIMESTAMP WHERE article_id = ?`)
       .bind(audit.score, audit.rights.license ?? null, audit.media?.original_provider ?? null, `Conservée (pertinence partielle, aucune meilleure photo libre) | ${trace.join(" | ")}`.slice(0, 900), article.id).run();
