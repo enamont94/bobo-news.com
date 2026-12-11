@@ -766,8 +766,7 @@ export async function processArticle(env: RetrofitEnv, articleId: number, batchN
     throw error;
   }
   // 3. Rien de plus précis : une photo libre au moins en partie pertinente est conservée.
-  // Une photo de contexte déjà posée par le moteur (« wikimedia ») est aussi conservée.
-  if (!found && audit.hasPhoto && !audit.broken && audit.rights.verified && audit.hd && !audit.duplicate && (audit.relevance >= 1 || article.image_kind === "wikimedia")) {
+  if (!found && audit.hasPhoto && !audit.broken && audit.rights.verified && audit.hd && !audit.duplicate && audit.relevance >= 1) {
     await backupAndWrite(env, article, { image_alt: article.image_alt?.trim() || `Photo d'archives illustrant l'article « ${article.title} »`.slice(0, 250), image_strategy: "v4", image_status: "ready", image_search_status: "ready" });
     await env.DB.prepare(`UPDATE photo_retrofit_items SET state = 'kept', score_after = ?, rights_after = 'verified', has_photo_after = 1, license_after = ?, provider_after = ?, trace = ?, error = NULL, processed_at = CURRENT_TIMESTAMP WHERE article_id = ?`)
       .bind(audit.score, audit.rights.license ?? null, audit.media?.original_provider ?? null, `Conservée (pertinence partielle, aucune meilleure photo libre) | ${trace.join(" | ")}`.slice(0, 900), article.id).run();
