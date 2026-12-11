@@ -6,6 +6,7 @@ import { retrofitStatus, rollbackRetrofit } from "./media/photo-retrofit";
 import { deleteSnapshot, hasSnapshot, publicCacheRule, servePublicCached, storeSnapshot } from "./cache/public-cache";
 import { d1BudgetState, flushD1Budget, meterD1, unavailableD1 } from "./cache/d1-budget";
 import { catalogEntryKey, ensureCatalogSchema, serveList, type CatalogDeps, type ListEntry, type ListSpec } from "./cache/catalog";
+import { searchCatalogItems } from "./cache/catalog-search";
 import { brandArticle, brandingStatus, runBrandingSweep } from "./media/photo-branding";
 import { normalizeStructuredArticleResponse, type StructuredSection } from "./content/structured-content";
 import { getFreeModelCatalog, getModelStats, rankModels, recordLlmCall } from "./content/model-router";
@@ -6096,36 +6097,15 @@ async function catalogListResponse({ env, url }: RouteContext): Promise<Response
 }
 
 async function searchPublishedArticles({ env, url }: RouteContext): Promise<Response> {
-  await ensureEditorialMediaSchema(env);
-  await ensureArticlesSchema(env);
   const query = (url.searchParams.get("q") ?? "").trim().slice(0, 120);
   if (query.length < 2) return json([]);
   const limit = Math.min(limitFromUrl(url, 50), 100);
-  const term = `%${query.replace(/[\\%_]/g, "\\$&")}%`;
-  const articles = (await env.DB.prepare(`
-    SELECT * FROM articles
-    WHERE status = 'published' AND image_url IS NOT NULL AND image_url != ''
-      AND image_kind IN (${PUBLIC_IMAGE_KIND_SQL})
-      AND (title LIKE ? ESCAPE '\\' OR excerpt LIKE ? ESCAPE '\\' OR content LIKE ? ESCAPE '\\')
-    ORDER BY COALESCE(published_at, created_at) DESC LIMIT ?
-  `).bind(term, term, term, limit).all<ArticleRow>()).results ?? [];
-  const drafts = (await env.DB.prepare(`
-    SELECT id, title, slug, excerpt, content, tags, category, quality_score, created_at,
-      published_at, image_url, image_alt, image_credit, image_source, image_query,
-      image_prompt, image_kind, content_length, publication_blocked_reason
-    FROM article_drafts
-    WHERE status = 'published' AND image_url IS NOT NULL AND image_url != ''
-      AND image_kind IN (${PUBLIC_IMAGE_KIND_SQL})
-      AND (title LIKE ? ESCAPE '\\' OR excerpt LIKE ? ESCAPE '\\' OR content LIKE ? ESCAPE '\\')
-    ORDER BY COALESCE(published_at, created_at) DESC LIMIT ?
-  `).bind(term, term, term, limit).all<ClusterDraftRow>()).results ?? [];
-  const bySlug = new Map<string, unknown>();
-  for (const row of articles) bySlug.set(row.slug, mapArticleRowToPublicArticle(row));
-  for (const row of drafts) {
-    const article = mapDraftRowToPublicArticle(row);
-    if (article.slug && !bySlug.has(article.slug)) bySlug.set(article.slug, article);
-  }
-  return json([...bySlug.values()].sort((a, b) => getPublicArticleTime(b) - getPublicArticleTime(a)).slice(0, limit));
+  // Recherche sur la liste publique du catalogue (mémoire, puis copie R2) : une lecture
+  // D1 d'une ligne (version) au plus, au lieu de relire tous les articles publiés.
+  const spec: ListSpec = { key: "list||500|1", limit: 500, summary: true };
+  const served = await serveList(catalogDeps(env), spec);
+  const items = JSON.parse(served.body) as Array<Record<string, unknown>>;
+  return new Response(JSON.stringify(searchCatalogItems(items, query, limit)), { status: 200, headers: { "content-type": "application/json; charset=utf-8", "x-bobo-cache": `search-${served.source}` } });
 }
 
 async function adminArticlesList(context: RouteContext): Promise<Response> {

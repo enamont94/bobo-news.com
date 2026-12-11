@@ -9,7 +9,7 @@
 
 export const D1_DAILY_ROW_LIMIT = 5_000_000;
 /** Au-delà : traitements non essentiels suspendus (photos en lot, signature, statistiques). */
-export const D1_SAVE_THRESHOLD = 3_000_000;
+export const D1_SAVE_THRESHOLD = 1_500_000;
 /** Au-delà : plus de pipeline automatique ; seules les lectures du site continuent. */
 export const D1_CRITICAL_THRESHOLD = 4_200_000;
 
