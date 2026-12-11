@@ -94,3 +94,31 @@ test("liste servie depuis R2 ; D1 relu seulement pour les changements ; secours 
   assert.equal(fallback.source, "r2-stale");
   assert.deepEqual(JSON.parse(fallback.body).map((item: { id: string }) => item.id), ["4", "1", "2"]);
 });
+
+test("R2 indisponible : la liste reste servie depuis D1, sans erreur", async () => {
+  resetCatalogForTests();
+  const broken = {
+    async put() { throw new Error("R2 503: service unavailable"); },
+    async get() { throw new Error("R2 503: service unavailable"); },
+  } as unknown as R2Bucket;
+  const statement = (sql: string): any => ({
+    bind: () => statement(sql),
+    first: async () => ({ v: 7 }),
+    all: async () => ({ results: [] }),
+  });
+  let full = 0;
+  const deps: CatalogDeps = {
+    db: { prepare: (sql: string) => statement(sql) } as unknown as D1Database,
+    bucket: broken,
+    present: (item) => item,
+    fullBuild: async () => { full++; return [entry("1", 300)]; },
+    loadChanged: async () => new Map(),
+  };
+  const served = await serveList(deps, { key: "r2-down", limit: 5, summary: true });
+  assert.equal(served.source, "rebuild");
+  assert.match(served.body, /Article 1/);
+  // Deuxième visite : mémoire, pas de nouvelle reconstruction malgré R2 en panne.
+  const again = await serveList(deps, { key: "r2-down", limit: 5, summary: true });
+  assert.equal(again.source, "memory");
+  assert.equal(full, 1);
+});

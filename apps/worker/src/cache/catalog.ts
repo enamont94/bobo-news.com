@@ -84,8 +84,13 @@ async function readSnapshot(bucket: R2Bucket | undefined, key: string): Promise<
   try { return JSON.parse(await object.text()) as Snapshot; } catch { return null; }
 }
 
+/** Copie R2 de la liste : un échec (R2 indisponible) ne doit jamais faire échouer la réponse. */
 async function writeSnapshot(bucket: R2Bucket | undefined, snapshot: Snapshot) {
   if (!bucket) return;
+  try { await writeSnapshotStrict(bucket, snapshot); } catch (error) { console.warn(JSON.stringify({ stage: "catalog_snapshot", event: "r2_write_failed", key: snapshot.spec.key, error: String(error).slice(0, 200) })); }
+}
+
+async function writeSnapshotStrict(bucket: R2Bucket, snapshot: Snapshot) {
   await bucket.put(`${SNAPSHOT_PREFIX}${await sha(snapshot.spec.key)}.json`, JSON.stringify(snapshot), {
     httpMetadata: { contentType: "application/json" },
     customMetadata: { key: snapshot.spec.key.slice(0, 300), version: String(snapshot.version), storedAt: new Date().toISOString() },
