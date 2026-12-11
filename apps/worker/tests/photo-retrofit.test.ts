@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { articleTerms, entityCandidates, licenseLabel, pageMatchesArticle, photoScore, verifiedRights } from "../src/media/photo-retrofit";
+import { articleTerms, entityCandidates, entityMatchesTopPage, isNamedEntityDescription, licenseLabel, pageMatchesArticle, photoScore, verifiedRights } from "../src/media/photo-retrofit";
 import { hasReusableLicense } from "../src/media/photo-rights";
 
 test("entités : noms propres du titre avant les mots-clés", () => {
@@ -61,4 +61,20 @@ test("termes et libellés", () => {
   assert.equal(licenseLabel("cc-by-sa-4.0"), "CC BY-SA 4.0");
   assert.equal(licenseLabel("by"), "CC BY");
   assert.equal(licenseLabel("cc0"), "CC0");
+});
+
+test("nom cité seul et premier résultat Wikipédia", () => {
+  assert.equal(entityMatchesTopPage("Macron", "Emmanuel Macron"), true);
+  assert.equal(entityMatchesTopPage("Le Pen", "Marine Le Pen"), true);
+  assert.equal(entityMatchesTopPage("Macron", "Brigitte Macron et la politique française contemporaine"), false);
+  assert.equal(entityMatchesTopPage("PSG", "Paris Saint-Germain"), false);
+});
+
+test("description Wikidata : entités nommées seulement", () => {
+  assert.equal(isNamedEntityDescription("président de la République française depuis 2017"), true);
+  assert.equal(isNamedEntityDescription("commune française du département des Pyrénées-Orientales"), true);
+  assert.equal(isNamedEntityDescription("homme politique britannique"), true);
+  assert.equal(isNamedEntityDescription("mélange de gaz constituant l'atmosphère terrestre"), false);
+  assert.equal(isNamedEntityDescription("page d'homonymie d'un projet Wikimédia"), false);
+  assert.equal(isNamedEntityDescription(undefined), false);
 });

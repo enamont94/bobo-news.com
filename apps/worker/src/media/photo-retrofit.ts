@@ -39,6 +39,9 @@ export const RETROFIT_BATCH_SIZE = 50;
 const RETROFIT_TIME_BUDGET_MS = 11 * 60_000;
 /** Marge sous la limite de sous-requêtes d'une exécution Cloudflare. */
 const RETROFIT_SUBREQUEST_BUDGET = 600;
+/** Requêtes sortantes (fetch) par exécution : le plan Cloudflare en autorise 50. */
+const EXTERNAL_FETCH_BUDGET = 46;
+const EXTERNAL_FETCH_STOP = 34;
 /** Erreurs qui ne disent rien de l'article (quota, limite d'exécution) : on réessaie plus tard. */
 export function isTransientError(message: string) { return /HTTP_429|Too many subrequests|SUBREQUEST|^QUOTA_|Too many API requests/i.test(message); }
 const OPENVERSE_DAILY_LIMIT = 150;
@@ -92,6 +95,26 @@ export function entityCandidates(article: { title: string; excerpt?: string | nu
     if (value.length > 3 && !GENERIC_SINGLE.has(normalizeWords(value))) add(value);
   }
   return found.slice(0, 8);
+}
+
+/**
+ * Nom cité seul (« Macron ») et premier résultat de la recherche qui le
+ * contient en entier (« Emmanuel Macron ») : même entité.
+ */
+export function entityMatchesTopPage(entity: string, pageTitle: string): boolean {
+  const entityWords = normalizeWords(entity).split(" ").filter((word) => word.length > 1);
+  const pageWords = normalizeWords(pageTitle.replace(/\s*\([^)]*\)\s*$/, "")).split(" ");
+  return entityWords.join("").length >= 5 && pageWords.length <= 4 && entityWords.every((word) => pageWords.includes(word));
+}
+
+/**
+ * Description Wikidata d'une entité nommée (personne, lieu, organisation,
+ * œuvre, événement) et non d'une notion (« Air », « Peine », « Logement »).
+ */
+export function isNamedEntityDescription(description?: string | null): boolean {
+  const value = normalizeWords(description ?? "");
+  if (!value || /homonymie|disambiguation|notion|concept|terme|mot |phenomene|sentiment|qualite|propriete|element chimique|lettre de l alphabet/.test(value)) return false;
+  return /\b(1[0-9]{3}|20[0-9]{2}|ne|nee|homme|femme|politique|president|presidente|ministre|depute|senat|chanteu|chanteur|chanteuse|acteur|actrice|footballeur|joueu[rs]e?|cycliste|athlete|sporti|pilote|entraineur|ecrivain|ecrivaine|journaliste|realisat|musicien|rappeur|artiste|personnalite|roi|reine|prince|princesse|commune|ville|capitale|departement|region|pays|etat|ile|fleuve|riviere|massif|montagne|quartier|province|comte|canton|metropole|village|arrondissement|groupe|entreprise|societe|constructeur|organisation|organisme|institution|agence|parti|club|equipe|federation|festival|monument|chateau|eglise|cathedrale|musee|stade|aeroport|gare|universite|ecole|tour|pont|palais|edition|competition|championnat|tournoi|coupe|course|grand prix|guerre|bataille|election|film|serie|jeu video|album|marque|vehicule|satellite|mission|navire|avion)\b/.test(value);
 }
 
 /** Tous les mots significatifs du titre de la page Wikipédia figurent dans l'article. */
@@ -221,11 +244,15 @@ export async function enrollPublished(db: D1Database) {
 /* Recherche gratuite                                                  */
 /* ------------------------------------------------------------------ */
 
-type Counter = { n: number };
+type Counter = { n: number; ext: number };
+function spendFetch(counter: Counter, count = 1) {
+  if (counter.ext + count > EXTERNAL_FETCH_BUDGET) throw new Error("SUBREQUEST_BUDGET");
+  counter.ext += count; counter.n += count;
+}
 type ScoredCandidate = ImageCandidate & { relevance: number; entityMatch: boolean; tier: "A" | "B"; caption: string; alt: string };
 
 async function getJson<T>(url: URL | string, counter: Counter): Promise<T> {
-  counter.n++;
+  spendFetch(counter);
   const response = await fetch(url, { headers: { accept: "application/json", "user-agent": USER_AGENT }, signal: AbortSignal.timeout(12_000) });
   if (!response.ok) throw new Error(`HTTP_${response.status}:${new URL(String(url)).hostname}`);
   return response.json() as Promise<T>;
@@ -277,13 +304,21 @@ async function wikipediaEntityCandidates(article: RetrofitArticle, counter: Coun
   const entities = entityCandidates(article).slice(0, 4);
   for (const [index, entity] of entities.entries()) {
     const url = new URL("https://fr.wikipedia.org/w/api.php");
-    url.search = new URLSearchParams({ action: "query", generator: "search", gsrsearch: entity, gsrlimit: "3", prop: "pageimages", piprop: "name", format: "json", origin: "*" }).toString();
+    url.search = new URLSearchParams({ action: "query", generator: "search", gsrsearch: entity, gsrlimit: "3", prop: "pageimages|description", piprop: "name", format: "json", origin: "*" }).toString();
     try {
-      const data = await getJson<{ query?: { pages?: Record<string, { title?: string; index?: number; pageimage?: string }> } }>(url, counter);
+      const data = await getJson<{ query?: { pages?: Record<string, { title?: string; index?: number; pageimage?: string; description?: string }> } }>(url, counter);
       const hits = Object.values(data.query?.pages ?? {}).sort((a, b) => (a.index ?? 0) - (b.index ?? 0));
-      for (const hit of hits) {
+      for (const [position, hit] of hits.entries()) {
         if (!hit.title || !hit.pageimage || /\.(svg|png|gif|tiff?)$/i.test(hit.pageimage)) continue;
-        if (!pageMatchesArticle(hit.title, text)) continue;
+        const named = isNamedEntityDescription(hit.description);
+        const singleWord = normalizeWords(hit.title.replace(/\s*\([^)]*\)\s*$/, "")).split(" ").length === 1;
+        // Page d'un seul mot : seulement une entité nommée (pas une notion
+        // homonyme d'un mot du titre). Premier résultat contenant le nom cité
+        // (« Macron » → « Emmanuel Macron ») : seulement une entité nommée.
+        // Notion de plusieurs mots (« Canicule en France ») : seulement si elle
+        // figure dans le titre même de l'article.
+        const strict = named ? pageMatchesArticle(hit.title, text) : !singleWord && pageMatchesArticle(hit.title, article.title);
+        if (!strict && !(position === 0 && named && entityMatchesTopPage(entity, hit.title))) continue;
         if (!pages.some((page) => page.image === hit.pageimage)) pages.push({ title: hit.title, image: hit.pageimage, entity, order: index });
         break; // meilleure page pour cette entité
       }
@@ -426,7 +461,7 @@ async function auditCurrent(env: RetrofitEnv, article: RetrofitArticle, counter:
     const key = storageKeyFromUrl(env.MEDIA_PUBLIC_URL, url);
     try {
       if (key && env.MEDIA_BUCKET) { counter.n++; broken = !(await env.MEDIA_BUCKET.head(key)); }
-      else if (!key) { counter.n++; const response = await fetch(url, { method: "HEAD", signal: AbortSignal.timeout(8000) }); broken = !response.ok; }
+      else if (!key) { spendFetch(counter); const response = await fetch(url, { method: "HEAD", signal: AbortSignal.timeout(8000) }); broken = !response.ok; }
     } catch { broken = true; }
     if (broken) issues.push("LIEN_CASSE");
   }
@@ -456,6 +491,12 @@ async function findReplacement(env: RetrofitEnv, article: RetrofitArticle, audit
   ];
   let visualChecks = 0;
   for (const [name, search] of providers) {
+    // Les archives de niveau B exigent une relecture visuelle : inutile de
+    // chercher tant que le relecteur gratuit est saturé.
+    if (name !== "wikipedia" && ((await getState(env.DB, "review:paused_until")) ?? "") > new Date().toISOString()) {
+      trace.push(`${name}: ignoré (relecture visuelle gratuite indisponible)`);
+      continue;
+    }
     let candidates: ScoredCandidate[] = [];
     try { candidates = await search(); }
     catch (error) {
@@ -474,9 +515,8 @@ async function findReplacement(env: RetrofitEnv, article: RetrofitArticle, audit
       .slice(0, 3);
     trace.push(`${name}: ${candidates.length} résultats, ${eligible.length} éligibles`);
     for (const { candidate, score } of eligible) {
-      if (counter.n > RETROFIT_SUBREQUEST_BUDGET) throw new Error("SUBREQUEST_BUDGET");
       try {
-        counter.n++;
+        spendFetch(counter, 2); // téléchargement (et redirection éventuelle)
         const original = await downloadImage(candidate.imageUrl);
         const optimized = await convertWithSmartCrop(env.IMAGES!, original);
         // Relecture visuelle gratuite (allocation Workers AI ou modèle gratuit) :
@@ -484,7 +524,7 @@ async function findReplacement(env: RetrofitEnv, article: RetrofitArticle, audit
         const reviewPaused = ((await getState(env.DB, "review:paused_until")) ?? "") > new Date().toISOString();
         if (visualChecks < 2 && !reviewPaused) {
           visualChecks++;
-          counter.n += 12;
+          spendFetch(counter, 3); // catalogue des modèles gratuits + 2 essais
           const review = await reviewPhoto(env as any, optimized, { title: article.title, excerpt: article.excerpt });
           if (review.unavailable) await setState(env.DB, "review:paused_until", new Date(Date.now() + 20 * 60_000).toISOString());
           if (!review.accepted && !review.unavailable) throw new Error(review.reason);
@@ -606,7 +646,7 @@ export async function runRetrofitBatch(env: RetrofitEnv, options: { limit?: numb
   const owner = crypto.randomUUID().slice(0, 8);
   if (!(await acquireLease(env.DB, owner))) return { ok: true, skipped: "LOT_DEJA_EN_COURS" };
   const started = Date.now();
-  const counter: Counter = { n: 0 };
+  const counter: Counter = { n: 0, ext: 0 };
   const outcome: Record<string, number> = { kept: 0, replaced: 0, no_photo: 0, skipped: 0, error: 0 };
   let stopReason = "";
   let batchNo = 0;
@@ -616,10 +656,18 @@ export async function runRetrofitBatch(env: RetrofitEnv, options: { limit?: numb
     batchNo = Number(await getState(env.DB, "batches") ?? 1);
     if (!(await getState(env.DB, "started_at"))) await setState(env.DB, "started_at", new Date().toISOString());
     const limit = Math.max(1, Math.min(options.limit ?? RETROFIT_BATCH_SIZE, RETROFIT_BATCH_SIZE));
+    // Catalogue entièrement traité : nouvelle chance, tous les 3 jours, pour
+    // les articles restés sans photo libre (nouvelles photos sur Commons,
+    // relecteur visuel à nouveau disponible).
+    const pendingNow = (await env.DB.prepare("SELECT COUNT(*) AS n FROM photo_retrofit_items WHERE state = 'pending'").first<{ n: number }>())?.n ?? 0;
+    if (!pendingNow) {
+      await env.DB.prepare(`UPDATE photo_retrofit_items SET state = 'pending', attempts = 0 WHERE article_id IN (
+        SELECT article_id FROM photo_retrofit_items WHERE state = 'no_photo' AND processed_at <= datetime('now', '-3 days') ORDER BY processed_at LIMIT ?)`).bind(limit).run();
+    }
     const rows = (await env.DB.prepare(`SELECT article_id FROM photo_retrofit_items WHERE state = 'pending' OR (state = 'error' AND attempts < ?) ORDER BY attempts ASC, article_id ASC LIMIT ?`).bind(MAX_ATTEMPTS, limit).all<{ article_id: number }>()).results ?? [];
     for (const row of rows) {
       if (Date.now() - started > RETROFIT_TIME_BUDGET_MS) { stopReason = "BUDGET_TEMPS"; break; }
-      if (counter.n > RETROFIT_SUBREQUEST_BUDGET - 40) { stopReason = "BUDGET_SOUS_REQUETES"; break; }
+      if (counter.n > RETROFIT_SUBREQUEST_BUDGET - 40 || counter.ext > EXTERNAL_FETCH_STOP) { stopReason = "BUDGET_SOUS_REQUETES"; break; }
       try {
         const state = await processArticle(env, row.article_id, batchNo, counter);
         outcome[state] = (outcome[state] ?? 0) + 1;
@@ -638,10 +686,10 @@ export async function runRetrofitBatch(env: RetrofitEnv, options: { limit?: numb
     const remaining = (await env.DB.prepare(`SELECT COUNT(*) AS n FROM photo_retrofit_items WHERE state = 'pending' OR (state = 'error' AND attempts < ?)`).bind(MAX_ATTEMPTS).first<{ n: number }>())?.n ?? 0;
     if (!remaining && !(await getState(env.DB, "completed_at"))) await setState(env.DB, "completed_at", new Date().toISOString());
     await setState(env.DB, "live_metrics", JSON.stringify(await computeLiveMetrics(env)));
-    await setState(env.DB, "last_batch", JSON.stringify({ at: new Date().toISOString(), batchNo, source: options.source ?? "manual", enrolled, processed: rows.length, outcome, processedNow: Object.values(outcome).reduce((a, b) => a + b, 0), stopReason, subrequests: counter.n, durationMs: Date.now() - started, remaining }));
+    await setState(env.DB, "last_batch", JSON.stringify({ at: new Date().toISOString(), batchNo, source: options.source ?? "manual", enrolled, processed: rows.length, outcome, processedNow: Object.values(outcome).reduce((a, b) => a + b, 0), stopReason, subrequests: counter.n, externalFetches: counter.ext, durationMs: Date.now() - started, remaining }));
     // Enchaînement autonome : le lot suivant est programmé tant qu'il reste des articles.
     if (options.chain && remaining > 0 && env.NEWS_QUEUE) {
-      const delaySeconds = /QUOTA/.test(stopReason) ? 900 : 30;
+      const delaySeconds = /QUOTA/.test(stopReason) ? 900 : 2;
       await env.NEWS_QUEUE.send({ type: "photo_retrofit", created_at: new Date().toISOString() }, { delaySeconds });
     }
     return { ok: true, batchNo, enrolled, processed: rows.length, outcome, stopReason, subrequests: counter.n, durationMs: Date.now() - started, remaining };
