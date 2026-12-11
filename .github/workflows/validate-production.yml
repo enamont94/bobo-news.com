@@ -1,5 +1,5 @@
 name: Validation production (résilience D1, R2, quotas)
-# Lecture seule. Relance : 1
+# Lecture seule. Relance : 2
 
 on:
   workflow_dispatch:
@@ -36,7 +36,7 @@ jobs:
           curl -sS -m 30 "$WORKER_URL/articles?limit=500&summary=1" > list.json
           python3 -c 'import json;a=json.load(open("list.json"));a=a if isinstance(a,list) else [];print("articles dans la liste principale :",len(a));open("slugs.txt","w").write("\n".join([x["slug"] for x in a[:5]]+[x["slug"] for x in a[-5:]]))' || touch slugs.txt
           while read -r slug; do echo "$(probe "$WORKER_URL/articles/$slug") cache=$(src) /articles/$slug"; done < slugs.txt
-          for path in / /actualites /france /sport "/articles/$(head -1 slugs.txt)" "/articles/$(tail -1 slugs.txt)"; do
+          for path in / /actualites /france /sport "/search?q=france" /sitemap.xml /rss.xml "/articles/$(head -1 slugs.txt)" "/articles/$(tail -1 slugs.txt)"; do
             echo "$(probe "https://bobo-news.com$path") site$path"
           done
 

@@ -11,6 +11,8 @@
  * Authorization, passent par ce cache.
  */
 
+import { recordCacheEvent } from "./d1-budget";
+
 export type PublicCacheEnv = { MEDIA_BUCKET?: R2Bucket };
 
 type Entry = { body: string; status: number; contentType: string; expires: number };
@@ -21,6 +23,9 @@ const memory = new Map<string, Entry>();
 const snapshotWrittenAt = new Map<string, number>();
 /** Tant que D1 est indisponible, on sert directement la copie de secours. */
 let degradedUntil = 0;
+/** Lectures en cours par clé : des visites simultanées identiques partagent une seule lecture D1. */
+type Outcome = { status: number; body: string; contentType: string; failure: string };
+const inflight = new Map<string, Promise<Outcome>>();
 
 const SNAPSHOT_PREFIX = "api-cache/v1/";
 
@@ -115,49 +120,58 @@ export async function servePublicCached(
   rule: { ttlMs: number; snapshotEveryMs: number },
   handler: () => Promise<Response>,
   waitUntil: (promise: Promise<unknown>) => void,
+  options: { bypassMemory?: boolean; simulatedOutage?: boolean } = {},
 ): Promise<Response> {
   const key = cacheKey(url);
   const now = Date.now();
   const cached = memory.get(key);
   const maxAge = Math.round(rule.ttlMs / 1000);
-  if (cached && cached.expires > now) return respond(cached.body, cached.status, cached.contentType, "memory", maxAge);
+  if (cached && cached.expires > now && !options.bypassMemory) { recordCacheEvent("memory"); return respond(cached.body, cached.status, cached.contentType, "memory", maxAge); }
 
-  if (databaseDegraded()) {
+  if (databaseDegraded() || options.simulatedOutage) {
     const snapshot = await readSnapshot(env, key);
-    if (snapshot) return snapshot;
+    if (snapshot) { recordCacheEvent("snapshot"); return snapshot; }
   }
 
-  let response: Response | null = null;
-  let failure = "";
-  try {
-    response = await handler();
-  } catch (error) {
-    failure = error instanceof Error ? error.message : String(error);
-  }
-
-  if (response && response.status === 200) {
-    const body = await response.text();
-    const contentType = response.headers.get("content-type") ?? "application/json";
-    remember(key, { body, status: 200, contentType, expires: now + rule.ttlMs });
-    const lastWrite = snapshotWrittenAt.get(key) ?? 0;
-    if (now - lastWrite >= rule.snapshotEveryMs) {
-      snapshotWrittenAt.set(key, now);
-      waitUntil(writeSnapshot(env, key, body, contentType).catch(() => snapshotWrittenAt.delete(key)));
+  const shared = inflight.get(key);
+  const work: Promise<Outcome> = shared ?? (async () => {
+    try {
+      const response = await handler();
+      const body = await response.text();
+      return { status: response.status, body, contentType: response.headers.get("content-type") ?? "application/json", failure: response.status >= 500 ? body : "" };
+    } catch (error) {
+      return { status: 0, body: "", contentType: "application/json", failure: error instanceof Error ? error.message : String(error) };
     }
-    return respond(body, 200, contentType, "live", maxAge);
+  })();
+  if (!shared) { inflight.set(key, work); work.finally(() => inflight.delete(key)).catch(() => undefined); }
+  const outcome = await work;
+
+  if (outcome.status === 200) {
+    if (shared) { recordCacheEvent("coalesced"); return respond(outcome.body, 200, outcome.contentType, "coalesced", maxAge); }
+    recordCacheEvent("live");
+    remember(key, { body: outcome.body, status: 200, contentType: outcome.contentType, expires: now + rule.ttlMs });
+    const lastWrite = snapshotWrittenAt.get(key) ?? 0;
+    if (now - lastWrite >= rule.snapshotEveryMs && !options.simulatedOutage) {
+      snapshotWrittenAt.set(key, now);
+      waitUntil(writeSnapshot(env, key, outcome.body, outcome.contentType).catch(() => snapshotWrittenAt.delete(key)));
+    }
+    return respond(outcome.body, 200, outcome.contentType, "live", maxAge);
   }
 
   // 404 et autres réponses définitives : renvoyées telles quelles.
-  if (response && response.status < 500) return response;
+  if (outcome.status > 0 && outcome.status < 500) return new Response(outcome.body, { status: outcome.status, headers: { "content-type": outcome.contentType } });
 
-  if (response) failure = await response.clone().text().catch(() => "");
-  if (isDatabaseUnavailable(failure)) markDatabaseDegraded();
+  // Une panne simulée sur une seule requête ne doit pas basculer tout le Worker en mode dégradé.
+  if (isDatabaseUnavailable(outcome.failure) && !options.simulatedOutage) markDatabaseDegraded();
   const snapshot = await readSnapshot(env, key);
   if (snapshot) {
+    recordCacheEvent("snapshot-fallback");
     snapshot.headers.set("x-bobo-cache", "snapshot-fallback");
     return snapshot;
   }
-  return response ?? Response.json({ error: failure || "Service indisponible" }, { status: 503, headers: { "cache-control": "no-store" } });
+  recordCacheEvent("miss-error");
+  if (outcome.status) return new Response(outcome.body, { status: outcome.status, headers: { "content-type": outcome.contentType, "cache-control": "no-store" } });
+  return Response.json({ error: outcome.failure || "Service indisponible" }, { status: 503, headers: { "cache-control": "no-store" } });
 }
 
 /** Écrit la copie de secours d'une réponse déjà calculée (préchauffage par le cron). */

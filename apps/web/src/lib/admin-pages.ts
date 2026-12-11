@@ -22,6 +22,7 @@ const PAGES: Record<string, AdminPageInfo> = {
   "/admin/ads": { title: "Publicités", description: "Encarts publicitaires affichés sur le site." },
   "/admin/traffic": { title: "Audience", description: "Visiteurs en direct, pages vues et articles les plus lus." },
   "/admin/settings": { title: "Paramètres", description: "Réglages de la publication automatique." },
+  "/admin/mission-control": { title: "Mission Control", description: "Santé de la production : consommation D1, cache, copies de secours, disponibilité et déploiements." },
 };
 
 const PATTERNS: Array<[RegExp, AdminPageInfo]> = [

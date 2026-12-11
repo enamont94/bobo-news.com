@@ -22,6 +22,8 @@ export type CatalogDeps = {
   loadChanged: (keys: Array<{ tbl: EntryMeta["tbl"]; id: string }>) => Promise<Map<string, ListEntry | null>>;
   /** Forme publique d'un article dans une liste (résumé sans texte, etc.). */
   present: (item: unknown, spec: ListSpec) => unknown;
+  /** Panne simulée sur une requête : ignorer la mémoire pour prouver le secours R2. */
+  bypassMemory?: boolean;
 };
 
 const SNAPSHOT_PREFIX = "catalog/v1/";
@@ -48,6 +50,11 @@ export async function ensureCatalogSchema(db: D1Database) {
   if (schemaReady) return;
   for (const statement of CATALOG_SCHEMA) await db.prepare(statement).run();
   schemaReady = true;
+}
+
+async function catalogVersionUncached(db: D1Database): Promise<number> {
+  const row = await db.prepare("SELECT MAX(id) AS v FROM catalog_changes").first<{ v: number | null }>();
+  return Number(row?.v ?? 0);
 }
 
 /** Dernier changement noté (lecture d'une ligne, gardée 15 s par instance). */
@@ -121,12 +128,12 @@ export type ServedList = { body: string; source: "memory" | "r2" | "delta" | "re
 /** Sert une liste : mémoire, copie R2 à jour, mise à jour partielle, ou reconstruction. */
 export async function serveList(deps: CatalogDeps, spec: ListSpec): Promise<ServedList> {
   const now = Date.now();
-  const cached = memory.get(spec.key);
+  const cached = deps.bypassMemory ? undefined : memory.get(spec.key);
   if (cached && now - cached.checkedAt < VERSION_TTL_MS) return { body: cached.body, source: "memory", version: cached.snapshot.version };
 
   let version: number;
   try {
-    version = await catalogVersion(deps.db);
+    version = deps.bypassMemory ? await catalogVersionUncached(deps.db) : await catalogVersion(deps.db);
   } catch (error) {
     // D1 indisponible : dernière copie connue.
     if (cached) return { body: cached.body, source: "memory-stale", version: cached.snapshot.version };

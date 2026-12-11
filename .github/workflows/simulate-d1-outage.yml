@@ -1,13 +1,19 @@
-name: Simulation de panne D1 complète
-# Active D1_OUTAGE_SIMULATION quelques minutes (toute requête D1 échoue), vérifie que le
-# site reste consultable depuis les copies R2, puis rétablit toujours la base. Relance : 0
+name: Simulation de panne D1 (contrôlée)
+# 0. Prérequis : copies de secours R2 présentes et lisibles (sinon arrêt, aucune panne simulée).
+# 1. Panne par requête (en-tête x-bobo-simulate-d1-outage) : toutes les API publiques,
+#    aucun visiteur exposé, aucune lecture D1.
+# 2. Panne globale courte : D1_OUTAGE_SIMULATION = heure de fin (6 min). Le Worker revient
+#    seul à D1 à cette heure, même si ce workflow s'interrompt ; il est aussi rétabli
+#    explicitement à la fin. Pendant ce temps : site réel, sitemap, RSS, images,
+#    navigation mobile et desktop.
 
 on:
   workflow_dispatch:
   push:
     branches: [main]
     paths:
-      - ".github/workflows/simulate-d1-outage.yml"
+      # Lancée volontairement : modifier ce fichier (pas à chaque changement du workflow).
+      - ".github/outage-simulation.trigger"
 
 concurrency:
   group: deploy-worker
@@ -16,10 +22,12 @@ concurrency:
 jobs:
   outage:
     runs-on: ubuntu-latest
+    timeout-minutes: 25
     env:
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
       CLOUDFLARE_ACCOUNT_ID: 914b73d3a3b4fd72cf878708c7f982af
       WORKER_URL: https://bobonews-automation.nessimrami123.workers.dev
+      SIM: "x-bobo-simulate-d1-outage: 1"
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
@@ -28,49 +36,106 @@ jobs:
           cache: npm
       - run: npm ci --no-audit --no-fund
 
-      - name: Articles à tester (avant la panne)
+      - name: 0. Prérequis - copies de secours R2 présentes
         run: |
+          count() {
+            curl -sS -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
+              "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/r2/buckets/bobonews-media/objects?prefix=$1&per_page=1000" \
+              | python3 -c 'import json,sys;d=json.load(sys.stdin);r=d.get("result") or [];print(len(r))'
+          }
+          lists=$(count catalog/v1/); pages=$(count api-cache/v1/); search=$(count search/v1/)
+          echo "Copies de listes : $lists ; copies de pages : $pages (1re page de 1000) ; objets d'index de recherche : $search"
           curl -sS -m 30 "$WORKER_URL/articles?limit=500&summary=1" > list.json
           python3 - <<'PY'
           import json, random
           a = json.load(open("list.json"))
+          a = a if isinstance(a, list) else []
           random.seed(7)
           recent = [x["slug"] for x in a[:10]]
           older = random.sample([x["slug"] for x in a[10:]], min(15, max(len(a) - 10, 0)))
           open("slugs.txt", "w").write("\n".join(recent + older) + "\n")
-          print(f"{len(a)} articles dans la liste ; {len(recent)} récents et {len(older)} plus anciens testés")
+          imgs = [x.get("image_url") or x.get("imageUrl") for x in a[:6]]
+          open("images.txt", "w").write("\n".join(i for i in imgs if i) + "\n")
+          print(f"{len(a)} articles dans la liste ; {len(recent)} récents et {len(older)} anciens testés")
           PY
+          if [ "$lists" -lt 8 ] || [ "$pages" -lt 10 ]; then
+            echo "::error::Copies de secours insuffisantes : simulation annulée (aucune panne déclenchée)."; exit 1
+          fi
 
-      - name: Activer la panne D1 simulée
-        working-directory: apps/worker
-        run: |
-          echo 1 | npx wrangler secret put D1_OUTAGE_SIMULATION
-          for i in $(seq 1 30); do
-            curl -sS -m 10 "$WORKER_URL/health" | grep -q '"d1OutageSimulation":true' && { echo "Panne active (tentative $i)"; exit 0; }
-            sleep 5
-          done
-          echo "::error::La panne simulée n'est pas visible sur /health"; exit 1
-
-      - name: Consultation pendant la panne
+      - name: 1. Panne par requête (aucun visiteur exposé)
+        id: request
         run: |
           ok=0; ko=0
           probe() {
-            local code src
-            code=$(curl -sS -m 40 -A "Mozilla/5.0 (Validation)" -o /tmp/body -D /tmp/head -w '%{http_code}' "$1" || echo 000)
+            code=$(curl -sS -m 40 -H "$SIM" -o /tmp/body -D /tmp/head -w '%{http_code}' "$1" || echo 000)
             src=$(grep -i '^x-bobo-cache:' /tmp/head | tr -d '\r' | cut -d' ' -f2)
-            if [ "$code" = "200" ]; then ok=$((ok+1)); else ko=$((ko+1)); fi
-            echo "$code cache=${src:--} $(head -c 90 /tmp/body | tr '\n' ' ') :: $2"
+            valid=$(python3 -c 'import json,sys
+          try:
+            d=json.load(open("/tmp/body")); print("ok" if (isinstance(d,list) and len(d)>0) or (isinstance(d,dict) and (d.get("title") or d.get("article"))) else "vide")
+          except Exception: print("invalide")')
+            if [ "$code" = "200" ] && [ "$valid" = "ok" ]; then ok=$((ok+1)); s=OK; else ko=$((ko+1)); s=ÉCHEC; fi
+            echo "$s $code cache=${src:--} contenu=$valid :: $2"
           }
-          echo "== Listes"
           for c in "" France International Tech Sport Politique Science Culture; do probe "$WORKER_URL/articles?limit=500&summary=1${c:+&category=$c}" "liste ${c:-accueil}"; done
-          echo "== Articles"
-          while read -r slug; do [ -n "$slug" ] && probe "$WORKER_URL/articles/$slug" "$slug"; done < slugs.txt
-          echo "== Site public"
-          for path in / /france /sport "/articles/$(head -1 slugs.txt)" "/articles/$(tail -1 slugs.txt)"; do probe "https://bobo-news.com$path" "site$path"; done
-          echo "RÉSULTAT PANNE : $ok réponses 200, $ko en échec"
+          while read -r slug; do [ -n "$slug" ] && probe "$WORKER_URL/articles/$slug" "article $slug"; done < slugs.txt
+          probe "$WORKER_URL/articles/search?q=france" "recherche"
+          echo "RÉSULTAT PANNE PAR REQUÊTE : $ok OK, $ko échecs"
+          echo "ok=$ok" >> "$GITHUB_OUTPUT"; echo "ko=$ko" >> "$GITHUB_OUTPUT"
+          echo "== Contrôle : les visiteurs normaux restent servis par D1/cache"
+          curl -sS -m 30 -o /dev/null -D /tmp/h -w '%{http_code}' "$WORKER_URL/articles/$(head -1 slugs.txt)"; echo " cache=$(grep -i '^x-bobo-cache:' /tmp/h | tr -d '\r' | cut -d' ' -f2)"
+
+      - name: Préparer le navigateur (avant la panne)
+        run: |
+          npm install --no-save --no-audit --no-fund playwright@1 > /dev/null 2>&1
+          npx playwright install --with-deps chromium > /dev/null 2>&1
+          mkdir -p captures
+
+      - name: 2a. Activer une panne globale de 6 minutes (fin automatique)
+        id: global
+        working-directory: apps/worker
+        run: |
+          until=$(date -u -d '+6 minutes' +%Y-%m-%dT%H:%M:%SZ)
+          echo "$until" | npx wrangler secret put D1_OUTAGE_SIMULATION
+          echo "until=$until" >> "$GITHUB_OUTPUT"
+          for i in $(seq 1 24); do
+            curl -sS -m 10 "$WORKER_URL/health" | grep -q '"d1OutageSimulation":true' && { echo "Panne globale active jusqu'à $until (tentative $i)"; exit 0; }
+            sleep 5
+          done
+          echo "::error::Panne globale non visible sur /health"; exit 1
+
+      - name: 2b. Site réel pendant la panne (pages, sitemap, RSS, images)
+        id: site
+        run: |
+          ok=0; ko=0
+          probe() {
+            code=$(curl -sS -m 45 -A "Mozilla/5.0 (Validation)" -o /tmp/body -w '%{http_code} %{size_download}' "$1" || echo "000 0")
+            set -- $code "$2"
+            if [ "$1" = "200" ] && [ "$2" -gt 500 ]; then ok=$((ok+1)); s=OK; else ko=$((ko+1)); s=ÉCHEC; fi
+            echo "$s $1 ${2}o :: $3"
+          }
+          for path in / /actualites /france /sport /international "/search?q=france" /sitemap.xml /rss.xml; do probe "https://bobo-news.com$path" "site$path"; done
+          for slug in $(head -3 slugs.txt) $(tail -3 slugs.txt); do probe "https://bobo-news.com/articles/$slug" "site article $slug"; done
+          while read -r img; do
+            [ -z "$img" ] && continue
+            case "$img" in http*) url="$img";; /*) url="$WORKER_URL$img";; *) continue;; esac
+            probe "$url" "image $img"
+          done < images.txt
+          echo "Entrées du sitemap : $(curl -sS -m 45 https://bobo-news.com/sitemap.xml | grep -c '<loc>')"
+          echo "Articles du flux RSS : $(curl -sS -m 45 https://bobo-news.com/rss.xml | grep -c '<item>')"
+          echo "RÉSULTAT SITE PENDANT LA PANNE : $ok OK, $ko échecs"
           echo "ok=$ok" >> "$GITHUB_OUTPUT"; echo "ko=$ko" >> "$GITHUB_OUTPUT"
 
-      - name: Rétablir D1 (toujours exécuté)
+      - name: 2c. Navigation mobile et desktop pendant la panne
+        continue-on-error: true
+        run: |
+          node scripts/browse-check.mjs captures "$(head -1 slugs.txt)"
+
+      - name: 2d. Worker toujours en panne simulée pendant les tests ?
+        if: always()
+        run: |
+          echo "État du Worker : $(curl -sS -m 10 $WORKER_URL/health)"
+
+      - name: 3. Rétablir D1 (toujours exécuté ; sinon fin automatique à l'heure prévue)
         if: always()
         working-directory: apps/worker
         run: |
@@ -81,10 +146,23 @@ jobs:
           done
           echo "::error::Le Worker indique toujours la panne simulée"; exit 1
 
-      - name: Après rétablissement
+      - name: 4. Après rétablissement
         if: always()
         run: |
-          slug=$(head -1 slugs.txt)
-          for path in "/articles?limit=5&summary=1" "/articles/$slug"; do
+          for path in "/articles?limit=5&summary=1" "/articles/$(head -1 slugs.txt)"; do
             echo "$(curl -sS -m 30 -o /dev/null -D /tmp/h -w '%{http_code}' "$WORKER_URL$path") cache=$(grep -i '^x-bobo-cache:' /tmp/h | tr -d '\r' | cut -d' ' -f2) $path"
           done
+
+      - name: Verdict
+        if: always()
+        run: |
+          echo "Panne par requête : ${{ steps.request.outputs.ok }} OK / ${{ steps.request.outputs.ko }} échecs"
+          echo "Site pendant la panne globale : ${{ steps.site.outputs.ok }} OK / ${{ steps.site.outputs.ko }} échecs"
+          [ "${{ steps.request.outputs.ko }}" = "0" ] && [ "${{ steps.site.outputs.ko }}" = "0" ]
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: captures-panne
+          path: captures
+          if-no-files-found: ignore
