@@ -8,7 +8,7 @@ import { appendExcludedTerms, cleanArticleTitleForImageSearch, generateImageSear
 import type { ArticleEntities } from "./image-query-generator";
 import { isFromBlockedDomain, isPressDomain, isStockOrSocialDomain, scoreImageCandidate } from "./image-search";
 import { reviewPhoto } from "./photo-review";
-import { assignEditorialVisual, EDITORIAL_VISUAL_PROVIDER } from "./editorial-visual";
+import { EDITORIAL_VISUAL_PROVIDER } from "./editorial-visual";
 import type { AiBinding } from "../content/workers-ai";
 import type { ImageCandidate } from "./media-types";
 
@@ -598,6 +598,31 @@ export async function resolveAndPersistArticleImage(env: PipelineEnv, article: A
       try { await tryCandidates(await searchPexelsImages(env.PEXELS_API_KEY, plan.entities.mainTopic), plan.entities.mainTopic, 1); }
       catch (error) { lastSearchError = String(error) || "PEXELS_SEARCH_FAILED"; }
     }
+    // Moteur photo Bobo News : entité citée, sélection nationale, puis photo de
+    // contexte (lieu, institution) recadrée et signée en une transformation.
+    if (!selected && env.IMAGES && env.MEDIA_BUCKET && env.MEDIA_PUBLIC_URL) {
+      try {
+        const engine = await import("./photo-retrofit");
+        const engineArticle = { id: Number(id), slug: "", title: article.title, excerpt: article.excerpt ?? article.summary ?? null, tags: (article.tags ?? []).join(","), category: article.category ?? null };
+        const engineTrace: string[] = [];
+        // Le pipeline a déjà consommé des requêtes sortantes dans cette exécution.
+        const counter = { n: 0, ext: 22 };
+        const found = await engine.findReplacement(env as any, engineArticle as any, { score: 0, rights: { verified: false } as any, broken: false, duplicate: false }, counter, engineTrace, { only: ["wikipedia", "selection", "contexte"] });
+        trace.push(`moteur: ${engineTrace.join(" ; ").slice(0, 300)}`);
+        if (found) {
+          const stored = await engine.storeFoundPhoto(env as any, id, article.category, found, { registerBranding: table === "article_drafts" });
+          const fields = engine.photoFields(found.candidate, stored);
+          await env.DB.prepare(`UPDATE ${table} SET ${Object.keys(fields).map((key) => `${key} = ?`).join(", ")}, publication_blocked_reason = CASE WHEN publication_blocked_reason LIKE 'PHOTO_%' THEN NULL ELSE publication_blocked_reason END WHERE id = ?`)
+            .bind(...Object.values(fields), id).run();
+          await setImageStrategy(env.DB, table, id, "v4", trace.join(" | ").slice(0, 900));
+          log("complete", { articleId: id, provider: found.candidate.provider, tier: found.candidate.tier, stored: stored.publicUrl, durationMs: Date.now() - start, status: "ready" });
+          return { status: "external", mediaId: stored.mediaId, imageUrl: stored.publicUrl, provider: found.candidate.provider };
+        }
+      } catch (error) {
+        lastSearchError = `PHOTO_ENGINE: ${error instanceof Error ? error.message : String(error)}`.slice(0, 200);
+        trace.push(lastSearchError);
+      }
+    }
     if (!selected) {
       // Aucune meilleure photo : le visuel éditorial déjà en place reste valide.
       if (isEditorialVisual && current?.image_url) {
@@ -612,19 +637,7 @@ export async function resolveAndPersistArticleImage(env: PipelineEnv, article: A
         await mark(env.DB, table, id, "rights-review-pending", false);
         return { status: "review-pending", imageUrl: current.image_url as string, provider, errorCode: lastSearchError || "NO_BETTER_PHOTO" };
       }
-      // Aucune photo libre de droits : visuel éditorial neutre (typographique,
-      // aucune scène inventée) pour un nouveau brouillon, plutôt qu'un blocage
-      // définitif. Les articles déjà publiés gardent la règle d'origine.
-      if (table === "article_drafts" && !currentRejected && env.MEDIA_BUCKET && env.MEDIA_PUBLIC_URL) {
-        try {
-          const visual = await assignEditorialVisual(env as any, table, id, { title: article.title, category: article.category });
-          log("editorial_visual", { articleId: id, url: visual.publicUrl, trace: trace.join(" | ").slice(0, 300) });
-          await env.DB.prepare(`UPDATE ${table} SET publication_blocked_reason = CASE WHEN publication_blocked_reason LIKE 'PHOTO_%' THEN NULL ELSE publication_blocked_reason END WHERE id = ?`).bind(id).run();
-          return { status: "editorial-visual", imageUrl: visual.publicUrl, provider: "bobo-editorial", mediaId: visual.mediaId };
-        } catch (error) {
-          lastSearchError = `EDITORIAL_VISUAL_FAILED: ${error instanceof Error ? error.message : String(error)}`;
-        }
-      }
+      // Plus de visuel « fond bleu » : sans photo, l'article attend un nouvel essai.
       const status = "failed";
       await env.DB.prepare(`UPDATE ${table} SET publication_blocked_reason = CASE WHEN publication_blocked_reason IS NULL OR publication_blocked_reason LIKE 'PHOTO_%' THEN 'PHOTO_NO_VALID_IMAGE' ELSE publication_blocked_reason END WHERE id = ?`).bind(id).run();
       if (table === "articles") await env.DB.prepare("UPDATE articles SET failure_code = ?, failure_message = ?, image_search_provider = ? WHERE id = ?").bind(lastSearchError || status.toUpperCase(), lastSearchError || status, provider, id).run();

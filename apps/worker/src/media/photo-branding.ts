@@ -1,7 +1,7 @@
 import type { D1Database, ImagesBinding, R2Bucket } from "@cloudflare/workers-types";
 import { BRAND_CATEGORY_BADGES, BRAND_LOGO_BADGE } from "./brand-assets.generated";
 import { BRAND_HEIGHT, BRAND_LAYOUT, BRAND_VERSION, BRAND_WIDTH, brandCategorySlug } from "./brand-layout";
-import { assignEditorialVisual, EDITORIAL_VISUAL_KIND, EDITORIAL_VISUAL_PROVIDER } from "./editorial-visual";
+import { EDITORIAL_VISUAL_KIND, EDITORIAL_VISUAL_PROVIDER } from "./editorial-visual";
 
 /**
  * Signature graphique Bobo News sur les visuels des articles publiés.
@@ -71,13 +71,13 @@ function keyFromUrl(base: string | undefined, url: string | null | undefined) {
 
 type BrandRow = {
   id: number; title: string; category: string | null; image_url: string | null; featured_image_media_id: string | null; image_kind: string | null;
-  provider: string | null; storage_key_article: string | null; public_url_article: string | null;
+  provider: string | null; storage_key_article: string | null; storage_key_original: string | null; public_url_article: string | null;
   b_original: string | null; b_branded: string | null;
 };
 
 async function loadRow(db: D1Database, articleId: number) {
   return db.prepare(`SELECT a.id, a.title, a.category, a.image_url, a.featured_image_media_id, a.image_kind,
-      m.original_provider AS provider, m.storage_key_article, m.public_url_article, b.original_url AS b_original, b.branded_url AS b_branded
+      m.original_provider AS provider, m.storage_key_article, m.storage_key_original, m.public_url_article, b.original_url AS b_original, b.branded_url AS b_branded
     FROM article_drafts a LEFT JOIN media_assets m ON m.id = a.featured_image_media_id LEFT JOIN photo_branding b ON b.article_id = a.id
     WHERE a.id = ?`).bind(articleId).first<BrandRow>();
 }
@@ -96,16 +96,15 @@ export async function brandArticle(env: BrandingEnv, articleId: number): Promise
   try {
     const slug = brandCategorySlug(row.category);
     const editorial = row.provider === EDITORIAL_VISUAL_PROVIDER || row.image_kind === EDITORIAL_VISUAL_KIND;
-    if (editorial) {
-      // Visuel typographique : régénéré avec la signature (aucune photo à préserver).
-      const visual = await assignEditorialVisual(env, "article_drafts", row.id, { title: row.title, category: row.category }, { touchUpdatedAt: false });
-      await upsertDone(env.DB, row, { mediaId: visual.mediaId, originalUrl: null, url: visual.publicUrl, key: keyFromUrl(env.MEDIA_PUBLIC_URL, visual.publicUrl), kind: "editorial", renderer: "svg" });
-      return { state: "branded", url: visual.publicUrl };
-    }
+    // Ancien visuel typographique : il n'est plus signé mais remplacé par une
+    // vraie photo (moteur photo, refonte du catalogue).
+    if (editorial) return { state: "skipped" };
     if (!env.MEDIA_BUCKET || !env.MEDIA_PUBLIC_URL || !env.IMAGES) throw new Error("BRANDING_BINDINGS_MISSING");
     // Photo d'origine : celle de la médiathèque, ou celle déjà enregistrée
     // quand l'image servie est elle-même une déclinaison marquée.
-    const originalUrl = row.image_url === row.b_branded && row.b_original ? row.b_original : (row.public_url_article ?? row.image_url);
+    // Photo brute conservée par le moteur photo : toujours la source (jamais un visuel déjà signé).
+    const rawOriginal = row.storage_key_original ? `${env.MEDIA_PUBLIC_URL.replace(/\/$/, "")}/${row.storage_key_original}` : null;
+    const originalUrl = rawOriginal ?? (row.image_url === row.b_branded && row.b_original ? row.b_original : (row.public_url_article ?? row.image_url));
     const originalKey = keyFromUrl(env.MEDIA_PUBLIC_URL, originalUrl) ?? (originalUrl === row.public_url_article ? row.storage_key_article : null);
     let original: ArrayBuffer;
     if (originalKey) {
@@ -143,8 +142,19 @@ async function upsertDone(db: D1Database, row: BrandRow, data: { mediaId: string
     .bind(row.id, data.mediaId, row.category, brandCategorySlug(row.category), BRAND_VERSION, data.originalUrl, data.url, data.key, data.kind, data.renderer).run();
 }
 
+/** Photo recadrée et signée en une seule transformation par le moteur photo. */
+export async function registerBrandedPhoto(db: D1Database, data: { articleId: number; mediaId: string; category: string | null; originalUrl: string; url: string; key: string | null }) {
+  await ensureBrandingSchema(db);
+  await db.prepare(`INSERT INTO photo_branding (article_id, media_id, category, category_slug, version, original_url, branded_url, branded_key, kind, renderer, state, attempts, error, branded_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'photo', 'cloudflare-images-combined', 'done', 0, NULL, CURRENT_TIMESTAMP)
+    ON CONFLICT(article_id) DO UPDATE SET media_id = excluded.media_id, category = excluded.category, category_slug = excluded.category_slug, version = excluded.version,
+      original_url = excluded.original_url, branded_url = excluded.branded_url, branded_key = excluded.branded_key, kind = 'photo', renderer = excluded.renderer,
+      state = 'done', attempts = 0, error = NULL, branded_at = CURRENT_TIMESTAMP`)
+    .bind(data.articleId, data.mediaId, data.category, brandCategorySlug(data.category), BRAND_VERSION, data.originalUrl, data.url, data.key).run();
+}
+
 /** Articles publiés dont l'image servie n'est pas la déclinaison marquée à jour. */
-const NEEDS_BRANDING = `a.status = 'published' AND a.image_url IS NOT NULL AND TRIM(a.image_url) != ''
+const NEEDS_BRANDING = `a.status = 'published' AND a.image_url IS NOT NULL AND TRIM(a.image_url) != '' AND COALESCE(a.image_kind, '') != 'editorial'
   AND (b.article_id IS NULL OR b.version != ? OR b.branded_url IS NULL OR b.branded_url != a.image_url OR COALESCE(b.category, '') != COALESCE(a.category, ''))
   AND NOT (b.state = 'error' AND b.attempts >= ${MAX_ATTEMPTS} AND b.branded_at > datetime('now', '-1 day'))`;
 

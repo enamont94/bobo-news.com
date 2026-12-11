@@ -27,8 +27,11 @@ import { createMediaAsset, findDuplicateMedia } from "./media-library";
 import { isUsablePhoto, relevanceOf } from "./article-image-pipeline";
 import { cleanArticleTitleForImageSearch } from "./image-query-generator";
 import { reviewPhoto } from "./photo-review";
-import { assignEditorialVisual, EDITORIAL_VISUAL_PROVIDER } from "./editorial-visual";
-import { brandingStatus } from "./photo-branding";
+import { EDITORIAL_VISUAL_PROVIDER } from "./editorial-visual";
+import { brandingStatus, registerBrandedPhoto } from "./photo-branding";
+import { BRAND_CATEGORY_BADGES, BRAND_LOGO_BADGE } from "./brand-assets.generated";
+import { BRAND_HEIGHT, BRAND_LAYOUT, BRAND_WIDTH, brandCategorySlug } from "./brand-layout";
+import { contextualPages, isContextualPhotoFile, nationalTeamPages, rotationIndex } from "./contextual-photo";
 
 export type RetrofitEnv = {
   DB: D1Database; MEDIA_BUCKET?: R2Bucket; IMAGES?: ImagesBinding; MEDIA_PUBLIC_URL?: string; PUBLIC_SITE_URL?: string;
@@ -276,7 +279,9 @@ function spendFetch(counter: Counter, count = 1) {
   if (counter.ext + count > EXTERNAL_FETCH_BUDGET) throw new Error("SUBREQUEST_BUDGET");
   counter.ext += count; counter.n += count;
 }
-type ScoredCandidate = ImageCandidate & { relevance: number; entityMatch: boolean; tier: "A" | "B"; caption: string; alt: string };
+/** A : entité citée ; B : archive citant le sujet (relecture visuelle) ; C : photo de contexte (lieu, institution). */
+type Tier = "A" | "B" | "C";
+type ScoredCandidate = ImageCandidate & { relevance: number; entityMatch: boolean; tier: Tier; caption: string; alt: string; label?: string };
 
 async function getJson<T>(url: URL | string, counter: Counter): Promise<T> {
   spendFetch(counter);
@@ -291,7 +296,7 @@ function stripHtml(value?: string) {
 
 type CommonsInfo = { title?: string; imageinfo?: Array<{ thumburl?: string; url?: string; width?: number; height?: number; mime?: string; descriptionurl?: string; extmetadata?: Record<string, { value?: string }> }> };
 
-function commonsCandidate(file: CommonsInfo, extra: { title: string; tier: "A" | "B"; entityMatch: boolean; relevance: number; caption: string; alt: string; position: number }): ScoredCandidate | null {
+function commonsCandidate(file: CommonsInfo, extra: { title: string; tier: Tier; entityMatch: boolean; relevance: number; caption: string; alt: string; position: number; label?: string }): ScoredCandidate | null {
   const info = file.imageinfo?.[0];
   const imageUrl = info?.thumburl ?? info?.url;
   if (!imageUrl || !info?.width || !info?.height || !/^https:\/\//.test(imageUrl)) return null;
@@ -307,7 +312,7 @@ function commonsCandidate(file: CommonsInfo, extra: { title: string; tier: "A" |
     creator: artist || undefined, license: normalizedLicense, licenseUrl,
     copyrightNotice: [normalizedLicense, licenseUrl, sourcePageUrl].filter(Boolean).join(" | "),
     credit: `${artist || "Auteur inconnu"} / Wikimedia Commons (${licenseLabel(license)})`,
-    relevance: extra.relevance, entityMatch: extra.entityMatch, tier: extra.tier, caption: extra.caption, alt: extra.alt,
+    relevance: extra.relevance, entityMatch: extra.entityMatch, tier: extra.tier, caption: extra.caption, alt: extra.alt, label: extra.label,
   };
 }
 
@@ -364,6 +369,97 @@ async function wikipediaEntityCandidates(article: RetrofitArticle, counter: Coun
     });
     return candidate ? [candidate] : [];
   });
+}
+
+type WikiPage = { title?: string; pageimage?: string; images?: Array<{ title?: string }>; missing?: string };
+
+/** Pages Wikipédia (fr) par titre exact : image principale et fichiers de la page. */
+async function wikiPages(titles: string[], counter: Counter, withImages: boolean): Promise<Map<string, WikiPage>> {
+  const url = new URL("https://fr.wikipedia.org/w/api.php");
+  url.search = new URLSearchParams({ action: "query", titles: titles.join("|"), prop: withImages ? "pageimages|images" : "pageimages", piprop: "name", imlimit: "300", redirects: "1", format: "json", origin: "*" }).toString();
+  const data = await getJson<{ query?: { pages?: Record<string, WikiPage>; redirects?: Array<{ from: string; to: string }>; normalized?: Array<{ from: string; to: string }> } }>(url, counter);
+  const byTitle = new Map(Object.values(data.query?.pages ?? {}).filter((page) => !("missing" in page)).map((page) => [page.title ?? "", page]));
+  const alias = new Map([...(data.query?.normalized ?? []), ...(data.query?.redirects ?? [])].map((item) => [item.from, item.to]));
+  const resolved = new Map<string, WikiPage>();
+  for (const title of titles) {
+    let target = title;
+    for (let i = 0; i < 3 && alias.has(target); i++) target = alias.get(target)!;
+    const page = byTitle.get(target);
+    if (page) resolved.set(title, page);
+  }
+  return resolved;
+}
+
+/** Le nom du fichier cite le lieu (« Palais Bourbon - hémicycle.jpg »). */
+export function fileNamesPlace(fileName: string, label: string): boolean {
+  const name = ` ${normalizeWords(fileName)} `;
+  const words = normalizeWords(label).split(" ").filter((word) => word.length > 2 && !SENTENCE_STARTERS.has(word));
+  return words.length > 0 && words.every((word) => name.includes(` ${word} `));
+}
+
+/** Niveau A : photo principale de la page de la sélection nationale citée (sport). */
+async function nationalTeamCandidates(article: RetrofitArticle, counter: Counter): Promise<ScoredCandidate[]> {
+  const teams = nationalTeamPages(article);
+  if (!teams.length) return [];
+  const pages = await wikiPages(teams.map((team) => team.page), counter, false);
+  const files = teams.map((team) => ({ team, image: pages.get(team.page)?.pageimage })).filter((item): item is { team: typeof teams[number]; image: string } => Boolean(item.image) && /\.(jpe?g|webp)$/i.test(item.image!));
+  if (!files.length) return [];
+  const infos = await commonsInfo(files.map((item) => item.image), counter);
+  return files.flatMap(({ team, image }, position) => {
+    const info = infos.get(normalizeWords(image.replace(/_/g, " ")));
+    if (!info) return [];
+    const candidate = commonsCandidate(info, {
+      title: `${team.page} ${image}`, tier: "A", entityMatch: true, relevance: 2, position: position + 1, label: team.label,
+      caption: `${team.label} (photo d'archives)`,
+      alt: `${team.label}, photo d'archives illustrant l'article « ${article.title} »`.slice(0, 250),
+    });
+    return candidate ? [candidate] : [];
+  });
+}
+
+/**
+ * Niveau C : photo de contexte — lieu ou institution liés au sujet (palais de
+ * justice, Parlement, capitale du pays cité, stade...). Publiée comme « photo
+ * d'illustration », alternée entre articles, jamais présentée comme une photo
+ * de l'événement.
+ */
+async function contextualCandidates(env: RetrofitEnv, article: RetrofitArticle, counter: Counter): Promise<ScoredCandidate[]> {
+  const titles = contextualPages(article).slice(0, 5);
+  if (!titles.length) return [];
+  const pages = await wikiPages(titles, counter, true);
+  const files: Array<{ file: string; label: string; order: number }> = [];
+  for (const [order, title] of titles.entries()) {
+    const page = pages.get(title);
+    if (!page) continue;
+    const label = (page.title ?? title).replace(/\s*\([^)]*\)\s*$/, "");
+    const names = [page.pageimage ?? "", ...(page.images ?? []).map((image) => (image.title ?? "").replace(/^(Fichier|File):/i, ""))]
+      .map((name) => name.replace(/_/g, " ")).filter((name, index, list) => name && list.indexOf(name) === index && isContextualPhotoFile(name))
+      // Image principale, ou fichier dont le nom cite le lieu : pas les portraits
+      // de personnalités ni les illustrations annexes de la page.
+      .filter((name) => name === (page.pageimage ?? "").replace(/_/g, " ") || fileNamesPlace(name, label));
+    // Rotation selon l'article : deux articles proches n'auront pas la même photo.
+    const start = rotationIndex(`${article.id}:${title}`, names.length);
+    for (const name of [...names.slice(start), ...names.slice(0, start)].slice(0, 6)) files.push({ file: name, label, order });
+  }
+  if (!files.length) return [];
+  const infos = await commonsInfo(files.slice(0, 40).map((item) => item.file), counter);
+  const candidates = files.flatMap(({ file, label, order }, position) => {
+    const info = infos.get(normalizeWords(file));
+    if (!info) return [];
+    const candidate = commonsCandidate(info, {
+      title: `${label} ${file}`, tier: "C", entityMatch: false, relevance: 1, position: order * 10 + position + 1, label,
+      caption: `Photo d'illustration : ${label}`,
+      alt: `Photo d'illustration : ${label} (en lien avec l'article « ${article.title} »)`.slice(0, 250),
+    });
+    return candidate ? [candidate] : [];
+  });
+  // Photos les moins utilisées d'abord (aucune réutilisation systématique).
+  const usage = new Map<string, number>();
+  for (const candidate of candidates) {
+    usage.set(candidate.imageUrl, (await env.DB.prepare(`SELECT COUNT(*) AS n FROM article_drafts a JOIN media_assets m ON m.id = a.featured_image_media_id
+      WHERE a.status = 'published' AND a.id != ? AND m.original_source_url = ?`).bind(article.id, candidate.imageUrl).first<{ n: number }>())?.n ?? 0);
+  }
+  return candidates.sort((a, b) => (usage.get(a.imageUrl)! - usage.get(b.imageUrl)!) || a.providerPosition - b.providerPosition);
 }
 
 /** Niveau B : archives Wikimedia Commons dont le titre cite le sujet. */
@@ -425,27 +521,38 @@ async function openverseCandidates(db: D1Database, article: RetrofitArticle, cou
   });
 }
 
-/** Recadrage 16:9 centré sur le sujet (visage ou zone saillante), WebP 1200×675. */
-async function convertWithSmartCrop(images: ImagesBinding, image: DownloadedImage): Promise<DownloadedImage> {
+function decodeBase64(text: string) {
+  const binary = atob(text);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+  return bytes;
+}
+
+/**
+ * Recadrage 16:9 centré sur le sujet + signature Bobo News (logo en haut à
+ * gauche, rubrique en haut à droite) en une seule transformation Cloudflare
+ * Images (quota gratuit), WebP 1200×675.
+ */
+export async function renderBrandedCrop(images: ImagesBinding, image: DownloadedImage, category: string | null | undefined): Promise<DownloadedImage> {
   const info = await images.info(new Response(image.bytes).body!);
   if (!("width" in info) || info.width < 1200 || info.height < 675) throw new Error("PHOTO_ORIGINAL_NOT_HD");
-  // Photo verticale ou carrée (portrait) : cadrage sur le visage, sinon sur le
-  // tiers haut ; photo paysage : zone la plus saillante.
   const portrait = info.width / info.height < 1.4;
   const gravities: Array<NonNullable<ImageTransform["gravity"]>> = portrait ? ["face", { x: 0.5, y: 0.22, mode: "remainder" }] : ["auto", "center"];
+  const badge = BRAND_CATEGORY_BADGES[brandCategorySlug(category)];
   let bytes: ArrayBuffer | null = null;
   for (const gravity of gravities) {
     try {
       const transformed = await images.input(new Response(image.bytes).body!)
-        .transform({ width: 1200, height: 675, fit: "cover", gravity })
-        .output({ format: "image/webp", quality: 82 });
+        .transform({ width: BRAND_WIDTH, height: BRAND_HEIGHT, fit: "cover", gravity })
+        .draw(new Response(decodeBase64(BRAND_LOGO_BADGE.png)).body!, { top: BRAND_LAYOUT.logoTop, left: BRAND_LAYOUT.logoLeft })
+        .draw(new Response(decodeBase64(badge.png)).body!, { top: BRAND_LAYOUT.categoryTop, right: BRAND_LAYOUT.categoryRight })
+        .output({ format: "image/webp", quality: 84 });
       bytes = await transformed.response().arrayBuffer();
       if (bytes.byteLength) break;
     } catch { bytes = null; }
   }
-  if (!bytes) throw new Error("IMAGE_PROCESSING_FAILED");
-  if (!bytes.byteLength) throw new Error("IMAGE_PROCESSED_SIZE_INVALID");
-  return { bytes, mimeType: "image/webp", extension: "webp", width: 1200, height: 675, sha256: await hashBytes(bytes), sizeBytes: bytes.byteLength };
+  if (!bytes || !bytes.byteLength) throw new Error("IMAGE_PROCESSING_FAILED");
+  return { bytes, mimeType: "image/webp", extension: "webp", width: BRAND_WIDTH, height: BRAND_HEIGHT, sha256: await hashBytes(bytes), sizeBytes: bytes.byteLength };
 }
 
 /* ------------------------------------------------------------------ */
@@ -506,17 +613,21 @@ async function auditCurrent(env: RetrofitEnv, article: RetrofitArticle, counter:
   return { hasPhoto, broken, rights, relevance, hd, duplicate, score, issues, media };
 }
 
-async function findReplacement(env: RetrofitEnv, article: RetrofitArticle, audit: Audit, counter: Counter, trace: string[]) {
+export async function findReplacement(env: RetrofitEnv, article: RetrofitArticle, audit: Pick<Audit, "score" | "rights" | "broken" | "duplicate">, counter: Counter, trace: string[], options: { contextual?: boolean; only?: string[] } = {}) {
   const providers: Array<[string, () => Promise<ScoredCandidate[]>]> = [
     ["wikipedia", () => wikipediaEntityCandidates(article, counter)],
+    ["selection", () => nationalTeamCandidates(article, counter)],
     ["commons", () => commonsSearchCandidates(article, counter)],
     ["openverse", () => openverseCandidates(env.DB, article, counter)],
   ];
+  // Dernier recours : photo de contexte clairement présentée comme illustration.
+  if (options.contextual !== false) providers.push(["contexte", () => contextualCandidates(env, article, counter)]);
   let visualChecks = 0;
   for (const [name, search] of providers) {
+    if (options.only && !options.only.includes(name)) continue;
     // Les archives de niveau B exigent une relecture visuelle : inutile de
     // chercher tant que le relecteur gratuit est saturé.
-    if (name !== "wikipedia" && ((await getState(env.DB, "review:paused_until")) ?? "") > new Date().toISOString()) {
+    if ((name === "commons" || name === "openverse") && ((await getState(env.DB, "review:paused_until")) ?? "") > new Date().toISOString()) {
       trace.push(`${name}: ignoré (relecture visuelle gratuite indisponible)`);
       continue;
     }
@@ -531,21 +642,26 @@ async function findReplacement(env: RetrofitEnv, article: RetrofitArticle, audit
     }
     const eligible = candidates
       .filter((candidate) => hasReusableLicense(candidate) && isUsablePhoto(candidate, true))
-      .filter((candidate) => candidate.tier === "A" || candidate.relevance >= 2)
+      .filter((candidate) => candidate.tier !== "B" || candidate.relevance >= 2)
       .map((candidate) => ({ candidate, score: photoScore({ hasPhoto: true, relevance: candidate.relevance, entityMatch: candidate.entityMatch, rightsVerified: true, hd: true }) }))
       .filter(({ score }) => score > audit.score || !audit.rights.verified || audit.broken || audit.duplicate)
       .sort((a, b) => b.score - a.score || a.candidate.providerPosition - b.candidate.providerPosition)
-      .slice(0, 3);
+      .slice(0, candidates.some((candidate) => candidate.tier === "C") ? 4 : 3);
     trace.push(`${name}: ${candidates.length} résultats, ${eligible.length} éligibles`);
     for (const { candidate, score } of eligible) {
       try {
         spendFetch(counter, 2); // téléchargement (et redirection éventuelle)
         const original = await downloadImage(candidate.imageUrl);
-        const optimized = await convertWithSmartCrop(env.IMAGES!, original);
+        // Réutilisation contrôlée avant toute transformation (quota Images).
+        const usesBefore = (await env.DB.prepare(`SELECT COUNT(*) AS n FROM article_drafts a JOIN media_assets m ON m.id = a.featured_image_media_id
+          WHERE a.status = 'published' AND a.id != ? AND m.original_source_url = ?`).bind(article.id, candidate.imageUrl).first<{ n: number }>())?.n ?? 0;
+        if (usesBefore >= (candidate.tier === "B" ? 1 : 3)) throw new Error(`PHOTO_DEJA_UTILISEE_PAR_${usesBefore}_ARTICLE(S)`);
+        const optimized = await renderBrandedCrop(env.IMAGES!, original, article.category);
         // Relecture visuelle gratuite (allocation Workers AI ou modèle gratuit) :
         // obligatoire pour le niveau B, refus explicite bloquant pour le niveau A.
         const reviewPaused = ((await getState(env.DB, "review:paused_until")) ?? "") > new Date().toISOString();
-        if (visualChecks < 2 && !reviewPaused) {
+        // Photo de lieu (niveau C) : pas de relecture visuelle (quota gratuit).
+        if (candidate.tier !== "C" && visualChecks < 2 && !reviewPaused) {
           visualChecks++;
           spendFetch(counter, 3); // catalogue des modèles gratuits + 2 essais
           const review = await reviewPhoto(env as any, optimized, { title: article.title, excerpt: article.excerpt });
@@ -557,12 +673,9 @@ async function findReplacement(env: RetrofitEnv, article: RetrofitArticle, audit
         // Même fichier source déjà utilisé ailleurs : interdit pour une archive
         // quelconque ; toléré (3 articles au plus) pour la photo de référence
         // d'une personnalité, d'un lieu ou d'une institution.
-        const uses = (await env.DB.prepare(`SELECT COUNT(*) AS n FROM article_drafts a JOIN media_assets m ON m.id = a.featured_image_media_id
-          WHERE a.status = 'published' AND a.id != ? AND (m.original_source_url = ? OR m.sha256_hash = ?)`).bind(article.id, candidate.imageUrl, optimized.sha256).first<{ n: number }>())?.n ?? 0;
-        if (uses >= (candidate.tier === "A" ? 2 : 0) && uses > 0) throw new Error(`PHOTO_DEJA_UTILISEE_PAR_${uses}_ARTICLE(S)`);
         const existing = await findDuplicateMedia(env.DB, optimized.sha256, candidate.imageUrl);
         const duplicate = existing && existing.sha256_hash === optimized.sha256 ? existing : null;
-        return { candidate, optimized, score, duplicate };
+        return { candidate, optimized, original, score, duplicate };
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
         if (isTransientError(message)) throw new Error("SUBREQUEST_LIMIT");
@@ -608,56 +721,85 @@ export async function processArticle(env: RetrofitEnv, articleId: number, batchN
   // 2. Recherche d'une meilleure photo libre.
   if (!env.IMAGES || !env.MEDIA_BUCKET || !env.MEDIA_PUBLIC_URL) throw new Error("MEDIA_NON_CONFIGURE");
   let found: Awaited<ReturnType<typeof findReplacement>>;
-  try { found = await findReplacement(env, article, audit, counter, trace); }
+  try { found = await findReplacement(env, article, audit, counter, trace, { contextual: false }); }
   catch (error) {
     await env.DB.prepare("UPDATE photo_retrofit_items SET trace = ? WHERE article_id = ?").bind(trace.join(" | ").slice(0, 900), article.id).run();
     throw error;
   }
-  if (found) {
-    const { candidate, optimized, score, duplicate } = found;
-    const credit = `${candidate.credit} · Recadrage BoboNews · ${candidate.licenseUrl} · ${candidate.sourcePageUrl}`;
-    const storage = createMediaStorage(env.MEDIA_BUCKET, env.MEDIA_PUBLIC_URL);
-    if (!storage) throw new Error("MEDIA_NON_CONFIGURE");
-    let mediaId: string; let publicUrl: string;
-    if (duplicate) {
-      await env.DB.prepare("UPDATE media_assets SET rights_status = 'authorized', validation_status = 'validated', status = 'active', copyright_notice = ?, credit = ?, caption = ?, original_provider = ? WHERE id = ?")
-        .bind(candidate.copyrightNotice ?? null, credit, candidate.caption, candidate.provider, duplicate.id).run();
-      if (!duplicate.public_url_article) throw new Error("MEDIA_EXISTANT_SANS_URL");
-      mediaId = duplicate.id; publicUrl = duplicate.public_url_article;
-    } else {
-      const media = await createMediaAsset(env.DB, storage, optimized, { ...candidate, credit }, candidate.title, article.category ?? "", candidate.alt, `retrofit-${article.id}`, "licensed");
-      await env.DB.prepare("UPDATE media_assets SET caption = ?, relevance_score = ?, quality_score = 100 WHERE id = ?").bind(candidate.caption, score, media.id).run();
-      mediaId = media.id; publicUrl = media.publicUrl;
-    }
-    counter.n += 4;
-    await env.DB.prepare("INSERT INTO article_media (id, article_id, media_id, role, assigned_by, assignment_reason) VALUES (?, ?, ?, 'featured', 'automatic', 'photo-retrofit') ON CONFLICT(article_id, role) DO UPDATE SET media_id = excluded.media_id, assignment_reason = excluded.assignment_reason")
-      .bind(`article_media_${crypto.randomUUID().replace(/-/g, "")}`, `draft:${article.id}`, mediaId).run();
-    await backupAndWrite(env, article, {
-      image_url: publicUrl, featured_image_url: publicUrl, featured_image_media_id: mediaId, image_alt: candidate.alt, image_credit: credit,
-      image_source: candidate.provider === "openverse" ? "Openverse" : "Wikimedia Commons", image_kind: "specific", image_source_url: candidate.imageUrl,
-      image_source_page: candidate.sourcePageUrl, image_strategy: "v4", image_status: "ready", image_search_status: "ready", image_search_provider: candidate.provider,
-      image_search_completed: 1, image_search_locked: 1, image_query: candidate.title.slice(0, 200),
-    });
-    const newJson = JSON.stringify({ image_url: publicUrl, featured_image_media_id: mediaId, image_alt: candidate.alt, image_credit: credit, caption: candidate.caption, source_page: candidate.sourcePageUrl, license: candidate.license, license_url: candidate.licenseUrl, tier: candidate.tier });
-    await env.DB.prepare(`UPDATE photo_retrofit_items SET state = 'replaced', score_after = ?, rights_after = 'verified', has_photo_after = 1, license_after = ?, provider_after = ?, source_page_after = ?, new_json = ?, trace = ?, error = NULL, processed_at = CURRENT_TIMESTAMP WHERE article_id = ?`)
-      .bind(score, candidate.license ?? null, candidate.provider, candidate.sourcePageUrl, newJson, trace.join(" | ").slice(0, 900), article.id).run();
-    return "replaced";
-  }
-
-  // 3. Rien de mieux : on garde une photo libre au moins en partie pertinente.
-  if (audit.hasPhoto && !audit.broken && audit.rights.verified && audit.hd && !audit.duplicate && audit.relevance >= 1) {
+  // 3. Rien de plus précis : une photo libre au moins en partie pertinente est conservée.
+  if (!found && audit.hasPhoto && !audit.broken && audit.rights.verified && audit.hd && !audit.duplicate && audit.relevance >= 1) {
     await backupAndWrite(env, article, { image_alt: article.image_alt?.trim() || `Photo d'archives illustrant l'article « ${article.title} »`.slice(0, 250), image_strategy: "v4", image_status: "ready", image_search_status: "ready" });
     await env.DB.prepare(`UPDATE photo_retrofit_items SET state = 'kept', score_after = ?, rights_after = 'verified', has_photo_after = 1, license_after = ?, provider_after = ?, trace = ?, error = NULL, processed_at = CURRENT_TIMESTAMP WHERE article_id = ?`)
       .bind(audit.score, audit.rights.license ?? null, audit.media?.original_provider ?? null, `Conservée (pertinence partielle, aucune meilleure photo libre) | ${trace.join(" | ")}`.slice(0, 900), article.id).run();
     return "kept";
   }
+  // 4. Dernier recours : photo de contexte (lieu, institution), présentée comme illustration.
+  if (!found) {
+    try { found = await findReplacement(env, article, audit, counter, trace, { only: ["contexte"] }); }
+    catch (error) {
+      await env.DB.prepare("UPDATE photo_retrofit_items SET trace = ? WHERE article_id = ?").bind(trace.join(" | ").slice(0, 900), article.id).run();
+      throw error;
+    }
+  }
+  if (found) {
+    const stored = await storeFoundPhoto(env, article.id, article.category, found);
+    counter.n += 6;
+    const { candidate, score } = found;
+    await backupAndWrite(env, article, photoFields(candidate, stored));
+    const newJson = JSON.stringify({ image_url: stored.publicUrl, featured_image_media_id: stored.mediaId, image_alt: candidate.alt, image_credit: stored.credit, caption: candidate.caption, source_page: candidate.sourcePageUrl, license: candidate.license, license_url: candidate.licenseUrl, tier: candidate.tier, original_url: stored.originalUrl });
+    await env.DB.prepare(`UPDATE photo_retrofit_items SET state = 'replaced', score_after = ?, rights_after = 'verified', has_photo_after = 1, license_after = ?, provider_after = ?, source_page_after = ?, new_json = ?, trace = ?, error = NULL, processed_at = CURRENT_TIMESTAMP WHERE article_id = ?`)
+      .bind(score, candidate.license ?? null, candidate.tier === "C" ? "contexte-wikimedia" : candidate.provider, candidate.sourcePageUrl, newJson, trace.join(" | ").slice(0, 900), article.id).run();
+    return "replaced";
+  }
 
-  // 4. Aucune photo libre et pertinente : visuel éditorial typographique.
-  const visual = await assignEditorialVisual(env, "article_drafts", article.id, { title: article.title, category: article.category }, { touchUpdatedAt: false });
-  counter.n += 4;
-  await env.DB.prepare(`UPDATE photo_retrofit_items SET state = 'no_photo', score_after = 0, rights_after = 'own', has_photo_after = 0, license_after = 'creation-bobo-news', provider_after = ?, new_json = ?, trace = ?, error = NULL, processed_at = CURRENT_TIMESTAMP WHERE article_id = ?`)
-    .bind(EDITORIAL_VISUAL_PROVIDER, JSON.stringify({ image_url: visual.publicUrl, featured_image_media_id: visual.mediaId }), `Aucune photo libre et pertinente | ${trace.join(" | ")}`.slice(0, 900), article.id).run();
+  // 5. Aucune photo trouvée (réseau, quota) : l'image actuelle reste en place
+  // et l'article est retenté plus tard. Plus jamais de visuel « fond bleu ».
+  await env.DB.prepare(`UPDATE photo_retrofit_items SET state = 'no_photo', score_after = ?, has_photo_after = ?, trace = ?, error = NULL, processed_at = CURRENT_TIMESTAMP WHERE article_id = ?`)
+    .bind(audit.score, audit.hasPhoto ? 1 : 0, `Aucune photo libre trouvée (nouvel essai programmé) | ${trace.join(" | ")}`.slice(0, 900), article.id).run();
   return "no_photo";
+}
+
+type Found = NonNullable<Awaited<ReturnType<typeof findReplacement>>>;
+
+/** Champs photo d'un article (jamais le texte, l'URL ni les dates). */
+export function photoFields(candidate: ScoredCandidate, stored: { publicUrl: string; mediaId: string; credit: string }) {
+  return {
+    image_url: stored.publicUrl, featured_image_url: stored.publicUrl, featured_image_media_id: stored.mediaId, image_alt: candidate.alt, image_credit: stored.credit,
+    image_source: candidate.provider === "openverse" ? "Openverse" : "Wikimedia Commons", image_kind: candidate.tier === "C" ? "wikimedia" : "specific", image_source_url: candidate.imageUrl,
+    image_source_page: candidate.sourcePageUrl, image_strategy: "v4", image_status: "ready", image_search_status: "ready", image_search_provider: candidate.provider,
+    image_search_completed: 1, image_search_locked: 1, image_query: candidate.title.slice(0, 200),
+  };
+}
+
+/**
+ * Range la photo : original brut (conservé séparément) et version recadrée et
+ * signée (servie) dans R2, fiche médiathèque, signature enregistrée.
+ */
+export async function storeFoundPhoto(env: RetrofitEnv, articleId: number | string, category: string | null | undefined, found: Found, options: { registerBranding?: boolean } = {}) {
+  if (!env.MEDIA_BUCKET || !env.MEDIA_PUBLIC_URL) throw new Error("MEDIA_NON_CONFIGURE");
+  const storage = createMediaStorage(env.MEDIA_BUCKET, env.MEDIA_PUBLIC_URL);
+  if (!storage) throw new Error("MEDIA_NON_CONFIGURE");
+  const { candidate, optimized, original, score, duplicate } = found;
+  const nature = candidate.tier === "C" ? "Photo d'illustration (lieu en lien avec le sujet)" : "Photo d'archives";
+  const credit = `${nature} · ${candidate.credit} · Recadrage et signature Bobo News · ${candidate.licenseUrl} · ${candidate.sourcePageUrl}`;
+  const originalKey = `articles/${articleId}/original-${original.sha256.slice(0, 16)}.${original.extension || "jpg"}`;
+  await env.MEDIA_BUCKET.put(originalKey, original.bytes, { httpMetadata: { contentType: original.mimeType, cacheControl: "public, max-age=31536000, immutable" }, customMetadata: { sourceUrl: candidate.imageUrl, license: candidate.license ?? "" } });
+  const originalUrl = `${env.MEDIA_PUBLIC_URL.replace(/\/$/, "")}/${originalKey}`;
+  let mediaId: string; let publicUrl: string;
+  if (duplicate) {
+    await env.DB.prepare("UPDATE media_assets SET rights_status = 'authorized', validation_status = 'validated', status = 'active', copyright_notice = ?, credit = ?, caption = ?, original_provider = ? WHERE id = ?")
+      .bind(candidate.copyrightNotice ?? null, credit, candidate.caption, candidate.provider, duplicate.id).run();
+    if (!duplicate.public_url_article) throw new Error("MEDIA_EXISTANT_SANS_URL");
+    mediaId = duplicate.id; publicUrl = duplicate.public_url_article;
+  } else {
+    const media = await createMediaAsset(env.DB, storage, optimized, { ...candidate, credit }, candidate.title, category ?? "", candidate.alt, `retrofit-${articleId}`, "licensed");
+    await env.DB.prepare("UPDATE media_assets SET caption = ?, relevance_score = ?, quality_score = 100, storage_key_original = ? WHERE id = ?").bind(candidate.caption, score, originalKey, media.id).run();
+    mediaId = media.id; publicUrl = media.publicUrl;
+  }
+  await env.DB.prepare("INSERT INTO article_media (id, article_id, media_id, role, assigned_by, assignment_reason) VALUES (?, ?, ?, 'featured', 'automatic', 'photo-engine') ON CONFLICT(article_id, role) DO UPDATE SET media_id = excluded.media_id, assignment_reason = excluded.assignment_reason")
+    .bind(`article_media_${crypto.randomUUID().replace(/-/g, "")}`, `draft:${articleId}`, mediaId).run();
+  if (options.registerBranding !== false) await registerBrandedPhoto(env.DB, { articleId: Number(articleId), mediaId, category: category ?? null, originalUrl, url: publicUrl, key: storageKeyFromUrl(env.MEDIA_PUBLIC_URL, publicUrl) });
+  return { mediaId, publicUrl, credit, originalUrl };
 }
 
 /* ------------------------------------------------------------------ */
@@ -685,7 +827,7 @@ export async function runRetrofitBatch(env: RetrofitEnv, options: { limit?: numb
     const pendingNow = (await env.DB.prepare("SELECT COUNT(*) AS n FROM photo_retrofit_items WHERE state = 'pending'").first<{ n: number }>())?.n ?? 0;
     if (!pendingNow) {
       await env.DB.prepare(`UPDATE photo_retrofit_items SET state = 'pending', attempts = 0 WHERE article_id IN (
-        SELECT article_id FROM photo_retrofit_items WHERE state = 'no_photo' AND processed_at <= datetime('now', '-3 days') ORDER BY processed_at LIMIT ?)`).bind(limit).run();
+        SELECT article_id FROM photo_retrofit_items WHERE state = 'no_photo' AND processed_at <= datetime('now', '-2 hours') ORDER BY processed_at LIMIT ?)`).bind(limit).run();
     }
     const rows = (await env.DB.prepare(`SELECT article_id FROM photo_retrofit_items WHERE state = 'pending' OR (state = 'error' AND attempts < ?) ORDER BY attempts ASC, article_id ASC LIMIT ?`).bind(MAX_ATTEMPTS, limit).all<{ article_id: number }>()).results ?? [];
     for (const row of rows) {
