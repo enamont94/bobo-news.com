@@ -331,12 +331,21 @@ async function openverseCandidates(db: D1Database, article: RetrofitArticle, cou
   const day = new Date().toISOString().slice(0, 10);
   const used = Number(await getState(db, `openverse:${day}`) ?? 0);
   if (used >= OPENVERSE_DAILY_LIMIT) return [];
+  const pausedUntil = await getState(db, "openverse:paused_until");
+  if (pausedUntil && pausedUntil > new Date().toISOString()) return [];
   await incrementState(db, `openverse:${day}`);
   const terms = articleTerms(article);
   const query = (entityCandidates(article)[0] ?? cleanArticleTitleForImageSearch(article.title).split(" ").slice(0, 4).join(" ")).trim();
   const url = new URL("https://api.openverse.org/v1/images/");
   url.search = new URLSearchParams({ q: query, license_type: "commercial,modification", category: "photograph", page_size: "20", mature: "false" }).toString();
-  const data = await getJson<{ results?: Array<{ title?: string; url?: string; thumbnail?: string; width?: number; height?: number; foreign_landing_url?: string; creator?: string; license?: string; license_version?: string; license_url?: string }> }>(url, counter);
+  type OpenverseResult = { title?: string; url?: string; thumbnail?: string; width?: number; height?: number; foreign_landing_url?: string; creator?: string; license?: string; license_version?: string; license_url?: string };
+  let data: { results?: OpenverseResult[] };
+  try { data = await getJson<{ results?: OpenverseResult[] }>(url, counter); }
+  catch (error) {
+    // Quota anonyme Openverse : source facultative, mise en pause une heure.
+    if (/HTTP_429/.test(String(error))) { await setState(db, "openverse:paused_until", new Date(Date.now() + 60 * 60_000).toISOString()); return []; }
+    throw error;
+  }
   return (data.results ?? []).flatMap((item, index): ScoredCandidate[] => {
     if (!item.url || !/^https:\/\//.test(item.url)) return [];
     let sourceDomain = "";
@@ -360,10 +369,21 @@ async function openverseCandidates(db: D1Database, article: RetrofitArticle, cou
 async function convertWithSmartCrop(images: ImagesBinding, image: DownloadedImage): Promise<DownloadedImage> {
   const info = await images.info(new Response(image.bytes).body!);
   if (!("width" in info) || info.width < 1200 || info.height < 675) throw new Error("PHOTO_ORIGINAL_NOT_HD");
-  const transformed = await images.input(new Response(image.bytes).body!)
-    .transform({ width: 1200, height: 675, fit: "cover", gravity: "auto" } as any)
-    .output({ format: "image/webp", quality: 82 });
-  const bytes = await transformed.response().arrayBuffer();
+  // Photo verticale ou carrée (portrait) : cadrage sur le visage, sinon sur le
+  // tiers haut ; photo paysage : zone la plus saillante.
+  const portrait = info.width / info.height < 1.4;
+  const gravities: Array<NonNullable<ImageTransform["gravity"]>> = portrait ? ["face", { x: 0.5, y: 0.22, mode: "remainder" }] : ["auto", "center"];
+  let bytes: ArrayBuffer | null = null;
+  for (const gravity of gravities) {
+    try {
+      const transformed = await images.input(new Response(image.bytes).body!)
+        .transform({ width: 1200, height: 675, fit: "cover", gravity })
+        .output({ format: "image/webp", quality: 82 });
+      bytes = await transformed.response().arrayBuffer();
+      if (bytes.byteLength) break;
+    } catch { bytes = null; }
+  }
+  if (!bytes) throw new Error("IMAGE_PROCESSING_FAILED");
   if (!bytes.byteLength) throw new Error("IMAGE_PROCESSED_SIZE_INVALID");
   return { bytes, mimeType: "image/webp", extension: "webp", width: 1200, height: 675, sha256: await hashBytes(bytes), sizeBytes: bytes.byteLength };
 }
@@ -466,11 +486,14 @@ async function findReplacement(env: RetrofitEnv, article: RetrofitArticle, audit
           if (!review.accepted && candidate.tier === "B") throw new Error(`REVUE_VISUELLE_INDISPONIBLE:${review.reason}`);
           trace.push(`revue ${review.accepted ? "OK" : review.reason}`);
         } else if (candidate.tier === "B") throw new Error("REVUE_VISUELLE_NON_FAITE");
-        const duplicate = await findDuplicateMedia(env.DB, optimized.sha256, candidate.imageUrl);
-        if (duplicate) {
-          const usedElsewhere = await env.DB.prepare("SELECT id FROM article_drafts WHERE status = 'published' AND featured_image_media_id = ? AND id != ? LIMIT 1").bind(duplicate.id, article.id).first();
-          if (usedElsewhere) throw new Error("PHOTO_DEJA_UTILISEE_PAR_UN_AUTRE_ARTICLE");
-        }
+        // Même fichier source déjà utilisé ailleurs : interdit pour une archive
+        // quelconque ; toléré (3 articles au plus) pour la photo de référence
+        // d'une personnalité, d'un lieu ou d'une institution.
+        const uses = (await env.DB.prepare(`SELECT COUNT(*) AS n FROM article_drafts a JOIN media_assets m ON m.id = a.featured_image_media_id
+          WHERE a.status = 'published' AND a.id != ? AND (m.original_source_url = ? OR m.sha256_hash = ?)`).bind(article.id, candidate.imageUrl, optimized.sha256).first<{ n: number }>())?.n ?? 0;
+        if (uses >= (candidate.tier === "A" ? 2 : 0) && uses > 0) throw new Error(`PHOTO_DEJA_UTILISEE_PAR_${uses}_ARTICLE(S)`);
+        const existing = await findDuplicateMedia(env.DB, optimized.sha256, candidate.imageUrl);
+        const duplicate = existing && existing.sha256_hash === optimized.sha256 ? existing : null;
         return { candidate, optimized, score, duplicate };
       } catch (error) {
         trace.push(`rejet ${candidate.provider}: ${(error instanceof Error ? error.message : String(error)).slice(0, 70)}`);
@@ -498,7 +521,7 @@ export async function processArticle(env: RetrofitEnv, articleId: number, batchN
   const oldJson = JSON.stringify(Object.fromEntries(OLD_FIELDS.map((field) => [field, article[field] ?? null])));
   const audit = await auditCurrent(env, article, counter);
   const trace: string[] = [];
-  await env.DB.prepare(`UPDATE photo_retrofit_items SET slug = ?, title = ?, category = ?, issues = ?, score_before = ?, rights_before = ?, had_photo_before = ?,
+  await env.DB.prepare(`UPDATE photo_retrofit_items SET slug = ?, title = ?, category = ?, issues = COALESCE(issues, ?), score_before = COALESCE(score_before, ?), rights_before = COALESCE(rights_before, ?), had_photo_before = COALESCE(had_photo_before, ?),
       old_json = COALESCE(old_json, ?), attempts = attempts + 1, batch_no = ?, audited_at = CURRENT_TIMESTAMP WHERE article_id = ?`)
     .bind(article.slug, article.title, article.category ?? null, audit.issues.join(", "), audit.score, audit.hasPhoto ? (audit.rights.verified ? "verified" : "unverified") : "none", audit.hasPhoto ? 1 : 0, oldJson, batchNo, article.id).run();
 
@@ -514,7 +537,12 @@ export async function processArticle(env: RetrofitEnv, articleId: number, batchN
 
   // 2. Recherche d'une meilleure photo libre.
   if (!env.IMAGES || !env.MEDIA_BUCKET || !env.MEDIA_PUBLIC_URL) throw new Error("MEDIA_NON_CONFIGURE");
-  const found = await findReplacement(env, article, audit, counter, trace);
+  let found: Awaited<ReturnType<typeof findReplacement>>;
+  try { found = await findReplacement(env, article, audit, counter, trace); }
+  catch (error) {
+    await env.DB.prepare("UPDATE photo_retrofit_items SET trace = ? WHERE article_id = ?").bind(trace.join(" | ").slice(0, 900), article.id).run();
+    throw error;
+  }
   if (found) {
     const { candidate, optimized, score, duplicate } = found;
     const credit = `${candidate.credit} · Recadrage BoboNews · ${candidate.licenseUrl} · ${candidate.sourcePageUrl}`;
