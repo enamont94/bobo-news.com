@@ -1142,10 +1142,53 @@ p, li { text-wrap: pretty; }
 .article-assistant__panel { position: relative; display: flex; flex-direction: column; width: 100%; max-height: 88dvh; min-height: 55dvh; overflow: hidden; border-radius: 18px 18px 0 0; background: #fff; color: #0a0a0a; box-shadow: 0 -20px 50px -20px rgb(0 0 0 / 40%); animation: article-assistant-in .2s ease-out; }
 @keyframes article-assistant-in { from { transform: translateY(24px); opacity: 0; } to { transform: none; opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .article-assistant__panel { animation: none; } }
+/* Reserve a real column for the open assistant. The article and panel share
+   the same grid, so the editorial rail never sits underneath the panel. */
+.article-assistant-layout { min-width: 0; }
+.article-assistant-layout > .article-page-shell { min-width: 0; }
+.article-assistant__thread { min-height: 0; min-width: 0; overflow-wrap: anywhere; }
+.article-assistant__form textarea { min-width: 0; }
+.article-assistant__header, .article-assistant__form, .article-assistant__note { flex-shrink: 0; }
 @media (min-width: 640px) {
-  .article-assistant { align-items: flex-end; justify-content: flex-end; padding: 1.5rem; pointer-events: none; }
+  .article-assistant-layout:has(.article-assistant) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(16rem, 32%);
+    align-items: start;
+    gap: 1rem;
+    padding-inline-end: var(--container-pad);
+  }
+  .article-assistant-layout:has(.article-assistant) > .article-page-shell {
+    grid-column: 1;
+    grid-row: 1;
+  }
+  .article-assistant-layout:has(.article-assistant) .article-layout {
+    display: block;
+  }
+  .article-assistant-layout:has(.article-assistant) .article-rail { display: none; }
+  .article-assistant { position: sticky; inset: auto; top: 5.5rem; grid-column: 2; grid-row: 1; min-width: 0; align-self: start; margin-top: 1.5rem; }
   .article-assistant__backdrop { display: none; }
-  .article-assistant__panel { width: 420px; min-height: 0; height: min(640px, calc(100dvh - 3rem)); max-height: none; border: 1px solid #e5e5e5; border-radius: 16px; box-shadow: 0 30px 60px -20px rgb(0 0 0 / 35%); pointer-events: auto; }
+  .article-assistant__panel { width: 100%; min-width: 0; min-height: 0; height: min(640px, calc(100dvh - 7rem)); max-height: none; border: 1px solid #e5e5e5; border-radius: 16px; box-shadow: 0 30px 60px -20px rgb(0 0 0 / 35%); }
+}
+@media (min-width: 1280px) {
+  .article-assistant-layout:has(.article-assistant) {
+    grid-template-columns: minmax(0, 1fr) minmax(20rem, 26.25rem);
+  }
+  .article-assistant-layout:has(.article-assistant) .article-layout {
+    display: grid;
+    grid-template-columns: minmax(10rem, 15rem) minmax(0, 760px);
+    gap: clamp(1rem, 2vw, 2rem);
+  }
+  .article-assistant-layout:has(.article-assistant) .article-rail { display: grid; min-width: 0; overflow-wrap: anywhere; }
+}
+@media (min-width: 640px) and (max-width: 767px) {
+  .article-assistant-layout:has(.article-assistant) { grid-template-columns: minmax(0, 1fr); padding-inline-end: 0; }
+  .article-assistant { grid-column: 1; grid-row: 1; position: relative; top: auto; margin: 1rem var(--container-pad) 0; }
+  .article-assistant-layout:has(.article-assistant) > .article-page-shell { grid-row: 2; }
+}
+.article-assistant-layout .prose-news { overflow-wrap: anywhere; }
+.article-assistant-layout .prose-news :is(img, video, iframe) { max-width: 100%; }
+@media print {
+  .article-assistant-layout:has(.article-assistant) { display: block; padding: 0; }
 }
 .article-assistant__header { display: flex; align-items: flex-start; justify-content: space-between; gap: .75rem; border-bottom: 1px solid #e5e5e5; padding: 1rem 1rem .85rem 1.15rem; }
 .article-assistant__header h2 { font-size: 1.05rem; font-weight: 700; line-height: 1.3; }
