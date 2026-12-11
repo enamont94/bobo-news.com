@@ -233,7 +233,7 @@ async function incrementState(db: D1Database, key: string, by = 1) {
 
 /** Un seul traitement à la fois (bail de 15 min, repris automatiquement s'il expire). */
 async function acquireLease(db: D1Database, owner: string) {
-  const expires = new Date(Date.now() + 15 * 60_000).toISOString();
+  const expires = new Date(Date.now() + 3 * 60_000).toISOString();
   const result = await db.prepare(`INSERT INTO photo_retrofit_state (key, value, updated_at) VALUES ('lease', ?, CURRENT_TIMESTAMP)
     ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = CURRENT_TIMESTAMP
     WHERE photo_retrofit_state.value IS NULL OR photo_retrofit_state.value = '' OR substr(photo_retrofit_state.value, 1, 24) <= ?`).bind(`${expires}|${owner}`, new Date().toISOString()).run();
@@ -679,7 +679,11 @@ export async function runRetrofitBatch(env: RetrofitEnv, options: { limit?: numb
       if (Date.now() - started > RETROFIT_TIME_BUDGET_MS) { stopReason = "BUDGET_TEMPS"; break; }
       if (counter.n > RETROFIT_SUBREQUEST_BUDGET - 40 || counter.ext > EXTERNAL_FETCH_STOP) { stopReason = "BUDGET_SOUS_REQUETES"; break; }
       try {
-        const state = await processArticle(env, row.article_id, batchNo, counter);
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        const state = await Promise.race([
+          processArticle(env, row.article_id, batchNo, counter),
+          new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error("ARTICLE_TIMEOUT_60S")), 60_000); }),
+        ]).finally(() => clearTimeout(timer));
         outcome[state] = (outcome[state] ?? 0) + 1;
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
@@ -706,6 +710,23 @@ export async function runRetrofitBatch(env: RetrofitEnv, options: { limit?: numb
   } finally {
     await releaseLease(env.DB, owner);
   }
+}
+
+/**
+ * Chien de garde appelé par toutes les tâches planifiées : si l'enchaînement
+ * s'est arrêté (exécution interrompue par la plateforme), il le relance.
+ */
+export async function retrofitWatchdog(env: RetrofitEnv) {
+  await ensureRetrofitSchema(env.DB);
+  const pending = (await env.DB.prepare(`SELECT COUNT(*) AS n FROM photo_retrofit_items WHERE state = 'pending' OR (state = 'error' AND attempts < ?)`).bind(MAX_ATTEMPTS).first<{ n: number }>())?.n ?? 0;
+  if (!pending || !env.NEWS_QUEUE) return { kicked: false, pending };
+  const lease = (await getState(env.DB, "lease")) ?? "";
+  const leaseActive = lease.slice(0, 24) > new Date().toISOString();
+  const last = (await env.DB.prepare("SELECT updated_at FROM photo_retrofit_state WHERE key = 'last_batch'").first<{ updated_at: string }>())?.updated_at;
+  const stale = !last || Date.parse(`${last.replace(" ", "T")}Z`) < Date.now() - 4 * 60_000;
+  if (leaseActive || !stale) return { kicked: false, pending };
+  await env.NEWS_QUEUE.send({ type: "photo_retrofit", chain: true, created_at: new Date().toISOString() });
+  return { kicked: true, pending };
 }
 
 /** Retour arrière d'un article (ou de tous) vers sa photo d'origine. */

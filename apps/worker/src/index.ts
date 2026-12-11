@@ -2,7 +2,7 @@ import { articleIdentifierFromUnknown } from "./article-id";
 import { hasPublicationPhoto } from "./media/publication-photo";
 import { isEditorialPublicationHour } from "./content/publication-window";
 import { PHOTO_DUE_WHERE, PHOTO_STRATEGY_COUNTS_SQL, PHOTO_STRATEGY_RECENT_SQL } from "./media/photo-automation";
-import { retrofitStatus, rollbackRetrofit, runRetrofitBatch } from "./media/photo-retrofit";
+import { retrofitStatus, retrofitWatchdog, rollbackRetrofit, runRetrofitBatch } from "./media/photo-retrofit";
 import { normalizeStructuredArticleResponse, type StructuredSection } from "./content/structured-content";
 import { getFreeModelCatalog, getModelStats, rankModels, recordLlmCall } from "./content/model-router";
 import { canSpendNeurons, DEFAULT_ASSIST_MODELS, DEFAULT_REVIEW_MODELS, DEFAULT_WRITE_MODELS, estimateTokens, FREE_DAILY_NEURONS, neuronCost, neuronsUsedToday, recordNeurons, runWorkersAi, tierForStage, usageSummary, WorkersAiError, type AiBinding } from "./content/workers-ai";
@@ -733,6 +733,7 @@ export default {
         .catch((error) => console.error(JSON.stringify({ stage: "photo_retrofit", event: "failed", error: error instanceof Error ? error.message : String(error) }))));
       return;
     }
+    ctx.waitUntil(retrofitWatchdog(env).then((result) => { if (result.kicked) console.log(JSON.stringify({ stage: "photo_retrofit", event: "watchdog_kick", ...result })); }).catch(() => undefined));
     // Superviseur dans sa propre tâche : il tourne même si le pipeline échoue.
     ctx.waitUntil(runSupervisor(env).catch((error) => console.error(JSON.stringify({ stage: "supervisor", event: "crashed", error: error instanceof Error ? error.message : String(error) }))));
     ctx.waitUntil(ensurePerformanceIndexes(env).then(() => runScheduledAutomation(env, event.cron)));
