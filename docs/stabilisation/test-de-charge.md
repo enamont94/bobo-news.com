@@ -28,3 +28,21 @@ Constats et correctifs issus du test :
   instance aurait coûté ~40-60 lignes par relecture ; le chemin public ne lit plus que
   le total (1 ligne).
 - Index de recherche : 500 articles ajoutés par passage (100 000 articles ≈ 200 passages).
+
+## Visiteurs simultanés (isolé, 11/12 23:10 UTC)
+
+`scripts/loadtest/visitors.sh` : Worker LOCAL (`wrangler dev`, D1/R2 simulés), 10 000 articles,
+8 requêtes par visiteur (accueil, rubrique, article récent ou ancien, recherche). Production jamais sollicitée.
+
+| Visiteurs | Requêtes | p50 | p95 | p99 | Erreurs | Lignes D1 | Lignes/requête | Cache HIT | Nouveaux objets R2 |
+|---|---|---|---|---|---|---|---|---|---|
+| 10 (démarrage à froid) | 80 | 43 ms | 137 ms | 158 ms | 0 % | 994 | 12,4 | 50,6 % | 44 |
+| 100 | 800 | 175 ms | 279 ms | 335 ms | 0 % | 149 | 0,19 | 82,0 % | 136 |
+| 500 | 4 000 | 519 ms | 733 ms | 857 ms | 0 % | 149 | 0,04 | 96,2 % | 136 |
+| 1 000 | 8 000 | 889 ms | 1 243 ms | 1 409 ms | 0 % | 18 | ≈ 0 | 99,8 % | 5 |
+
+Limites de lecture : un seul processus local exécute à la fois le Worker et les 1 000 clients, si bien
+que les temps de réponse mesurent la saturation de cette machine, pas le réseau Cloudflare (où chaque
+isolat a sa propre mémoire). Ce qui est transposable : le nombre de lectures D1 et d'écritures R2 ne
+croît pas avec le trafic (mémoire, mutualisation des requêtes identiques, copies R2), et aucune erreur.
+Les « nouveaux objets R2 » comptent les copies créées (écritures de classe A), pas les lectures.
