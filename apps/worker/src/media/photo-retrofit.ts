@@ -38,7 +38,9 @@ export type RetrofitEnv = {
 export const RETROFIT_BATCH_SIZE = 50;
 const RETROFIT_TIME_BUDGET_MS = 11 * 60_000;
 /** Marge sous la limite de sous-requêtes d'une exécution Cloudflare. */
-const RETROFIT_SUBREQUEST_BUDGET = 850;
+const RETROFIT_SUBREQUEST_BUDGET = 600;
+/** Erreurs qui ne disent rien de l'article (quota, limite d'exécution) : on réessaie plus tard. */
+export function isTransientError(message: string) { return /HTTP_429|Too many subrequests|SUBREQUEST|^QUOTA_|Too many API requests/i.test(message); }
 const OPENVERSE_DAILY_LIMIT = 150;
 const MAX_ATTEMPTS = 3;
 const USER_AGENT = "BoboNewsPhotoRetrofit/1.0 (https://bobo-news.com; photo libre de droits)";
@@ -286,7 +288,7 @@ async function wikipediaEntityCandidates(article: RetrofitArticle, counter: Coun
         break; // meilleure page pour cette entité
       }
     } catch (error) {
-      if (/HTTP_429/.test(String(error))) throw error;
+      if (isTransientError(String(error))) throw error;
     }
     if (pages.length >= 3) break;
   }
@@ -460,6 +462,7 @@ async function findReplacement(env: RetrofitEnv, article: RetrofitArticle, audit
       const message = error instanceof Error ? error.message : String(error);
       trace.push(`${name} KO ${message.slice(0, 60)}`);
       if (/HTTP_429/.test(message)) throw new Error(`QUOTA_${name.toUpperCase()}`);
+      if (isTransientError(message)) throw new Error("SUBREQUEST_LIMIT");
       continue;
     }
     const eligible = candidates
@@ -478,14 +481,16 @@ async function findReplacement(env: RetrofitEnv, article: RetrofitArticle, audit
         const optimized = await convertWithSmartCrop(env.IMAGES!, original);
         // Relecture visuelle gratuite (allocation Workers AI ou modèle gratuit) :
         // obligatoire pour le niveau B, refus explicite bloquant pour le niveau A.
-        if (visualChecks < 2) {
+        const reviewPaused = ((await getState(env.DB, "review:paused_until")) ?? "") > new Date().toISOString();
+        if (visualChecks < 2 && !reviewPaused) {
           visualChecks++;
-          counter.n += 2;
+          counter.n += 12;
           const review = await reviewPhoto(env as any, optimized, { title: article.title, excerpt: article.excerpt });
+          if (review.unavailable) await setState(env.DB, "review:paused_until", new Date(Date.now() + 20 * 60_000).toISOString());
           if (!review.accepted && !review.unavailable) throw new Error(review.reason);
           if (!review.accepted && candidate.tier === "B") throw new Error(`REVUE_VISUELLE_INDISPONIBLE:${review.reason}`);
           trace.push(`revue ${review.accepted ? "OK" : review.reason}`);
-        } else if (candidate.tier === "B") throw new Error("REVUE_VISUELLE_NON_FAITE");
+        } else if (candidate.tier === "B") throw new Error("REVUE_VISUELLE_INDISPONIBLE");
         // Même fichier source déjà utilisé ailleurs : interdit pour une archive
         // quelconque ; toléré (3 articles au plus) pour la photo de référence
         // d'une personnalité, d'un lieu ou d'une institution.
@@ -496,7 +501,9 @@ async function findReplacement(env: RetrofitEnv, article: RetrofitArticle, audit
         const duplicate = existing && existing.sha256_hash === optimized.sha256 ? existing : null;
         return { candidate, optimized, score, duplicate };
       } catch (error) {
-        trace.push(`rejet ${candidate.provider}: ${(error instanceof Error ? error.message : String(error)).slice(0, 70)}`);
+        const message = error instanceof Error ? error.message : String(error);
+        if (isTransientError(message)) throw new Error("SUBREQUEST_LIMIT");
+        trace.push(`rejet ${candidate.provider}: ${message.slice(0, 70)}`);
       }
     }
     if (name === "wikipedia" && eligible.length === 0 && candidates.length === 0) continue;
@@ -517,7 +524,7 @@ export async function processArticle(env: RetrofitEnv, articleId: number, batchN
     await env.DB.prepare("UPDATE photo_retrofit_items SET state = 'skipped', error = 'ARTICLE_NON_PUBLIE', processed_at = CURRENT_TIMESTAMP WHERE article_id = ?").bind(articleId).run();
     return "skipped";
   }
-  counter.n += 8; // lectures/écritures D1 et R2 de l'article
+  counter.n += 25; // lectures/écritures D1 et R2 de l'article (comptées par Cloudflare)
   const oldJson = JSON.stringify(Object.fromEntries(OLD_FIELDS.map((field) => [field, article[field] ?? null])));
   const audit = await auditCurrent(env, article, counter);
   const trace: string[] = [];
@@ -621,7 +628,7 @@ export async function runRetrofitBatch(env: RetrofitEnv, options: { limit?: numb
         outcome.error++;
         // Quota d'un fournisseur ou budget de l'exécution : l'article n'est pas
         // pénalisé, il sera repris au lot suivant.
-        const transient = /^QUOTA_|SUBREQUEST|Too many subrequests/i.test(message);
+        const transient = isTransientError(message);
         await env.DB.prepare(`UPDATE photo_retrofit_items SET state = CASE WHEN ? THEN 'pending' ELSE 'error' END, attempts = CASE WHEN ? THEN MAX(attempts - 1, 0) ELSE attempts END, error = ?, processed_at = CURRENT_TIMESTAMP WHERE article_id = ?`)
           .bind(transient ? 1 : 0, transient ? 1 : 0, message.slice(0, 300), row.article_id).run();
         await incrementState(env.DB, "errors");
@@ -631,7 +638,7 @@ export async function runRetrofitBatch(env: RetrofitEnv, options: { limit?: numb
     const remaining = (await env.DB.prepare(`SELECT COUNT(*) AS n FROM photo_retrofit_items WHERE state = 'pending' OR (state = 'error' AND attempts < ?)`).bind(MAX_ATTEMPTS).first<{ n: number }>())?.n ?? 0;
     if (!remaining && !(await getState(env.DB, "completed_at"))) await setState(env.DB, "completed_at", new Date().toISOString());
     await setState(env.DB, "live_metrics", JSON.stringify(await computeLiveMetrics(env)));
-    await setState(env.DB, "last_batch", JSON.stringify({ at: new Date().toISOString(), batchNo, source: options.source ?? "manual", enrolled, processed: rows.length, outcome, stopReason, subrequests: counter.n, durationMs: Date.now() - started, remaining }));
+    await setState(env.DB, "last_batch", JSON.stringify({ at: new Date().toISOString(), batchNo, source: options.source ?? "manual", enrolled, processed: rows.length, outcome, processedNow: Object.values(outcome).reduce((a, b) => a + b, 0), stopReason, subrequests: counter.n, durationMs: Date.now() - started, remaining }));
     // Enchaînement autonome : le lot suivant est programmé tant qu'il reste des articles.
     if (options.chain && remaining > 0 && env.NEWS_QUEUE) {
       const delaySeconds = /QUOTA/.test(stopReason) ? 900 : 30;
