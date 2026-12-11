@@ -683,7 +683,7 @@ export async function runRetrofitBatch(env: RetrofitEnv, options: { limit?: numb
         const state = await Promise.race([
           processArticle(env, row.article_id, batchNo, counter),
           new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error("ARTICLE_TIMEOUT_60S")), 60_000); }),
-        ]).finally(() => clearTimeout(timer));
+        ]).finally(() => { if (timer) clearTimeout(timer); });
         outcome[state] = (outcome[state] ?? 0) + 1;
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
