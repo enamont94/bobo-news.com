@@ -1,0 +1,179 @@
+/**
+ * Cache des lectures publiques (liste et pages d'articles) et secours en cas de
+ * panne ou de quota D1 épuisé.
+ *
+ * - Niveau 1 : mémoire de l'instance Worker, quelques dizaines de secondes.
+ *   Il absorbe les rafales (page d'accueil, robots) sans relire D1.
+ * - Niveau 2 : copie de la dernière réponse correcte dans R2 (gratuit). Elle
+ *   n'est lue que si D1 échoue : le site continue d'afficher les articles.
+ *
+ * Aucune donnée privée : seules les routes publiques en GET, sans en-tête
+ * Authorization, passent par ce cache.
+ */
+
+export type PublicCacheEnv = { MEDIA_BUCKET?: R2Bucket };
+
+type Entry = { body: string; status: number; contentType: string; expires: number };
+
+const MEMORY_LIMIT = 400;
+const memory = new Map<string, Entry>();
+/** Dernière copie R2 écrite par cette instance, par clé (limite les écritures). */
+const snapshotWrittenAt = new Map<string, number>();
+/** Tant que D1 est indisponible, on sert directement la copie de secours. */
+let degradedUntil = 0;
+
+const SNAPSHOT_PREFIX = "api-cache/v1/";
+
+/** Routes publiques mises en cache. */
+export function publicCacheRule(method: string, url: URL, hasAuthorization: boolean): { ttlMs: number; snapshotEveryMs: number } | null {
+  if (method !== "GET" || hasAuthorization) return null;
+  const path = url.pathname.replace(/\/$/, "") || "/";
+  if (path.startsWith("/articles/admin")) return null;
+  if (path === "/articles" || path === "/articles/published" || path.startsWith("/articles/category/")) return { ttlMs: 45_000, snapshotEveryMs: 5 * 60_000 };
+  if (path === "/articles/search") return { ttlMs: 60_000, snapshotEveryMs: 30 * 60_000 };
+  if (/^\/articles\/(slug\/)?[^/]+$/.test(path) && !/^\/articles\/(id|ask)$/.test(path)) return { ttlMs: 120_000, snapshotEveryMs: 6 * 3_600_000 };
+  if (path.startsWith("/article-seo/")) return { ttlMs: 300_000, snapshotEveryMs: 6 * 3_600_000 };
+  if (path === "/podcast-episodes" || path.startsWith("/podcast-episodes/")) return { ttlMs: 120_000, snapshotEveryMs: 30 * 60_000 };
+  return null;
+}
+
+export function cacheKey(url: URL) {
+  const params = [...url.searchParams.entries()].sort(([a], [b]) => a.localeCompare(b));
+  const search = params.length ? `?${new URLSearchParams(params).toString()}` : "";
+  return `${url.pathname.replace(/\/$/, "") || "/"}${search}`;
+}
+
+async function snapshotObjectKey(key: string) {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(key));
+  return SNAPSHOT_PREFIX + [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
+/** Erreur typique d'un quota D1 épuisé ou d'une base injoignable. */
+export function isDatabaseUnavailable(message: string) {
+  return /D1_ERROR|exceeded D1|row read limit|daily .*limit|D1 DB|database is unavailable|Network connection lost|storage operation exceeded/i.test(message);
+}
+
+export function markDatabaseDegraded(ms = 5 * 60_000) {
+  degradedUntil = Date.now() + ms;
+}
+
+export function databaseDegraded() {
+  return Date.now() < degradedUntil;
+}
+
+function respond(body: string, status: number, contentType: string, source: string, maxAge: number) {
+  return new Response(body, {
+    status,
+    headers: {
+      "content-type": contentType,
+      // Le site (Vercel) et les navigateurs peuvent réutiliser la réponse un court instant.
+      "cache-control": `public, max-age=${maxAge}, stale-if-error=86400`,
+      "x-bobo-cache": source,
+    },
+  });
+}
+
+async function readSnapshot(env: PublicCacheEnv, key: string): Promise<Response | null> {
+  if (!env.MEDIA_BUCKET) return null;
+  try {
+    const object = await env.MEDIA_BUCKET.get(await snapshotObjectKey(key));
+    if (!object) return null;
+    const body = await object.text();
+    const contentType = object.customMetadata?.contentType ?? "application/json";
+    const response = respond(body, 200, contentType, "snapshot", 30);
+    response.headers.set("x-bobo-snapshot-at", object.customMetadata?.storedAt ?? object.uploaded.toISOString());
+    return response;
+  } catch {
+    return null;
+  }
+}
+
+async function writeSnapshot(env: PublicCacheEnv, key: string, body: string, contentType: string) {
+  if (!env.MEDIA_BUCKET) return;
+  await env.MEDIA_BUCKET.put(await snapshotObjectKey(key), body, {
+    httpMetadata: { contentType },
+    customMetadata: { key: key.slice(0, 500), contentType, storedAt: new Date().toISOString() },
+  });
+}
+
+function remember(key: string, entry: Entry) {
+  if (memory.size >= MEMORY_LIMIT) {
+    const oldest = memory.keys().next().value;
+    if (oldest !== undefined) memory.delete(oldest);
+  }
+  memory.set(key, entry);
+}
+
+/**
+ * Sert une route publique : mémoire, puis D1 (handler), puis copie R2 si D1 échoue.
+ * `waitUntil` permet d'écrire la copie R2 sans retarder la réponse.
+ */
+export async function servePublicCached(
+  env: PublicCacheEnv,
+  url: URL,
+  rule: { ttlMs: number; snapshotEveryMs: number },
+  handler: () => Promise<Response>,
+  waitUntil: (promise: Promise<unknown>) => void,
+): Promise<Response> {
+  const key = cacheKey(url);
+  const now = Date.now();
+  const cached = memory.get(key);
+  const maxAge = Math.round(rule.ttlMs / 1000);
+  if (cached && cached.expires > now) return respond(cached.body, cached.status, cached.contentType, "memory", maxAge);
+
+  if (databaseDegraded()) {
+    const snapshot = await readSnapshot(env, key);
+    if (snapshot) return snapshot;
+  }
+
+  let response: Response | null = null;
+  let failure = "";
+  try {
+    response = await handler();
+  } catch (error) {
+    failure = error instanceof Error ? error.message : String(error);
+  }
+
+  if (response && response.status === 200) {
+    const body = await response.text();
+    const contentType = response.headers.get("content-type") ?? "application/json";
+    remember(key, { body, status: 200, contentType, expires: now + rule.ttlMs });
+    const lastWrite = snapshotWrittenAt.get(key) ?? 0;
+    if (now - lastWrite >= rule.snapshotEveryMs) {
+      snapshotWrittenAt.set(key, now);
+      waitUntil(writeSnapshot(env, key, body, contentType).catch(() => snapshotWrittenAt.delete(key)));
+    }
+    return respond(body, 200, contentType, "live", maxAge);
+  }
+
+  // 404 et autres réponses définitives : renvoyées telles quelles.
+  if (response && response.status < 500) return response;
+
+  if (response) failure = await response.clone().text().catch(() => "");
+  if (isDatabaseUnavailable(failure)) markDatabaseDegraded();
+  const snapshot = await readSnapshot(env, key);
+  if (snapshot) {
+    snapshot.headers.set("x-bobo-cache", "snapshot-fallback");
+    return snapshot;
+  }
+  return response ?? Response.json({ error: failure || "Service indisponible" }, { status: 503, headers: { "cache-control": "no-store" } });
+}
+
+/** Écrit la copie de secours d'une réponse déjà calculée (préchauffage par le cron). */
+export async function storeSnapshot(env: PublicCacheEnv, url: URL, response: Response) {
+  if (response.status !== 200) return false;
+  const body = await response.text();
+  await writeSnapshot(env, cacheKey(url), body, response.headers.get("content-type") ?? "application/json");
+  snapshotWrittenAt.set(cacheKey(url), Date.now());
+  return true;
+}
+
+export async function hasSnapshot(env: PublicCacheEnv, url: URL) {
+  if (!env.MEDIA_BUCKET) return false;
+  return Boolean(await env.MEDIA_BUCKET.head(await snapshotObjectKey(cacheKey(url))).catch(() => null));
+}
+
+/** Vide le cache mémoire (tests, publication d'un article). */
+export function clearPublicMemoryCache() {
+  memory.clear();
+}

@@ -2,7 +2,9 @@ import { articleIdentifierFromUnknown } from "./article-id";
 import { hasPublicationPhoto } from "./media/publication-photo";
 import { isEditorialPublicationHour } from "./content/publication-window";
 import { PHOTO_DUE_WHERE, PHOTO_STRATEGY_COUNTS_SQL, PHOTO_STRATEGY_RECENT_SQL } from "./media/photo-automation";
-import { retrofitStatus, retrofitWatchdog, rollbackRetrofit, runRetrofitBatch } from "./media/photo-retrofit";
+import { retrofitStatus, rollbackRetrofit } from "./media/photo-retrofit";
+import { hasSnapshot, publicCacheRule, servePublicCached, storeSnapshot } from "./cache/public-cache";
+import { d1BudgetState, flushD1Budget, meterD1 } from "./cache/d1-budget";
 import { brandArticle, brandingStatus, runBrandingSweep } from "./media/photo-branding";
 import { normalizeStructuredArticleResponse, type StructuredSection } from "./content/structured-content";
 import { getFreeModelCatalog, getModelStats, rankModels, recordLlmCall } from "./content/model-router";
@@ -683,34 +685,29 @@ const routes: Route[] = [
 ];
 
 export default {
-  async fetch(request: Request, env: Env): Promise<Response> {
-    if (request.method === "OPTIONS") {
-      return withCors(new Response(null, { status: 204 }));
-    }
-
-    const url = new URL(request.url);
-
-    if (isProtectedPath(url.pathname) && !requireAdmin(request, env)) {
-      return json({ ok: false, error: "Unauthorized" }, 401);
-    }
-
-    const matched = matchRoute(request.method, url.pathname);
-
-    if (!matched) {
-      return json({ error: "Not found", path: url.pathname }, 404);
-    }
-
+  async fetch(request: Request, rawEnv: Env, ctx?: ExecutionContext): Promise<Response> {
+    // Toutes les lectures D1 sont comptées dans le budget quotidien.
+    const env: Env = { ...rawEnv, DB: meterD1(rawEnv.DB) };
     try {
-      return withCors(await matched.route.handler({ request, env, url, params: matched.params }));
-    } catch (error) {
-      const message = error instanceof Error ? error.message : "Unexpected Worker error";
-      return json({ error: message }, 500);
+      return await handleFetch(request, env, ctx);
+    } finally {
+      const flush = flushD1Budget(rawEnv.DB);
+      if (ctx) ctx.waitUntil(flush); else await flush;
     }
   },
 
-  async queue(batch: MessageBatch, env: Env): Promise<void> {
+  async queue(batch: MessageBatch, rawEnv: Env): Promise<void> {
+    const env: Env = { ...rawEnv, DB: meterD1(rawEnv.DB) };
+    const budget = await d1BudgetState(rawEnv.DB);
     for (const message of batch.messages) {
       const job = normalizeQueueJob(message.body);
+
+      // Budget D1 critique : les travaux photo en lot sont abandonnés (le cron les
+      // reprogramme plus tard pour les nouveaux articles), le reste continue.
+      if (budget.level === "critical" && ["photo_branding", "photo_retrofit", "image_backfill"].includes(String(job.type))) {
+        message.ack();
+        continue;
+      }
 
       await recordQueueEvent(env, job);
 
@@ -727,25 +724,94 @@ export default {
         message.retry();
       }
     }
+    await flushD1Budget(rawEnv.DB, true);
   },
 
-  scheduled(event: ScheduledController, env: Env, ctx: ExecutionContext): void {
-    // Refonte photographique du catalogue : créneau dédié, sans collecte RSS.
-    if (event.cron === PHOTO_RETROFIT_CRON) {
-      if (!photoBatchEnabled(env)) return;
-      ctx.waitUntil(runRetrofitBatch(env, { chain: true, source: "cron" }).then((result) => console.log(JSON.stringify({ stage: "photo_retrofit", ...result })))
-        .catch((error) => console.error(JSON.stringify({ stage: "photo_retrofit", event: "failed", error: error instanceof Error ? error.message : String(error) }))));
-      return;
-    }
-    // Signature graphique : marque les visuels des articles publiés depuis le dernier passage.
-    ctx.waitUntil(runBrandingSweep(env, { chain: true }).then((result) => { if (result.processed) console.log(JSON.stringify({ stage: "photo_branding", ...result })); })
-      .catch((error) => console.error(JSON.stringify({ stage: "photo_branding", event: "failed", error: error instanceof Error ? error.message : String(error) }))));
-    if (photoBatchEnabled(env)) ctx.waitUntil(retrofitWatchdog(env).then((result) => { if (result.kicked) console.log(JSON.stringify({ stage: "photo_retrofit", event: "watchdog_kick", ...result })); }).catch(() => undefined));
-    // Superviseur dans sa propre tâche : il tourne même si le pipeline échoue.
-    ctx.waitUntil(runSupervisor(env).catch((error) => console.error(JSON.stringify({ stage: "supervisor", event: "crashed", error: error instanceof Error ? error.message : String(error) }))));
-    ctx.waitUntil(ensurePerformanceIndexes(env).then(() => runScheduledAutomation(env, event.cron)));
+  scheduled(event: ScheduledController, rawEnv: Env, ctx: ExecutionContext): void {
+    // Ancien créneau de la refonte photographique du catalogue, arrêtée définitivement :
+    // les anciens articles gardent leur image. Le créneau reste libre (moins de lectures D1).
+    if (event.cron === PHOTO_RETROFIT_CRON) return;
+    const env: Env = { ...rawEnv, DB: meterD1(rawEnv.DB) };
+    ctx.waitUntil(runScheduledWithBudget(event, env, rawEnv, ctx));
   },
 };
+
+async function runScheduledWithBudget(event: ScheduledController, env: Env, rawEnv: Env, ctx: ExecutionContext) {
+  const budget = await d1BudgetState(rawEnv.DB);
+  console.log(JSON.stringify({ stage: "d1_budget", cron: event.cron, ...budget }));
+  try {
+    // Budget critique : aucun traitement automatique, le site reste servi (cache + copie de secours).
+    if (budget.level === "critical") return;
+    if (budget.level === "ok") {
+      // Signature graphique des articles publiés ces 3 derniers jours.
+      await runBrandingSweep(env, { chain: true }).then((result) => { if (result.processed) console.log(JSON.stringify({ stage: "photo_branding", ...result })); })
+        .catch((error) => console.error(JSON.stringify({ stage: "photo_branding", event: "failed", error: error instanceof Error ? error.message : String(error) })));
+      // Copies de secours des pages les plus lues (une fois par heure).
+      if (event.cron === "50 * * * *") await warmPublicSnapshots(env).catch((error) => console.error(JSON.stringify({ stage: "snapshot_warm", error: error instanceof Error ? error.message : String(error) })));
+    }
+    // Superviseur dans sa propre tâche : il tourne même si le pipeline échoue.
+    ctx.waitUntil(runSupervisor(env).catch((error) => console.error(JSON.stringify({ stage: "supervisor", event: "crashed", error: error instanceof Error ? error.message : String(error) }))));
+    await ensurePerformanceIndexes(env);
+    await runScheduledAutomation(env, event.cron);
+  } finally {
+    await flushD1Budget(rawEnv.DB, true);
+  }
+}
+
+/** Écrit dans R2 la copie de secours des listes publiques et des derniers articles. */
+async function warmPublicSnapshots(env: Env) {
+  const lists = ["", "France", "International", "Tech", "Sport", "Politique", "Science", "Culture"].map((category) => `/articles?limit=500&summary=1${category ? `&category=${encodeURIComponent(category)}` : ""}`);
+  const slugs = ((await env.DB.prepare("SELECT slug FROM article_drafts WHERE status = 'published' AND slug IS NOT NULL ORDER BY published_at DESC LIMIT 60").all<{ slug: string }>()).results ?? []).map((row) => row.slug);
+  let written = 0;
+  for (const path of [...lists, ...slugs.map((slug) => `/articles/${encodeURIComponent(slug)}`)]) {
+    const url = new URL(`https://snapshot.internal${path}`);
+    const isList = url.pathname === "/articles";
+    if (!isList && await hasSnapshot(env, url)) continue;
+    const matched = matchRoute("GET", url.pathname);
+    if (!matched) continue;
+    const response = await matched.route.handler({ request: new Request(url.toString()), env, url, params: matched.params });
+    if (await storeSnapshot(env, url, response)) written++;
+  }
+  console.log(JSON.stringify({ stage: "snapshot_warm", written, lists: lists.length, articles: slugs.length }));
+  return written;
+}
+
+async function handleFetch(request: Request, env: Env, ctx?: ExecutionContext): Promise<Response> {
+  {
+    if (request.method === "OPTIONS") {
+      return withCors(new Response(null, { status: 204 }));
+    }
+
+    const url = new URL(request.url);
+
+    if (isProtectedPath(url.pathname) && !requireAdmin(request, env)) {
+      return json({ ok: false, error: "Unauthorized" }, 401);
+    }
+
+    const matched = matchRoute(request.method, url.pathname);
+
+    if (!matched) {
+      return json({ error: "Not found", path: url.pathname }, 404);
+    }
+
+    // Lectures publiques : cache mémoire + copie de secours R2 si D1 est indisponible.
+    const baseRule = publicCacheRule(request.method, url, request.headers.has("Authorization"));
+    if (baseRule) {
+      // Plus le budget D1 du jour est entamé, plus les réponses restent longtemps en mémoire.
+      const level = (await d1BudgetState(env.DB).catch(() => ({ level: "ok" as const }))).level;
+      const cacheRule = { ...baseRule, ttlMs: baseRule.ttlMs * (level === "critical" ? 10 : level === "save" ? 3 : 1) };
+      const waitUntil = (promise: Promise<unknown>) => { if (ctx) ctx.waitUntil(promise); else void promise.catch(() => undefined); };
+      return withCors(await servePublicCached(env, url, cacheRule, async () => matched.route.handler({ request, env, url, params: matched.params }), waitUntil));
+    }
+
+    try {
+      return withCors(await matched.route.handler({ request, env, url, params: matched.params }));
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "Unexpected Worker error";
+      return json({ error: message }, 500);
+    }
+  }
+}
 
 function isProtectedPath(pathname: string) {
   return protectedPaths.has(pathname.replace(/\/$/, ""));
@@ -1366,12 +1432,6 @@ async function runCluster(env: Env, source: "cron" | "http", payload?: Record<st
   });
 }
 
-// Interrupteur des traitements photo de masse (refonte du catalogue, signature en lot) :
-// ils lisent beaucoup de lignes D1 et ne doivent pas épuiser le quota gratuit du site.
-function photoBatchEnabled(env: Env) {
-  return (env as unknown as Record<string, unknown>).PHOTO_BATCH_ENABLED === "true";
-}
-
 async function processQueueJob(env: Env, job: QueueJob) {
   switch (job.type) {
     case "photo_branding": {
@@ -1379,12 +1439,9 @@ async function processQueueJob(env: Env, job: QueueJob) {
       console.log(JSON.stringify({ stage: "photo_branding", ...result }));
       return;
     }
-    case "photo_retrofit": {
-      if (!photoBatchEnabled(env)) return;
-      const result = await runRetrofitBatch(env, { limit: job.limit, chain: job.chain !== false, source: "queue" });
-      console.log(JSON.stringify({ stage: "photo_retrofit", ...result }));
+    case "photo_retrofit":
+      // Refonte du catalogue arrêtée définitivement : les messages restants sont ignorés.
       return;
-    }
     case "ingest_rss": {
       const result = await ingestActiveSources(env);
       console.log("[queue] ingest job completed", result);
@@ -1766,7 +1823,9 @@ const PHOTO_UPGRADES_PER_RUN = 12;
  */
 const PHOTO_DRAFT_PRIORITY_SQL = `CASE WHEN status = 'draft' AND created_at >= datetime('now', '-48 hours') THEN 0 WHEN status = 'published' THEN 1 ELSE 2 END`;
 // Articles illustrés par l'ancien repli générique, ou sans image.
-const PHOTO_UPGRADE_WHERE = PHOTO_DUE_WHERE;
+// Nouveaux articles seulement (créés depuis 48 h) : les anciens articles gardent leur image,
+// et la recherche d'un même article s'arrête d'elle-même après 48 h (tentatives bornées).
+const PHOTO_UPGRADE_WHERE = `${PHOTO_DUE_WHERE} AND created_at >= datetime('now', '-2 days')`;
 
 /** Met en file la recherche d'une vraie photo pour les articles publiés les plus récents encore mal illustrés. */
 async function enqueuePhotoUpgrades(env: Env, limit: number) {
@@ -3360,6 +3419,12 @@ async function ensurePerformanceIndexes(env: Env) {
     "CREATE INDEX IF NOT EXISTS idx_cluster_items_cluster ON cluster_items(cluster_id)",
     "CREATE INDEX IF NOT EXISTS idx_clusters_created ON clusters(created_at)",
     "CREATE INDEX IF NOT EXISTS idx_media_assets_sha ON media_assets(sha256_hash)",
+    // Requêtes les plus lourdes mesurées dans l'analyse D1 (lectures intégrales évitées).
+    "CREATE INDEX IF NOT EXISTS idx_llm_calls_created ON llm_calls(created_at)",
+    "CREATE INDEX IF NOT EXISTS idx_drafts_created ON article_drafts(created_at)",
+    "CREATE INDEX IF NOT EXISTS idx_drafts_featured_media ON article_drafts(featured_image_media_id)",
+    "CREATE INDEX IF NOT EXISTS idx_media_assets_source_url ON media_assets(original_source_url)",
+    "CREATE INDEX IF NOT EXISTS idx_articles_created ON articles(created_at)",
   ];
   try {
     // On ne relance que les index absents : un CREATE INDEX relit toute la table.
@@ -7029,6 +7094,12 @@ async function imagesBackfill(context: RouteContext): Promise<Response> {
   const retryUnresolved = body.retryUnresolved === true;
   const requireApify = forceApify;
 
+  // Retraitement du catalogue complet désactivé : les anciens articles gardent leur image.
+  // Seule une reprise ciblée d'un article (articleId) reste possible.
+  if ((forceAll || retryUnresolved) && !dryRun && !articleIdFilter) {
+    return json({ ok: false, error: "RETROFIT_DISABLED", message: "Le retraitement des anciens articles est désactivé." }, 410);
+  }
+
   await ensureEditorialMediaSchema(context.env);
   await ensureArticlesSchema(context.env);
 
@@ -7044,8 +7115,6 @@ async function imagesBackfill(context: RouteContext): Promise<Response> {
     ]);
   }
 
-  // Le catalogue complet est traité en arrière-plan : une requête Apify par
-  // article, sans dépasser le temps maximal d'une requête HTTP Worker.
   if ((forceAll || retryUnresolved) && !dryRun && body.async !== false) {
     const unresolvedWhere = retryUnresolved
       ? " AND ((COALESCE(image_search_completed, 0) = 0 AND image_search_status NOT IN ('searching', 'downloading')) OR image_search_status = 'failed' OR image_url IS NULL OR image_url = '')"
@@ -7522,14 +7591,13 @@ async function repairImageForArticle(env: Env, candidate: {
 /** Tableau de bord de la refonte photographique du catalogue. */
 async function retrofitStatusHandler(context: RouteContext): Promise<Response> {
   if (!requireAdmin(context.request, context.env)) return json({ ok: false, error: "Unauthorized" }, 401);
-  return json(await retrofitStatus(context.env, { refresh: context.url.searchParams.get("refresh") === "1", flaggedLimit: Number(context.url.searchParams.get("flagged") ?? 100) || 100 }));
+  return json(await retrofitStatus(context.env, { refresh: false, flaggedLimit: Number(context.url.searchParams.get("flagged") ?? 100) || 100 }));
 }
 
-/** Lance un lot tout de suite ; `chain: true` programme les lots suivants. */
+/** La refonte du catalogue est arrêtée définitivement : plus aucun lot ne peut être lancé. */
 async function retrofitRunHandler(context: RouteContext): Promise<Response> {
   if (!requireAdmin(context.request, context.env)) return json({ ok: false, error: "Unauthorized" }, 401);
-  const body = await context.request.json().catch(() => ({})) as { limit?: number; chain?: boolean };
-  return json(await runRetrofitBatch(context.env, { limit: body.limit, chain: body.chain !== false, source: "admin" }));
+  return json({ ok: false, error: "RETROFIT_DISABLED", message: "Le retraitement des anciens articles est désactivé." }, 410);
 }
 
 async function brandingStatusHandler(context: RouteContext): Promise<Response> {
@@ -7547,8 +7615,10 @@ async function brandingRunHandler(context: RouteContext): Promise<Response> {
 async function retrofitRollbackHandler(context: RouteContext): Promise<Response> {
   if (!requireAdmin(context.request, context.env)) return json({ ok: false, error: "Unauthorized" }, 401);
   const body = await context.request.json().catch(() => ({})) as { articleId?: number; all?: boolean };
-  if (!body.all && !body.articleId) return json({ ok: false, error: "articleId ou all: true requis" }, 400);
-  return json(await rollbackRetrofit(context.env, body.all ? undefined : Number(body.articleId)));
+  // Aucune restauration massive : seule une restauration ciblée, article par article, reste possible.
+  if (body.all) return json({ ok: false, error: "MASS_ROLLBACK_DISABLED" }, 410);
+  if (!body.articleId) return json({ ok: false, error: "articleId requis" }, 400);
+  return json(await rollbackRetrofit(context.env, Number(body.articleId)));
 }
 
 /** Suivi du remplacement des photos génériques par de vraies photos (stratégie v2). */
@@ -8462,18 +8532,23 @@ async function getMissingEditorialTargets(env: Env, targetDateStr: string, targe
     status: string;
   }
 
+  // Seuls les articles publiés autour du jour visé comptent : on borne la lecture
+  // (index status + published_at) au lieu de relire toute la table à chaque passage.
+  const target = new Date(`${targetDateStr}T12:00:00Z`);
+  const windowStart = new Date(target.getTime() - 2 * 86_400_000).toISOString().slice(0, 10);
+  const windowEnd = new Date(target.getTime() + 2 * 86_400_000).toISOString().slice(0, 10);
   const articlesRes = await env.DB.prepare(`
     SELECT title, slug, content, category, image_url, image_kind, published_at, status
     FROM articles
-    WHERE status = 'published'
-  `).all<ArticleQueryRow>();
+    WHERE status = 'published' AND published_at >= ? AND published_at < ?
+  `).bind(windowStart, windowEnd).all<ArticleQueryRow>();
   const articles = articlesRes.results ?? [];
 
   const draftsRes = await env.DB.prepare(`
     SELECT title, slug, content, category, image_url, image_kind, published_at, status
     FROM article_drafts
-    WHERE status = 'published'
-  `).all<ArticleQueryRow>();
+    WHERE status = 'published' AND published_at >= ? AND published_at < ?
+  `).bind(windowStart, windowEnd).all<ArticleQueryRow>();
   const drafts = draftsRes.results ?? [];
 
   const allPublished = new Map<string, ArticleQueryRow>();

@@ -131,6 +131,25 @@ export function isNamedEntityDescription(description?: string | null): boolean {
   return /\b(1[0-9]{3}|20[0-9]{2}|ne|nee|homme|femme|politique|president|presidente|ministre|depute|senat|chanteu|chanteur|chanteuse|acteur|actrice|footballeur|joueu[rs]e?|cycliste|athlete|sporti|pilote|entraineur|ecrivain|ecrivaine|journaliste|realisat|musicien|rappeur|artiste|personnalite|roi|reine|prince|princesse|commune|ville|capitale|departement|region|pays|etat|ile|fleuve|riviere|massif|montagne|quartier|province|comte|canton|metropole|village|arrondissement|groupe|entreprise|societe|constructeur|organisation|organisme|institution|agence|parti|club|equipe|federation|festival|monument|chateau|eglise|cathedrale|musee|stade|aeroport|gare|universite|ecole|tour|pont|palais|edition|competition|championnat|tournoi|coupe|course|grand prix|guerre|bataille|election|film|serie|jeu video|album|marque|vehicule|satellite|mission|navire|avion)\b/.test(value);
 }
 
+/** Page décrivant un lieu géographique (ville, pays, région, relief…). */
+export function isGeographicDescription(description?: string | null): boolean {
+  const value = normalizeWords(description ?? "");
+  // « homme d'État », « président »… : une personne, pas un lieu.
+  if (isPersonDescription(value)) return false;
+  return /\b(commune|ville|capitale|departement|region|pays|etat|ile|archipel|fleuve|riviere|lac|massif|montagne|volcan|quartier|province|comte|canton|metropole|village|arrondissement|territoire|continent|desert|peninsule|baie|golfe|mer|ocean)\b/.test(value);
+}
+
+function isPersonDescription(normalized: string) {
+  return /\b(ne|nee|homme|femme|politique|president|presidente|ministre|depute|chanteu\w*|acteur|actrice|footballeur|joueu\w*|cycliste|athlete|sporti\w*|pilote|entraineur|ecrivain\w*|journaliste|realisat\w*|musicien\w*|rappeur|artiste|personnalite|roi|reine|prince|princesse|entrepreneur|dirigeant\w*|militant\w*|avocat\w*|chef)\b/.test(normalized);
+}
+
+/** Page décrivant un bâtiment ou un site (stade, palais, monument…). */
+export function isBuildingDescription(description?: string | null): boolean {
+  const value = normalizeWords(description ?? "");
+  if (isPersonDescription(value)) return false;
+  return /\b(monument|chateau|eglise|cathedrale|basilique|musee|stade|arena|aeroport|gare|pont|tour|palais|batiment|edifice|siege|hotel|place|parc|jardin|salle)\b/.test(value);
+}
+
 /** Tous les mots significatifs du titre de la page Wikipédia figurent dans l'article. */
 export function pageMatchesArticle(pageTitle: string, articleText: string): boolean {
   const title = normalizeWords(pageTitle.replace(/\s*\([^)]*\)\s*$/, ""));
@@ -350,6 +369,11 @@ async function wikipediaEntityCandidates(env: RetrofitEnv, article: RetrofitArti
         // arbitraire), citée comme nom propre dans le titre ou le chapô, ou
         // premier résultat complétant le nom cité (« Macron » → « Emmanuel Macron »).
         if (!named) continue;
+        // Jamais une photo choisie seulement parce qu'elle montre un lieu cité :
+        // villes, pays, régions… sont exclus ; un bâtiment ou un site n'est retenu
+        // que s'il est le sujet nommé dans le titre.
+        if (isGeographicDescription(hit.description)) continue;
+        if (isBuildingDescription(hit.description) && !properNounMatch(hit.title, { ...article, excerpt: null })) continue;
         if (!properNounMatch(hit.title, article) && !(position === 0 && entityMatchesTopPage(entity, hit.title))) continue;
         if (!pages.some((page) => page.image === hit.pageimage)) pages.push({ title: hit.title, image: hit.pageimage, entity, order: index });
         break; // meilleure page pour cette entité

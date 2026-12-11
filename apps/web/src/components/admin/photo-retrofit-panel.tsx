@@ -32,11 +32,9 @@ const pct = (value?: number | null) => `${(value ?? 0).toLocaleString("fr-FR")} 
  */
 export function PhotoRetrofitPanel() {
   const [data, setData] = useState<Retrofit | null>(null);
-  const [launching, setLaunching] = useState(false);
-
-  const load = useCallback(async (refresh = false) => {
+  const load = useCallback(async () => {
     try {
-      const response = await fetch(`/api/admin/images/retrofit${refresh ? "?refresh=1" : ""}`, { cache: "no-store" });
+      const response = await fetch("/api/admin/images/retrofit", { cache: "no-store" });
       setData((await response.json()) as Retrofit);
     } catch {
       setData({ ok: false, error: "Worker injoignable" });
@@ -44,15 +42,10 @@ export function PhotoRetrofitPanel() {
   }, []);
 
   useEffect(() => {
+    // Lecture unique : la refonte est arrêtée, un suivi en continu consommerait le quota D1.
     const first = window.setTimeout(() => void load(), 0);
-    const timer = window.setInterval(() => void load(), 15_000);
-    return () => { window.clearTimeout(first); window.clearInterval(timer); };
+    return () => window.clearTimeout(first);
   }, [load]);
-
-  const relaunch = async () => {
-    setLaunching(true);
-    try { await fetch("/api/admin/images/retrofit", { method: "POST" }); await load(true); } finally { setLaunching(false); }
-  };
 
   const t = data?.totals;
   const c = data?.coverage;
@@ -63,16 +56,13 @@ export function PhotoRetrofitPanel() {
         <div>
           <h2 id="photo-retrofit-title" className="text-lg font-semibold text-neutral-950">Refonte photographique du catalogue</h2>
           <p className="mt-1 max-w-3xl text-sm text-neutral-600">
-            Chaque article publié est audité (photo absente, lien cassé, droits, pertinence, doublon, définition). Les photos non conformes sont remplacées par des photos gratuites sous licence libre vérifiée (Wikipédia, Wikimedia Commons, Openverse), recadrées en 16:9 avec crédit, légende et texte alternatif. Sans photo convenable, l’article reçoit le visuel éditorial et apparaît dans la liste ci-dessous. Lots de 50, reprise automatique.
+            Chaque article publié est audité (photo absente, lien cassé, droits, pertinence, doublon, définition). Les photos non conformes sont remplacées par des photos gratuites sous licence libre vérifiée (Wikipédia, Wikimedia Commons, Openverse), recadrées en 16:9 avec crédit, légende et texte alternatif. Sans photo convenable, l’article reçoit le visuel éditorial et apparaît dans la liste ci-dessous. Traitement arrêté : seuls les nouveaux articles reçoivent une photo.
           </p>
         </div>
         <div className="flex gap-2">
-          <span className={`rounded-full px-3 py-2 text-xs font-semibold ${data?.run?.leaseActive ? "bg-blue-50 text-blue-800" : "bg-emerald-50 text-emerald-800"}`}>
-            {data?.run?.completedAt ? "Catalogue traité" : data?.run?.leaseActive ? "Lot en cours" : "Automatique"}
+          <span className="rounded-full bg-neutral-100 px-3 py-2 text-xs font-semibold text-neutral-700">
+            Arrêtée définitivement : les anciens articles gardent leur image
           </span>
-          <button type="button" onClick={relaunch} disabled={launching} className="rounded bg-blue-600 px-3 py-2 text-xs font-semibold text-white hover:bg-blue-700 disabled:opacity-50">
-            {launching ? "Lancement…" : "Relancer un lot"}
-          </button>
         </div>
       </div>
 

@@ -8,7 +8,7 @@ import { appendExcludedTerms, cleanArticleTitleForImageSearch, generateImageSear
 import type { ArticleEntities } from "./image-query-generator";
 import { isFromBlockedDomain, isPressDomain, isStockOrSocialDomain, scoreImageCandidate } from "./image-search";
 import { reviewPhoto } from "./photo-review";
-import { EDITORIAL_VISUAL_PROVIDER } from "./editorial-visual";
+import { EDITORIAL_VISUAL_PROVIDER, assignEditorialVisual } from "./editorial-visual";
 import type { AiBinding } from "../content/workers-ai";
 import type { ImageCandidate } from "./media-types";
 
@@ -569,7 +569,8 @@ export async function resolveAndPersistArticleImage(env: PipelineEnv, article: A
     // Google results, RSS enclosures and official domains are not permissions.
     // 3a. Photo principale de la page Wikipedia du sujet (personne, lieu, institution).
     if (!googleOnly && !selected && !reviewUnavailable) {
-      const entityQueries = [...new Set([...plan.entities.people, ...plan.entities.locations, ...plan.entities.organizations, ...plan.entities.events].map((value) => value.trim()).filter((value) => value.length > 2))].slice(0, 2);
+      // Pas de lieux : une photo de ville ou de pays n'illustre pas un événement.
+      const entityQueries = [...new Set([...plan.entities.people, ...plan.entities.organizations, ...plan.entities.events].map((value) => value.trim()).filter((value) => value.length > 2))].slice(0, 2);
       for (const rawQuery of entityQueries) {
         if (selected || reviewUnavailable || visualAttempts >= 5) break;
         try { await tryCandidates(await searchWikipediaLeadImages(rawQuery), rawQuery, 1, true); }
@@ -598,8 +599,8 @@ export async function resolveAndPersistArticleImage(env: PipelineEnv, article: A
       try { await tryCandidates(await searchPexelsImages(env.PEXELS_API_KEY, plan.entities.mainTopic), plan.entities.mainTopic, 1); }
       catch (error) { lastSearchError = String(error) || "PEXELS_SEARCH_FAILED"; }
     }
-    // Moteur photo Bobo News : entité citée, sélection nationale, puis photo de
-    // contexte (lieu, institution) recadrée et signée en une transformation.
+    // Moteur photo Bobo News : personnalité ou organisation citée comme nom propre,
+    // sélection nationale (sport). Plus de photo « de contexte » (lieu, mot-clé secondaire).
     if (!selected && env.IMAGES && env.MEDIA_BUCKET && env.MEDIA_PUBLIC_URL) {
       try {
         const engine = await import("./photo-retrofit");
@@ -607,7 +608,7 @@ export async function resolveAndPersistArticleImage(env: PipelineEnv, article: A
         const engineTrace: string[] = [];
         // Le pipeline a déjà consommé des requêtes sortantes dans cette exécution.
         const counter = { n: 0, ext: 22 };
-        const found = await engine.findReplacement(env as any, engineArticle as any, { score: 0, rights: { verified: false } as any, broken: false, duplicate: false }, counter, engineTrace, { only: ["wikipedia", "selection", "contexte"] });
+        const found = await engine.findReplacement(env as any, engineArticle as any, { score: 0, rights: { verified: false } as any, broken: false, duplicate: false }, counter, engineTrace, { only: ["wikipedia", "selection"] });
         trace.push(`moteur: ${engineTrace.join(" ; ").slice(0, 300)}`);
         if (found) {
           const stored = await engine.storeFoundPhoto(env as any, id, article.category, found, { registerBranding: table === "article_drafts" });
@@ -637,7 +638,22 @@ export async function resolveAndPersistArticleImage(env: PipelineEnv, article: A
         await mark(env.DB, table, id, "rights-review-pending", false);
         return { status: "review-pending", imageUrl: current.image_url as string, provider, errorCode: lastSearchError || "NO_BETTER_PHOTO" };
       }
-      // Plus de visuel « fond bleu » : sans photo, l'article attend un nouvel essai.
+      // Aucune photo pertinente et libre de droits : illustration éditoriale adaptée
+      // au sujet (pictogramme du thème, couleurs de la rubrique, logo et rubrique),
+      // jamais une photo trompeuse ni le fond bleu générique. Une nouvelle recherche
+      // photo a lieu au plus quelques fois pendant 48 h (voir PHOTO_UPGRADE_WHERE).
+      if (env.MEDIA_BUCKET && env.MEDIA_PUBLIC_URL) {
+        try {
+          const visual = await assignEditorialVisual(env, table, id, { title: article.title, category: article.category ?? null, excerpt: article.excerpt ?? article.summary ?? null, tags: article.tags ?? [] });
+          await setImageStrategy(env.DB, table, id, "v4", `Illustration éditoriale (aucune photo pertinente) : ${trace.join(" | ")}`.slice(0, 900));
+          await env.DB.prepare(`UPDATE ${table} SET publication_blocked_reason = CASE WHEN publication_blocked_reason LIKE 'PHOTO_%' THEN NULL ELSE publication_blocked_reason END WHERE id = ?`).bind(id).run();
+          await mark(env.DB, table, id, "ready", true);
+          log("complete", { articleId: id, provider: EDITORIAL_VISUAL_PROVIDER, stored: visual.publicUrl, durationMs: Date.now() - start, status: "editorial" });
+          return { status: "editorial", mediaId: visual.mediaId, imageUrl: visual.publicUrl, provider: EDITORIAL_VISUAL_PROVIDER };
+        } catch (error) {
+          trace.push(`illustration KO: ${error instanceof Error ? error.message : String(error)}`.slice(0, 120));
+        }
+      }
       const status = "failed";
       await env.DB.prepare(`UPDATE ${table} SET publication_blocked_reason = CASE WHEN publication_blocked_reason IS NULL OR publication_blocked_reason LIKE 'PHOTO_%' THEN 'PHOTO_NO_VALID_IMAGE' ELSE publication_blocked_reason END WHERE id = ?`).bind(id).run();
       if (table === "articles") await env.DB.prepare("UPDATE articles SET failure_code = ?, failure_message = ?, image_search_provider = ? WHERE id = ?").bind(lastSearchError || status.toUpperCase(), lastSearchError || status, provider, id).run();

@@ -46,8 +46,6 @@ OPENROUTER_REVIEW_MODEL = "google/gemma-4-26b-a4b-it:free"
 MEDIA_PUBLIC_URL = "https://bobonews-automation.nessimrami123.workers.dev/media"
 PUBLIC_SITE_URL = "https://bobo-news.com"
 IMAGE_SEARCH_ENABLED = "true"
-# Traitements photo de masse (refonte du catalogue) : coupés, ils ont épuisé le quota D1 gratuit.
-PHOTO_BATCH_ENABLED = "false"
 # Photos uniquement sous licence libre vérifiée (Wikipédia/Commons, Openverse) :
 # 0 € et droits vérifiés. "google" réactiverait Google Images (droits non vérifiés).
 IMAGE_SOURCE_MODE = "licensed"

@@ -461,7 +461,8 @@ async function fetchArticleDetailPayload(slug: string): Promise<ApiArticleRespon
   try {
     const response = await fetch(`${getApiBaseUrl()}/articles/${encodeURIComponent(slug)}`, {
       headers: { accept: "application/json" },
-      cache: "no-store",
+      // Réutilisée 2 minutes : chaque affichage ne relit plus la base (quota D1 gratuit).
+      next: { revalidate: 120 },
       signal: AbortSignal.timeout(10000),
     });
 
