@@ -17,6 +17,7 @@ type Retrofit = {
   errorsTotal?: number;
   recentErrors?: Array<{ article_id: number; title: string; error: string }>;
   cost?: { euros: number; note: string };
+  branding?: { version: string; published: number; branded: number; branded_photos: number; branded_editorial: number; errors: number; without_image: number } | null;
   run?: { startedAt: string | null; completedAt: string | null; batches: number; leaseActive: boolean; lastBatch: { at: string; processed: number; stopReason: string; durationMs: number } | null };
   flagged?: Array<{ article_id: number; slug: string; title: string; category: string; issues: string }>;
   recent?: Array<{ article_id: number; slug: string; title: string; state: string; score_before: number | null; score_after: number | null; provider_after: string | null; license_after: string | null }>;
@@ -99,6 +100,13 @@ export function PhotoRetrofitPanel() {
             <Stat label="Erreurs" value={data.errorsTotal ?? 0} hint={`${t.errors} en attente de reprise`} />
             <Stat label="Coût total" text={`${(data.cost?.euros ?? 0).toLocaleString("fr-FR", { style: "currency", currency: "EUR" })}`} hint="aucune API payante" />
           </dl>
+          {data.branding ? (
+            <p className="mt-3 rounded-md border border-blue-100 bg-blue-50 px-3 py-2 text-xs text-blue-900">
+              Signature graphique (logo « Bobo-News.com » en haut à gauche, rubrique en haut à droite) :{" "}
+              <strong>{data.branding.branded ?? 0} / {data.branding.published ?? 0}</strong> visuels signés
+              ({data.branding.branded_photos ?? 0} photos, {data.branding.branded_editorial ?? 0} visuels éditoriaux) · erreurs : {data.branding.errors ?? 0} · photos d’origine conservées séparément
+            </p>
+          ) : null}
           <p className="mt-3 text-xs text-neutral-500">
             Photos encore publiées sans droits vérifiés : <strong>{c.photosWithUnverifiedRights}</strong> · doublons : {c.duplicates} · sans image : {c.withoutImage}
             {c.at ? ` · mesure du ${new Date(c.at).toLocaleString("fr-FR")}` : ""}

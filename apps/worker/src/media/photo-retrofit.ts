@@ -28,6 +28,7 @@ import { isUsablePhoto, relevanceOf } from "./article-image-pipeline";
 import { cleanArticleTitleForImageSearch } from "./image-query-generator";
 import { reviewPhoto } from "./photo-review";
 import { assignEditorialVisual, EDITORIAL_VISUAL_PROVIDER } from "./editorial-visual";
+import { brandingStatus } from "./photo-branding";
 
 export type RetrofitEnv = {
   DB: D1Database; MEDIA_BUCKET?: R2Bucket; IMAGES?: ImagesBinding; MEDIA_PUBLIC_URL?: string; PUBLIC_SITE_URL?: string;
@@ -800,8 +801,10 @@ export async function retrofitStatus(env: RetrofitEnv, options: { flaggedLimit?:
   const done = (byState.kept ?? 0) + (byState.replaced ?? 0) + (byState.no_photo ?? 0) + (byState.skipped ?? 0);
   const audited = scores?.audited ?? 0;
   const pct = (n: number, d: number) => (d ? Math.round((n / d) * 1000) / 10 : 0);
+  const branding = await brandingStatus(env.DB).catch(() => null);
   return {
     ok: true,
+    branding,
     totals: {
       published, enrolled, audited, processed: done,
       kept: byState.kept ?? 0, replaced: byState.replaced ?? 0, noPhoto: byState.no_photo ?? 0,

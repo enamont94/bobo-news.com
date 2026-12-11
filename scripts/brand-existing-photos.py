@@ -133,14 +133,17 @@ def main():
     badges = {path.stem[4:]: Image.open(path).convert("RGBA") for path in ASSETS.glob("cat-*.png")}
     cursor, done, failed = 0, 0, []
     while True:
+        t0 = time.time()
         rows = d1(f"""SELECT a.id, a.category, a.image_url, m.public_url_article, b.original_url AS b_original, b.branded_url AS b_branded
             FROM article_drafts a LEFT JOIN media_assets m ON m.id = a.featured_image_media_id LEFT JOIN photo_branding b ON b.article_id = a.id
             WHERE {NEEDS} AND a.id > ? ORDER BY a.id LIMIT ?""", [cursor, args.batch])[0]["results"]
         if not rows:
             break
         cursor = rows[-1]["id"]
-        with ThreadPoolExecutor(6) as pool:
+        t1 = time.time()
+        with ThreadPoolExecutor(8) as pool:
             results = list(pool.map(lambda r: process(r, logo, badges, args.dry_run), rows))
+        t2 = time.time()
         statements = []
         for result in results:
             if "error" in result:
@@ -158,7 +161,7 @@ def main():
             done += 1
         if statements and not args.dry_run:
             d1(";\n".join(statements))
-        print(json.dumps({"cursor": cursor, "branded": done, "failed": len(failed)}), flush=True)
+        print(json.dumps({"cursor": cursor, "branded": done, "failed": len(failed), "s": [round(t1 - t0, 1), round(t2 - t1, 1), round(time.time() - t2, 1)]}), flush=True)
         if args.limit and done >= args.limit:
             break
     print(json.dumps({"branded": done, "failed": failed}, ensure_ascii=False, indent=1))
