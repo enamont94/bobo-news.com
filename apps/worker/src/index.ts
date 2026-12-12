@@ -360,7 +360,7 @@ type AdminUserRow = {
 
 const allowedCategories = ["France", "International", "Tech", "Sport", "Politique", "Science", "Culture"] as const;
 
-const allowedPublicImageKinds = ["specific", "source", "opengraph", "wikimedia", "pexels", "unsplash", "openverse", "stock", "fallback", "editorial"] as const;
+const allowedPublicImageKinds = ["specific", "source", "opengraph", "wikimedia", "pexels", "unsplash", "openverse", "stock", "fallback", "editorial", "generated"] as const;
 const PUBLIC_IMAGE_KIND_SQL = allowedPublicImageKinds.map((kind) => `'${kind}'`).join(", ");
 
 /**

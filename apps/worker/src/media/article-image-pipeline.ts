@@ -10,6 +10,7 @@ import type { ArticleEntities } from "./image-query-generator";
 import { isFromBlockedDomain, isPressDomain, isStockOrSocialDomain, scoreImageCandidate } from "./image-search";
 import { reviewPhoto } from "./photo-review";
 import { EDITORIAL_VISUAL_PROVIDER, assignEditorialVisual } from "./editorial-visual";
+import { AI_ILLUSTRATION_PROVIDER, assignAiIllustration } from "./ai-illustration";
 import type { AiBinding } from "../content/workers-ai";
 import type { ImageCandidate } from "./media-types";
 
@@ -29,6 +30,8 @@ type PipelineEnv = {
   PHOTO_ENGINE?: string;
   /** "on" pour revenir au visuel typographique quand aucune photo n'est trouvée (désactivé : IMAGE_PENDING). */
   PHOTO_EDITORIAL_FALLBACK?: string;
+  /** "off" désactive l'illustration générée par IA (sujets abstraits seulement). */
+  AI_ILLUSTRATION?: string;
 };
 type ArticleTable = "articles" | "article_drafts";
 type ArticleInput = { id: string; title: string; summary?: string | null; excerpt?: string | null; category?: string | null; tags?: string[]; source_url?: string | null; sourceUrl?: string | null; image_url?: string | null; image_alt?: string | null; featured_image_media_id?: string | null; featured_image_locked?: number | null; image_search_completed?: number | null; content?: string | null; published_at?: string | null };
@@ -666,6 +669,21 @@ async function resolveAndPersistArticleImageInner(env: PipelineEnv, article: Art
       // publication attend (IMAGE_PENDING) ; nouvelle recherche planifiée
       // (PHOTO_DUE_WHERE, au plus une par heure pendant 48 h) ou photo validée
       // à la main depuis la médiathèque.
+      // Sujet abstrait (ni personne, ni événement précis, ni drame) : illustration générée
+      // par IA, gratuite (Workers AI), signée et marquée « Illustration générée par IA ».
+      try {
+        const promptRow = await env.DB.prepare(`SELECT image_prompt FROM ${table} WHERE id = ?`).bind(id).first<{ image_prompt: string | null }>().catch(() => null);
+        const generated = await assignAiIllustration(env, table, id, { title: article.title, category: article.category ?? null, excerpt: article.excerpt ?? article.summary ?? null, content: article.content ?? null, tags: article.tags ?? [], image_prompt: promptRow?.image_prompt ?? null }, trace);
+        if (generated) {
+          await setImageStrategy(env.DB, table, id, "v4", `Illustration générée par IA (aucune photo pertinente) : ${trace.join(" | ")}`.slice(0, 900));
+          await env.DB.prepare(`UPDATE ${table} SET publication_blocked_reason = CASE WHEN publication_blocked_reason LIKE 'PHOTO_%' THEN NULL ELSE publication_blocked_reason END WHERE id = ?`).bind(id).run();
+          await mark(env.DB, table, id, "ready", true);
+          log("complete", { articleId: id, provider: AI_ILLUSTRATION_PROVIDER, stored: generated.publicUrl, durationMs: Date.now() - start, status: "ai-illustration" });
+          return { status: "ai-illustration", mediaId: generated.mediaId, imageUrl: generated.publicUrl, provider: AI_ILLUSTRATION_PROVIDER };
+        }
+      } catch (error) {
+        trace.push(`illustration IA KO: ${error instanceof Error ? error.message : String(error)}`.slice(0, 120));
+      }
       if ((env.PHOTO_EDITORIAL_FALLBACK ?? "").toLowerCase() !== "on") {
         await setImageStrategy(env.DB, table, id, "v4-retry", `IMAGE_PENDING : aucune photo pertinente notée ≥ 75/100 aux droits vérifiés | ${trace.join(" | ")}`.slice(0, 900));
         await env.DB.prepare(`UPDATE ${table} SET publication_blocked_reason = CASE WHEN publication_blocked_reason IS NULL OR publication_blocked_reason LIKE 'PHOTO_%' THEN 'PHOTO_IMAGE_PENDING' ELSE publication_blocked_reason END WHERE id = ?`).bind(id).run();
