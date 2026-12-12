@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { analyzeArticle, buildQueries, cleanMention, commonsCandidates, entityKind, matchTeams, PHOTO_MIN_SCORE, photoYearOf, scorePhoto, type PhotoCandidate, type ResolvedEntity } from "../src/media/photo-engine";
+import { analyzeArticle, buildQueries, cleanMention, commonsCandidates, openverseCandidates, findScoredPhotos, entityKind, matchTeams, PHOTO_MIN_SCORE, photoYearOf, scorePhoto, type PhotoCandidate, type ResolvedEntity } from "../src/media/photo-engine";
 
 const ARG: ResolvedEntity = { mention: "Argentine", qid: "Q79800", title: "Équipe d'Argentine de football", description: "sélection nationale de football", labels: { fr: "équipe d'Argentine de football", en: "Argentina national football team", es: "Selección de fútbol de Argentina" }, kind: "team" };
 const BRA: ResolvedEntity = { mention: "Brésil", qid: "Q83459", title: "Équipe du Brésil de football", description: "sélection nationale de football", labels: { fr: "équipe du Brésil de football", en: "Brazil national football team", es: "Selección de fútbol de Brasil" }, kind: "team" };
@@ -110,4 +110,49 @@ test("nature Wikidata et année de prise de vue", () => {
   assert.equal(entityKind([], "commune française"), "place");
   assert.equal(photoYearOf({ takenAt: null, title: "Paris 2019 marathon", categories: ["2024 in Paris"] }), 2024);
   assert.equal(photoYearOf({ takenAt: "2021:05:01 10:00:00", title: "x" }), 2021);
+});
+
+test("relais Openverse : licence et auteur repris tels quels, NC exclu, archive datée", async () => {
+  const lisnard = { title: "David Lisnard en 2026", foreign_landing_url: "https://commons.wikimedia.org/w/index.php?curid=201543213", url: "https://upload.wikimedia.org/wikipedia/commons/c/ce/David_Lisnard_en_2026.jpg", creator: "Grégor Sauvagère", license: "by-sa", license_version: "4.0", license_url: "https://creativecommons.org/licenses/by-sa/4.0/", source: "wikimedia", width: 2160, height: 1620, filetype: "jpg" };
+  const nc = { ...lisnard, url: "https://live.staticflickr.com/1/nc.jpg", foreign_landing_url: "https://www.flickr.com/photos/x/1", license: "by-nc", license_url: "https://creativecommons.org/licenses/by-nc/2.0/", source: "flickr" };
+  const query = { query: "David Lisnard 2026", lang: "mul" as const, tier: "entity-recent" as const };
+  const [cand, ncCand] = openverseCandidates({ results: [lisnard, nc] }, query);
+  assert.equal(cand.provider, "openverse");
+  assert.equal(cand.license, "cc-by-sa-4.0");
+  assert.equal(cand.credit, "Grégor Sauvagère / Wikimedia Commons (CC BY-SA 4.0)");
+  const article = { id: "1", title: "David Lisnard veut réécrire le Code du travail avec un contrat unique", excerpt: "Le maire de Cannes propose un contrat unique.", content: "David Lisnard, président de Nouvelle Énergie, a présenté mardi sa proposition.", tags: [], category: "politique", publishedAt: "2026-12-10T08:00:00Z" };
+  const analysis = analyzeArticle(article);
+  const entities: ResolvedEntity[] = [{ mention: "David Lisnard", qid: "Q3017880", title: "David Lisnard", description: "homme politique français", labels: { fr: "David Lisnard", en: "David Lisnard" }, kind: "person" }];
+  assert.equal(scorePhoto(ncCand, analysis, entities).rejected, "DROITS_NON_VERIFIES");
+  const s = scorePhoto(cand, analysis, entities);
+  assert.equal(s.breakdown.entity, 30);
+  assert.equal(s.photoYear, 2026);
+  assert.equal(s.label, "Photo d'archive (2026)", "jamais présentée comme photo de l'événement");
+  // Commons sans résultat conforme : relais Openverse.
+  const calls: string[] = [];
+  const fetcher = async (url: string) => {
+    calls.push(new URL(url).hostname);
+    if (url.includes("fr.wikipedia.org")) return { query: { pages: { "1": { title: "David Lisnard", index: 1, description: "homme politique français", pageprops: { wikibase_item: "Q3017880" } } } } };
+    if (url.includes("wikidata.org")) return { entities: { Q3017880: { labels: { fr: { value: "David Lisnard" } }, claims: { P31: [{ mainsnak: { datavalue: { value: { id: "Q5" } } } }] } } } };
+    if (url.includes("commons.wikimedia.org")) return { query: { pages: {} } };
+    return { results: [lisnard, nc] };
+  };
+  const result = await findScoredPhotos(article, fetcher);
+  assert.ok(calls.includes("api.openverse.org"), "Commons vide : relais Openverse");
+  assert.equal(result.ranked[0]?.candidate.provider, "openverse");
+  assert.ok(result.ranked.every((r) => r.score.total >= PHOTO_MIN_SCORE));
+});
+
+test("analyse sur titres réels : sujet après les deux-points, citation, contexte, aucun « match » hors sport", () => {
+  const a = (title: string, extra: Partial<{ excerpt: string; content: string; tags: string; category: string }> = {}) => analyzeArticle({ title, excerpt: extra.excerpt ?? "", content: extra.content ?? "", tags: extra.tags ?? "", category: extra.category ?? "france", publishedAt: "2026-12-10T08:00:00Z" });
+  assert.match(a("Sénégal : Diomaye Faye réconforte les familles endeuillées par le naufrage de Bargny", { content: "Le président Bassirou Diomaye Faye s'est rendu à Bargny." }).mainEntity ?? "", /Diomaye Faye$/);
+  assert.equal(a("Frank Miller, auteur de « Batman : The Dark Knight », est mort à 69 ans", { content: "Frank Miller a marqué Batman. Il a aussi travaillé pour Marvel\n\nFrank Miller laisse une œuvre immense.", tags: "frank miller,batman" }).mainEntity, "Frank Miller");
+  const haiti = a("Haïti : la commune de Carrefour ravagée par des affrontements meurtriers", { content: "À Carrefour, en Haïti, les gangs ont attaqué. Carrefour est une commune voisine de Port-au-Prince. Carrefour reste isolée." });
+  // Sujet « Carrefour » : toujours accompagné du contexte « Haïti » (la commune, pas l'enseigne).
+  assert.ok(haiti.mainEntity === "Haïti" || (haiti.mainEntity === "Carrefour" && haiti.context === "Haïti"));
+  assert.equal(a("Présidentielle 2027 : les limites des chatbots pour connaître les programmes").mainEntity, null, "aucune entité photographiable : IMAGE_PENDING plutôt qu'une image vague");
+  const lepen = a("L'inquiétude de Zelensky face à une possible victoire de Marine Le Pen", { category: "politique", content: "Volodymyr Zelensky s'inquiète d'une victoire de Marine Le Pen." });
+  assert.ok(!lepen.eventWords.includes("match") && !lepen.eventWords.includes("celebration"), "« face à » et « victoire » ne sont pas sportifs ici");
+  assert.equal(a("Dune : le succès planétaire d'une saga", { category: "culture", excerpt: "Un phénomène mondial." }).competition, null, "« mondial » hors sport n'est pas la Coupe du monde");
+  assert.equal(a("Les Bleues du handball se qualifient pour le tour principal de l'Euro 2026", { category: "sport" }).competition, "Championnat d'Europe");
 });

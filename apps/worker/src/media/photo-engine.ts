@@ -56,6 +56,8 @@ export type PhotoAnalysis = {
   sport: string | null;
   /** Décès, hommage, rétrospective : une photo d'archive datée est la bonne illustration. */
   retrospective: boolean;
+  /** Contexte du titre « Haïti : la commune de Carrefour… » : précise la recherche d'entité. */
+  context?: string | null;
 };
 
 const COMPETITIONS: Array<[RegExp, string, string]> = [
@@ -81,9 +83,13 @@ const COMPETITIONS: Array<[RegExp, string, string]> = [
   [/\bcop\s?\d{2}\b/i, "COP", "COP"],
 ];
 
-const EVENT_WORDS: Array<[RegExp, string[]]> = [
-  [/victoire|bat |battu|s'impose|gagne|remporte|sacr[ée]|titre/i, ["celebration", "celebrating", "victory", "célébration", "celebración"]],
-  [/match|rencontre|affronte|face à| contre |\d+\s*[-–]\s*\d+/i, ["match", "game", "partido"]],
+/** Compétitions non sportives : reconnues hors contexte sportif. */
+const NON_SPORT_COMPETITIONS = new Set(["Festival de Cannes", "Mondial de l'automobile", "COP"]);
+
+/** [motif, mots de recherche, réservé au sport] : « victoire » ou « face à » en politique ne sont pas un match. */
+const EVENT_WORDS: Array<[RegExp, string[], boolean?]> = [
+  [/victoire|bat |battu|s'impose|gagne|remporte|sacr[ée]|titre/i, ["celebration", "celebrating", "victory", "célébration", "celebración"], true],
+  [/match|rencontre|affronte|face à| contre |\d+\s*[-–]\s*\d+/i, ["match", "game", "partido"], true],
   [/sommet|r[ée]union|conf[ée]rence/i, ["summit", "meeting", "sommet"]],
   [/[ée]lection|scrutin|vote|candidat/i, ["election", "campaign", "élection"]],
   [/discours|annonce|d[ée]clare|conf[ée]rence de presse/i, ["speech", "press conference", "discours"]],
@@ -111,15 +117,20 @@ export function matchTeams(title: string): string[] {
   return [];
 }
 
-const LEADING_NOUNS = /^(?:(?:la |le |l['’])?(?:mort|décès|deces|disparition|procès|proces|affaire|hommage|inquiétude|inquietude|victoire|défaite|defaite|budget|réforme|reforme|guerre|crise|scandale|enquête|enquete|retour|succès|succes|candidature|campagne|visite|discours|interview|portrait|biopic|film|livre|exposition)(?:\s+(?:de la|de l['’]|du|des|de|d['’]|à|a|en|au))?\s*)+/i;
-const TRAILING_NOISE = /\s+(?:le|la|les|du|de|en|à|au)?\s*(?:\d{1,2}|lundi|mardi|mercredi|jeudi|vendredi|samedi|dimanche)(?:\s+\d{1,2})?$/i;
-const NOT_ENTITIES = new Set(["selon", "contrairement", "l entreprise", "l enquete", "l association", "l implant", "l enseigne", "l objectif", "l annonce", "l edition", "cette", "c est", "francais", "francaise", "europeens", "ligue", "cour", "code", "station", "terre", "direction", "union", "agence", "centre", "avant", "apres", "lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche", "ia", "france", "europe", "monde", "etat", "gouvernement"]);
-const MEDIA_NAMES = /^(franceinfo|france 24|france inter|rfi|numerama|afp|reuters|rmc sport|bfmtv|le monde|le figaro|lib[ée]ration|ouest-france|le parisien|20 minutes|l'[ée]quipe)$/i;
+const LEADING_NOUNS = /^(?:(?:la |le |l['’])?(?:pdg|patron|patronne|président|presidente|présidente|president|ministre|directeur|directrice|fondateur|fondatrice|étude|etude|mort|décès|deces|disparition|procès|proces|affaire|hommage|inquiétude|inquietude|victoire|défaite|defaite|budget|réforme|reforme|guerre|crise|scandale|enquête|enquete|retour|succès|succes|candidature|campagne|visite|discours|interview|portrait|biopic|film|livre|exposition)(?:\s+(?:de la|de l['’]|du|des|de|d['’]|à|a|en|au))?\s*)+/i;
+const TRAILING_NOISE = /\s+(?:le|la|les|du|de|en|à|au)?\s*(?:\d{1,4}|lundi|mardi|mercredi|jeudi|vendredi|samedi|dimanche)(?:\s+\d{1,2})?$/i;
+const NOT_ENTITIES = new Set(["selon", "contrairement", "l entreprise", "l enquete", "l association", "l implant", "l enseigne", "l objectif", "l annonce", "l edition", "cette", "c est", "francais", "francaise", "europeens", "ligue", "cour", "code", "station", "terre", "direction", "union", "agence", "centre", "avant", "apres", "lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche", "ia", "france", "europe", "monde", "etat", "gouvernement", "noel", "adn", "securite", "assemblee", "senat national", "cybermenaces", "chinois", "americain", "americains", "russe", "russes", "ukrainien", "ukrainiens", "israelien", "israeliens", "iranien", "iraniens", "allemand", "britannique", "europeen", "europeenne"]);
+/** Échéances électorales : contexte, jamais une entité photographiable. */
+const ELECTION_WORDS = /^(?:pr[ée]sidentielle|l[ée]gislatives|municipales|europ[ée]ennes|r[ée]gionales|s[ée]natoriales|[ée]lections?)\b/i;
+/** Institutions dont le nom contient une minuscule (« Assemblée nationale ») : non captées par les majuscules. */
+const INSTITUTIONS = /\b(Assembl[ée]e nationale|Conseil constitutionnel|Conseil d'[ÉE]tat|Cour de cassation|Cour des comptes|S[ée]curit[ée] sociale|Banque centrale europ[ée]enne|Commission europ[ée]enne|Parlement europ[ée]en|Union europ[ée]enne|Nations unies|Maison-Blanche|Station spatiale internationale)\b/;
+const MEDIA_NAMES = /^(franceinfo|france 24|france inter|france bleu|rfi|numerama|afp|reuters|ap|bbc|rmc sport|bfmtv|tf1 info|europe 1|rtl|lci|lcp|public s[ée]nat|le monde|le figaro|lib[ée]ration|ouest-france|ouest france|le parisien|20 minutes|l'[ée]quipe|le point|l'express|les [ée]chos|mediapart|huffpost|sud ouest|la provence|la d[ée]p[êe]che|actu\.fr|01net|frandroid|clubic|the verge|techcrunch)$/i;
 
 /** Nettoie une mention : fragment de phrase coupé au point, préfixe commun (« Mort de »), date finale. */
 export function cleanMention(value: string): string {
   let cleaned = value.split(/\.\s/)[0].replace(/[.,;:]+$/, "").trim();
-  cleaned = cleaned.replace(LEADING_NOUNS, "").replace(TRAILING_NOISE, "").replace(/^(?:[LlDd]['’])(?=\p{Lu})/u, "").trim();
+  // « L'affouage » : article élidé devant une minuscule → nom commun (écarté ensuite).
+  cleaned = cleaned.replace(LEADING_NOUNS, "").replace(TRAILING_NOISE, "").replace(/^(?:[LlDd]['’])(?=\p{L})/u, "").trim();
   // Mention répétée par la capture (« Suisse En Suisse », « Marine Le Pen Marine Le »).
   const words = cleaned.split(/\s+/);
   for (let size = 1; size <= Math.floor(words.length / 2); size++) {
@@ -128,6 +139,19 @@ export function cleanMention(value: string): string {
     if (later > 0) { cleaned = words.slice(0, later).join(" ").replace(/\s+(?:en|à|au|de|du)$/i, ""); break; }
   }
   return cleaned.trim();
+}
+
+/** Position relative d'une entité dans le titre (nom complet, ou nom de famille seul : « Mélenchon »), sinon -1. */
+function titlePosition(norm: string, titleNorm: string): number {
+  const full = titleNorm.indexOf(` ${norm} `);
+  if (full >= 0) return full / Math.max(1, titleNorm.length);
+  const words = norm.split(" ");
+  const last = words[words.length - 1];
+  if (words.length > 1 && last.length > 3) {
+    const tail = titleNorm.indexOf(` ${last} `);
+    if (tail >= 0) return tail / Math.max(1, titleNorm.length);
+  }
+  return -1;
 }
 
 /**
@@ -139,23 +163,39 @@ export function rankedEntities(article: ArticleForPhoto): string[] {
   const text = textOf(article);
   const raw = entityCandidates({ title: article.title, excerpt: `${article.excerpt ?? ""} ${(article.content ?? "").slice(0, 900)}`, tags: tagsOf(article) });
   const first = article.title.match(/^(?:[«"“]\s*)?([A-ZÀ-Ý][\p{L}0-9-]{2,})/u)?.[1];
+  for (const match of text.matchAll(new RegExp(INSTITUTIONS.source, "g"))) raw.push(match[1]);
   if (first && !new RegExp(`(^|[^\\p{L}])${first.toLowerCase()}([^\\p{L}]|$)`, "u").test(text.replace(new RegExp(first, "g"), ""))) raw.unshift(first);
   const titleNorm = ` ${normalizeWords(article.title)} `;
   const textNorm = ` ${normalizeWords(text)} `;
   const scored = new Map<string, { value: string; score: number; order: number }>();
+  // Mots-clés de l'article (« frank miller ») : séparent deux noms collés d'un paragraphe à l'autre (« Marvel Frank Miller »).
+  const tagNames = tagsOf(article).split(",").map((tag) => normalizeWords(tag)).filter((tag) => tag.split(" ").length >= 2);
   for (const [order, mention] of raw.entries()) {
-    const value = cleanMention(mention);
+    let value = cleanMention(mention);
+    const glued = tagNames.find((tag) => ` ${normalizeWords(value)} `.includes(` ${tag} `) && normalizeWords(value) !== tag);
+    if (glued) {
+      const words = value.split(/\s+/);
+      const size = glued.split(" ").length;
+      const start = words.findIndex((_, index) => normalizeWords(words.slice(index, index + size).join(" ")) === glued);
+      if (start >= 0) value = words.slice(start, start + size).join(" ");
+    } else {
+      // « Républicains Céline Imart » : fin de mention présente telle quelle dans le titre → mot précédent collé.
+      const words = value.split(/\s+/);
+      if (words.length >= 3 && titleNorm.includes(` ${normalizeWords(words.slice(1).join(" "))} `) && !titleNorm.includes(` ${normalizeWords(value)} `)) value = words.slice(1).join(" ");
+    }
     const norm = normalizeWords(value);
-    if (norm.length < 2 || NOT_ENTITIES.has(norm) || MEDIA_NAMES.test(value)) continue;
+    if (norm.length < 2 || NOT_ENTITIES.has(norm) || MEDIA_NAMES.test(value) || ELECTION_WORDS.test(value)) continue;
     // Mot-clé en minuscules (« jouets ia ») : notion, pas une entité photographiable.
     if (!/^\p{Lu}/u.test(value)) continue;
     // Nom de compétition : traité comme contexte d'événement, pas comme sujet.
     if (COMPETITIONS.some(([pattern]) => pattern.test(value)) && value.split(/\s+/).length <= 3 && !/\b(?:FC|club)\b/i.test(value)) continue;
     const words = norm.split(" ");
     const count = textNorm.split(` ${norm} `).length - 1;
-    const inTitle = titleNorm.includes(` ${norm} `);
-    const titleIndex = inTitle ? titleNorm.indexOf(` ${norm} `) / Math.max(1, titleNorm.length) : 1;
-    const score = (inTitle ? 6 - titleIndex * 3 : 0) + Math.min(count, 6) * 0.6 + (words.length > 1 ? 1 : 0);
+    const position = titlePosition(norm, titleNorm);
+    const inTitle = position >= 0;
+    const titleIndex = inTitle ? position : 1;
+    // Position dans le titre prépondérante : « Frank Miller, auteur de Batman » → Frank Miller.
+    const score = (inTitle ? 8 - titleIndex * 6 : 0) + Math.min(count, 6) * 0.6 + (words.length > 1 ? 1 : 0);
     // Une mention plus courte incluse dans une plus longue (« Miller » / « Frank Miller ») fusionne.
     const longer = [...scored.values()].find((item) => ` ${normalizeWords(item.value)} `.includes(` ${norm} `) || ` ${norm} `.includes(` ${normalizeWords(item.value)} `));
     if (longer) {
@@ -172,14 +212,29 @@ export function analyzeArticle(article: ArticleForPhoto): PhotoAnalysis {
   const text = textOf(article);
   const teams = matchTeams(article.title).map(cleanMention);
   const ranked = rankedEntities(article);
-  const fromTitle = ranked.filter((value) => ` ${normalizeWords(article.title)} `.includes(` ${normalizeWords(value)} `));
+  const titleNorm = ` ${normalizeWords(article.title)} `;
+  const fromTitle = ranked.filter((value) => titlePosition(normalizeWords(value), titleNorm) >= 0);
   const all = ranked;
   const entities = [...new Set([...teams, ...ranked].map((value) => value.trim()).filter(Boolean))].slice(0, 8);
-  const competition = COMPETITIONS.find(([pattern]) => pattern.test(`${article.title} ${article.excerpt ?? ""}`));
-  const eventWords = [...new Set(EVENT_WORDS.filter(([pattern]) => pattern.test(`${article.title} ${article.excerpt ?? ""}`)).flatMap(([, words]) => words))];
+  const sportWord = text.match(/\b(football|handball|rugby|basket(?:-ball)?|volley(?:-ball)?|tennis|natation|cyclisme|athlétisme|formule 1)\b/i)?.[1]?.toLowerCase() ?? null;
+  const sportContext = /^sport/i.test(article.category ?? "") || teams.length > 0 || Boolean(sportWord);
+  const competition = COMPETITIONS.find(([pattern, label]) => pattern.test(`${article.title} ${article.excerpt ?? ""}`) && (sportContext || NON_SPORT_COMPETITIONS.has(label)));
+  const eventWords = [...new Set(EVENT_WORDS.filter(([pattern, , sportOnly]) => pattern.test(`${article.title} ${article.excerpt ?? ""}`) && (!sportOnly || sportContext)).flatMap(([, words]) => words))];
   const published = article.publishedAt && !Number.isNaN(Date.parse(article.publishedAt.replace(" ", "T"))) ? new Date(article.publishedAt.replace(" ", "T")) : new Date();
   // Main entity = first entity quoted in the headline (not the category, not a place when a person is cited).
-  const mainEntity = teams[0] ?? fromTitle[0] ?? all[0] ?? null;
+  // Titre « Contexte : sujet » : le sujet nommé après les deux-points l'emporte, le contexte précise la recherche.
+  // Deux-points hors citation (« Batman : The Dark Knight » est un titre d'œuvre, pas un contexte).
+  const unquoted = article.title.replace(/«[^»]*»|"[^"]*"|“[^”]*”/g, (quoted) => quoted.replace(/:/g, "·"));
+  const colon = unquoted.indexOf(" : ") > 0 ? unquoted.indexOf(" : ") : unquoted.indexOf(": ");
+  const before = colon > 0 ? ` ${normalizeWords(article.title.slice(0, colon))} ` : "";
+  const after = colon > 0 ? ` ${normalizeWords(article.title.slice(colon + 1))} ` : "";
+  // Seule une personne nommée après les deux-points (« Sénégal : Diomaye Faye… ») passe devant le contexte.
+  const personLike = (value: string) => !/^(?:the|le|la|les|l['’])\s/i.test(value) && /^\p{Lu}[\p{L}'’-]+(?:\s+\p{Lu}[\p{L}'’-]+){1,3}$/u.test(value);
+  const afterColon = colon > 0 ? fromTitle
+    .filter((value) => personLike(value) && titlePosition(normalizeWords(value), after) >= 0 && titlePosition(normalizeWords(value), before) < 0)
+    .sort((a, b) => titlePosition(normalizeWords(a), titleNorm) - titlePosition(normalizeWords(b), titleNorm)) : [];
+  const context = colon > 0 && !teams.length ? fromTitle.find((value) => titlePosition(normalizeWords(value), before) >= 0) ?? null : null;
+  const mainEntity = teams[0] ?? afterColon[0] ?? fromTitle[0] ?? all[0] ?? null;
   const subjectKind: PhotoAnalysis["subjectKind"] = teams.length ? "match"
     : competition ? "event"
       : /\b(mod[èe]le|smartphone|iphone|galaxy|voiture|berline|suv|console|fus[ée]e|t[ée]lescope|levante|pixel)\b/i.test(text) ? "product"
@@ -187,12 +242,12 @@ export function analyzeArticle(article: ArticleForPhoto): PhotoAnalysis {
           : mainEntity ? "organization" : "topic";
   const location = entities.find((entity) => entity !== mainEntity && /\b(à|au|en)\s+$/i.test(text.slice(0, Math.max(0, text.indexOf(entity))).slice(-4))) ?? null;
   const titleTerms = normalizeWords(article.title).split(" ").filter((word) => word.length > 3);
-  const sportWord = text.match(/\b(football|handball|rugby|basket(?:-ball)?|volley(?:-ball)?|tennis|natation|cyclisme|athlétisme|formule 1)\b/i)?.[1]?.toLowerCase() ?? null;
   const sport = sportWord ?? (teams.length || /^sport/i.test(article.category ?? "") ? "football" : null);
   return {
     entities, mainEntity, opponents: teams.slice(1), competition: competition ? competition[1] : null,
     location, eventWords, eventDate: published.toISOString().slice(0, 10), year: published.getUTCFullYear(), subjectKind, titleTerms,
     sport: /^sport/i.test(article.category ?? "") || teams.length ? sport : null,
+    context: context && context !== mainEntity ? context : null,
     retrospective: /\b(mort|morte|meurt|décès|décède|disparition|disparu|nécrologie|hommage|rétrospective|il y a \d+ ans|anniversaire|biopic|histoire de)\b/i.test(`${article.title} ${article.excerpt ?? ""}`),
   };
 }
@@ -427,7 +482,9 @@ export async function resolveEntities(analysis: PhotoAnalysis, article: ArticleF
     const url = new URL("https://fr.wikipedia.org/w/api.php");
     // Équipe d'un article de sport : « Rennes » → club, « Argentine » → sélection.
     const team = analysis.sport && (analysis.subjectKind === "match" || analysis.subjectKind === "event" || analysis.opponents.length > 0) && !/\s/.test(mention.trim()) ? ` ${analysis.sport}` : "";
-    url.search = new URLSearchParams({ action: "query", generator: "search", gsrsearch: `${mention}${team}`, gsrlimit: "3", prop: "pageprops|description", ppprop: "wikibase_item|disambiguation", redirects: "1", format: "json", origin: "*" }).toString();
+    // « Carrefour » dans « Haïti : la commune de Carrefour… » : la commune, pas l'enseigne.
+    const hint = team || (analysis.context && mention === analysis.mainEntity && !/\s/.test(mention.trim()) ? ` ${analysis.context}` : "");
+    url.search = new URLSearchParams({ action: "query", generator: "search", gsrsearch: `${mention}${hint}`, gsrlimit: "3", prop: "pageprops|description", ppprop: "wikibase_item|disambiguation", redirects: "1", format: "json", origin: "*" }).toString();
     let data: WikiSearch;
     try { data = await fetcher(url.toString()) as WikiSearch; } catch (error) { if (/429|BUDGET/.test(String(error))) throw error; continue; }
     const hits = Object.values(data.query?.pages ?? {}).sort((a, b) => (a.index ?? 0) - (b.index ?? 0));
@@ -516,6 +573,46 @@ export async function searchCommons(query: PhotoQuery, fetcher: Fetcher): Promis
   return commonsCandidates(await fetcher(url.toString()) as { query?: { pages?: Record<string, CommonsPage> } }, query);
 }
 
+type OpenverseImage = { title?: string; url?: string; width?: number; height?: number; creator?: string | null; license?: string; license_version?: string; license_url?: string; foreign_landing_url?: string; source?: string; provider?: string; tags?: Array<{ name?: string }> | null; filetype?: string | null; mature?: boolean };
+
+/**
+ * Openverse (priorité 3, relais de Commons) : Flickr et autres collections sous licence libre.
+ * Seules les licences autorisant l'usage commercial et la modification sont demandées ;
+ * auteur, licence et page source sont repris tels quels (vérifiés ensuite par hasReusableLicense).
+ * Sans date de prise de vue publiée, la fraîcheur reste minimale : la note l'écarte souvent.
+ */
+export function openverseCandidates(data: { results?: OpenverseImage[] }, query: PhotoQuery): PhotoCandidate[] {
+  return (data.results ?? []).flatMap((item, index): PhotoCandidate[] => {
+    if (!item.url || !/^https:\/\//.test(item.url) || !item.width || !item.height || item.mature) return [];
+    if (item.filetype && !/jpe?g|webp/i.test(item.filetype)) return [];
+    const sourcePageUrl = item.foreign_landing_url ?? "";
+    if (!/^https:\/\//.test(sourcePageUrl)) return [];
+    const license = `${(item.license ?? "").toLowerCase()}${item.license_version ? `-${item.license_version}` : ""}`.replace(/^(by|by-sa)-/, "cc-$1-");
+    const licenseUrl = (item.license_url ?? "").replace(/^http:/, "https:");
+    const creator = strip(item.creator ?? "", 120);
+    const collection = item.source === "flickr" ? "Flickr" : item.source === "wikimedia" ? "Wikimedia Commons" : (item.source ?? "Openverse");
+    const title = strip(item.title, 200);
+    return [{
+      title, imageUrl: item.url, thumbnailUrl: item.url, sourcePageUrl, sourceDomain: (() => { try { return new URL(sourcePageUrl).hostname; } catch { return "api.openverse.org"; } })(), sourceName: collection,
+      width: Number(item.width), height: Number(item.height), provider: "openverse", providerPosition: index + 1,
+      creator: creator || undefined, license, licenseUrl,
+      copyrightNotice: [license, licenseUrl, sourcePageUrl].filter(Boolean).join(" | "),
+      credit: creator ? `${creator} / ${collection} (${licenseText(license)})` : `${collection} (${licenseText(license)})`,
+      description: "",
+      categories: (item.tags ?? []).map((tag) => strip(tag.name, 60)).filter(Boolean).slice(0, 30),
+      takenAt: null,
+      depicts: [],
+      query: query.query, queryTier: query.tier,
+    }];
+  });
+}
+
+export async function searchOpenverse(query: PhotoQuery, fetcher: Fetcher): Promise<PhotoCandidate[]> {
+  const url = new URL("https://api.openverse.org/v1/images/");
+  url.search = new URLSearchParams({ q: query.query, license_type: "commercial,modification", page_size: "12", mature: "false", category: "photograph" }).toString();
+  return openverseCandidates(await fetcher(url.toString()) as { results?: OpenverseImage[] }, query);
+}
+
 export type RankedPhoto = { candidate: PhotoCandidate; score: PhotoScore };
 export type EngineResult = {
   analysis: PhotoAnalysis;
@@ -531,7 +628,7 @@ export type EngineResult = {
  * S'arrête dès qu'une requête fournit une photo notée au moins 85 (ou après
  * `maxQueries` requêtes) pour limiter les appels.
  */
-export async function findScoredPhotos(article: ArticleForPhoto, fetcher: Fetcher, options: { maxQueries?: number; excludeUrls?: Set<string> } = {}): Promise<EngineResult> {
+export async function findScoredPhotos(article: ArticleForPhoto, fetcher: Fetcher, options: { maxQueries?: number; excludeUrls?: Set<string>; openverse?: boolean; openverseQueries?: number } = {}): Promise<EngineResult> {
   const analysis = analyzeArticle(article);
   const trace: string[] = [];
   const entities = await resolveEntities(analysis, article, fetcher);
@@ -558,6 +655,25 @@ export async function findScoredPhotos(article: ArticleForPhoto, fetcher: Fetche
     }
     trace.push(`« ${query.query} » (${query.tier}) : ${candidates.length} résultats, ${kept} ≥ ${PHOTO_MIN_SCORE}`);
     if (ranked.some((item) => item.score.total >= 85)) break;
+  }
+  // Relais Openverse (Flickr, collections libres) : seulement si Commons n'a rien donné de conforme.
+  if (!ranked.length && options.openverse !== false) {
+    const textQueries = queries.filter((query) => !query.depicts).slice(0, options.openverseQueries ?? 2);
+    for (const query of textQueries) {
+      let candidates: PhotoCandidate[] = [];
+      try { candidates = await searchOpenverse(query, fetcher); }
+      catch (error) { trace.push(`openverse KO « ${query.query} »: ${String(error).slice(0, 60)}`); if (/429|BUDGET/.test(String(error))) break; continue; }
+      let kept = 0;
+      for (const candidate of candidates) {
+        if (seen.has(candidate.imageUrl) || options.excludeUrls?.has(candidate.imageUrl)) continue;
+        seen.add(candidate.imageUrl);
+        const score = scorePhoto(candidate, analysis, entities);
+        if (score.eligible) { ranked.push({ candidate, score }); kept++; }
+        else { const key = (score.rejected ?? "").replace(/_\d+$/, ""); rejectedCount[key] = (rejectedCount[key] ?? 0) + 1; }
+      }
+      trace.push(`openverse « ${query.query} » : ${candidates.length} résultats, ${kept} ≥ ${PHOTO_MIN_SCORE}`);
+      if (kept) break;
+    }
   }
   ranked.sort((a, b) => b.score.total - a.score.total || a.candidate.providerPosition - b.candidate.providerPosition);
   return { analysis, entities, queries, ranked, rejectedCount, trace };
