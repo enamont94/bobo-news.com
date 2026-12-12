@@ -3621,6 +3621,8 @@ async function ensurePerformanceIndexes(env: Env) {
     "CREATE INDEX IF NOT EXISTS idx_media_assets_source_url ON media_assets(original_source_url)",
     "CREATE INDEX IF NOT EXISTS idx_articles_created ON articles(created_at)",
     "CREATE INDEX IF NOT EXISTS idx_runs_started ON automation_runs(started_at)",
+    // Purge des statistiques publicitaires bornée par la date (SEARCH au lieu de SCAN).
+    "CREATE INDEX IF NOT EXISTS idx_ad_events_created ON ad_events(created_at)",
     "CREATE INDEX IF NOT EXISTS idx_drafts_status_cat_pub ON article_drafts(status, category COLLATE NOCASE, published_at)",
     "CREATE INDEX IF NOT EXISTS idx_articles_status_cat_pub ON articles(status, category COLLATE NOCASE, published_at)",
   ];

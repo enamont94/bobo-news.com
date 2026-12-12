@@ -112,14 +112,14 @@ export function resetModelStatsCache() {
 async function loadModelStats(db: D1Database, hours: number): Promise<Map<string, ModelStats>> {
   await ensureSchema(db);
   const rows = await db.prepare(`
-    SELECT model,
+    SELECT +model AS model,
       SUM(ok) AS success,
       SUM(1 - ok) AS failure,
       AVG(CASE WHEN ok = 1 THEN duration_ms END) AS avg_success_ms
-    FROM llm_calls WHERE created_at >= datetime('now', ?) GROUP BY model
+    FROM llm_calls WHERE created_at >= datetime('now', ?) GROUP BY +model
   `).bind(`-${hours} hours`).all<{ model: string; success: number; failure: number; avg_success_ms: number | null }>();
   const recent = await db.prepare(`
-    SELECT model, ok FROM llm_calls WHERE created_at >= datetime('now', '-12 hours') ORDER BY id DESC LIMIT 200
+    SELECT model, ok FROM llm_calls WHERE created_at >= datetime('now', '-12 hours') ORDER BY created_at DESC LIMIT 200
   `).all<{ model: string; ok: number }>();
   const lastFailures = new Map<string, number>();
   const closed = new Set<string>();
