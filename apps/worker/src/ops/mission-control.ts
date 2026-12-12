@@ -30,7 +30,7 @@ export function featureBreakdown(rows: FeatureRow[], day: string) {
 export function cacheStats(rows: FeatureRow[], day: string) {
   const counts: Record<string, number> = {};
   for (const row of rows) if (row.day === day && row.feature.startsWith("cache:")) counts[row.feature.slice(6)] = Number(row.calls);
-  const avoidedKinds = ["memory", "coalesced", "snapshot", "snapshot-fallback", "catalog-memory", "catalog-r2", "catalog-r2-stale", "catalog-memory-stale"];
+  const avoidedKinds = ["memory", "coalesced", "snapshot", "snapshot-fresh", "snapshot-fallback", "catalog-memory", "catalog-r2", "catalog-r2-stale", "catalog-memory-stale"];
   const missKinds = ["live", "catalog-delta", "catalog-rebuild", "miss-error"];
   const hits = avoidedKinds.reduce((sum, kind) => sum + (counts[kind] ?? 0), 0);
   const misses = missKinds.reduce((sum, kind) => sum + (counts[kind] ?? 0), 0);

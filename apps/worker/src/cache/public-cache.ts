@@ -30,14 +30,18 @@ const inflight = new Map<string, Promise<Outcome>>();
 const SNAPSHOT_PREFIX = "api-cache/v1/";
 
 /** Routes publiques mises en cache. */
-export function publicCacheRule(method: string, url: URL, hasAuthorization: boolean): { ttlMs: number; snapshotEveryMs: number } | null {
+export type CacheRule = { ttlMs: number; snapshotEveryMs: number; snapshotFirstMs?: number };
+
+export function publicCacheRule(method: string, url: URL, hasAuthorization: boolean): CacheRule | null {
   if (method !== "GET" || hasAuthorization) return null;
   const path = url.pathname.replace(/\/$/, "") || "/";
   if (path.startsWith("/articles/admin")) return null;
   // Les listes ont leur propre copie R2 versionnée (catalog.ts) : ici, simple filet de sécurité.
   if (path === "/articles" || path === "/articles/published" || path.startsWith("/articles/category/")) return { ttlMs: 30_000, snapshotEveryMs: 6 * 3_600_000 };
   if (path === "/articles/search") return { ttlMs: 60_000, snapshotEveryMs: 30 * 60_000 };
-  if (/^\/articles\/(slug\/)?[^/]+$/.test(path) && !/^\/articles\/(id|ask)$/.test(path)) return { ttlMs: 120_000, snapshotEveryMs: 6 * 3_600_000 };
+  // Page d'article : la copie R2 est réécrite à chaque modification (journal catalog_changes),
+  // elle est donc servie en priorité tant qu'elle a moins de 24 h ; D1 seulement sinon.
+  if (/^\/articles\/(slug\/)?[^/]+$/.test(path) && !/^\/articles\/(id|ask)$/.test(path)) return { ttlMs: 120_000, snapshotEveryMs: 6 * 3_600_000, snapshotFirstMs: 24 * 3_600_000 };
   if (path.startsWith("/article-seo/")) return { ttlMs: 300_000, snapshotEveryMs: 6 * 3_600_000 };
   if (path === "/podcast-episodes" || path.startsWith("/podcast-episodes/")) return { ttlMs: 120_000, snapshotEveryMs: 30 * 60_000 };
   return null;
@@ -117,7 +121,7 @@ function remember(key: string, entry: Entry) {
 export async function servePublicCached(
   env: PublicCacheEnv,
   url: URL,
-  rule: { ttlMs: number; snapshotEveryMs: number },
+  rule: CacheRule,
   handler: () => Promise<Response>,
   waitUntil: (promise: Promise<unknown>) => void,
   options: { bypassMemory?: boolean; simulatedOutage?: boolean } = {},
@@ -131,6 +135,19 @@ export async function servePublicCached(
   if (databaseDegraded() || options.simulatedOutage) {
     const snapshot = await readSnapshot(env, key);
     if (snapshot) { recordCacheEvent("snapshot"); return snapshot; }
+  }
+
+  // Copie R2 récente servie avant D1 (pages d'articles) : aucune lecture D1.
+  if (rule.snapshotFirstMs && !options.bypassMemory) {
+    const fresh = await readSnapshot(env, key);
+    const storedAt = Date.parse(fresh?.headers.get("x-bobo-snapshot-at") ?? "");
+    if (fresh && Number.isFinite(storedAt) && now - storedAt < rule.snapshotFirstMs) {
+      const body = await fresh.text();
+      const contentType = fresh.headers.get("content-type") ?? "application/json";
+      remember(key, { body, status: 200, contentType, expires: now + rule.ttlMs });
+      recordCacheEvent("snapshot-fresh");
+      return respond(body, 200, contentType, "snapshot-fresh", maxAge);
+    }
   }
 
   const shared = inflight.get(key);

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { cacheKey, clearPublicMemoryCache, publicCacheRule, servePublicCached } from "../src/cache/public-cache";
+import { cacheKey, clearPublicMemoryCache, markDatabaseDegraded, publicCacheRule, servePublicCached } from "../src/cache/public-cache";
 import { atLeast, classifyQuery, d1BudgetState, featureOverBudget, flushD1Budget, levelFor, meterD1, outageSimulationUntil, recordCacheEvent, resetD1BudgetForTests } from "../src/cache/d1-budget";
 
 function memoryBucket() {
@@ -99,6 +99,7 @@ test("budget D1 : lignes lues comptées par fonctionnalité, seuils et versement
     prepare: (sql: string) => statement(sql),
     batch: async (list: any[]) => list.map((st) => {
       if (st.sql.startsWith("INSERT INTO d1_budget_features")) { featureWrites.push(st.values); return { results: [], meta: {} }; }
+      if (st.sql.startsWith("INSERT INTO d1_budget ")) { writes.push(st.values); stored += Number(st.values[1]); return { results: [], meta: {} }; }
       if (st.sql.startsWith("SELECT rows_read")) return { results: [{ rows_read: stored }], meta: { rows_read: 1 } };
       return { results: featureWrites.filter((v) => !(st.sql.includes("NOT LIKE") && String(v[1]).includes(":"))).map((v) => ({ feature: v[1], rows_read: v[2] })), meta: { rows_read: 1 } };
     }),
@@ -159,4 +160,35 @@ test("panne simulée sur une requête : copie R2 servie, mémoire ignorée, aucu
   // Les visiteurs normaux continuent d'être servis par la mémoire / D1.
   const normal = await servePublicCached({ MEDIA_BUCKET: bucket }, url, rule, async () => Response.json({ v: "live2" }), () => undefined);
   assert.equal(normal.headers.get("x-bobo-cache"), "memory");
+});
+
+test("page d'article : copie R2 récente servie sans lire D1 ; copie trop ancienne ignorée", async () => {
+  const objects = new Map<string, { body: string; storedAt: string }>();
+  const env = { MEDIA_BUCKET: {
+    async get(key: string) { const o = objects.get(key); return o ? { text: async () => o.body, customMetadata: { contentType: "application/json", storedAt: o.storedAt }, uploaded: new Date(o.storedAt) } : null; },
+    async put(key: string, body: string, options: any) { objects.set(key, { body, storedAt: options.customMetadata.storedAt }); },
+  } as unknown as R2Bucket };
+  const url = new URL("https://w.example/articles/un-article");
+  const rule = publicCacheRule("GET", url, false)!;
+  assert.ok(rule.snapshotFirstMs);
+  markDatabaseDegraded(0); // état laissé par les tests de panne précédents
+  let d1 = 0;
+  const handler = async () => { d1++; return Response.json({ slug: "un-article", v: d1 }); };
+  const waits: Promise<unknown>[] = [];
+  // Premier passage : pas de copie, lecture D1 puis copie écrite.
+  const first = await servePublicCached(env, url, rule, handler, (p) => waits.push(p));
+  await Promise.all(waits);
+  assert.equal(first.headers.get("x-bobo-cache"), "live");
+  assert.equal(d1, 1);
+  // Nouvelle instance (mémoire vide) : copie récente, D1 non sollicitée.
+  clearPublicMemoryCache();
+  const second = await servePublicCached(env, url, rule, handler, () => undefined);
+  assert.equal(second.headers.get("x-bobo-cache"), "snapshot-fresh");
+  assert.equal(d1, 1);
+  // Copie de plus de 24 h : relue dans D1.
+  for (const [key, value] of objects) objects.set(key, { ...value, storedAt: new Date(Date.now() - 25 * 3_600_000).toISOString() });
+  clearPublicMemoryCache();
+  const third = await servePublicCached(env, url, rule, handler, () => undefined);
+  assert.equal(third.headers.get("x-bobo-cache"), "live");
+  assert.equal(d1, 2);
 });

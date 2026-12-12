@@ -164,10 +164,10 @@ async function ensureSchema(db: D1Database) {
   schemaReady = true;
 }
 
-/** Verse les compteurs en mémoire dans D1 (au plus toutes les 30 s, sauf `force`). */
+/** Verse les compteurs en mémoire dans D1 (au plus toutes les 60 s, sauf `force`). */
 export async function flushD1Budget(db: D1Database, force = false) {
   if (!pendingRows && !pendingFeatures.size) return;
-  if (!force && Date.now() - lastFlush < 30_000) return;
+  if (!force && Date.now() - lastFlush < 60_000) return;
   const rows = pendingRows;
   const features = pendingFeatures;
   pendingRows = 0;
@@ -176,14 +176,12 @@ export async function flushD1Budget(db: D1Database, force = false) {
   const day = today();
   try {
     await ensureSchema(db);
-    if (rows) {
-      await db.prepare(`INSERT INTO d1_budget (day, rows_read, updated_at) VALUES (?, ?, CURRENT_TIMESTAMP)
-        ON CONFLICT(day) DO UPDATE SET rows_read = rows_read + excluded.rows_read, updated_at = CURRENT_TIMESTAMP`).bind(day, rows).run();
-    }
-    if (features.size) {
-      await db.batch([...features].map(([feature, [featureRows, calls]]) => db.prepare(`INSERT INTO d1_budget_features (day, feature, rows_read, calls) VALUES (?, ?, ?, ?)
-        ON CONFLICT(day, feature) DO UPDATE SET rows_read = rows_read + excluded.rows_read, calls = calls + excluded.calls`).bind(day, feature, featureRows, calls)));
-    }
+    // Un seul aller-retour vers D1 : total du jour et ventilation dans le même lot.
+    const statements = [...features].map(([feature, [featureRows, calls]]) => db.prepare(`INSERT INTO d1_budget_features (day, feature, rows_read, calls) VALUES (?, ?, ?, ?)
+        ON CONFLICT(day, feature) DO UPDATE SET rows_read = rows_read + excluded.rows_read, calls = calls + excluded.calls`).bind(day, feature, featureRows, calls));
+    if (rows) statements.unshift(db.prepare(`INSERT INTO d1_budget (day, rows_read, updated_at) VALUES (?, ?, CURRENT_TIMESTAMP)
+        ON CONFLICT(day) DO UPDATE SET rows_read = rows_read + excluded.rows_read, updated_at = CURRENT_TIMESTAMP`).bind(day, rows));
+    if (statements.length) await db.batch(statements);
     if (cachedState?.day === day) {
       cachedState.rowsRead += rows;
       for (const [feature, [featureRows]] of features) cachedState.features[feature] = (cachedState.features[feature] ?? 0) + featureRows;

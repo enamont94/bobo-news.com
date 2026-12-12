@@ -1981,10 +1981,16 @@ async function ensureEditorialMediaSchema(env: Env) {
   await editorialMediaSchemaPromise;
 }
 
+/** Colonnes connues par table, mémorisées 10 min par instance (PRAGMA relu ≈ 4 500 fois/jour sinon). */
+const tableColumnsCache = new Map<string, { at: number; columns: Set<string> }>();
 async function getTableColumns(env: Env, table: string) {
+  const cached = tableColumnsCache.get(table);
+  if (cached && Date.now() - cached.at < 10 * 60_000) return cached.columns;
   try {
     const result = await env.DB.prepare(`PRAGMA table_info(${table})`).all<{ name?: string }>();
-    return new Set((result.results ?? []).map((row) => row.name).filter((name): name is string => Boolean(name)));
+    const columns = new Set((result.results ?? []).map((row) => row.name).filter((name): name is string => Boolean(name)));
+    if (columns.size) tableColumnsCache.set(table, { at: Date.now(), columns });
+    return columns;
   } catch {
     return new Set<string>();
   }
@@ -1997,6 +2003,7 @@ async function ensureColumn(env: Env, table: string, columns: Set<string>, name:
 
   try {
     await env.DB.prepare(`ALTER TABLE ${table} ADD COLUMN ${name} ${definition}`).run();
+    columns.add(name);
   } catch (error) {
     console.warn("[schema] unable to add column", {
       table,
