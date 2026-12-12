@@ -2,6 +2,8 @@ name: Mission Control - métriques de production
 # Toutes les 2 h : mesures Cloudflare (D1, R2, Workers), disponibilité, déploiements,
 # rangées dans D1 (table ops_metrics, 3 lignes écrites) pour l'administration.
 # Python seul, sans installation : quelques secondes de GitHub Actions par passage.
+# Alerte : le workflow échoue (e-mail GitHub au propriétaire) si D1 atteint 50, 75 ou 90 %
+# du budget interne de 500 000 lignes, si la projection le dépasse, ou si le site ne répond plus.
 
 on:
   schedule:
@@ -33,4 +35,4 @@ jobs:
         with:
           sparse-checkout: scripts
       - name: Mesurer et ranger les métriques
-        run: python3 scripts/production-metrics.py --probe --store
+        run: python3 scripts/production-metrics.py --probe --store --alert

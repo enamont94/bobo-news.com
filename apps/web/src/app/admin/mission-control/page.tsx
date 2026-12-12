@@ -48,8 +48,8 @@ const n = (value: number | null | undefined) => (value === null || value === und
 const pct = (value: number, of: number) => `${((100 * value) / Math.max(of, 1)).toFixed(1)} %`;
 const when = (value?: string | null) => (value ? new Date(value.endsWith("Z") || value.includes("+") ? value : `${value.replace(" ", "T")}Z`).toLocaleString("fr-FR", { timeZone: "Europe/Paris", dateStyle: "short", timeStyle: "short" }) : "—");
 
-const LEVEL_LABEL: Record<string, string> = { ok: "Normal", warn: "Avertissement", economy: "Économie", suspend: "Non essentiel suspendu", protect: "Protection renforcée", critical: "Réserve critique" };
-const LEVEL_TONE: Record<string, string> = { ok: "bg-emerald-100 text-emerald-800", warn: "bg-amber-100 text-amber-800", economy: "bg-amber-100 text-amber-900", suspend: "bg-orange-100 text-orange-900", protect: "bg-red-100 text-red-800", critical: "bg-red-200 text-red-900" };
+const LEVEL_LABEL: Record<string, string> = { ok: "Normal", watch: "Surveillance (50 %)", warn: "Avertissement", economy: "Économie", suspend: "Non essentiel suspendu", protect: "Protection renforcée", critical: "Réserve critique" };
+const LEVEL_TONE: Record<string, string> = { ok: "bg-emerald-100 text-emerald-800", watch: "bg-yellow-50 text-yellow-800", warn: "bg-amber-100 text-amber-800", economy: "bg-amber-100 text-amber-900", suspend: "bg-orange-100 text-orange-900", protect: "bg-red-100 text-red-800", critical: "bg-red-200 text-red-900" };
 
 function Card({ title, children }: { title: string; children: React.ReactNode }) {
   return (
@@ -152,8 +152,8 @@ export default async function MissionControlPage({ searchParams }: { searchParam
             <Stat label="Mesure Cloudflare (réelle)" value={n(cfToday)} hint={cf?.projection ? `projection 24 h : ${n(cf.projection)}` : "en attente du relevé"} />
             <Stat label="Compteur du Worker" value={n(worker.rowsRead)} hint={`projection 24 h : ${n(worker.projection)}`} />
           </div>
-          <Meter value={Math.max(cfToday ?? 0, worker.rowsRead)} max={maxScale} marks={[worker.thresholds.warn, worker.thresholds.economy]} />
-          <p className="mt-2 text-xs text-neutral-500">Seuils : 350 k avertissement · 500 k économie · 1 M non essentiel suspendu · 1,5 M protection · 4,2 M réserve critique (quota gratuit 5 M).</p>
+          <Meter value={Math.max(cfToday ?? 0, worker.rowsRead)} max={maxScale} marks={[worker.thresholds.watch, worker.thresholds.warn, worker.thresholds.economy, worker.thresholds.budget].filter(Boolean)} />
+          <p className="mt-2 text-xs text-neutral-500">Budget interne 500 k : 250 k (50 %) alerte · 375 k (75 %) superviseur et migration arrêtés · 450 k (90 %) économie · 1 M non essentiel suspendu · 1,5 M protection · 4,2 M réserve critique (quota gratuit 5 M).</p>
           <p className="mt-1 text-xs text-neutral-500">Hier : {n(cfYesterday)} (Cloudflare) · {n(data.d1.yesterdayRowsRead)} (Worker).</p>
         </Card>
 

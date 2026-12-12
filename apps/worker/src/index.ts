@@ -1,3 +1,4 @@
+import { acquireLease, releaseLease } from "./ops/lease";
 import { articleIdentifierFromUnknown } from "./article-id";
 import { hasPublicationPhoto } from "./media/publication-photo";
 import { isEditorialPublicationHour } from "./content/publication-window";
@@ -783,11 +784,11 @@ async function runScheduledWithBudget(event: ScheduledController, env: Env, rawE
     }
     // Superviseur dans sa propre tâche : il tourne même si le pipeline échoue.
     // Suspendu au-delà de 1 M lignes lues ou si la supervision a épuisé son propre budget.
-    if (!atLeast(budget.level, "suspend") && !featureOverBudget(budget, "monitoring")) ctx.waitUntil(runSupervisor(env).catch((error) => console.error(JSON.stringify({ stage: "supervisor", event: "crashed", error: error instanceof Error ? error.message : String(error) }))));
+    if (!atLeast(budget.level, "warn") && !featureOverBudget(budget, "monitoring")) ctx.waitUntil(runSupervisor(env).catch((error) => console.error(JSON.stringify({ stage: "supervisor", event: "crashed", error: error instanceof Error ? error.message : String(error) }))));
     await ensurePerformanceIndexes(env);
     await runScheduledAutomation(env, event.cron);
     // Copies de secours : articles publiés ou modifiés pendant ce passage, listes, migration.
-    await syncResilience(env, { migrate: !economy && !featureOverBudget(budget, "resilience"), lists: true }).catch((error) => console.error(JSON.stringify({ stage: "resilience_sync", error: error instanceof Error ? error.message : String(error) })));
+    await syncResilience(env, { migrate: !atLeast(budget.level, "warn") && !featureOverBudget(budget, "resilience"), lists: true }).catch((error) => console.error(JSON.stringify({ stage: "resilience_sync", error: error instanceof Error ? error.message : String(error) })));
     cronOutcome = "ok";
   } catch (error) {
     cronOutcome = `erreur : ${error instanceof Error ? error.message : String(error)}`.slice(0, 200);
@@ -835,6 +836,19 @@ async function snapshotArticle(env: Env, slug: string) {
 async function syncResilience(env: Env, options: { migrate: boolean; lists: boolean }) {
   await ensureCatalogSchema(env.DB);
   const { state, set } = await resilienceState(env);
+  // Une seule synchronisation à la fois ; un passage interrompu libère le verrou après 10 min.
+  if (!await acquireLease(env.DB, "resilience_sync", 10 * 60_000)) {
+    console.log(JSON.stringify({ stage: "resilience_sync", event: "skipped_busy" }));
+    return { skipped: "busy" as const };
+  }
+  try {
+    return await syncResilienceLocked(env, options, state, set);
+  } finally {
+    await releaseLease(env.DB, "resilience_sync").catch(() => undefined);
+  }
+}
+
+async function syncResilienceLocked(env: Env, options: { migrate: boolean; lists: boolean }, state: Record<string, string>, set: (key: string, value: string | number) => Promise<unknown>) {
   const report = { changed: 0, written: 0, removed: 0, lists: 0, migrated: 0, migrationDone: state.migration_done === "1", searchUpdated: 0, searchIndexed: 0, searchComplete: state.search_complete === "1" };
 
   // 1. Articles modifiés ou publiés (copie immédiate).

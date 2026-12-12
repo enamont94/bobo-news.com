@@ -75,7 +75,9 @@ test("un 404 n'est pas remplacé par une copie", async () => {
 test("budget D1 : lignes lues comptées par fonctionnalité, seuils et versement en base", async () => {
   resetD1BudgetForTests();
   assert.equal(levelFor(100_000), "ok");
-  assert.equal(levelFor(360_000), "warn");
+  assert.equal(levelFor(260_000), "watch");
+  assert.equal(levelFor(380_000), "warn");
+  assert.equal(levelFor(460_000), "economy");
   assert.equal(levelFor(600_000), "economy");
   assert.equal(levelFor(1_100_000), "suspend");
   assert.equal(levelFor(1_600_000), "protect");

@@ -12,10 +12,14 @@
  */
 
 export const D1_DAILY_ROW_LIMIT = 5_000_000;
-/** Avertissement journalisé. */
-export const D1_WARN_THRESHOLD = 350_000;
-/** Mode économie : caches plus longs, plus de signature des photos ni de migration. */
-export const D1_ECONOMY_THRESHOLD = 500_000;
+/** Budget interne quotidien (fonctionnement nominal), 10 % du quota gratuit. */
+export const D1_INTERNAL_BUDGET = 500_000;
+/** 50 % du budget interne : alerte (journal, Mission Control, workflow de surveillance). */
+export const D1_WATCH_THRESHOLD = 250_000;
+/** 75 % : premiers allègements (superviseur et migration des anciens articles arrêtés). */
+export const D1_WARN_THRESHOLD = 375_000;
+/** 90 % : mode économie (caches publics 3× plus longs, index de recherche figé). */
+export const D1_ECONOMY_THRESHOLD = 450_000;
 /** Traitements non essentiels suspendus (superviseur, photos en lot, sondes IA). */
 export const D1_SUSPEND_THRESHOLD = 1_000_000;
 /** Protection renforcée : seuls la collecte (:05) et la publication (:35) tournent. */
@@ -23,8 +27,8 @@ export const D1_PROTECT_THRESHOLD = 1_500_000;
 /** Réserve critique : plus aucun traitement automatique, seules les lectures du site. */
 export const D1_CRITICAL_THRESHOLD = 4_200_000;
 
-export type BudgetLevel = "ok" | "warn" | "economy" | "suspend" | "protect" | "critical";
-const LEVEL_ORDER: BudgetLevel[] = ["ok", "warn", "economy", "suspend", "protect", "critical"];
+export type BudgetLevel = "ok" | "watch" | "warn" | "economy" | "suspend" | "protect" | "critical";
+const LEVEL_ORDER: BudgetLevel[] = ["ok", "watch", "warn", "economy", "suspend", "protect", "critical"];
 
 /** Niveau atteint ou dépassé (`atLeast(level, "economy")`). */
 export function atLeast(level: BudgetLevel, threshold: BudgetLevel) {
@@ -197,6 +201,7 @@ export function levelFor(rowsRead: number): BudgetLevel {
   if (rowsRead >= D1_SUSPEND_THRESHOLD) return "suspend";
   if (rowsRead >= D1_ECONOMY_THRESHOLD) return "economy";
   if (rowsRead >= D1_WARN_THRESHOLD) return "warn";
+  if (rowsRead >= D1_WATCH_THRESHOLD) return "watch";
   return "ok";
 }
 

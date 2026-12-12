@@ -309,3 +309,31 @@ if "--probe" in sys.argv:
 if "--store" in sys.argv:
     section("Mission Control")
     safe(store)
+
+# Alertes : avec --alert, code de sortie non nul (workflow en échec => notification GitHub
+# au propriétaire) si D1 dépasse 50 % du budget interne (500 k) ou si le site ne répond plus.
+if "--alert" in sys.argv:
+    section("Alertes")
+    alerts = []
+    today_rows = (RESULT.get("cloudflare", {}).get("d1", {}).get("today") or {}).get("rowsRead")
+    projection = RESULT.get("cloudflare", {}).get("d1", {}).get("projection")
+    if today_rows is not None:
+        for pct in (90, 75, 50):
+            if today_rows >= 500_000 * pct / 100:
+                alerts.append(f"D1 : {today_rows:,} lignes lues aujourd'hui, {pct} % du budget interne de 500 000 atteint")
+                break
+    if projection and projection >= 500_000:
+        alerts.append(f"D1 : projection 24 h {projection:,} lignes, au-delà du budget interne de 500 000")
+    avail = RESULT.get("availability")
+    if avail:
+        down = [c["label"] for c in avail["checks"] if c["status"] != 200 and not c["label"].startswith("API")]
+        if down:
+            alerts.append("Site : pages publiques en erreur : " + ", ".join(down))
+        api_down = [c["label"] for c in avail["checks"] if c["status"] != 200 and c["label"].startswith("API")]
+        if len(api_down) >= 3:
+            alerts.append("Worker : API publiques en erreur : " + ", ".join(api_down))
+    for alert in alerts:
+        print(f"::error::{alert}")
+    print(f"  {len(alerts)} alerte(s)")
+    if alerts:
+        sys.exit(2)

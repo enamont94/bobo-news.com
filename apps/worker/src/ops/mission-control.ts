@@ -2,12 +2,12 @@
  * Mission Control : calculs purs à partir des compteurs déjà relevés (aucune lecture
  * supplémentaire) — projection quotidienne, ventilation par fonctionnalité, cache.
  */
-import { D1_CRITICAL_THRESHOLD, D1_DAILY_ROW_LIMIT, D1_ECONOMY_THRESHOLD, D1_PROTECT_THRESHOLD, D1_SUSPEND_THRESHOLD, D1_WARN_THRESHOLD, featureBudget, featureLabel } from "../cache/d1-budget";
+import { D1_CRITICAL_THRESHOLD, D1_DAILY_ROW_LIMIT, D1_ECONOMY_THRESHOLD, D1_INTERNAL_BUDGET, D1_PROTECT_THRESHOLD, D1_SUSPEND_THRESHOLD, D1_WARN_THRESHOLD, D1_WATCH_THRESHOLD, featureBudget, featureLabel } from "../cache/d1-budget";
 
 export type FeatureRow = { day: string; feature: string; rows_read: number; calls: number };
 
 export const THRESHOLDS = {
-  warn: D1_WARN_THRESHOLD, economy: D1_ECONOMY_THRESHOLD, suspend: D1_SUSPEND_THRESHOLD,
+  budget: D1_INTERNAL_BUDGET, watch: D1_WATCH_THRESHOLD, warn: D1_WARN_THRESHOLD, economy: D1_ECONOMY_THRESHOLD, suspend: D1_SUSPEND_THRESHOLD,
   protect: D1_PROTECT_THRESHOLD, critical: D1_CRITICAL_THRESHOLD, limit: D1_DAILY_ROW_LIMIT,
 };
 
