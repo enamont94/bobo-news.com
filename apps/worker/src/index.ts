@@ -1,4 +1,5 @@
 import { acquireLease, releaseLease } from "./ops/lease";
+import { remainingDailyGenerations } from "./content/daily-target";
 import { articleIdentifierFromUnknown } from "./article-id";
 import { hasPublicationPhoto } from "./media/publication-photo";
 import { isEditorialPublicationHour } from "./content/publication-window";
@@ -3895,6 +3896,9 @@ async function validateDraftForPublication(env: Env, draft: ClusterDraftRow) {
     return { ok: false, reason: "invalid_image_kind", contentLength };
   }
 
+  // Jamais de publication automatique avec l'illustration typographique (« fond bleu ») :
+  // le brouillon attend une vraie photo (nouvelle recherche toutes les 2 h pendant 48 h).
+  if (normalizeImageKindValue(draft.image_kind, true) === "editorial") return { ok: false, reason: "PHOTO_REQUIRED_EDITORIAL_VISUAL", contentLength };
   if (draft.id === undefined || !(await hasPublicationPhoto(env.DB, "article_drafts", draft.id))) return { ok: false, reason: "PHOTO_RIGHTS_OR_HD_UNVERIFIED", contentLength };
   const guard = await editorialGuard(env, draft);
   if (guard) return { ok: false, reason: guard, contentLength };
@@ -8963,6 +8967,7 @@ async function validatePublicArticle(env: Env, article: { id?: string | number; 
     return { valid: false, contentLength, imageValid: false, reason: "invalid_image_kind" };
   }
 
+  if (article.imageKind === "editorial") return { valid: false, contentLength, imageValid: false, reason: "PHOTO_REQUIRED_EDITORIAL_VISUAL" };
   if (article.id === undefined || !(await hasPublicationPhoto(env.DB, article.sourceTable, article.id))) return { valid: false, contentLength, imageValid: false, reason: "PHOTO_RIGHTS_OR_HD_UNVERIFIED" };
   return { valid: true, contentLength, imageValid: true, reason: null };
 }
@@ -8997,7 +9002,11 @@ async function runGenerateMissing(env: Env, options: {
   let openRouterOutage: string | null = null;
 
   const initialTargets = await getMissingEditorialTargets(env, dateStr, targetPerCategory);
-  let remainingDaily = Math.max(0, initialTargets.targetTotal - initialTargets.publishedValidTotal);
+  // Créneau horaire ciblé sur une rubrique : la cible par rubrique (« une de plus que
+  // l'existant ») ne doit pas être comparée au total publié toutes rubriques confondues
+  // (7 × 1 < 11 bloquait toute rédaction dès que les rubriques étaient déséquilibrées).
+  // Le plafond quotidien (HOURLY_ARTICLES_PER_DAY) est la seule limite globale.
+  let remainingDaily = remainingDailyGenerations(initialTargets, Array.isArray(options.categories) && options.categories.length > 0, HOURLY_ARTICLES_PER_DAY);
 
   const categoriesBreakdown: Record<string, {
     target: number;

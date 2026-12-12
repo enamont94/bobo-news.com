@@ -41,7 +41,7 @@ export async function reviewPhoto(env: { AI?: AiBinding; DB: D1Database; WORKERS
   if (!env.AI) return reviewWithFreeProvider(env, messages, parsePhotoReview, "PHOTO_REVIEW_NOT_CONFIGURED");
   const estimate = 200;
   const budget = await neuronsUsedToday(env.DB);
-  if (budget.exhausted || !canSpendNeurons(budget.used, estimate, "assist", Number(env.WORKERS_AI_DAILY_NEURONS) || 10000)) return reviewWithFreeProvider(env, messages, parsePhotoReview, "PHOTO_REVIEW_QUOTA");
+  if (budget.exhausted || !canSpendNeurons(budget.used, estimate, "review", Number(env.WORKERS_AI_DAILY_NEURONS) || 10000)) return reviewWithFreeProvider(env, messages, parsePhotoReview, "PHOTO_REVIEW_QUOTA");
   // Count attempted calls before inference, including errors/timeouts.
   await recordNeurons(env.DB, "photo_review", estimate, true);
   let timer: ReturnType<typeof setTimeout> | undefined;

@@ -688,7 +688,9 @@ export async function findReplacement(env: RetrofitEnv, article: RetrofitArticle
     ["openverse", () => openverseCandidates(env.DB, article, counter)],
   ];
   // Dernier recours : photo de contexte clairement présentée comme illustration.
-  if (options.contextual !== false) providers.push(["contexte", () => contextualCandidates(env, article, counter)]);
+  // Photo de contexte (lieu, institution) : jamais par défaut, elle peut tromper le lecteur
+  // (stade d'un autre match, palais sans lien avec l'événement).
+  if (options.contextual === true) providers.push(["contexte", () => contextualCandidates(env, article, counter)]);
   let visualChecks = 0;
   for (const [name, search] of providers) {
     if (options.only && !options.only.includes(name)) continue;
@@ -800,14 +802,7 @@ export async function processArticle(env: RetrofitEnv, articleId: number, batchN
       .bind(audit.score, audit.rights.license ?? null, audit.media?.original_provider ?? null, `Conservée (pertinence partielle, aucune meilleure photo libre) | ${trace.join(" | ")}`.slice(0, 900), article.id).run();
     return "kept";
   }
-  // 4. Dernier recours : photo de contexte (lieu, institution), présentée comme illustration.
-  if (!found) {
-    try { found = await findReplacement(env, article, audit, counter, trace, { only: ["contexte"] }); }
-    catch (error) {
-      await env.DB.prepare("UPDATE photo_retrofit_items SET trace = ? WHERE article_id = ?").bind(trace.join(" | ").slice(0, 900), article.id).run();
-      throw error;
-    }
-  }
+  // 4. Plus de photo de contexte (lieu, institution) : trompeuse quand l'événement diffère.
   if (found) {
     const stored = await storeFoundPhoto(env, article.id, article.category, found);
     counter.n += 6;
