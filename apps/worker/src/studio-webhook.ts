@@ -10,8 +10,12 @@
  * - Seuls les articles publiés depuis moins de 48 h sont transmis ; lots de 25 au plus.
  * - Signature HMAC-SHA256 de « horodatage.corps » ; identifiant d'événement stable (rejeu sans effet).
  * - Budget D1 critique : rien n'est fait. Toute erreur est absorbée : le site n'en dépend jamais.
- * - Photo : transmise seulement si son origine autorise la réutilisation (STUDIO_PHOTO_KINDS),
- *   sinon le Studio compose un visuel typographique de marque (jamais d'image générique).
+ * - Photo : transmise seulement si son origine autorise la réutilisation (STUDIO_PHOTO_KINDS).
+ *   Sinon aucune photo n'est envoyée et le Studio place les publications en IMAGE_PENDING
+ *   (jamais de fond générique ni de visuel typographique de remplacement).
+ * - Provenance structurée (moteur photo v5, table photo_provenance) : original non signé,
+ *   auteur, licence et son URL, page source, date de prise de vue, mention d'archive, score.
+ *   Rien n'est inventé : un champ inconnu est omis. Deux requêtes groupées par lot, pas de N+1.
  */
 
 type Db = D1Database;
@@ -67,13 +71,62 @@ function absolute(url: unknown, base: string): string | null {
 }
 
 /** Article du site → charge utile du Studio (aucune donnée inventée ; champs absents = omis). */
-export function toStudioArticle(row: Record<string, unknown>, env: StudioWebhookEnv) {
+export type PhotoProvenance = {
+  original?: string | null; author?: string | null; license?: string | null; licenseUrl?: string | null;
+  sourcePage?: string | null; takenAt?: string | null; label?: string | null; score?: number | null;
+};
+
+/**
+ * Ancien crédit libre du moteur photo (« Nature · Auteur / Wikimedia Commons (Licence) · Recadrage… ·
+ * URL licence · page source ») → champs structurés. Seul ce qui est écrit est repris.
+ */
+export function parseLegacyCredit(credit: unknown): PhotoProvenance {
+  if (typeof credit !== "string" || !credit.includes("·")) return {};
+  const parts = credit.split("·").map((p) => p.trim()).filter(Boolean);
+  const out: PhotoProvenance = {};
+  const urls = parts.filter((p) => /^https:\/\//.test(p));
+  out.licenseUrl = urls.find((u) => /creativecommons\.org|\/licen[cs]e/i.test(u)) ?? null;
+  out.sourcePage = urls.find((u) => u !== out.licenseUrl) ?? null;
+  const who = parts.find((p) => /\/\s*Wikimedia Commons|Openverse|Flickr/i.test(p) && !/^https?:/.test(p));
+  if (who) {
+    const m = who.match(/^(.*?)\s*\/\s*(?:Wikimedia Commons|Openverse|Flickr)\s*(?:\((.+)\))?$/i);
+    if (m) {
+      if (m[1] && !/^(inconnu|unknown|auteur inconnu)$/i.test(m[1])) out.author = m[1].slice(0, 120);
+      if (m[2]) out.license = m[2].slice(0, 60);
+    }
+  }
+  const nature = parts[0];
+  if (/^photo d.archives?/i.test(nature)) out.label = nature.replace(/^photo d.archives/i, "Photo d'archive").slice(0, 60);
+  else if (/^photo d.illustration/i.test(nature)) out.label = "Photo d'illustration";
+  return out;
+}
+
+export function toStudioArticle(row: Record<string, unknown>, env: StudioWebhookEnv, prov: PhotoProvenance = {}) {
   const site = (env.PUBLIC_SITE_URL || "https://bobo-news.com").replace(/\/$/, "");
   const media = (env.MEDIA_PUBLIC_URL || site).replace(/\/$/, "");
   const kinds = (env.STUDIO_PHOTO_KINDS || "specific,wikimedia,openverse").split(",").map((s) => s.trim()).filter(Boolean);
   const imageUrl = absolute(row.image_url, `${media}/`);
   const kind = String(row.image_kind ?? "");
-  const image = imageUrl && kinds.includes(kind) ? { url: imageUrl, credit: row.image_credit ? String(row.image_credit).slice(0, 200) : undefined, license: `origine ${kind}${row.image_source ? ` — ${String(row.image_source).slice(0, 80)}` : ""}`.slice(0, 120), alt: row.image_alt ? String(row.image_alt).slice(0, 400) : undefined, source: row.image_source ? String(row.image_source).slice(0, 300) : undefined } : null;
+  const legacy = parseLegacyCredit(row.image_credit);
+  const pick = <K extends keyof PhotoProvenance>(k: K) => prov[k] ?? legacy[k] ?? undefined;
+  const httpsOrUndef = (v: unknown) => (typeof v === "string" && /^https:\/\//.test(v) ? v.slice(0, 600) : undefined);
+  const image = imageUrl && kinds.includes(kind)
+    ? {
+        url: imageUrl,
+        // Photo brute non signée : le Studio y pose sa propre signature (jamais deux logos).
+        original: httpsOrUndef(prov.original),
+        credit: row.image_credit ? String(row.image_credit).slice(0, 200) : undefined,
+        license: (pick("license") ?? `origine ${kind}${row.image_source ? ` — ${String(row.image_source).slice(0, 80)}` : ""}`).slice(0, 120),
+        author: pick("author") ? String(pick("author")).slice(0, 120) : undefined,
+        licenseUrl: httpsOrUndef(pick("licenseUrl")),
+        sourcePage: httpsOrUndef(pick("sourcePage")),
+        takenAt: pick("takenAt") ? String(pick("takenAt")).slice(0, 40) : undefined,
+        label: pick("label") ? String(pick("label")).slice(0, 60) : undefined,
+        score: typeof prov.score === "number" ? prov.score : undefined,
+        alt: row.image_alt ? String(row.image_alt).slice(0, 400) : undefined,
+        source: row.image_source ? String(row.image_source).slice(0, 300) : undefined,
+      }
+    : null;
   const sources = parseList(row.sources_json)
     .map((s) => (typeof s === "object" && s ? (s as Record<string, unknown>) : null))
     .filter((s): s is Record<string, unknown> => !!s && typeof s.url === "string" && /^https:\/\//.test(s.url))
@@ -114,6 +167,33 @@ async function setCursor(db: Db, value: number): Promise<void> {
   await db.prepare("INSERT INTO resilience_state (key, value, updated_at) VALUES (?, ?, CURRENT_TIMESTAMP) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = CURRENT_TIMESTAMP").bind(CURSOR_KEY, String(value)).run();
 }
 
+/** Provenance des photos d'un lot : une requête groupée (table photo_provenance facultative). */
+async function loadProvenance(env: StudioWebhookEnv, rows: Record<string, unknown>[]): Promise<Map<string, PhotoProvenance>> {
+  const out = new Map<string, PhotoProvenance>();
+  const ids = [...new Set(rows.map((r) => r.featured_image_media_id).filter((v): v is string => typeof v === "string" && !!v))].slice(0, MAX_ARTICLES);
+  if (!ids.length) return out;
+  const base = (env.MEDIA_PUBLIC_URL || "").replace(/\/$/, "");
+  const marks = ids.map(() => "?").join(",");
+  type Row = { id: string; storage_key_original: string | null; author?: string | null; license?: string | null; license_url?: string | null; source_page_url?: string | null; taken_at?: string | null; archive_label?: string | null; score?: number | null };
+  let found: Row[];
+  try {
+    found = (await env.DB.prepare(`SELECT m.id, m.storage_key_original, p.author, p.license, p.license_url, p.source_page_url, p.taken_at, p.archive_label, p.score
+      FROM media_assets m LEFT JOIN photo_provenance p ON p.media_id = m.id WHERE m.id IN (${marks})`).bind(...ids).all<Row>()).results ?? [];
+  } catch {
+    // Migration 0017 pas encore appliquée : original seul.
+    found = (await env.DB.prepare(`SELECT id, storage_key_original FROM media_assets WHERE id IN (${marks})`).bind(...ids).all<Row>().catch(() => ({ results: [] as Row[] }))).results ?? [];
+  }
+  for (const r of found) {
+    if (out.has(r.id)) continue;
+    out.set(r.id, {
+      original: base && r.storage_key_original ? `${base}/${r.storage_key_original}` : null,
+      author: r.author ?? null, license: r.license ?? null, licenseUrl: r.license_url ?? null, sourcePage: r.source_page_url ?? null,
+      takenAt: r.taken_at ?? null, label: r.archive_label ?? null, score: typeof r.score === "number" ? r.score : null,
+    });
+  }
+  return out;
+}
+
 export async function emitStudioWebhook(env: StudioWebhookEnv, budgetLevel: string, fetcher: typeof fetch = fetch, now = new Date()): Promise<EmitReport> {
   const url = env.STUDIO_WEBHOOK_URL;
   const secret = env.STUDIO_WEBHOOK_SECRET;
@@ -138,9 +218,10 @@ export async function emitStudioWebhook(env: StudioWebhookEnv, budgetLevel: stri
     rows.push(...found);
   }
   const seen = new Set<string>();
-  const articles = rows
-    .filter((r) => (seen.has(String(r.slug)) ? false : (seen.add(String(r.slug)), true)))
-    .map((r) => toStudioArticle(r, env))
+  const unique = rows.filter((r) => (seen.has(String(r.slug)) ? false : (seen.add(String(r.slug)), true)));
+  const provenance = await loadProvenance(env, unique);
+  const articles = unique
+    .map((r) => toStudioArticle(r, env, provenance.get(String(r.featured_image_media_id ?? "")) ?? {}))
     .filter((a) => a.title.length >= 5)
     .slice(0, MAX_ARTICLES);
   if (!articles.length) {

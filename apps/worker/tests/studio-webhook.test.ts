@@ -3,7 +3,7 @@ import test from "node:test";
 import { createHmac } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
 import { CATALOG_SCHEMA } from "../src/cache/catalog";
-import { emitStudioWebhook, toStudioArticle } from "../src/studio-webhook";
+import { emitStudioWebhook, toStudioArticle, parseLegacyCredit } from "../src/studio-webhook";
 
 /** D1 minimal au-dessus de node:sqlite. */
 function d1(db: DatabaseSync): D1Database {
@@ -88,4 +88,37 @@ test("conversion : aucune donnée inventée, URL non https ignorée", () => {
   assert.equal(a.image, null);
   assert.deepEqual(a.sources, []);
   assert.deepEqual(a.entities, []);
+});
+
+test("provenance : original non signé, auteur et licence structurés, rien d'inventé", async () => {
+  const legacy = "Photo d'archives · Grégor Sauvagère / Wikimedia Commons (CC BY-SA 4.0) · Recadrage et signature Bobo News · https://creativecommons.org/licenses/by-sa/4.0 · https://commons.wikimedia.org/wiki/File:David_Lisnard_en_2026.jpg";
+  assert.deepEqual(parseLegacyCredit(legacy), { licenseUrl: "https://creativecommons.org/licenses/by-sa/4.0", sourcePage: "https://commons.wikimedia.org/wiki/File:David_Lisnard_en_2026.jpg", author: "Grégor Sauvagère", license: "CC BY-SA 4.0", label: "Photo d'archive" });
+  assert.deepEqual(parseLegacyCredit("AFP"), {});
+  assert.equal(parseLegacyCredit("Photo d'illustration · Wikimedia Commons (CC0) · https://commons.wikimedia.org/wiki/File:X.jpg").author, undefined, "aucun auteur inventé");
+
+  const db = new DatabaseSync(":memory:");
+  db.exec("CREATE TABLE catalog_changes (id INTEGER PRIMARY KEY AUTOINCREMENT, tbl TEXT, row_id TEXT, op TEXT, changed_at TEXT)");
+  db.exec("CREATE TABLE articles (id TEXT PRIMARY KEY, slug TEXT, status TEXT, title TEXT, excerpt TEXT, content TEXT, category TEXT, published_at TEXT, image_url TEXT, image_kind TEXT, image_credit TEXT, featured_image_media_id TEXT)");
+  db.exec("CREATE TABLE article_drafts (id INTEGER PRIMARY KEY, slug TEXT, status TEXT, title TEXT, published_at TEXT)");
+  db.exec("CREATE TABLE media_assets (id TEXT PRIMARY KEY, storage_key_original TEXT)");
+  db.exec("CREATE TABLE photo_provenance (media_id TEXT, article_key TEXT, author TEXT, license TEXT, license_url TEXT, source_page_url TEXT, taken_at TEXT, archive_label TEXT, score INTEGER)");
+  db.exec("CREATE TABLE resilience_state (key TEXT PRIMARY KEY, value TEXT, updated_at TEXT)");
+  db.exec("INSERT INTO resilience_state (key, value) VALUES ('studio_webhook_cursor', '0')");
+  db.exec(`INSERT INTO articles VALUES ('a1', 'arg', 'published', 'L''Argentine bat le Brésil 2-1', 'E', 'C', 'Sport', '2026-12-10 09:00:00', 'https://bobo-news.com/media/articles/a1/cover.webp', 'specific', 'Photo · X / Wikimedia Commons (CC BY 2.0) · Recadrage et signature Bobo News', 'm1')`);
+  db.exec("INSERT INTO media_assets VALUES ('m1', 'articles/a1/original-abc.jpg')");
+  db.exec("INSERT INTO photo_provenance VALUES ('m1', 'a1', 'Jane Doe', 'CC BY-SA 4.0', 'https://creativecommons.org/licenses/by-sa/4.0/', 'https://commons.wikimedia.org/wiki/File:Arg.jpg', '2026-12-09', NULL, 92)");
+  db.exec("INSERT INTO catalog_changes (tbl, row_id, op) VALUES ('articles', 'a1', 'update')");
+  let body = "";
+  const fetcher = (async (_u: string, init: RequestInit) => ((body = String(init.body)), new Response("{}", { status: 200 }))) as unknown as typeof fetch;
+  const r = await emitStudioWebhook({ DB: d1(db), STUDIO_WEBHOOK_URL: "https://gestion.bobo-news.com/api/social/webhook/article", STUDIO_WEBHOOK_SECRET: "s".repeat(40), MEDIA_PUBLIC_URL: "https://bobo-news.com/media" }, "ok", fetcher, new Date("2026-12-10T12:00:00Z"));
+  assert.equal(r.status, "sent");
+  const img = JSON.parse(body).articles[0].image;
+  assert.equal(img.original, "https://bobo-news.com/media/articles/a1/original-abc.jpg");
+  assert.equal(img.author, "Jane Doe");
+  assert.equal(img.license, "CC BY-SA 4.0");
+  assert.equal(img.licenseUrl, "https://creativecommons.org/licenses/by-sa/4.0/");
+  assert.equal(img.sourcePage, "https://commons.wikimedia.org/wiki/File:Arg.jpg");
+  assert.equal(img.takenAt, "2026-12-09");
+  assert.equal(img.score, 92);
+  assert.equal(img.label, undefined);
 });
