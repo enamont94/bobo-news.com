@@ -1,6 +1,7 @@
 import { acquireLease, releaseLease } from "./ops/lease";
 import { remainingDailyGenerations } from "./content/daily-target";
 import { articleIdentifierFromUnknown } from "./article-id";
+import { emitStudioWebhook } from "./studio-webhook";
 import { hasPublicationPhoto } from "./media/publication-photo";
 import { isEditorialPublicationHour } from "./content/publication-window";
 import { PHOTO_DUE_WHERE, PHOTO_STRATEGY_COUNTS_SQL, PHOTO_STRATEGY_RECENT_SQL } from "./media/photo-automation";
@@ -70,6 +71,10 @@ type Env = {
   ALERT_EMAIL_TO?: string;
   ALERT_EMAIL_ESCALATION?: string;
   ALERT_EMAIL_FROM?: string;
+  /** Webhook signé vers le Studio (Social Autopilot) : désactivé si absent. */
+  STUDIO_WEBHOOK_URL?: string;
+  STUDIO_WEBHOOK_SECRET?: string;
+  STUDIO_PHOTO_KINDS?: string;
 };
 
 type RouteContext = {
@@ -788,6 +793,9 @@ async function runScheduledWithBudget(event: ScheduledController, env: Env, rawE
     if (!atLeast(budget.level, "warn") && !featureOverBudget(budget, "monitoring")) ctx.waitUntil(runSupervisor(env).catch((error) => console.error(JSON.stringify({ stage: "supervisor", event: "crashed", error: error instanceof Error ? error.message : String(error) }))));
     await ensurePerformanceIndexes(env);
     await runScheduledAutomation(env, event.cron);
+    // Studio Bobo News : articles publiés depuis le dernier passage (jamais bloquant pour le site).
+    await emitStudioWebhook(env, budget.level).then((report) => { if (report.status !== "disabled" && report.status !== "idle") console.log(JSON.stringify({ stage: "studio_webhook", ...report })); })
+      .catch((error) => console.error(JSON.stringify({ stage: "studio_webhook", error: error instanceof Error ? error.message : String(error) })));
     // Copies de secours : articles publiés ou modifiés pendant ce passage, listes, migration.
     await syncResilience(env, { migrate: !atLeast(budget.level, "warn") && !featureOverBudget(budget, "resilience"), lists: true }).catch((error) => console.error(JSON.stringify({ stage: "resilience_sync", error: error instanceof Error ? error.message : String(error) })));
     cronOutcome = "ok";
@@ -1691,6 +1699,8 @@ async function processQueueJob(env: Env, job: QueueJob) {
         featured_image_media_id: typeof row.featured_image_media_id === "string" ? row.featured_image_media_id : null,
         featured_image_locked: Number(row.featured_image_locked ?? 0),
         image_search_completed: Number(row.image_search_completed ?? 0),
+        content: typeof row.content === "string" ? row.content.slice(0, 1600) : null,
+        published_at: typeof row.published_at === "string" ? row.published_at : typeof row.created_at === "string" ? row.created_at : null,
       }, table, { forceSearch: true, requireApify: job.require_apify === true, purpose: "backfill" });
       console.log("[queue] image backfill completed", { table, articleId, status: result.status, provider: result.provider ?? null });
       return;

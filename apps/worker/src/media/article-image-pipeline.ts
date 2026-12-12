@@ -25,9 +25,13 @@ type PipelineEnv = {
   IMAGE_SOURCE_MODE?: string;
   IMAGE_SCRAPER_SECRET?: string; IMAGE_SCRAPER_URL?: string;
   PUBLIC_SITE_URL?: string;
+  /** "v5" (défaut) ou "legacy" : voir photo-engine.ts. */
+  PHOTO_ENGINE?: string;
+  /** "on" pour revenir au visuel typographique quand aucune photo n'est trouvée (désactivé : IMAGE_PENDING). */
+  PHOTO_EDITORIAL_FALLBACK?: string;
 };
 type ArticleTable = "articles" | "article_drafts";
-type ArticleInput = { id: string; title: string; summary?: string | null; excerpt?: string | null; category?: string | null; tags?: string[]; source_url?: string | null; sourceUrl?: string | null; image_url?: string | null; image_alt?: string | null; featured_image_media_id?: string | null; featured_image_locked?: number | null; image_search_completed?: number | null };
+type ArticleInput = { id: string; title: string; summary?: string | null; excerpt?: string | null; category?: string | null; tags?: string[]; source_url?: string | null; sourceUrl?: string | null; image_url?: string | null; image_alt?: string | null; featured_image_media_id?: string | null; featured_image_locked?: number | null; image_search_completed?: number | null; content?: string | null; published_at?: string | null };
 function today() { return new Date().toISOString().slice(0, 10); }
 function log(event: string, fields: Record<string, unknown>) { console.log(JSON.stringify({ event: "IMAGE_PIPELINE", action: event, timestamp: new Date().toISOString(), ...fields })); }
 function lockKey(table: ArticleTable, id: string) { return table === "articles" ? id : `draft:${id}`; }
@@ -507,6 +511,9 @@ async function resolveAndPersistArticleImageInner(env: PipelineEnv, article: Art
     // chaîne, texte incrusté, image générée). Sans photo valable, l'article
     // n'est pas publié et la recherche est relancée plus tard.
     const terms = relevanceTerms(article.title, plan.entities);
+    // Moteur v5 : seules les photos notées ≥ 75/100 sont acceptées ; les anciennes
+    // recherches « archives » (sans note) ne sont plus utilisées.
+    const legacyEngine = (env.PHOTO_ENGINE ?? "v5").toLowerCase() === "legacy";
     const trace: string[] = [];
     let visualAttempts = 0;
     let reviewUnavailable = false;
@@ -581,7 +588,7 @@ async function resolveAndPersistArticleImageInner(env: PipelineEnv, article: Art
     // Only catalogues providing explicit reusable licences are eligible.
     // Google results, RSS enclosures and official domains are not permissions.
     // 3a. Photo principale de la page Wikipedia du sujet (personne, lieu, institution).
-    if (!googleOnly && !selected && !reviewUnavailable) {
+    if (legacyEngine && !googleOnly && !selected && !reviewUnavailable) {
       // Pas de lieux : une photo de ville ou de pays n'illustre pas un événement.
       const entityQueries = [...new Set([...plan.entities.people, ...plan.entities.organizations, ...plan.entities.events].map((value) => value.trim()).filter((value) => value.length > 2))].slice(0, 2);
       for (const rawQuery of entityQueries) {
@@ -592,7 +599,7 @@ async function resolveAndPersistArticleImageInner(env: PipelineEnv, article: Art
     }
 
     // 3b. Archives Wikimedia Commons : seulement des photos qui citent le sujet.
-    if (!googleOnly && !selected && !reviewUnavailable) {
+    if (legacyEngine && !googleOnly && !selected && !reviewUnavailable) {
       const archiveQueries = [...new Set([plan.exactEntityQuery, plan.entities.mainTopic].map((value) => value.replace(/\s+-\S+/g, "").trim()).filter(Boolean))].slice(0, 2);
       for (const rawQuery of archiveQueries) {
         if (selected || reviewUnavailable || visualAttempts >= 5) break;
@@ -603,12 +610,12 @@ async function resolveAndPersistArticleImageInner(env: PipelineEnv, article: Art
 
     // Openverse uniquement sur demande explicite, et jamais avec une requête
     // de catégorie générique (source des images « bizarres »).
-    if (!googleOnly && !selected && !reviewUnavailable) {
+    if (legacyEngine && !googleOnly && !selected && !reviewUnavailable) {
       try { await tryCandidates(await searchOpenverseImages(plan.entities.mainTopic), plan.entities.mainTopic, 2); }
       catch (error) { lastSearchError = String(error) || "OPENVERSE_SEARCH_FAILED"; }
     }
     // Pexels en dernier recours photo (clé requise, licence Pexels).
-    if (!googleOnly && !selected && !reviewUnavailable && env.PEXELS_API_KEY) {
+    if (legacyEngine && !googleOnly && !selected && !reviewUnavailable && env.PEXELS_API_KEY) {
       try { await tryCandidates(await searchPexelsImages(env.PEXELS_API_KEY, plan.entities.mainTopic), plan.entities.mainTopic, 1); }
       catch (error) { lastSearchError = String(error) || "PEXELS_SEARCH_FAILED"; }
     }
@@ -617,7 +624,7 @@ async function resolveAndPersistArticleImageInner(env: PipelineEnv, article: Art
     if (!selected && env.IMAGES && env.MEDIA_BUCKET && env.MEDIA_PUBLIC_URL) {
       try {
         const engine = await import("./photo-retrofit");
-        const engineArticle = { id: Number(id), slug: "", title: article.title, excerpt: article.excerpt ?? article.summary ?? null, tags: (article.tags ?? []).join(","), category: article.category ?? null };
+        const engineArticle = { id: Number(id), slug: "", title: article.title, excerpt: article.excerpt ?? article.summary ?? null, tags: (article.tags ?? []).join(","), category: article.category ?? null, content: article.content ?? null, published_at: article.published_at ?? null };
         const engineTrace: string[] = [];
         // Le pipeline a déjà consommé des requêtes sortantes dans cette exécution.
         const counter = { n: 0, ext: 22 };
@@ -655,6 +662,17 @@ async function resolveAndPersistArticleImageInner(env: PipelineEnv, article: Art
       // au sujet (pictogramme du thème, couleurs de la rubrique, logo et rubrique),
       // jamais une photo trompeuse ni le fond bleu générique. Une nouvelle recherche
       // photo a lieu au plus quelques fois pendant 48 h (voir PHOTO_UPGRADE_WHERE).
+      // Règle : jamais de fond générique à la place d'une photo manquante. La
+      // publication attend (IMAGE_PENDING) ; nouvelle recherche planifiée
+      // (PHOTO_DUE_WHERE, au plus une par heure pendant 48 h) ou photo validée
+      // à la main depuis la médiathèque.
+      if ((env.PHOTO_EDITORIAL_FALLBACK ?? "").toLowerCase() !== "on") {
+        await setImageStrategy(env.DB, table, id, "v4-retry", `IMAGE_PENDING : aucune photo pertinente notée ≥ 75/100 aux droits vérifiés | ${trace.join(" | ")}`.slice(0, 900));
+        await env.DB.prepare(`UPDATE ${table} SET publication_blocked_reason = CASE WHEN publication_blocked_reason IS NULL OR publication_blocked_reason LIKE 'PHOTO_%' THEN 'PHOTO_IMAGE_PENDING' ELSE publication_blocked_reason END WHERE id = ?`).bind(id).run();
+        await mark(env.DB, table, id, "image_pending", false);
+        log("complete", { articleId: id, provider: null, durationMs: Date.now() - start, status: "image_pending" });
+        return { status: "image_pending", imageUrl: null, provider, errorCode: lastSearchError || "PHOTO_IMAGE_PENDING" };
+      }
       if (env.MEDIA_BUCKET && env.MEDIA_PUBLIC_URL) {
         try {
           const visual = await assignEditorialVisual(env, table, id, { title: article.title, category: article.category ?? null, excerpt: article.excerpt ?? article.summary ?? null, tags: article.tags ?? [] });

@@ -1,5 +1,7 @@
 # Spécifications : SMART IMAGE ENGINE V2
 
+> **Remplacé** pour le Worker par le moteur photo v5 : voir `docs/media/PHOTO-ENGINE-V5.md`. Le « Fallback SVG Maison » n'est plus utilisé : un article sans photo conforme passe en IMAGE_PENDING.
+
 Ce document présente l'architecture du nouveau moteur photographique de Bobo News conçu pour fonctionner avec un budget de 0€, en s'appuyant sur les recommandations du cahier des charges.
 
 ## 1. Recherche photographique multisources
