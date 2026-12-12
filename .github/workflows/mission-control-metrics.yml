@@ -1,4 +1,5 @@
 name: Mission Control - métriques de production
+# Relance : 1 (dépôt public, Actions de nouveau disponible)
 # Toutes les 2 h : mesures Cloudflare (D1, R2, Workers), disponibilité, déploiements,
 # rangées dans D1 (table ops_metrics, 3 lignes écrites) pour l'administration.
 # Python seul, sans installation : quelques secondes de GitHub Actions par passage.
