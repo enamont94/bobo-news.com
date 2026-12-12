@@ -32,11 +32,14 @@ import { brandingStatus, registerBrandedPhoto } from "./photo-branding";
 import { BRAND_CATEGORY_BADGES, BRAND_LOGO_BADGE } from "./brand-assets.generated";
 import { BRAND_HEIGHT, BRAND_LAYOUT, BRAND_WIDTH, brandCategorySlug } from "./brand-layout";
 import { contextualPages, isContextualPhotoFile, nationalTeamPages, rotationIndex } from "./contextual-photo";
+import { PHOTO_ENGINE_VERSION, findScoredPhotos, type PhotoScore } from "./photo-engine";
 
 export type RetrofitEnv = {
   DB: D1Database; MEDIA_BUCKET?: R2Bucket; IMAGES?: ImagesBinding; MEDIA_PUBLIC_URL?: string; PUBLIC_SITE_URL?: string;
   AI?: AiBinding; WORKERS_AI_DAILY_NEURONS?: string; OPENROUTER_API_KEY?: string;
   NEWS_QUEUE?: { send(body: any, options?: { delaySeconds?: number }): Promise<unknown> };
+  /** "v5" (défaut) : moteur noté sur 100 seul ; "legacy" : anciennes sources (retour arrière). */
+  PHOTO_ENGINE?: string;
 };
 
 export const RETROFIT_BATCH_SIZE = 50;
@@ -304,7 +307,9 @@ function spendFetch(counter: Counter, count = 1) {
 }
 /** A : entité citée ; B : archive citant le sujet (relecture visuelle) ; C : photo de contexte (lieu, institution). */
 type Tier = "A" | "B" | "C";
-type ScoredCandidate = ImageCandidate & { relevance: number; entityMatch: boolean; tier: Tier; caption: string; alt: string; label?: string };
+type ScoredCandidate = ImageCandidate & { relevance: number; entityMatch: boolean; tier: Tier; caption: string; alt: string; label?: string;
+  /** Note v5 et métadonnées de traçabilité (date de prise de vue, entités, requête). */
+  v5?: { score: PhotoScore; takenAt?: string | null; entities: string[]; query?: string; description?: string } };
 
 async function getJson<T>(url: URL | string, counter: Counter): Promise<T> {
   spendFetch(counter);
@@ -409,6 +414,31 @@ async function wikipediaEntityCandidates(env: RetrofitEnv, article: RetrofitArti
       alt: `${label}, photo d'archives illustrant l'article « ${article.title} »`.slice(0, 250),
     });
     return candidate ? [candidate] : [];
+  });
+  return rankByUsage(env, article, candidates);
+}
+
+/**
+ * Moteur v5 : entités résolues (Wikidata), requêtes multilingues, note sur
+ * 100 (seuil 75), droits vérifiés en prérequis. Voir photo-engine.ts.
+ */
+async function v5Candidates(env: RetrofitEnv, article: RetrofitArticle, counter: Counter, trace: string[]): Promise<ScoredCandidate[]> {
+  const fetcher = async (url: string) => getJson<unknown>(url, counter);
+  const result = await findScoredPhotos({ id: article.id, title: article.title, excerpt: article.excerpt, content: article.content, tags: article.tags, category: article.category, publishedAt: article.published_at }, fetcher, { maxQueries: 5 });
+  trace.push(...result.trace.map((line) => line.slice(0, 120)));
+  if (Object.keys(result.rejectedCount).length) trace.push(`rejets: ${Object.entries(result.rejectedCount).map(([key, n]) => `${key}×${n}`).join(", ")}`);
+  const entities = result.entities.map((entity) => `${entity.title} (${entity.qid})`);
+  const candidates = result.ranked.map(({ candidate, score }, position): ScoredCandidate => {
+    const subject = result.entities[0]?.title ?? candidate.title;
+    // Entité vérifiée par Wikidata (« depicts ») ou événement reconnu : niveau A ; sinon B (relecture visuelle obligatoire).
+    const tier: Tier = score.breakdown.entity === 30 && ((candidate.depicts ?? []).length > 0 || score.breakdown.event >= 16) ? "A" : "B";
+    const caption = score.label ? `${score.label} · ${subject}` : subject;
+    return {
+      ...candidate, providerPosition: position + 1, relevance: 3, entityMatch: true, tier, label: subject,
+      caption: caption.slice(0, 200),
+      alt: `${score.label ? `${score.label} : ` : ""}${(candidate.description || candidate.title).replace(/\s+/g, " ").slice(0, 160)}`.slice(0, 250),
+      v5: { score, takenAt: candidate.takenAt, entities, query: candidate.query, description: candidate.description },
+    };
   });
   return rankByUsage(env, article, candidates);
 }
@@ -627,7 +657,7 @@ export async function renderBrandedCrop(images: ImagesBinding, image: Downloaded
 /* ------------------------------------------------------------------ */
 
 type RetrofitArticle = {
-  id: number; slug: string; title: string; excerpt?: string | null; tags?: string | null; category?: string | null;
+  id: number; slug: string; title: string; excerpt?: string | null; tags?: string | null; category?: string | null; content?: string | null; published_at?: string | null;
   image_url?: string | null; featured_image_url?: string | null; featured_image_media_id?: string | null; image_alt?: string | null; image_credit?: string | null;
   image_source?: string | null; image_kind?: string | null; image_source_url?: string | null; image_source_page?: string | null; image_strategy?: string | null;
   image_status?: string | null; image_query?: string | null; image_search_status?: string | null; image_search_provider?: string | null;
@@ -681,17 +711,19 @@ async function auditCurrent(env: RetrofitEnv, article: RetrofitArticle, counter:
 }
 
 export async function findReplacement(env: RetrofitEnv, article: RetrofitArticle, audit: Pick<Audit, "score" | "rights" | "broken" | "duplicate">, counter: Counter, trace: string[], options: { contextual?: boolean; only?: string[] } = {}) {
-  const providers: Array<[string, () => Promise<ScoredCandidate[]>]> = [
+  const legacy = (env.PHOTO_ENGINE ?? PHOTO_ENGINE_VERSION).toLowerCase() === "legacy";
+  const providers: Array<[string, () => Promise<ScoredCandidate[]>]> = legacy ? [] : [["v5", () => v5Candidates(env, article, counter, trace)]];
+  if (legacy) providers.push(
     ["wikipedia", () => wikipediaEntityCandidates(env, article, counter)],
     ["selection", () => nationalTeamCandidates(env, article, counter)],
     ["commons", () => commonsSearchCandidates(article, counter)],
     ["openverse", () => openverseCandidates(env.DB, article, counter)],
-  ];
-  // Dernier recours : photo de contexte clairement présentée comme illustration.
-  if (options.contextual !== false) providers.push(["contexte", () => contextualCandidates(env, article, counter)]);
+  );
+  // Dernier recours (ancien moteur seulement) : photo de contexte présentée comme illustration.
+  if (legacy && options.contextual !== false) providers.push(["contexte", () => contextualCandidates(env, article, counter)]);
   let visualChecks = 0;
   for (const [name, search] of providers) {
-    if (options.only && !options.only.includes(name)) continue;
+    if (options.only && !options.only.includes(name) && !(name === "v5" && !legacy)) continue;
     // Les archives de niveau B exigent une relecture visuelle : inutile de
     // chercher tant que le relecteur gratuit est saturé.
     if ((name === "commons" || name === "openverse") && ((await getState(env.DB, "review:paused_until")) ?? "") > new Date().toISOString()) {
@@ -762,7 +794,7 @@ async function backupAndWrite(env: RetrofitEnv, article: RetrofitArticle, fields
 }
 
 export async function processArticle(env: RetrofitEnv, articleId: number, batchNo: number, counter: Counter) {
-  const article = await env.DB.prepare(`SELECT id, slug, title, excerpt, tags, category, ${OLD_FIELDS.join(", ")} FROM article_drafts WHERE id = ? AND status = 'published'`).bind(articleId).first<RetrofitArticle>();
+  const article = await env.DB.prepare(`SELECT id, slug, title, excerpt, tags, category, substr(content, 1, 1600) AS content, COALESCE(published_at, created_at) AS published_at, ${OLD_FIELDS.join(", ")} FROM article_drafts WHERE id = ? AND status = 'published'`).bind(articleId).first<RetrofitArticle>();
   if (!article) {
     await env.DB.prepare("UPDATE photo_retrofit_items SET state = 'skipped', error = 'ARTICLE_NON_PUBLIE', processed_at = CURRENT_TIMESTAMP WHERE article_id = ?").bind(articleId).run();
     return "skipped";
@@ -800,8 +832,8 @@ export async function processArticle(env: RetrofitEnv, articleId: number, batchN
       .bind(audit.score, audit.rights.license ?? null, audit.media?.original_provider ?? null, `Conservée (pertinence partielle, aucune meilleure photo libre) | ${trace.join(" | ")}`.slice(0, 900), article.id).run();
     return "kept";
   }
-  // 4. Dernier recours : photo de contexte (lieu, institution), présentée comme illustration.
-  if (!found) {
+  // 4. Dernier recours (ancien moteur) : photo de contexte (lieu, institution), présentée comme illustration.
+  if (!found && (env.PHOTO_ENGINE ?? "").toLowerCase() === "legacy") {
     try { found = await findReplacement(env, article, audit, counter, trace, { only: ["contexte"] }); }
     catch (error) {
       await env.DB.prepare("UPDATE photo_retrofit_items SET trace = ? WHERE article_id = ?").bind(trace.join(" | ").slice(0, 900), article.id).run();
@@ -847,7 +879,7 @@ export async function storeFoundPhoto(env: RetrofitEnv, articleId: number | stri
   const storage = createMediaStorage(env.MEDIA_BUCKET, env.MEDIA_PUBLIC_URL);
   if (!storage) throw new Error("MEDIA_NON_CONFIGURE");
   const { candidate, optimized, original, score, duplicate } = found;
-  const nature = candidate.tier === "C" ? "Photo d'illustration (lieu en lien avec le sujet)" : "Photo d'archives";
+  const nature = candidate.v5 ? (candidate.v5.score.label ?? "Photo") : candidate.tier === "C" ? "Photo d'illustration (lieu en lien avec le sujet)" : "Photo d'archives";
   const credit = `${nature} · ${candidate.credit} · Recadrage et signature Bobo News · ${candidate.licenseUrl} · ${candidate.sourcePageUrl}`;
   const originalKey = `articles/${articleId}/original-${original.sha256.slice(0, 16)}.${original.extension || "jpg"}`;
   await env.MEDIA_BUCKET.put(originalKey, original.bytes, { httpMetadata: { contentType: original.mimeType, cacheControl: "public, max-age=31536000, immutable" }, customMetadata: { sourceUrl: candidate.imageUrl, license: candidate.license ?? "" } });
@@ -873,8 +905,23 @@ export async function storeFoundPhoto(env: RetrofitEnv, articleId: number | stri
   }
   await env.DB.prepare("INSERT INTO article_media (id, article_id, media_id, role, assigned_by, assignment_reason) VALUES (?, ?, ?, 'featured', 'automatic', 'photo-engine') ON CONFLICT(article_id, role) DO UPDATE SET media_id = excluded.media_id, assignment_reason = excluded.assignment_reason")
     .bind(`article_media_${crypto.randomUUID().replace(/-/g, "")}`, `draft:${articleId}`, mediaId).run();
+  if (candidate.v5) await recordProvenance(env.DB, { mediaId, articleKey: `draft:${articleId}`, candidate, originalUrl }).catch((error) => console.warn(JSON.stringify({ event: "photo_provenance_failed", articleId, error: String(error).slice(0, 160) })));
   if (options.registerBranding !== false) await registerBrandedPhoto(env.DB, { articleId: Number(articleId), mediaId, category: category ?? null, originalUrl, url: publicUrl, key: storageKeyFromUrl(env.MEDIA_PUBLIC_URL, publicUrl) });
   return { mediaId, publicUrl, credit, originalUrl };
+}
+
+let provenanceReady: Promise<unknown> | undefined;
+/** Fiche de provenance (migration 0017, créée au besoin) : auteur, licence, dates, entités, note, recadrage. */
+async function recordProvenance(db: D1Database, input: { mediaId: string; articleKey: string; candidate: ScoredCandidate; originalUrl: string }) {
+  provenanceReady ??= db.prepare(`CREATE TABLE IF NOT EXISTS photo_provenance (media_id TEXT NOT NULL, article_key TEXT NOT NULL, engine_version TEXT NOT NULL, original_url TEXT NOT NULL, source_page_url TEXT NOT NULL, author TEXT, license TEXT NOT NULL, license_url TEXT, rights_status TEXT NOT NULL, taken_at TEXT, retrieved_at TEXT NOT NULL, entities_json TEXT, score INTEGER NOT NULL, score_json TEXT NOT NULL, selection_reason TEXT, archive_label TEXT, query TEXT, transformations TEXT NOT NULL, PRIMARY KEY (media_id, article_key))`).run().catch((error) => { provenanceReady = undefined; throw error; });
+  await provenanceReady;
+  const { candidate } = input; const v5 = candidate.v5!;
+  await db.prepare(`INSERT INTO photo_provenance (media_id, article_key, engine_version, original_url, source_page_url, author, license, license_url, rights_status, taken_at, retrieved_at, entities_json, score, score_json, selection_reason, archive_label, query, transformations)
+    VALUES (?, ?, 'v5', ?, ?, ?, ?, ?, 'verified', ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    ON CONFLICT(media_id, article_key) DO UPDATE SET score = excluded.score, score_json = excluded.score_json, selection_reason = excluded.selection_reason, retrieved_at = excluded.retrieved_at`)
+    .bind(input.mediaId, input.articleKey, candidate.imageUrl, candidate.sourcePageUrl, candidate.creator ?? null, candidate.license ?? "", candidate.licenseUrl ?? null,
+      v5.takenAt ?? null, new Date().toISOString(), JSON.stringify(v5.entities), v5.score.total, JSON.stringify(v5.score.breakdown), v5.score.reasons.join(" ; ").slice(0, 400),
+      v5.score.label, v5.query ?? null, "Recadrage 16:9 (gravité visage/auto), logo Bobo News en haut à gauche, rubrique en haut à droite, WebP ; original conservé dans R2").run();
 }
 
 /* ------------------------------------------------------------------ */

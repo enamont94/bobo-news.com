@@ -54,6 +54,8 @@ export type PhotoAnalysis = {
   titleTerms: string[];
   /** Discipline d'un article de sport (aide à résoudre « Rennes » en club et non en ville). */
   sport: string | null;
+  /** Décès, hommage, rétrospective : une photo d'archive datée est la bonne illustration. */
+  retrospective: boolean;
 };
 
 const COMPETITIONS: Array<[RegExp, string, string]> = [
@@ -191,6 +193,7 @@ export function analyzeArticle(article: ArticleForPhoto): PhotoAnalysis {
     entities, mainEntity, opponents: teams.slice(1), competition: competition ? competition[1] : null,
     location, eventWords, eventDate: published.toISOString().slice(0, 10), year: published.getUTCFullYear(), subjectKind, titleTerms,
     sport: /^sport/i.test(article.category ?? "") || teams.length ? sport : null,
+    retrospective: /\b(mort|morte|meurt|décès|décède|disparition|disparu|nécrologie|hommage|rétrospective|il y a \d+ ans|anniversaire|biopic|histoire de)\b/i.test(`${article.title} ${article.excerpt ?? ""}`),
   };
 }
 
@@ -366,7 +369,9 @@ export function scorePhoto(candidate: PhotoCandidate, analysis: PhotoAnalysis, e
   // Fraîcheur (20).
   const age = photoYear === null ? null : analysis.year - photoYear;
   const days = candidate.takenAt ? daysBetween(candidate.takenAt.slice(0, 10), analysis.eventDate) : Infinity;
-  const freshness = days <= 7 ? 20 : days <= 90 ? 17 : age === null ? 5 : age <= 0 ? 15 : age <= 1 ? 13 : age <= 2 ? 11 : age <= 4 ? 8 : age <= 7 ? 5 : 1;
+  let freshness = days <= 7 ? 20 : days <= 90 ? 17 : age === null ? 5 : age <= 0 ? 15 : age <= 1 ? 13 : age <= 2 ? 11 : age <= 4 ? 8 : age <= 7 ? 5 : 1;
+  // Hommage, décès, rétrospective : la date importe peu, la mention « Photo d'archive (année) » est obligatoire.
+  if (analysis.retrospective && photoYear !== null) { freshness = Math.max(freshness, 15); reasons.push("archive adaptée (rétrospective)"); }
 
   // Qualité (10), source (10), cadrage (5).
   const quality = candidate.width >= 2400 && candidate.height >= 1350 ? 10 : candidate.width >= 1600 && candidate.height >= 900 ? 8 : 6;

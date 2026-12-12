@@ -1603,6 +1603,8 @@ async function processQueueJob(env: Env, job: QueueJob) {
         featured_image_media_id: typeof row.featured_image_media_id === "string" ? row.featured_image_media_id : null,
         featured_image_locked: Number(row.featured_image_locked ?? 0),
         image_search_completed: Number(row.image_search_completed ?? 0),
+        content: typeof row.content === "string" ? row.content.slice(0, 1600) : null,
+        published_at: typeof row.published_at === "string" ? row.published_at : typeof row.created_at === "string" ? row.created_at : null,
       }, table, { forceSearch: true, requireApify: job.require_apify === true, purpose: "backfill" });
       console.log("[queue] image backfill completed", { table, articleId, status: result.status, provider: result.provider ?? null });
       return;
