@@ -156,3 +156,13 @@ test("analyse sur titres réels : sujet après les deux-points, citation, contex
   assert.equal(a("Dune : le succès planétaire d'une saga", { category: "culture", excerpt: "Un phénomène mondial." }).competition, null, "« mondial » hors sport n'est pas la Coupe du monde");
   assert.equal(a("Les Bleues du handball se qualifient pour le tour principal de l'Euro 2026", { category: "sport" }).competition, "Championnat d'Europe");
 });
+
+test("résolution d'entité : une page sans mot commun avec la mention est refusée (CNews ≠ ONU)", async () => {
+  const { resolveEntities } = await import("../src/media/photo-engine");
+  const art = { title: "Des manifestations pour \"débrancher CNews\" dans plusieurs villes françaises", excerpt: "Le collectif Débranchez CNews a manifesté.", content: "Une rapporteuse de l'Organisation des Nations unies a été citée.", category: "France", publishedAt: "2026-12-12T20:00:00Z" };
+  const analysis = { ...analyzeArticle(art), mainEntity: "Débranchez CNews", opponents: [], entities: ["Débranchez CNews"] };
+  const fetcher = async (url: string) => url.includes("wikipedia")
+    ? { query: { pages: { "1": { title: "Organisation des Nations unies", index: 1, description: "organisation internationale", pageprops: { wikibase_item: "Q1065" } } } } }
+    : { entities: {} };
+  assert.deepEqual(await resolveEntities(analysis, art, fetcher), []);
+});

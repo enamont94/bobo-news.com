@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { aiIllustrationPrompt, aiIllustrationRefusal } from "../src/media/ai-illustration";
+import { aiIllustrationPrompt, cleanScene, aiIllustrationRefusal } from "../src/media/ai-illustration";
 
 test("illustration IA : sujets abstraits acceptés, personnes, événements et drames refusés", () => {
   // Titres réels du 08 au 12/12 publiés avec le fond bleu.
@@ -23,10 +23,10 @@ test("illustration IA : sujets abstraits acceptés, personnes, événements et d
   for (const [title, category, reason] of refused) assert.match(aiIllustrationRefusal({ title, category }) ?? "accepté", reason, title);
 });
 
-test("illustration IA : description sans personne, texte ni logo", () => {
-  const prompt = aiIllustrationPrompt({ title: "Neige industrielle", image_prompt: "Ville industrielle sous la neige" });
-  assert.match(prompt, /^Ville industrielle sous la neige/);
-  assert.match(prompt, /no identifiable people/);
-  assert.match(prompt, /no text/);
-  assert.match(prompt, /no logos/);
+test("illustration IA : scène d'objets uniquement, jamais de personne", () => {
+  assert.equal(cleanScene("A lone lottery ticket vending machine stands in front of a small stone building."), "A lone lottery ticket vending machine stands in front of a small stone building.");
+  assert.equal(cleanScene("A smiling player holding a winning lottery ticket."), null);
+  assert.equal(cleanScene("Two hands hold a ticket."), null);
+  assert.equal(cleanScene("ok"), null);
+  assert.match(aiIllustrationPrompt("A research station in the snow."), /^A research station in the snow\. .*empty of people/);
 });

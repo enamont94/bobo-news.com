@@ -497,7 +497,11 @@ export async function resolveEntities(analysis: PhotoAnalysis, article: ArticleF
       const mentionWords = normalizeWords(mention).split(" ").filter((word) => word.length > 1);
       const pageInArticle = pageWords.length > 0 && pageWords.every((word) => ` ${text} `.includes(` ${word} `));
       const mentionInPage = mentionWords.every((word) => normalizeWords(hit.title ?? "").split(" ").includes(word));
-      if (!pageInArticle && !mentionInPage) continue;
+      // Et au moins un mot significatif commun avec la mention : « Débranchez CNews » ne doit pas
+      // se résoudre en « Organisation des Nations unies » parce que l'ONU est citée ailleurs.
+      const pageWordSet = new Set(normalizeWords(hit.title).split(" "));
+      const sharesWord = mentionWords.some((word) => word.length > 3 && pageWordSet.has(word));
+      if (!mentionInPage && !(pageInArticle && sharesWord)) continue;
       if (!found.some((item) => item.qid === qid)) found.push({ mention, qid, title: hit.title, description: hit.description ?? "", order });
       break;
     }

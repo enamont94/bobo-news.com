@@ -672,8 +672,7 @@ async function resolveAndPersistArticleImageInner(env: PipelineEnv, article: Art
       // Sujet abstrait (ni personne, ni événement précis, ni drame) : illustration générée
       // par IA, gratuite (Workers AI), signée et marquée « Illustration générée par IA ».
       try {
-        const promptRow = await env.DB.prepare(`SELECT image_prompt FROM ${table} WHERE id = ?`).bind(id).first<{ image_prompt: string | null }>().catch(() => null);
-        const generated = await assignAiIllustration(env, table, id, { title: article.title, category: article.category ?? null, excerpt: article.excerpt ?? article.summary ?? null, content: article.content ?? null, tags: article.tags ?? [], image_prompt: promptRow?.image_prompt ?? null }, trace);
+        const generated = await assignAiIllustration(env, table, id, { title: article.title, category: article.category ?? null, excerpt: article.excerpt ?? article.summary ?? null, content: article.content ?? null, tags: article.tags ?? [] }, trace);
         if (generated) {
           await setImageStrategy(env.DB, table, id, "v4", `Illustration générée par IA (aucune photo pertinente) : ${trace.join(" | ")}`.slice(0, 900));
           await env.DB.prepare(`UPDATE ${table} SET publication_blocked_reason = CASE WHEN publication_blocked_reason LIKE 'PHOTO_%' THEN NULL ELSE publication_blocked_reason END WHERE id = ?`).bind(id).run();

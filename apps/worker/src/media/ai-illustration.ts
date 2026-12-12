@@ -61,9 +61,37 @@ export function aiIllustrationRefusal(article: ArticleForIllustration): string |
 }
 
 /** Description envoyée au modèle : le visuel prévu par la rédaction, sinon le titre, et des interdits stricts. */
-export function aiIllustrationPrompt(article: ArticleForIllustration & { image_prompt?: string | null }) {
-  const subject = (article.image_prompt?.trim() || `${article.title}. ${article.excerpt ?? article.summary ?? ""}`).replace(/\s+/g, " ").slice(0, 600);
-  return `${subject}. Editorial documentary photograph style, realistic, natural light, wide landscape composition, no identifiable people, no faces, no text, no letters, no captions, no logos, no brand names, no flags, no watermark.`;
+export const AI_SCENE_MODEL = "@cf/meta/llama-3.1-8b-instruct-fast";
+const SCENE_NEURONS = 5;
+const SCENE_SYSTEM = "You write prompts for a photo generator illustrating French news headlines. Reply with ONE English sentence (max 35 words) describing a concrete, realistic, neutral scene made only of objects, places, landscapes or vehicles that faithfully evokes the headline's main subject. Do not invent details the headline does not imply. Never include people, hands, crowds, faces, silhouettes, text, numbers, signs, labels, screens, logos or flags. No preamble.";
+/** Une scène qui mentionne quand même un humain est refusée (un faux « gagnant » ou un faux témoin serait trompeur). */
+const HUMAN_IN_SCENE = /\b(person|people|man|men|woman|women|child|children|kid|boy|girl|player|winner|worker|crowd|hand|hands|face|faces|silhouette|portrait|figure|tourist|family|couple|someone|politician|protester|athlete|doctor|nurse|farmer|student|customer)s?\b/i;
+
+/** Scène valide (anglais, objets et lieux seulement) ou null si la réponse du modèle ne convient pas. */
+export function cleanScene(text: string | undefined | null): string | null {
+  const scene = (text ?? "").replace(/^[\s"'«]+|[\s"'»]+$/g, "").replace(/\s+/g, " ").trim();
+  if (scene.length < 20 || scene.length > 400 || HUMAN_IN_SCENE.test(scene)) return null;
+  return scene;
+}
+
+/**
+ * Description envoyée au générateur d'images. On ne réutilise pas la description d'image
+ * rédigée avec l'article : elle met souvent en scène des personnes (« un joueur tenant
+ * un ticket gagnant… »). La scène vient d'un petit modèle de texte qui ne décrit que des
+ * objets et des lieux.
+ */
+export function aiIllustrationPrompt(scene: string) {
+  return `${scene} Editorial documentary photograph, realistic, natural light, wide composition, empty of people.`;
+}
+
+async function sceneFor(env: Env, article: ArticleForIllustration) {
+  const headline = `${article.title}${article.excerpt ? ` — ${article.excerpt.slice(0, 200)}` : ""}`;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const output = await env.AI!.run(AI_SCENE_MODEL, { messages: [{ role: "system", content: SCENE_SYSTEM }, { role: "user", content: headline }], max_tokens: 90 }) as { response?: string };
+    const scene = cleanScene(output?.response);
+    if (scene) return scene;
+  }
+  return null;
 }
 
 function decodeBase64(text: string) {
@@ -85,7 +113,7 @@ type Env = { DB: D1Database; AI?: AiBinding; IMAGES?: ImagesBinding; MEDIA_BUCKE
  * Retourne null (avec la raison dans `trace`) si l'article n'est pas éligible ou si
  * le quota gratuit est entamé : l'article reste alors en attente d'une vraie photo.
  */
-export async function assignAiIllustration(env: Env, table: "articles" | "article_drafts", articleId: string | number, article: ArticleForIllustration & { image_prompt?: string | null }, trace: string[]) {
+export async function assignAiIllustration(env: Env, table: "articles" | "article_drafts", articleId: string | number, article: ArticleForIllustration, trace: string[]) {
   if ((env.AI_ILLUSTRATION ?? "on").toLowerCase() === "off") { trace.push("illustration IA désactivée"); return null; }
   if (!env.AI || !env.IMAGES || !env.MEDIA_BUCKET || !env.MEDIA_PUBLIC_URL) { trace.push("illustration IA : liaisons manquantes"); return null; }
   const refusal = aiIllustrationRefusal(article);
@@ -94,8 +122,11 @@ export async function assignAiIllustration(env: Env, table: "articles" | "articl
   // Même réserve que l'assistant : la rédaction des articles du jour passe avant.
   if (budget.exhausted || !canSpendNeurons(budget.used, AI_ILLUSTRATION_NEURONS, "assist", Number(env.WORKERS_AI_DAILY_NEURONS) || 10_000)) { trace.push("illustration IA : quota gratuit réservé à la rédaction"); return null; }
 
-  await recordNeurons(env.DB, "ai_illustration", AI_ILLUSTRATION_NEURONS, true);
-  const output = await env.AI.run(AI_ILLUSTRATION_MODEL, { prompt: aiIllustrationPrompt(article), steps: STEPS }) as { image?: string };
+  await recordNeurons(env.DB, "ai_illustration", AI_ILLUSTRATION_NEURONS + SCENE_NEURONS, true);
+  const scene = await sceneFor(env, article);
+  if (!scene) { trace.push("illustration IA : aucune scène sans personne obtenue"); return null; }
+  trace.push(`illustration IA : scène « ${scene.slice(0, 160)} »`);
+  const output = await env.AI.run(AI_ILLUSTRATION_MODEL, { prompt: aiIllustrationPrompt(scene), steps: STEPS }) as { image?: string };
   if (!output?.image) throw new Error("AI_ILLUSTRATION_EMPTY");
   const raw = decodeBase64(output.image);
 
