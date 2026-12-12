@@ -1,3 +1,4 @@
+import { recordPipelineEvent } from "../cache/d1-budget";
 import { readStoredPhoto } from "./stored-photo";
 import { hasReusableLicense } from "./photo-rights";
 import type { D1Database, R2Bucket } from "@cloudflare/workers-types";
@@ -411,7 +412,19 @@ async function downloadAndConvertCandidate(images: ImagesBinding, candidate: Ima
   throw lastError instanceof Error ? lastError : new Error("IMAGE_DOWNLOAD_FAILED");
 }
 
+/** Résultat de chaque recherche d'image compté (taux de réussite affiché dans Mission Control). */
 export async function resolveAndPersistArticleImage(env: PipelineEnv, article: ArticleInput, table: ArticleTable = "articles", options: { forceSearch?: boolean; requireApify?: boolean; provider?: "apify" | "openverse"; purpose?: ImageSearchPurpose } = {}) {
+  try {
+    const result = await resolveAndPersistArticleImageInner(env, article, table, options);
+    recordPipelineEvent(`image_${String((result as { status?: string } | undefined)?.status ?? "unknown")}`);
+    return result;
+  } catch (error) {
+    recordPipelineEvent("image_error");
+    throw error;
+  }
+}
+
+async function resolveAndPersistArticleImageInner(env: PipelineEnv, article: ArticleInput, table: ArticleTable = "articles", options: { forceSearch?: boolean; requireApify?: boolean; provider?: "apify" | "openverse"; purpose?: ImageSearchPurpose } = {}) {
   const start = Date.now(); const id = String(article.id); const lockId = lockKey(table, id); const force = options.forceSearch === true;
   if (!force && (article.image_search_completed || article.image_url?.startsWith("/media/"))) return { status: "already-stored", imageUrl: article.image_url };
   if (!force && article.featured_image_locked && article.featured_image_media_id) return { status: "locked", mediaId: article.featured_image_media_id };

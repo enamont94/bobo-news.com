@@ -22,6 +22,8 @@ export type CatalogDeps = {
   loadChanged: (keys: Array<{ tbl: EntryMeta["tbl"]; id: string }>) => Promise<Map<string, ListEntry | null>>;
   /** Forme publique d'un article dans une liste (résumé sans texte, etc.). */
   present: (item: unknown, spec: ListSpec) => unknown;
+  /** Panne simulée sur une requête : ignorer la mémoire pour prouver le secours R2. */
+  bypassMemory?: boolean;
 };
 
 const SNAPSHOT_PREFIX = "catalog/v1/";
@@ -50,11 +52,23 @@ export async function ensureCatalogSchema(db: D1Database) {
   schemaReady = true;
 }
 
+async function catalogVersionUncached(db: D1Database): Promise<number> {
+  try {
+    const row = await db.prepare("SELECT MAX(id) AS v FROM catalog_changes").first<{ v: number | null }>();
+    return Number(row?.v ?? 0);
+  } catch (error) {
+    // Base neuve (ou première visite avant le premier cron) : le journal est créé ici.
+    if (!/no such table: catalog_changes/i.test(String(error))) throw error;
+    schemaReady = false;
+    await ensureCatalogSchema(db);
+    return 0;
+  }
+}
+
 /** Dernier changement noté (lecture d'une ligne, gardée 15 s par instance). */
 export async function catalogVersion(db: D1Database): Promise<number> {
   if (versionCache && Date.now() - versionCache.at < VERSION_TTL_MS) return versionCache.value;
-  const row = await db.prepare("SELECT MAX(id) AS v FROM catalog_changes").first<{ v: number | null }>();
-  versionCache = { value: Number(row?.v ?? 0), at: Date.now() };
+  versionCache = { value: await catalogVersionUncached(db), at: Date.now() };
   return versionCache.value;
 }
 
@@ -70,8 +84,13 @@ async function readSnapshot(bucket: R2Bucket | undefined, key: string): Promise<
   try { return JSON.parse(await object.text()) as Snapshot; } catch { return null; }
 }
 
+/** Copie R2 de la liste : un échec (R2 indisponible) ne doit jamais faire échouer la réponse. */
 async function writeSnapshot(bucket: R2Bucket | undefined, snapshot: Snapshot) {
   if (!bucket) return;
+  try { await writeSnapshotStrict(bucket, snapshot); } catch (error) { console.warn(JSON.stringify({ stage: "catalog_snapshot", event: "r2_write_failed", key: snapshot.spec.key, error: String(error).slice(0, 200) })); }
+}
+
+async function writeSnapshotStrict(bucket: R2Bucket, snapshot: Snapshot) {
   await bucket.put(`${SNAPSHOT_PREFIX}${await sha(snapshot.spec.key)}.json`, JSON.stringify(snapshot), {
     httpMetadata: { contentType: "application/json" },
     customMetadata: { key: snapshot.spec.key.slice(0, 300), version: String(snapshot.version), storedAt: new Date().toISOString() },
@@ -121,12 +140,12 @@ export type ServedList = { body: string; source: "memory" | "r2" | "delta" | "re
 /** Sert une liste : mémoire, copie R2 à jour, mise à jour partielle, ou reconstruction. */
 export async function serveList(deps: CatalogDeps, spec: ListSpec): Promise<ServedList> {
   const now = Date.now();
-  const cached = memory.get(spec.key);
+  const cached = deps.bypassMemory ? undefined : memory.get(spec.key);
   if (cached && now - cached.checkedAt < VERSION_TTL_MS) return { body: cached.body, source: "memory", version: cached.snapshot.version };
 
   let version: number;
   try {
-    version = await catalogVersion(deps.db);
+    version = deps.bypassMemory ? await catalogVersionUncached(deps.db) : await catalogVersion(deps.db);
   } catch (error) {
     // D1 indisponible : dernière copie connue.
     if (cached) return { body: cached.body, source: "memory-stale", version: cached.snapshot.version };

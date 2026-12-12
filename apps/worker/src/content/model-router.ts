@@ -93,7 +93,23 @@ export async function getFreeModelCatalog(db: D1Database): Promise<string[]> {
   return (rows.results ?? []).map((row) => row.id);
 }
 
+/** Statistiques gardées 5 min par instance : elles relisaient des milliers d'appels LLM à chaque rédaction. */
+const modelStatsCache = new Map<number, { at: number; stats: Map<string, ModelStats> }>();
+
 export async function getModelStats(db: D1Database, hours = 48): Promise<Map<string, ModelStats>> {
+  const cached = modelStatsCache.get(hours);
+  if (cached && Date.now() - cached.at < 5 * 60_000) return cached.stats;
+  const stats = await loadModelStats(db, hours);
+  modelStatsCache.set(hours, { at: Date.now(), stats });
+  return stats;
+}
+
+/** Pour les tests. */
+export function resetModelStatsCache() {
+  modelStatsCache.clear();
+}
+
+async function loadModelStats(db: D1Database, hours: number): Promise<Map<string, ModelStats>> {
   await ensureSchema(db);
   const rows = await db.prepare(`
     SELECT model,

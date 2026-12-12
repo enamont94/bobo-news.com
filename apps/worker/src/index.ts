@@ -1,12 +1,16 @@
+import { acquireLease, releaseLease } from "./ops/lease";
 import { articleIdentifierFromUnknown } from "./article-id";
 import { emitStudioWebhook } from "./studio-webhook";
 import { hasPublicationPhoto } from "./media/publication-photo";
 import { isEditorialPublicationHour } from "./content/publication-window";
 import { PHOTO_DUE_WHERE, PHOTO_STRATEGY_COUNTS_SQL, PHOTO_STRATEGY_RECENT_SQL } from "./media/photo-automation";
 import { retrofitStatus, rollbackRetrofit } from "./media/photo-retrofit";
-import { deleteSnapshot, hasSnapshot, publicCacheRule, servePublicCached, storeSnapshot } from "./cache/public-cache";
-import { d1BudgetState, flushD1Budget, meterD1, unavailableD1 } from "./cache/d1-budget";
+import { databaseDegraded, deleteSnapshot, hasSnapshot, publicCacheRule, servePublicCached, storeSnapshot } from "./cache/public-cache";
+import { atLeast, d1BudgetState, featureOverBudget, flushD1Budget, meterD1, outageSimulationUntil, recordCacheEvent, recordPipelineEvent, unavailableD1 } from "./cache/d1-budget";
 import { catalogEntryKey, ensureCatalogSchema, serveList, type CatalogDeps, type ListEntry, type ListSpec } from "./cache/catalog";
+import { searchCatalogItems } from "./cache/catalog-search";
+import { cacheStats, cronStates, featureBreakdown, pipelineStats, projectDaily, THRESHOLDS, type FeatureRow } from "./ops/mission-control";
+import { loadSearchIndex, readManifest, searchIndexEntries, toSearchEntry, updateSearchIndex, type SearchEntry, type SearchTable } from "./cache/search-index";
 import { brandArticle, brandingStatus, runBrandingSweep } from "./media/photo-branding";
 import { normalizeStructuredArticleResponse, type StructuredSection } from "./content/structured-content";
 import { getFreeModelCatalog, getModelStats, rankModels, recordLlmCall } from "./content/model-router";
@@ -671,6 +675,8 @@ const routes: Route[] = [
   route("GET", "/admin/images/audit", imageAuditHandler),
   route("GET", "/admin/images/retrofit", retrofitStatusHandler),
   route("GET", "/admin/resilience", resilienceStatusHandler),
+  route("GET", "/admin/mission-control", missionControlHandler),
+  route("POST", "/admin/resilience/sync", resilienceSyncHandler),
   route("POST", "/admin/images/retrofit/run", retrofitRunHandler),
   route("POST", "/admin/images/retrofit/rollback", retrofitRollbackHandler),
   route("GET", "/admin/images/branding", brandingStatusHandler),
@@ -695,11 +701,15 @@ export default {
   async fetch(request: Request, rawEnv: Env, ctx?: ExecutionContext): Promise<Response> {
     // Toutes les lectures D1 sont comptées dans le budget quotidien.
     // D1_OUTAGE_SIMULATION = "1" : panne complète simulée (test du secours en production).
-    const env: Env = { ...rawEnv, DB: outageSimulated(rawEnv) ? unavailableD1() : meterD1(rawEnv.DB) };
+    // En-tête x-bobo-simulate-d1-outage: 1 : panne simulée pour CETTE requête seulement
+    // (test sans exposer les visiteurs ; aucune bascule globale en mode dégradé).
+    const requestSimulation = request.headers.get(SIMULATE_OUTAGE_HEADER) === "1";
+    const simulated = requestSimulation || outageSimulated(rawEnv);
+    const env: Env = { ...rawEnv, DB: simulated ? unavailableD1() : meterD1(rawEnv.DB), ...(requestSimulation ? { SIMULATED_REQUEST: "1" } : {}) } as Env;
     try {
       const response = await handleFetch(request, env, ctx);
       // Publication ou modification depuis l'administration : copie de secours immédiate.
-      if (request.method !== "GET" && request.method !== "OPTIONS" && ctx && !/^\/(analytics|ads)\b/.test(new URL(request.url).pathname)) ctx.waitUntil(syncResilience(env, { migrate: false, lists: false }).catch(() => undefined));
+      if (!simulated && request.method !== "GET" && request.method !== "OPTIONS" && ctx && !/^\/(analytics|ads|admin\/resilience)\b/.test(new URL(request.url).pathname)) ctx.waitUntil(syncResilience(env, { migrate: false, lists: false }).catch(() => undefined));
       return response;
     } finally {
       const flush = flushD1Budget(rawEnv.DB);
@@ -710,13 +720,13 @@ export default {
   async queue(batch: MessageBatch, rawEnv: Env): Promise<void> {
     if (outageSimulated(rawEnv)) { for (const message of batch.messages) message.retry({ delaySeconds: 600 }); return; }
     const env: Env = { ...rawEnv, DB: meterD1(rawEnv.DB) };
-    const budget = await d1BudgetState(rawEnv.DB);
+    const budget = await d1BudgetState(rawEnv.DB, { features: true });
     for (const message of batch.messages) {
       const job = normalizeQueueJob(message.body);
 
-      // Budget D1 critique : les travaux photo en lot sont abandonnés (le cron les
-      // reprogramme plus tard pour les nouveaux articles), le reste continue.
-      if (budget.level === "critical" && ["photo_branding", "photo_retrofit", "image_backfill"].includes(String(job.type))) {
+      // Budget D1 entamé (≥ 1 M) ou budget photo du jour dépassé : les travaux photo en lot
+      // sont abandonnés (aucun traitement rétroactif), le reste continue.
+      if ((atLeast(budget.level, "suspend") || featureOverBudget(budget, "photos")) && ["photo_branding", "photo_retrofit", "image_backfill"].includes(String(job.type))) {
         message.ack();
         continue;
       }
@@ -750,36 +760,60 @@ export default {
   },
 };
 
+const SIMULATE_OUTAGE_HEADER = "x-bobo-simulate-d1-outage";
+
 function outageSimulated(env: Env) {
-  return (env as unknown as Record<string, unknown>).D1_OUTAGE_SIMULATION === "1";
+  return outageSimulationUntil((env as unknown as Record<string, unknown>).D1_OUTAGE_SIMULATION) !== null;
+}
+
+function requestSimulated(env: Env) {
+  return (env as unknown as Record<string, unknown>).SIMULATED_REQUEST === "1";
 }
 
 async function runScheduledWithBudget(event: ScheduledController, env: Env, rawEnv: Env, ctx: ExecutionContext) {
-  const budget = await d1BudgetState(rawEnv.DB);
+  const budget = await d1BudgetState(rawEnv.DB, { features: true });
+  let cronOutcome = "ignoré (budget)";
   console.log(JSON.stringify({ stage: "d1_budget", cron: event.cron, ...budget }));
+  if (budget.level !== "ok") console.warn(JSON.stringify({ stage: "d1_budget_alert", level: budget.level, rowsRead: budget.rowsRead }));
   try {
-    // Budget critique : aucun traitement automatique, le site reste servi (cache + copie de secours).
+    // Réserve critique : aucun traitement automatique, le site reste servi (cache + copie de secours).
     if (budget.level === "critical") return;
-    if (budget.level === "ok") {
-      // Signature graphique des articles publiés ces 3 derniers jours.
+    // Protection renforcée (≥ 1,5 M) : seules la collecte (:05) et la publication (:35) tournent.
+    if (atLeast(budget.level, "protect") && event.cron !== GENERATION_CRON && event.cron !== "5 * * * *") return;
+    const economy = atLeast(budget.level, "economy");
+    if (!atLeast(budget.level, "suspend") && !featureOverBudget(budget, "photos")) {
+      // Signature graphique des articles publiés ces 3 derniers jours (lecture bornée par
+      // l'index status + published_at) : maintenue en mode économie pour les nouveaux articles.
       await runBrandingSweep(env, { chain: true }).then((result) => { if (result.processed) console.log(JSON.stringify({ stage: "photo_branding", ...result })); })
         .catch((error) => console.error(JSON.stringify({ stage: "photo_branding", event: "failed", error: error instanceof Error ? error.message : String(error) })));
     }
     // Superviseur dans sa propre tâche : il tourne même si le pipeline échoue.
-    ctx.waitUntil(runSupervisor(env).catch((error) => console.error(JSON.stringify({ stage: "supervisor", event: "crashed", error: error instanceof Error ? error.message : String(error) }))));
+    // Suspendu au-delà de 1 M lignes lues ou si la supervision a épuisé son propre budget.
+    if (!atLeast(budget.level, "warn") && !featureOverBudget(budget, "monitoring")) ctx.waitUntil(runSupervisor(env).catch((error) => console.error(JSON.stringify({ stage: "supervisor", event: "crashed", error: error instanceof Error ? error.message : String(error) }))));
     await ensurePerformanceIndexes(env);
     await runScheduledAutomation(env, event.cron);
     // Studio Bobo News : articles publiés depuis le dernier passage (jamais bloquant pour le site).
     await emitStudioWebhook(env, budget.level).then((report) => { if (report.status !== "disabled" && report.status !== "idle") console.log(JSON.stringify({ stage: "studio_webhook", ...report })); })
       .catch((error) => console.error(JSON.stringify({ stage: "studio_webhook", error: error instanceof Error ? error.message : String(error) })));
     // Copies de secours : articles publiés ou modifiés pendant ce passage, listes, migration.
-    await syncResilience(env, { migrate: budget.level === "ok", lists: true }).catch((error) => console.error(JSON.stringify({ stage: "resilience_sync", error: error instanceof Error ? error.message : String(error) })));
+    await syncResilience(env, { migrate: !atLeast(budget.level, "warn") && !featureOverBudget(budget, "resilience"), lists: true }).catch((error) => console.error(JSON.stringify({ stage: "resilience_sync", error: error instanceof Error ? error.message : String(error) })));
+    cronOutcome = "ok";
+  } catch (error) {
+    cronOutcome = `erreur : ${error instanceof Error ? error.message : String(error)}`.slice(0, 200);
+    throw error;
   } finally {
+    // État des CRON pour Mission Control : une écriture par passage, aucune lecture.
+    recordPipelineEvent(`cron_${event.cron.split(" ")[0]}`);
+    await env.DB.prepare("INSERT INTO resilience_state (key, value, updated_at) VALUES (?, ?, CURRENT_TIMESTAMP) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = CURRENT_TIMESTAMP")
+      .bind(`cron:${event.cron}`, JSON.stringify({ at: new Date().toISOString(), level: budget.level, outcome: cronOutcome })).run().catch(() => undefined);
     await flushD1Budget(rawEnv.DB, true);
   }
 }
 
 const RESILIENCE_LISTS = ["", "France", "International", "Tech", "Sport", "Politique", "Science", "Culture"].map((category) => `/articles?limit=500&summary=1${category ? `&category=${encodeURIComponent(category)}` : ""}`);
+const SEARCH_SPEC: ListSpec = { key: "search", limit: 1, summary: true };
+/** Articles ajoutés à l'index de recherche par passage du cron (lecture bornée). */
+const SEARCH_BUILD_PER_RUN = 500;
 /** Anciens articles copiés dans R2 par passage du cron (migration progressive et bornée). */
 const MIGRATION_PER_RUN = 40;
 
@@ -810,7 +844,20 @@ async function snapshotArticle(env: Env, slug: string) {
 async function syncResilience(env: Env, options: { migrate: boolean; lists: boolean }) {
   await ensureCatalogSchema(env.DB);
   const { state, set } = await resilienceState(env);
-  const report = { changed: 0, written: 0, removed: 0, lists: 0, migrated: 0, migrationDone: state.migration_done === "1" };
+  // Une seule synchronisation à la fois ; un passage interrompu libère le verrou après 10 min.
+  if (!await acquireLease(env.DB, "resilience_sync", 10 * 60_000)) {
+    console.log(JSON.stringify({ stage: "resilience_sync", event: "skipped_busy" }));
+    return { skipped: "busy" as const };
+  }
+  try {
+    return await syncResilienceLocked(env, options, state, set);
+  } finally {
+    await releaseLease(env.DB, "resilience_sync").catch(() => undefined);
+  }
+}
+
+async function syncResilienceLocked(env: Env, options: { migrate: boolean; lists: boolean }, state: Record<string, string>, set: (key: string, value: string | number) => Promise<unknown>) {
+  const report = { changed: 0, written: 0, removed: 0, lists: 0, migrated: 0, migrationDone: state.migration_done === "1", searchUpdated: 0, searchIndexed: 0, searchComplete: state.search_complete === "1" };
 
   // 1. Articles modifiés ou publiés (copie immédiate).
   const cursor = Number(state.detail_cursor ?? 0);
@@ -826,6 +873,20 @@ async function syncResilience(env: Env, options: { migrate: boolean; lists: bool
       }
     }
     report.changed = slugs.size;
+    // Index de recherche : seuls les articles modifiés sont relus et remis à jour.
+    if (env.MEDIA_BUCKET && (await readManifest(env.MEDIA_BUCKET)).segments.length) {
+      const keys = [...new Map(changes.map((change) => [`${change.tbl}:${change.row_id}`, { tbl: change.tbl as SearchTable, id: String(change.row_id) }])).values()];
+      const loaded = await catalogDeps(env).loadChanged(keys);
+      const upserts: SearchEntry[] = [];
+      const removals: Array<{ tbl: SearchTable; id: string }> = [];
+      for (const key of keys) {
+        const entry = loaded.get(catalogEntryKey(key.tbl, key.id));
+        if (entry) upserts.push(toSearchEntry(key.tbl, key.id, presentListItem(entry.item, SEARCH_SPEC) as Record<string, unknown>, entry.meta.time));
+        else removals.push(key);
+      }
+      await updateSearchIndex(env.MEDIA_BUCKET, upserts, removals);
+      report.searchUpdated = upserts.length + removals.length;
+    }
     for (const slug of slugs) {
       const outcome = await snapshotArticle(env, slug);
       if (outcome === "written") report.written++;
@@ -865,6 +926,32 @@ async function syncResilience(env: Env, options: { migrate: boolean; lists: bool
     await set("migrated_total", Number(state.migrated_total ?? 0) + report.migrated);
   }
 
+  // 4. Index de recherche : construction progressive (500 articles par passage, lus une fois).
+  if (options.migrate && state.search_complete !== "1" && env.MEDIA_BUCKET) {
+    const upserts: SearchEntry[] = [];
+    const done: Record<string, boolean> = {};
+    for (const tbl of ["article_drafts", "articles"] as const) {
+      const key = `search_cursor_${tbl}`;
+      if (state[`${key}_done`] === "1") { done[tbl] = true; continue; }
+      const from = state[key] ?? (tbl === "article_drafts" ? "0" : "");
+      const columns = tbl === "articles" ? "*" : `${DRAFT_PUBLIC_COLUMNS}, status`;
+      const rows = (await env.DB.prepare(`SELECT ${columns} FROM ${tbl} WHERE status = 'published' AND id > ? ORDER BY id LIMIT ?`).bind(tbl === "article_drafts" ? Number(from) : from, SEARCH_BUILD_PER_RUN).all<Record<string, unknown>>()).results ?? [];
+      for (const row of rows) {
+        if (!isPublicListRow(row as never)) continue;
+        const entry = catalogEntryFromRow(tbl, row);
+        upserts.push(toSearchEntry(tbl, String(row.id), presentListItem(entry.item, SEARCH_SPEC) as Record<string, unknown>, entry.meta.time));
+      }
+      if (rows.length) await set(key, String(rows[rows.length - 1].id));
+      if (rows.length < SEARCH_BUILD_PER_RUN) { await set(`${key}_done`, "1"); done[tbl] = true; }
+      if (rows.length) break; // une table par passage : budget de lecture constant
+    }
+    const complete = Boolean(done.article_drafts && done.articles);
+    if (upserts.length || complete) await updateSearchIndex(env.MEDIA_BUCKET, upserts, [], { complete });
+    if (complete) await set("search_complete", "1");
+    report.searchIndexed = upserts.length;
+    report.searchComplete = complete;
+  }
+
   // Journal borné : seuls les 5 000 derniers changements sont gardés.
   if (changes.length) await env.DB.prepare("DELETE FROM catalog_changes WHERE id < ?").bind(changes[changes.length - 1].id - 5000).run();
   console.log(JSON.stringify({ stage: "resilience_sync", ...report }));
@@ -893,10 +980,11 @@ async function handleFetch(request: Request, env: Env, ctx?: ExecutionContext): 
     const baseRule = publicCacheRule(request.method, url, request.headers.has("Authorization"));
     if (baseRule) {
       // Plus le budget D1 du jour est entamé, plus les réponses restent longtemps en mémoire.
-      const level = (await d1BudgetState(env.DB).catch(() => ({ level: "ok" as const }))).level;
-      const cacheRule = { ...baseRule, ttlMs: baseRule.ttlMs * (level === "critical" ? 10 : level === "save" ? 3 : 1) };
+      const level = requestSimulated(env) ? "ok" as const : (await d1BudgetState(env.DB).catch(() => ({ level: "ok" as const }))).level;
+      const cacheRule = { ...baseRule, ttlMs: baseRule.ttlMs * (atLeast(level, "protect") ? 10 : atLeast(level, "economy") ? 3 : 1) };
       const waitUntil = (promise: Promise<unknown>) => { if (ctx) ctx.waitUntil(promise); else void promise.catch(() => undefined); };
-      return withCors(await servePublicCached(env, url, cacheRule, async () => matched.route.handler({ request, env, url, params: matched.params }), waitUntil));
+      const simulation = requestSimulated(env) ? { bypassMemory: true, simulatedOutage: true } : {};
+      return withCors(await servePublicCached(env, url, cacheRule, async () => matched.route.handler({ request, env, url, params: matched.params }), waitUntil, simulation));
     }
 
     try {
@@ -919,7 +1007,8 @@ function requireAdmin(request: Request, env: Env) {
 
 function health({ env }: RouteContext) {
   // Aucune lecture D1 : indique seulement la version et si la panne D1 simulée est active.
-  return json({ ok: true, service: "bobonews-automation", photoTrackingVersion: 2, resilienceVersion: 2, d1OutageSimulation: outageSimulated(env) });
+  const until = outageSimulationUntil((env as unknown as Record<string, unknown>).D1_OUTAGE_SIMULATION);
+  return json({ ok: true, service: "bobonews-automation", photoTrackingVersion: 2, resilienceVersion: 3, d1OutageSimulation: until !== null, d1OutageSimulationUntil: until === null ? null : Number.isFinite(until) ? new Date(until).toISOString() : "indéfini" });
 }
 
 async function pipelineHealth({ env }: RouteContext) {
@@ -1137,7 +1226,10 @@ async function salvageRecentDraft(env: Env): Promise<{ published: boolean; reaso
     return { published: false, reason: `#${id} relecture ${review.status}${review.status === "rejected" ? ` : ${formatReviewNotes(review.result).slice(0, 160)}` : ""}` };
   }
 
-  await env.DB.prepare("UPDATE article_drafts SET status = 'published', published_at = CURRENT_TIMESTAMP, publication_blocked_reason = NULL, updated_at = CURRENT_TIMESTAMP WHERE id = ?").bind(id).run();
+  // Garde d'idempotence : un brouillon déjà publié par un passage concurrent n'est pas republié.
+  const salvaged = await env.DB.prepare("UPDATE article_drafts SET status = 'published', published_at = CURRENT_TIMESTAMP, publication_blocked_reason = NULL, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND status <> 'published'").bind(id).run();
+  if (!salvaged.meta?.changes) return { published: false, reason: `#${id} déjà publié par un autre passage` };
+  recordPipelineEvent("published");
   console.log(JSON.stringify({ stage: "scheduled", event: "draft_salvaged", draftId: id, length: content.trim().length }));
   return { published: true, reason: `#${id} publie apres rattrapage`, category: draft.category ?? undefined };
 }
@@ -1381,6 +1473,7 @@ async function runScheduledAutomation(env: Env, cron: string) {
       completedAt,
     }));
 
+    recordPipelineEvent("run_failed");
     try {
       await env.DB.prepare(`
         UPDATE automation_runs
@@ -1489,9 +1582,11 @@ async function autoPublishConformantDrafts(env: Env, limit = 100, options: { cat
         (ignoredReasons[name] ??= []).push(review.status === "rejected" ? `relecture refusee : ${formatReviewNotes(review.result)}` : `relecteur indisponible : ${review.error}`);
         continue;
       }
-      await env.DB.prepare(
-        "UPDATE article_drafts SET status = 'published', published_at = CURRENT_TIMESTAMP, publication_blocked_reason = NULL WHERE id = ?"
+      const update = await env.DB.prepare(
+        "UPDATE article_drafts SET status = 'published', published_at = CURRENT_TIMESTAMP, publication_blocked_reason = NULL WHERE id = ? AND status <> 'published'"
       ).bind(draft.id).run();
+      if (!update.meta?.changes) continue; // déjà publié par un passage concurrent
+      recordPipelineEvent("published");
       published++;
       remainingToday--;
       remainingByCategory.set(category, (remainingByCategory.get(category) ?? 0) - 1);
@@ -2425,6 +2520,7 @@ async function ingestActiveSources(env: Env) {
       ).run();
 
         inserted += Number(result.meta.changes ?? 0);
+        recordPipelineEvent("collected", Number(result.meta.changes ?? 0));
       }
     } catch (error) {
       failedSourceIds.push(source.id);
@@ -3523,6 +3619,9 @@ async function ensurePerformanceIndexes(env: Env) {
     "CREATE INDEX IF NOT EXISTS idx_drafts_featured_media ON article_drafts(featured_image_media_id)",
     "CREATE INDEX IF NOT EXISTS idx_media_assets_source_url ON media_assets(original_source_url)",
     "CREATE INDEX IF NOT EXISTS idx_articles_created ON articles(created_at)",
+    "CREATE INDEX IF NOT EXISTS idx_runs_started ON automation_runs(started_at)",
+    "CREATE INDEX IF NOT EXISTS idx_drafts_status_cat_pub ON article_drafts(status, category COLLATE NOCASE, published_at)",
+    "CREATE INDEX IF NOT EXISTS idx_articles_status_cat_pub ON articles(status, category COLLATE NOCASE, published_at)",
   ];
   try {
     // On ne relance que les index absents : un CREATE INDEX relit toute la table.
@@ -6063,9 +6162,12 @@ function catalogDeps(env: Env): CatalogDeps {
   return {
     db: env.DB,
     bucket: env.MEDIA_BUCKET,
+    bypassMemory: requestSimulated(env),
     present: presentListItem,
     fullBuild: async (spec) => {
-      const categoryFilter = spec.category ? " AND LOWER(category) = LOWER(?)" : "";
+      // COLLATE NOCASE : servi par l'index (status, category COLLATE NOCASE, published_at),
+      // au lieu de parcourir toutes les rubriques jusqu'à trouver 500 articles.
+      const categoryFilter = spec.category ? " AND category = ? COLLATE NOCASE" : "";
       const bind = (limit: number) => (spec.category ? [spec.category, limit] : [limit]);
       const articleRows = (await env.DB.prepare(`SELECT * FROM articles WHERE status = 'published' AND image_url IS NOT NULL AND image_url != '' AND image_kind IN (${PUBLIC_IMAGE_KIND_SQL})${categoryFilter} ORDER BY published_at DESC LIMIT ?`).bind(...bind(spec.limit)).all<Record<string, unknown>>()).results ?? [];
       const draftRows = (await env.DB.prepare(`SELECT ${DRAFT_PUBLIC_COLUMNS} FROM article_drafts WHERE status = 'published' AND image_url IS NOT NULL AND image_url != '' AND image_kind IN (${PUBLIC_IMAGE_KIND_SQL})${categoryFilter} ORDER BY published_at DESC LIMIT ?`).bind(...bind(spec.limit)).all<Record<string, unknown>>()).results ?? [];
@@ -6102,40 +6204,28 @@ async function catalogListResponse({ env, url }: RouteContext): Promise<Response
   const summary = url.searchParams.get("summary") === "1";
   const spec: ListSpec = { key: `list|${normalizedCategory ?? ""}|${limit}|${summary ? 1 : 0}`, category: normalizedCategory, limit, summary };
   const served = await serveList(catalogDeps(env), spec);
+  recordCacheEvent(`catalog-${served.source}`);
   return new Response(served.body, { status: 200, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "public, max-age=30, stale-if-error=86400", "x-bobo-cache": `catalog-${served.source}`, "x-bobo-catalog-version": String(served.version) } });
 }
 
 async function searchPublishedArticles({ env, url }: RouteContext): Promise<Response> {
-  await ensureEditorialMediaSchema(env);
-  await ensureArticlesSchema(env);
   const query = (url.searchParams.get("q") ?? "").trim().slice(0, 120);
   if (query.length < 2) return json([]);
   const limit = Math.min(limitFromUrl(url, 50), 100);
-  const term = `%${query.replace(/[\\%_]/g, "\\$&")}%`;
-  const articles = (await env.DB.prepare(`
-    SELECT * FROM articles
-    WHERE status = 'published' AND image_url IS NOT NULL AND image_url != ''
-      AND image_kind IN (${PUBLIC_IMAGE_KIND_SQL})
-      AND (title LIKE ? ESCAPE '\\' OR excerpt LIKE ? ESCAPE '\\' OR content LIKE ? ESCAPE '\\')
-    ORDER BY COALESCE(published_at, created_at) DESC LIMIT ?
-  `).bind(term, term, term, limit).all<ArticleRow>()).results ?? [];
-  const drafts = (await env.DB.prepare(`
-    SELECT id, title, slug, excerpt, content, tags, category, quality_score, created_at,
-      published_at, image_url, image_alt, image_credit, image_source, image_query,
-      image_prompt, image_kind, content_length, publication_blocked_reason
-    FROM article_drafts
-    WHERE status = 'published' AND image_url IS NOT NULL AND image_url != ''
-      AND image_kind IN (${PUBLIC_IMAGE_KIND_SQL})
-      AND (title LIKE ? ESCAPE '\\' OR excerpt LIKE ? ESCAPE '\\' OR content LIKE ? ESCAPE '\\')
-    ORDER BY COALESCE(published_at, created_at) DESC LIMIT ?
-  `).bind(term, term, term, limit).all<ClusterDraftRow>()).results ?? [];
-  const bySlug = new Map<string, unknown>();
-  for (const row of articles) bySlug.set(row.slug, mapArticleRowToPublicArticle(row));
-  for (const row of drafts) {
-    const article = mapDraftRowToPublicArticle(row);
-    if (article.slug && !bySlug.has(article.slug)) bySlug.set(article.slug, article);
-  }
-  return json([...bySlug.values()].sort((a, b) => getPublicArticleTime(b) - getPublicArticleTime(a)).slice(0, limit));
+  // Recherche sur la liste publique du catalogue (mémoire, puis copie R2) : une lecture
+  // D1 d'une ligne (version) au plus, au lieu de relire tous les articles publiés.
+  // 1. Index segmenté de tout le catalogue (R2, gardé en mémoire).
+  const index = await loadSearchIndex(env.MEDIA_BUCKET).catch(() => null);
+  const fromIndex = index ? searchIndexEntries(index.entries, query, limit) : [];
+  if (index?.manifest.complete) return new Response(JSON.stringify(fromIndex), { status: 200, headers: { "content-type": "application/json; charset=utf-8", "x-bobo-cache": "search-index" } });
+  // 2. Index encore en construction : complété par la liste des 500 derniers articles.
+  const spec: ListSpec = { key: "list||500|1", limit: 500, summary: true };
+  const served = await serveList(catalogDeps(env), spec);
+  const items = JSON.parse(served.body) as Array<Record<string, unknown>>;
+  const merged = new Map<string, Record<string, unknown>>();
+  for (const item of [...searchCatalogItems(items, query, limit), ...fromIndex] as Array<Record<string, unknown>>) if (!merged.has(String(item.slug))) merged.set(String(item.slug), item);
+  const results = searchCatalogItems([...merged.values()], query, limit);
+  return new Response(JSON.stringify(results), { status: 200, headers: { "content-type": "application/json; charset=utf-8", "x-bobo-cache": `search-${index ? "index-partial" : served.source}` } });
 }
 
 async function adminArticlesList(context: RouteContext): Promise<Response> {
@@ -6960,9 +7050,10 @@ async function adminPostToday(context: RouteContext): Promise<Response> {
         status: dryRun ? "would_publish" : "published",
       });
       if (!dryRun) {
-        await env.DB.prepare(
-          "UPDATE article_drafts SET status = 'published', published_at = COALESCE(published_at, CURRENT_TIMESTAMP) WHERE id = ?"
+        const update = await env.DB.prepare(
+          "UPDATE article_drafts SET status = 'published', published_at = COALESCE(published_at, CURRENT_TIMESTAMP) WHERE id = ? AND status <> 'published'"
         ).bind(draft.id).run();
+        if (update.meta?.changes) recordPipelineEvent("published");
       }
     } else {
       blocked++;
@@ -7768,6 +7859,89 @@ async function resilienceStatusHandler(context: RouteContext): Promise<Response>
   const { state } = await resilienceState(context.env);
   const version = await context.env.DB.prepare("SELECT MAX(id) AS v FROM catalog_changes").first<{ v: number }>().catch(() => null);
   return json({ ok: true, budget, catalogVersion: version?.v ?? 0, state });
+}
+
+/** Synchronisation des copies de secours à la demande (initialisation, test de charge). */
+async function resilienceSyncHandler(context: RouteContext): Promise<Response> {
+  if (!requireAdmin(context.request, context.env)) return json({ ok: false, error: "Unauthorized" }, 401);
+  const body = await context.request.json().catch(() => ({})) as { migrate?: boolean; lists?: boolean };
+  const started = Date.now();
+  const report = await syncResilience(context.env, { migrate: body.migrate !== false, lists: body.lists !== false });
+  await flushD1Budget(context.env.DB, true);
+  return json({ ok: true, durationMs: Date.now() - started, report });
+}
+
+let missionControlCache: { at: number; body: unknown } | null = null;
+
+/**
+ * Mission Control : consommation D1 (compteur du Worker et mesure Cloudflare relevée par
+ * le workflow toutes les 2 h), cache, R2, Workers, copies de secours, disponibilité,
+ * derniers articles, erreurs, déploiements. Réponse gardée 60 s : le tableau de bord ne
+ * devient pas lui-même une source de lectures (une cinquantaine de lignes au plus).
+ */
+async function missionControlHandler(context: RouteContext): Promise<Response> {
+  if (!requireAdmin(context.request, context.env)) return json({ ok: false, error: "Unauthorized" }, 401);
+  const { env } = context;
+  if (missionControlCache && Date.now() - missionControlCache.at < 60_000 && context.url.searchParams.get("refresh") !== "1") return json({ ...(missionControlCache.body as object), cached: true });
+  const now = new Date();
+  const day = now.toISOString().slice(0, 10);
+  const yesterday = new Date(now.getTime() - 86_400_000).toISOString().slice(0, 10);
+  const safe = async <T>(promise: Promise<T>, fallback: T) => { try { return await promise; } catch { return fallback; } };
+  await flushD1Budget(env.DB, true);
+  const budget = await d1BudgetState(env.DB, { features: true });
+  await safe(env.DB.prepare("CREATE TABLE IF NOT EXISTS ops_metrics (key TEXT PRIMARY KEY, value TEXT, updated_at TEXT DEFAULT CURRENT_TIMESTAMP)").run(), null);
+  const [features, ops, resilience, runs, pending] = await Promise.all([
+    safe(env.DB.prepare("SELECT day, feature, rows_read, calls FROM d1_budget_features WHERE day IN (?, ?)").bind(day, yesterday).all<FeatureRow>().then((r) => r.results ?? []), [] as FeatureRow[]),
+    safe(env.DB.prepare("SELECT key, value, updated_at FROM ops_metrics").all<{ key: string; value: string; updated_at: string }>().then((r) => r.results ?? []), []),
+    safe(env.DB.prepare("SELECT key, value, updated_at FROM resilience_state").all<{ key: string; value: string; updated_at: string }>().then((r) => r.results ?? []), []),
+    safe(env.DB.prepare("SELECT id, status, started_at, completed_at, articles_published, substr(error_message, 1, 300) AS error FROM automation_runs ORDER BY started_at DESC LIMIT 6").all<Record<string, unknown>>().then((r) => r.results ?? []), []),
+    // Brouillons en attente des 3 derniers jours (index status + created_at : lecture bornée).
+    safe(env.DB.prepare("SELECT status, COUNT(*) AS n FROM article_drafts WHERE status IN ('draft', 'ready', 'reviewed', 'review_pending', 'repair_needed') AND created_at >= datetime('now', '-3 days') GROUP BY status").all<{ status: string; n: number }>().then((r) => r.results ?? []), []),
+  ]);
+  const opsData = Object.fromEntries(ops.map((row) => { try { return [row.key, { ...JSON.parse(row.value), updatedAt: row.updated_at }]; } catch { return [row.key, { updatedAt: row.updated_at }]; } }));
+  const searchManifest = env.MEDIA_BUCKET ? await safe(readManifest(env.MEDIA_BUCKET), null) : null;
+  const latest = await safe(serveList(catalogDeps(env), { key: "list||500|1", limit: 500, summary: true }).then((served) => (JSON.parse(served.body) as Array<Record<string, unknown>>).slice(0, 8).map((item) => ({ title: item.title, slug: item.slug, category: item.category, publishedAt: item.published_at ?? item.publishedAt, imageUrl: item.image_url ?? item.imageUrl, imageKind: item.image_kind ?? item.imageKind, imageCredit: item.image_credit ?? item.imageCredit }))), []);
+  const body = {
+    ok: true,
+    generatedAt: now.toISOString(),
+    cached: false,
+    d1: {
+      worker: { day, rowsRead: budget.rowsRead, level: budget.level, projection: projectDaily(budget.rowsRead, now), thresholds: THRESHOLDS },
+      features: featureBreakdown(features, day),
+      featuresYesterday: featureBreakdown(features, yesterday),
+      yesterdayRowsRead: features.filter((row) => row.day === yesterday && !row.feature.startsWith("cache:")).reduce((sum, row) => sum + Number(row.rows_read), 0),
+      cloudflare: opsData.cloudflare?.d1 ?? null,
+    },
+    cache: { today: cacheStats(features, day), yesterday: cacheStats(features, yesterday) },
+    r2: opsData.cloudflare?.r2 ?? null,
+    workers: opsData.cloudflare?.workers ?? null,
+    resilience: {
+      state: Object.fromEntries(resilience.map((row) => [row.key, row.value])),
+      lastSync: resilience.reduce((last, row) => (row.updated_at > last ? row.updated_at : last), ""),
+      searchIndex: searchManifest,
+    },
+    availability: opsData.availability ?? null,
+    deployments: opsData.deployments ?? null,
+    metricsUpdatedAt: opsData.cloudflare?.updatedAt ?? null,
+    latestArticles: latest,
+    pipeline: {
+      runs,
+      errors: runs.filter((run) => run.status === "failed" || run.error),
+      today: pipelineStats(features, day),
+      yesterday: pipelineStats(features, yesterday),
+      pending: Object.fromEntries(pending.map((row) => [row.status, Number(row.n)])),
+      pendingTotal: pending.reduce((sum, row) => sum + Number(row.n), 0),
+    },
+    crons: cronStates(Object.fromEntries(resilience.map((row) => [row.key, row.value]))),
+    mode: {
+      label: outageSimulated(env) ? "dégradé (panne D1 simulée)" : databaseDegraded() ? "dégradé (D1 indisponible : copies de secours)" : budget.level === "ok" ? "normal" : `économie D1 (${budget.level})`,
+      budgetLevel: budget.level,
+      degraded: databaseDegraded() || outageSimulated(env),
+    },
+    outageSimulation: outageSimulated(env),
+  };
+  missionControlCache = { at: Date.now(), body };
+  return json(body);
 }
 
 /** Tableau de bord de la refonte photographique du catalogue. */
@@ -9045,11 +9219,12 @@ async function runGenerateMissing(env: Env, options: {
               }
 
               if (validation.valid && publishIfValid && review?.status === "approved") {
-                await env.DB.prepare(`
+                const update = await env.DB.prepare(`
                   UPDATE article_drafts
                   SET status = 'published', published_at = CURRENT_TIMESTAMP, publication_blocked_reason = NULL
-                  WHERE id = ?
+                  WHERE id = ? AND status <> 'published'
                 `).bind(Number(draft.id)).run();
+                if (update.meta?.changes) recordPipelineEvent("published");
 
                 catTarget.published++;
                 remainingDaily--;
