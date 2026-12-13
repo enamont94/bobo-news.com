@@ -77,6 +77,16 @@ jobs:
           q "Brouillons aujourd'hui par statut" "SELECT status, COUNT(*) n, substr(MAX(COALESCE(publication_blocked_reason, failure_reason, last_generation_error, '')),1,250) why FROM article_drafts WHERE created_at >= date('now') OR updated_at >= date('now') GROUP BY status"
           q "DLQ" "SELECT COUNT(*) n, MAX(failed_at) last FROM editorial_dlq"
           q "Agent logs récents" "SELECT created_at, agent, level, substr(action,1,120) a, substr(detail,1,250) d FROM agent_logs ORDER BY id DESC LIMIT 25"
+      - name: Abonnement Cloudflare et consommation Workers AI du compte
+        continue-on-error: true
+        run: |
+          api() { curl -sS -m 30 -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "https://api.cloudflare.com/client/v4$1"; }
+          echo "== Abonnements (noms de plan uniquement)"
+          api "/accounts/$CLOUDFLARE_ACCOUNT_ID/subscriptions" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{const j=JSON.parse(s);if(!j.success){console.log("refusé:",JSON.stringify(j.errors).slice(0,300));return}for(const x of j.result||[])console.log(x.rate_plan?.id,"|",x.rate_plan?.public_name||"","|",x.state,"|",x.frequency||"")}catch(e){console.log("non JSON",s.slice(0,200))}})'
+          echo "== Workers AI : neurones du compte par jour et par modèle (GraphQL)"
+          since=$(date -u -d '-2 days' +%Y-%m-%d)
+          q='{"query":"query($a:String!,$d:Date!){viewer{accounts(filter:{accountTag:$a}){aiInferenceAdaptiveGroups(limit:60,filter:{date_geq:$d},orderBy:[date_DESC]){dimensions{date modelId} sum{totalNeurons} count}}}}","variables":{"a":"'$CLOUDFLARE_ACCOUNT_ID'","d":"'$since'"}}'
+          curl -sS -m 30 -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" -H 'content-type: application/json' https://api.cloudflare.com/client/v4/graphql -d "$q" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const j=JSON.parse(s);if(j.errors)console.log("erreurs:",JSON.stringify(j.errors).slice(0,400));for(const r of j.data?.viewer?.accounts?.[0]?.aiInferenceAdaptiveGroups||[])console.log(r.dimensions.date,r.dimensions.modelId,Math.round(r.sum.totalNeurons),"neurones",r.count,"appels")})'
       - name: Accès aux images publiques
         continue-on-error: true
         run: |
