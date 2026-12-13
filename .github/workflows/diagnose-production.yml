@@ -35,7 +35,7 @@ jobs:
       - name: Base D1 (requêtes SELECT uniquement)
         working-directory: apps/worker
         run: |
-          q() { echo; echo "== $1"; npx wrangler d1 execute bobonews-db --remote --command "$2" 2>&1 | tail -n +1 | grep -v "^\s*$" | head -60 || true; }
+          q() { echo; echo "== $1"; npx wrangler d1 execute bobonews-db --remote --command "$2" 2>&1 | tail -n +1 | grep -v "^\s*$" | head -400 || true; }
           echo "== Secrets configurés (noms uniquement)"; npx wrangler secret list 2>&1 | grep -o '"name": *"[^"]*"' || true
           q "Fournisseur des images publiées (drafts)" "SELECT COALESCE(image_search_provider,'?') provider, COALESCE(image_source,'?') src, COUNT(*) n FROM article_drafts WHERE status='published' GROUP BY provider, src ORDER BY n DESC LIMIT 20"
           q "Fournisseur des images publiées (articles)" "SELECT COALESCE(image_search_provider,'?') provider, COALESCE(image_kind,'?') kind, COUNT(*) n FROM articles WHERE status='published' GROUP BY provider, kind ORDER BY n DESC LIMIT 20"
@@ -68,16 +68,15 @@ jobs:
           q "Clusters récents éligibles (2 j) par catégorie" "SELECT LOWER(c.category) cat, COUNT(DISTINCT c.id) n FROM clusters c JOIN cluster_items ci ON ci.cluster_id = c.id JOIN raw_items r ON r.id = ci.raw_item_id WHERE julianday(r.published_at) >= julianday('now','-2 days') GROUP BY cat"
           q "État des CRON" "SELECT key, substr(value,1,200) v, updated_at FROM resilience_state WHERE key LIKE 'cron:%'"
           q "Baux éditoriaux" "SELECT phase, owner, expires, unixepoch() now FROM editorial_leases"
-          q "Neurones Workers AI (3 j)" "SELECT * FROM ai_usage ORDER BY rowid DESC LIMIT 6"
+          q "Neurones Workers AI (2 j)" "SELECT * FROM workers_ai_usage WHERE day >= date('now','-1 day') ORDER BY day DESC"
+          q "Créneaux de publication (6)" "SELECT started_at, articles_published p, substr(details,1,700) d FROM automation_runs WHERE cron='4-59/15 * * * *' ORDER BY started_at DESC LIMIT 6"
+          q "Publiés aujourd'hui (UTC)" "SELECT published_at, category, review_score, image_kind, substr(image_credit,1,50) credit, slug FROM article_drafts WHERE status='published' AND published_at >= date('now') ORDER BY published_at DESC"
+          q "Erreurs Workers AI (48 h)" "SELECT created_at, model, stage, substr(error,1,300) e FROM llm_calls WHERE ok=0 AND model LIKE '@cf/%' AND created_at >= datetime('now','-48 hours') ORDER BY id DESC LIMIT 10"
+          q "Incidents superviseur" "SELECT key, status, severity, substr(detail,1,200) d, last_seen FROM supervisor_incidents ORDER BY last_seen DESC LIMIT 10"
           q "Appels LLM aujourd'hui par étape" "SELECT stage, model, SUM(ok) ok, SUM(1-ok) ko, substr(MAX(error),1,200) err FROM llm_calls WHERE created_at >= date('now') GROUP BY stage, model ORDER BY ko DESC LIMIT 20"
           q "Brouillons aujourd'hui par statut" "SELECT status, COUNT(*) n, substr(MAX(COALESCE(publication_blocked_reason, failure_reason, last_generation_error, '')),1,250) why FROM article_drafts WHERE created_at >= date('now') OR updated_at >= date('now') GROUP BY status"
-          q "Jobs par statut" "SELECT type, status, COUNT(*) n, MAX(updated_at) last, substr(MAX(COALESCE(last_error,'')),1,200) err FROM jobs GROUP BY type, status ORDER BY last DESC LIMIT 25"
           q "DLQ" "SELECT COUNT(*) n, MAX(failed_at) last FROM editorial_dlq"
-          q "Paramètres" "SELECT key, substr(value_json,1,200) v FROM settings"
-          q "Superviseur" "SELECT * FROM supervisor_state LIMIT 20"
-          q "Incidents récents" "SELECT * FROM incidents ORDER BY rowid DESC LIMIT 10"
-          q "Agent logs récents" "SELECT created_at, agent, level, substr(message,1,250) m FROM agent_logs ORDER BY rowid DESC LIMIT 40"
-          q "Schéma tables" "SELECT name FROM sqlite_master WHERE type='table' ORDER BY name"
+          q "Agent logs récents" "SELECT created_at, agent, level, substr(action,1,120) a, substr(detail,1,250) d FROM agent_logs ORDER BY id DESC LIMIT 25"
       - name: Accès aux images publiques
         continue-on-error: true
         run: |

@@ -16,7 +16,7 @@ import { computeFunnel, type Funnel } from "./content/publication-funnel";
  */
 
 export type Severity = "warning" | "critical";
-export type IncidentKey = "PIPELINE_STOPPED" | "LAST_RUN_FAILED" | "RSS_DOWN" | "BACKLOG_BLOCKED" | "NO_VALID_IMAGES" | "NOTIFICATION_FAILED";
+export type IncidentKey = "PIPELINE_STOPPED" | "LAST_RUN_FAILED" | "RSS_DOWN" | "BACKLOG_BLOCKED" | "NO_VALID_IMAGES" | "NOTIFICATION_FAILED" | "AI_UNAVAILABLE" | "DAILY_TARGET_LATE" | "NO_PUBLICATION_2H";
 
 export type Detected = { key: IncidentKey; severity: Severity; title: string; detail: string };
 
@@ -28,7 +28,33 @@ export type HealthSnapshot = {
   publishedLast6h: number;
   inPublicationWindow: boolean;
   funnel: Pick<Funnel, "drafts" | "published" | "rejected" | "blockers" | "rawItems" | "queryError">;
+  /** Notes des derniers créneaux de rédaction/publication (plus récent d'abord). */
+  recentSlots?: Array<{ details: string | null; published: number }>;
+  /** Publications du jour civil de Paris et heure de Paris (0-23). */
+  publishedToday?: number;
+  parisHour?: number;
+  /** Sujets RSS datés des dernières 24 h encore disponibles. */
+  freshSubjects?: number;
 };
+
+/** Objectif quotidien du journal (jour civil de Paris). */
+export const DAILY_TARGET = 18;
+/** Retard toléré sur la trajectoire linéaire de l'objectif avant alerte. */
+export const TARGET_LAG_TOLERANCE = 4;
+const AI_FAILURE = /Generation LLM impossible|IA gratuite indisponible|budget du jour atteint|Aucun moteur IA|OpenRouter HTTP 40[123]/i;
+
+/** Le fournisseur IA est-il en cause dans la plupart des derniers créneaux ? (fonction pure) */
+export function aiUnavailable(slots: Array<{ details: string | null; published: number }> = []) {
+  const recent = slots.slice(0, 4);
+  if (recent.length < 3 || recent.some((slot) => slot.published > 0)) return false;
+  return recent.filter((slot) => AI_FAILURE.test(slot.details ?? "")).length >= 3;
+}
+
+/** Publications attendues à cette heure sur une trajectoire linéaire de 7 h à 23 h (Paris). */
+export function expectedByHour(hour: number) {
+  if (hour < 7) return 0;
+  return Math.min(DAILY_TARGET, Math.round(DAILY_TARGET * (hour - 6) / 17));
+}
 
 export const PIPELINE_STALE_MINUTES = 90;
 export const BACKLOG_MIN_DRAFTS = 5;
@@ -54,6 +80,19 @@ export function evaluateHealth(snapshot: HealthSnapshot): Detected[] {
   if (snapshot.inPublicationWindow && snapshot.funnel.drafts >= BACKLOG_MIN_DRAFTS && snapshot.publishedLast6h === 0) {
     const causes = top.length ? top.map((entry) => `${entry.label} : ${entry.count}`).join(" ; ") : "aucune cause enregistrée";
     found.push({ key: "BACKLOG_BLOCKED", severity: "critical", title: "Brouillons bloqués, aucune publication", detail: `${snapshot.funnel.drafts} brouillon(s) sur 24 h, 0 publication depuis 2 h. Causes : ${causes}.` });
+  }
+  if (aiUnavailable(snapshot.recentSlots)) {
+    const last = snapshot.recentSlots?.[0]?.details ?? "";
+    found.push({ key: "AI_UNAVAILABLE", severity: "critical", title: "Fournisseur IA indisponible", detail: `Les derniers créneaux échouent faute de moteur IA. Dernière cause : ${last.slice(0, 400)}` });
+  }
+  if ((snapshot.freshSubjects ?? 0) > 0 && snapshot.publishedLast6h === 0 && snapshot.funnel.drafts < BACKLOG_MIN_DRAFTS) {
+    found.push({ key: "NO_PUBLICATION_2H", severity: "critical", title: "Aucune publication depuis 2 h", detail: `${snapshot.freshSubjects} sujet(s) RSS daté(s) des dernières 24 h disponibles, aucune publication depuis 2 h.` });
+  }
+  if (snapshot.publishedToday !== undefined && snapshot.parisHour !== undefined && (snapshot.freshSubjects ?? 0) > 0) {
+    const expected = expectedByHour(snapshot.parisHour);
+    if (snapshot.publishedToday + TARGET_LAG_TOLERANCE <= expected) {
+      found.push({ key: "DAILY_TARGET_LATE", severity: "warning", title: "Retard sur l'objectif quotidien", detail: `${snapshot.publishedToday}/${DAILY_TARGET} publiés, ${expected} attendus à ${snapshot.parisHour} h (Paris).` });
+    }
   }
   if (snapshot.funnel.queryError) {
     found.push({ key: "LAST_RUN_FAILED", severity: "warning", title: "Supervision partielle", detail: `Lecture de l'entonnoir impossible : ${snapshot.funnel.queryError}` });
@@ -142,11 +181,21 @@ function isParisPublicationHour(now: number) {
 
 export async function readSnapshot(db: D1Database, now = Date.now()): Promise<HealthSnapshot> {
   const safe = async <T>(promise: Promise<T>) => { try { return await promise; } catch { return null; } };
-  const [lastRun, raw6h, pub6h, funnel] = await Promise.all([
+  const parisDay = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Paris" }).format(new Date(now));
+  const parisHour = Number(new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/Paris", hour: "2-digit", hourCycle: "h23" }).format(new Date(now)));
+  // Début du jour de Paris en UTC (published_at est stocké en UTC, format SQLite).
+  const offsetHours = (Date.parse(new Date(now).toLocaleString("en-US", { timeZone: "Europe/Paris" })) - Date.parse(new Date(now).toLocaleString("en-US", { timeZone: "UTC" }))) / 3_600_000;
+  const dayStartUtc = new Date(Date.parse(`${parisDay}T00:00:00Z`) - offsetHours * 3_600_000).toISOString().replace("T", " ").slice(0, 19);
+  const [lastRun, raw6h, pub6h, funnel, slots, today, fresh] = await Promise.all([
     safe(db.prepare("SELECT started_at, status FROM automation_runs ORDER BY started_at DESC LIMIT 1").first<{ started_at: string; status: string }>()),
     safe(db.prepare("SELECT COUNT(*) AS n FROM raw_items WHERE created_at >= datetime('now', '-6 hours')").first<{ n: number }>()),
     safe(db.prepare("SELECT COUNT(*) AS n FROM article_drafts WHERE status = 'published' AND published_at >= datetime('now', '-2 hours')").first<{ n: number }>()),
     computeFunnel(db, 24),
+    // Index (cron, status, started_at) : 4 lignes lues.
+    safe(db.prepare("SELECT details, articles_published AS published FROM automation_runs WHERE cron = '4-59/15 * * * *' AND status = 'completed' ORDER BY started_at DESC LIMIT 4").all<{ details: string | null; published: number }>()),
+    safe(db.prepare("SELECT COUNT(*) AS n FROM article_drafts WHERE status = 'published' AND published_at >= ?").bind(dayStartUtc).first<{ n: number }>()),
+    // Borné : on veut seulement savoir s'il reste de la matière fraîche.
+    safe(db.prepare("SELECT COUNT(*) AS n FROM (SELECT 1 FROM raw_items WHERE created_at >= datetime('now','-24 hours') AND datetime(published_at) BETWEEN datetime('now','-24 hours') AND datetime('now') LIMIT 50)").first<{ n: number }>()),
   ]);
   return {
     now,
@@ -156,20 +205,36 @@ export async function readSnapshot(db: D1Database, now = Date.now()): Promise<He
     publishedLast6h: Number(pub6h?.n ?? 0),
     inPublicationWindow: isParisPublicationHour(now),
     funnel,
+    recentSlots: slots?.results ?? [],
+    publishedToday: today ? Number(today.n ?? 0) : undefined,
+    parisHour,
+    freshSubjects: fresh ? Number(fresh.n ?? 0) : undefined,
   };
 }
 
 /** Un passage du superviseur. Ne lève jamais : les erreurs deviennent des incidents. */
-export async function runSupervisor(env: SupervisorEnv, options: { now?: number; notifier?: Notifier; snapshot?: HealthSnapshot } = {}) {
+/** Réparations autorisées, fournies par le Worker (relance, bascule de fournisseur). */
+export type Healer = (incidents: Detected[]) => Promise<string[]>;
+
+export async function runSupervisor(env: SupervisorEnv, options: { now?: number; notifier?: Notifier; snapshot?: HealthSnapshot; healer?: Healer } = {}) {
   const now = options.now ?? Date.now();
   const at = new Date(now).toISOString();
   const notifier = options.notifier ?? resendNotifier(env);
-  const report = { detected: [] as Detected[], notified: [] as string[], failed: [] as string[], resolved: [] as string[], escalated: [] as string[] };
+  const report = { detected: [] as Detected[], notified: [] as string[], failed: [] as string[], resolved: [] as string[], escalated: [] as string[], healed: [] as string[] };
   await ensureSupervisorSchema(env.DB);
   try {
     const snapshot = options.snapshot ?? await readSnapshot(env.DB, now);
     const detected = evaluateHealth(snapshot);
     report.detected = detected;
+    // Récupération automatique d'abord ; l'alerte part si l'incident persiste (cooldown).
+    if (options.healer && detected.length) {
+      try {
+        report.healed = await options.healer(detected);
+        for (const action of report.healed) await logEvent(env.DB, "HEALER", "action", action, at);
+      } catch (error) {
+        await logEvent(env.DB, "HEALER", "failed", error instanceof Error ? error.message : String(error), at);
+      }
+    }
     const recipients = (env.ALERT_EMAIL_TO ?? "").split(",").map((value) => value.trim()).filter(Boolean);
     const escalation = (env.ALERT_EMAIL_ESCALATION ?? "").split(",").map((value) => value.trim()).filter(Boolean);
 

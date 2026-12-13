@@ -798,7 +798,7 @@ async function runScheduledWithBudget(event: ScheduledController, env: Env, rawE
     const ceiling = positiveLimit(env.D1_EDITORIAL_ROWS, 50_000_000);
     if (budget.level === "critical" || budget.rowsRead >= ceiling || (phase !== GENERATION_CRON && budget.rowsRead >= ceiling * 0.9)) return;
 
-    if (phase === SELECT) ctx.waitUntil(runSupervisor(env).catch(error => console.error("supervisor",error)));
+    if (phase === SELECT) ctx.waitUntil(runSupervisor(env, { healer: (incidents) => healPipeline(env, incidents) }).catch(error => console.error("supervisor",error)));
     await ensurePerformanceIndexes(env).catch(error => console.error("indexes",error));
     const ran = await withLease(env.DB, phase, () => runScheduledAutomation(env, phase));
     if (!ran) { cronOutcome = "déjà en cours"; return; }
@@ -1311,18 +1311,45 @@ async function correctDraftFromReview(env: Env, draft: ClusterDraftRow, reviewNo
   }
 }
 
+/**
+ * Réparations automatiques autorisées du superviseur (jamais de publication sans relecture) :
+ * - IA indisponible : levée du verrou « allocation épuisée » du jour (bascule sur la chaîne
+ *   de modèles Workers AI, puis OpenRouter si sa clé est valide) ;
+ * - pas de publication, brouillons bloqués ou retard : un créneau de secours mis en file,
+ *   sous bail de 30 min (idempotent) ;
+ * - baux éditoriaux expirés : purgés (un passage interrompu ne bloque pas le suivant).
+ */
+async function healPipeline(env: Env, incidents: Array<{ key: string }>): Promise<string[]> {
+  const keys = new Set(incidents.map((incident) => incident.key));
+  const actions: string[] = [];
+  const expired = await env.DB.prepare("DELETE FROM editorial_leases WHERE expires <= unixepoch() AND phase <> 'rescue'").run().catch(() => null);
+  if (expired?.meta?.changes) actions.push(`${expired.meta.changes} bail(aux) expiré(s) purgé(s)`);
+  if (keys.has("AI_UNAVAILABLE")) {
+    const cleared = await env.DB.prepare("UPDATE workers_ai_usage SET exhausted = 0, exhausted_at = NULL WHERE day = ? AND exhausted = 1").bind(new Date().toISOString().slice(0, 10)).run().catch(() => null);
+    actions.push(cleared?.meta?.changes ? "verrou d'allocation Workers AI levé" : "IA : chaîne de modèles de secours active, aucun verrou à lever");
+  }
+  if (["NO_PUBLICATION_2H", "BACKLOG_BLOCKED", "DAILY_TARGET_LATE", "AI_UNAVAILABLE"].some((key) => keys.has(key))) {
+    const queued = await recoverPublication(env);
+    if (queued) actions.push("créneau de publication de secours mis en file");
+  }
+  if (actions.length) await logAgent(env, "superviseur", "warning", "Récupération automatique", actions.join(" · ")).catch(() => undefined);
+  return actions;
+}
+
 // Le cron normal est indépendant de la file. Un seul secours par demi-heure,
  // uniquement si aucun créneau récent n’a démarré et si des sujets datés existent.
-async function recoverPublication(env: Env) {
+async function recoverPublication(env: Env): Promise<boolean> {
   const last = await env.DB.prepare("SELECT started_at FROM automation_runs WHERE cron=? ORDER BY started_at DESC LIMIT 1").bind(PUBLISH).first<{started_at:string}>();
-  if (last && Date.now()-Date.parse(last.started_at)<22*60000) return;
+  if (last && Date.now()-Date.parse(last.started_at)<22*60000) return false;
   const recent = await env.DB.prepare("SELECT 1 FROM article_drafts WHERE status='published' AND published_at >= datetime('now','-2 hours') LIMIT 1").first();
-  if (recent) return;
+  if (recent) return false;
   const eligible = await env.DB.prepare("SELECT 1 FROM raw_items WHERE created_at>=datetime('now','-24 hours') AND datetime(published_at) BETWEEN datetime('now','-24 hours') AND datetime('now') LIMIT 1").first();
-  if (!eligible) return;
+  if (!eligible) return false;
   const claimed = await env.DB.prepare(`INSERT INTO editorial_leases VALUES ('rescue','supervisor',unixepoch()+1800)
     ON CONFLICT(phase) DO UPDATE SET expires=excluded.expires WHERE editorial_leases.expires<=unixepoch()`).run();
-  if (claimed.meta.changes) await env.NEWS_QUEUE.send({type:"editorial_publish",created_at:new Date().toISOString()});
+  if (!claimed.meta.changes) return false;
+  await env.NEWS_QUEUE.send({type:"editorial_publish",created_at:new Date().toISOString()});
+  return true;
 }
 
 async function runScheduledAutomation(env: Env, cron: string) {
@@ -7943,11 +7970,30 @@ async function missionControlHandler(context: RouteContext): Promise<Response> {
     safe(env.DB.prepare("SELECT MAX(t) AS at FROM (SELECT MAX(published_at) t FROM article_drafts WHERE status='published' UNION ALL SELECT MAX(published_at) FROM articles WHERE status='published')").first<{at:string}>(),null),
     safe(env.DB.prepare("SELECT agent, MAX(created_at) AS last_at, SUM(level='error') AS errors FROM agent_logs WHERE created_at>=datetime('now','-24 hours') GROUP BY agent").all().then(r=>r.results),null)
   ]);
+  const [llmRecent, incidents, lastSlot] = await Promise.all([
+    // Derniers appels IA (clé primaire décroissante : 40 lignes lues).
+    safe(env.DB.prepare("SELECT created_at, model, stage, ok, status, substr(error,1,240) AS error FROM llm_calls ORDER BY id DESC LIMIT 40").all<{ created_at: string; model: string; stage: string; ok: number; status: number | null; error: string | null }>().then((r) => r.results ?? []), []),
+    safe(env.DB.prepare("SELECT key, severity, title, substr(detail,1,500) AS detail, first_seen, last_seen FROM supervisor_incidents WHERE status = 'open' ORDER BY severity = 'critical' DESC, last_seen DESC").all<Record<string, unknown>>().then((r) => r.results ?? []), []),
+    safe(env.DB.prepare("SELECT started_at, articles_published, substr(details,1,1600) AS details FROM automation_runs WHERE cron = ? AND status = 'completed' ORDER BY started_at DESC LIMIT 1").bind(PUBLISH).first<{ started_at: string; articles_published: number; details: string | null }>(), null),
+  ]);
+  const provider = (match: (model: string) => boolean) => {
+    const calls = llmRecent.filter((call) => match(call.model));
+    const lastOk = calls.find((call) => call.ok);
+    const lastError = calls.find((call) => !call.ok);
+    return { calls: calls.length, ok: calls.filter((call) => call.ok).length, lastSuccessAt: lastOk?.created_at ?? null, lastError: lastError ? { at: lastError.created_at, model: lastError.model, status: lastError.status, message: lastError.error } : null };
+  };
+  const workersAi = provider((model) => model.startsWith("@cf/"));
+  const openRouter = provider((model) => !model.startsWith("@cf/"));
+  const slotDetails = (() => { try { return lastSlot?.details ? JSON.parse(lastSlot.details) as { notes?: string[]; source?: string } : null; } catch { return null; } })();
+  const providers = {
+    workersAi: { ...workersAi, status: aiUsage?.exhausted ? "suspendu (allocation)" : workersAi.calls && !workersAi.ok ? "en échec" : "disponible", used: aiUsage?.used ?? null, limit: workersAiDailyLimit(env), dailyUsdCap: Number(env.AI_DAILY_USD) || null },
+    openRouter: { ...openRouter, configured: Boolean(env.OPENROUTER_API_KEY), status: !env.OPENROUTER_API_KEY ? "non configuré" : openRouter.lastError?.status === 401 && !openRouter.ok ? "clé refusée (401) : renouveler OPENROUTER_API_KEY" : openRouter.calls && !openRouter.ok ? "en échec" : "disponible" },
+  };
   const body = {
     ok: true,
     generatedAt: now.toISOString(),
     cached: false,
-    editorial: { estimatedCost: aiUsage && Number(env.AI_USD_PER_1000)>0 ? {
+    editorial: { providers, incidents, lastSlot: lastSlot ? { at: lastSlot.started_at, published: lastSlot.articles_published, outcome: slotDetails?.source ?? null, causes: slotDetails?.notes ?? [] } : null, estimatedCost: aiUsage && Number(env.AI_USD_PER_1000)>0 ? {
       day: (Math.max(0,aiUsage.used-FREE_DAILY_NEURONS)*Number(env.AI_USD_PER_1000)/1000).toFixed(3),
       month: (30*Math.max(0,aiUsage.used-FREE_DAILY_NEURONS)*Number(env.AI_USD_PER_1000)/1000).toFixed(2)
     } : null, published:targets?.publishedToday ?? null, target:HOURLY_ARTICLES_PER_DAY, categories:targets?.categories, lastPublication:lastPublication?.at, lastCollection:lastCollection?.completed_at, aiUsage, aiLimit:workersAiDailyLimit(env), funnel, agents, deadLetters:queue?.n ?? null, ceiling:positiveLimit(env.D1_EDITORIAL_ROWS,50000000) },
@@ -9827,7 +9873,7 @@ async function supervisorStatusHandler({ request, env }: RouteContext): Promise<
 
 async function supervisorRunHandler({ request, env }: RouteContext): Promise<Response> {
   if (!requireAdmin(request, env)) return json({ ok: false, error: "Unauthorized" }, 401);
-  return json({ ok: true, report: await runSupervisor(env) });
+  return json({ ok: true, report: await runSupervisor(env, { healer: (incidents) => healPipeline(env, incidents) }) });
 }
 
 async function approveSensitiveDraftHandler({ request, env, params }: RouteContext): Promise<Response> {

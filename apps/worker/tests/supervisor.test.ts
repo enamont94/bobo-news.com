@@ -39,3 +39,28 @@ test("notifications : délai entre deux envois, essais bornés, escalade après 
   assert.equal(old.escalate, true);
   assert.equal(old.notify, true);
 });
+
+test("IA indisponible : 3 créneaux sur 4 échouent faute de moteur (panne du 13/12)", async () => {
+  const { aiUnavailable } = await import("../src/supervisor");
+  const failure = { published: 0, details: '{"notes":["France: Generation LLM impossible ... Workers AI : budget du jour atteint (606/30000 neurones) ; OpenRouter HTTP 401"]}' };
+  const found = evaluateHealth({ ...healthy, recentSlots: [failure, failure, failure, { published: 0, details: null }] });
+  assert.equal(found.find((item) => item.key === "AI_UNAVAILABLE")?.severity, "critical");
+  // Un créneau publié récemment : pas de panne IA.
+  assert.equal(aiUnavailable([{ published: 1, details: null }, failure, failure, failure]), false);
+  // Créneaux sans sujet (pas d'erreur IA) : pas d'alerte IA.
+  assert.equal(aiUnavailable([1, 2, 3, 4].map(() => ({ published: 0, details: '{"notes":["France: aucun sujet eligible"]}' }))), false);
+});
+
+test("retard sur l'objectif et absence de publication alors que des sujets frais existent", async () => {
+  const { expectedByHour } = await import("../src/supervisor");
+  assert.equal(expectedByHour(6), 0);
+  assert.equal(expectedByHour(23), 18);
+  const late = evaluateHealth({ ...healthy, publishedLast6h: 0, funnel: { ...healthy.funnel, drafts: 2 }, publishedToday: 0, parisHour: 17, freshSubjects: 50 });
+  assert.ok(late.some((item) => item.key === "DAILY_TARGET_LATE"));
+  assert.ok(late.some((item) => item.key === "NO_PUBLICATION_2H"));
+  // Aucun sujet frais : on n'exige rien (pas d'actualité fabriquée pour tenir l'objectif).
+  const empty = evaluateHealth({ ...healthy, publishedLast6h: 0, funnel: { ...healthy.funnel, drafts: 2 }, publishedToday: 0, parisHour: 17, freshSubjects: 0 });
+  assert.equal(empty.some((item) => item.key === "DAILY_TARGET_LATE" || item.key === "NO_PUBLICATION_2H"), false);
+  // Dans la trajectoire : pas d'alerte.
+  assert.equal(evaluateHealth({ ...healthy, publishedToday: 10, parisHour: 17, freshSubjects: 50 }).length, 0);
+});

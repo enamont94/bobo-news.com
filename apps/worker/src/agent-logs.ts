@@ -4,14 +4,14 @@
  * L'écriture ne doit jamais faire échouer la chaîne : toute erreur est avalée.
  */
 
-export type AgentName = "veille" | "redaction" | "social" | "publication";
+export type AgentName = "veille" | "redaction" | "social" | "publication" | "superviseur";
 export type LogLevel = "info" | "success" | "warning" | "error";
 
 export type AgentLogRow = { id: number; agent: AgentName; level: LogLevel; action: string; detail: string | null; ref: string | null; created_at: string };
 
 type LogEnv = { DB: D1Database };
 
-export const AGENT_NAMES: readonly AgentName[] = ["veille", "redaction", "social", "publication"];
+export const AGENT_NAMES: readonly AgentName[] = ["veille", "redaction", "social", "publication", "superviseur"];
 const LEVELS: readonly LogLevel[] = ["info", "success", "warning", "error"];
 const RETENTION_DAYS = 30;
 
