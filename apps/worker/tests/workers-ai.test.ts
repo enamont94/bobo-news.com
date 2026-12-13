@@ -1,6 +1,43 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { canSpendNeurons, editorialReserve, neuronCost, responseText, tierForStage } from "../src/content/workers-ai";
+import { DatabaseSync } from "node:sqlite";
+import { canSpendNeurons, editorialReserve, isQuotaError, neuronCost, neuronsUsedToday, recordNeurons, responseText, tierForStage } from "../src/content/workers-ai";
+
+/** D1 minimal adossé à SQLite en mémoire (prepare/bind/run/first). */
+function sqliteD1(db: DatabaseSync) {
+  const statement = (sql: string, values: unknown[] = []) => ({
+    bind: (...next: unknown[]) => statement(sql, next),
+    run: async () => { db.prepare(sql).run(...(values as never[])); return { meta: {} }; },
+    first: async () => db.prepare(sql).get(...(values as never[])) ?? null,
+    all: async () => ({ results: db.prepare(sql).all(...(values as never[])) }),
+  });
+  return { prepare: (sql: string) => statement(sql) } as unknown as D1Database;
+}
+
+test("seul un refus explicite d'allocation est un quota (cause de l'arrêt du 13/12)", () => {
+  assert.equal(isQuotaError("4006: you have used up your daily free allocation of 10,000 neurons"), true);
+  // Erreurs transitoires ou de requête : on change de modèle, on ne suspend pas la rédaction.
+  assert.equal(isQuotaError("3040: Capacity temporarily exceeded, please try again."), false);
+  assert.equal(isQuotaError("context window exceeded: max tokens 32000"), false);
+  assert.equal(isQuotaError("Workers AI : delai depasse"), false);
+  assert.equal(isQuotaError("AiError: 5007: No such model"), false);
+});
+
+test("un refus d'allocation ne suspend Workers AI que 30 minutes, pas toute la journée", async () => {
+  const raw = new DatabaseSync(":memory:");
+  const db = sqliteD1(raw);
+  await recordNeurons(db, "openrouter_generation", 606, true);
+  assert.deepEqual(await neuronsUsedToday(db), { used: 606, exhausted: false });
+  await recordNeurons(db, "openrouter_generation", 0, false, true);
+  assert.equal((await neuronsUsedToday(db)).exhausted, true);
+  // Refus vieux de 31 minutes : expiré.
+  raw.exec("UPDATE workers_ai_usage SET exhausted_at = datetime('now','-31 minutes')");
+  assert.equal((await neuronsUsedToday(db)).exhausted, false);
+  // Ancien drapeau sans horodatage (bases antérieures) : ignoré.
+  raw.exec("UPDATE workers_ai_usage SET exhausted_at = NULL, exhausted = 1");
+  assert.deepEqual(await neuronsUsedToday(db), { used: 606, exhausted: false });
+});
+
 
 test("le cout en neurones suit le tarif publie (mesure reelle : 52 + 480 tokens = 25,9)", () => {
   assert.equal(Math.round(neuronCost("@cf/mistralai/mistral-small-3.1-24b-instruct", 52, 480) * 10) / 10, 25.9);

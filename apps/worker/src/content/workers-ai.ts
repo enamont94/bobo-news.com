@@ -23,9 +23,16 @@ export const SAFETY_MARGIN = 300;
 /** Cout moyen observe d'un article complet (redaction + relecture), en neurones. */
 export const NEURONS_PER_ARTICLE = 300;
 
-export const DEFAULT_WRITE_MODELS = ["@cf/mistralai/mistral-small-3.1-24b-instruct", "@cf/meta/llama-4-scout-17b-16e-instruct"];
+export const DEFAULT_WRITE_MODELS = ["@cf/mistralai/mistral-small-3.1-24b-instruct", "@cf/meta/llama-4-scout-17b-16e-instruct", "@cf/meta/llama-3.3-70b-instruct-fp8-fast"];
 // Relecteur : un autre modele que le redacteur, pour un regard independant.
-export const DEFAULT_REVIEW_MODELS = ["@cf/meta/llama-4-scout-17b-16e-instruct", "@cf/mistralai/mistral-small-3.1-24b-instruct"];
+export const DEFAULT_REVIEW_MODELS = ["@cf/meta/llama-4-scout-17b-16e-instruct", "@cf/mistralai/mistral-small-3.1-24b-instruct", "@cf/meta/llama-3.3-70b-instruct-fp8-fast"];
+/**
+ * Durée pendant laquelle un refus « allocation épuisée » de Cloudflare suspend Workers AI.
+ * Avant, ce refus bloquait toute la rédaction jusqu'à minuit UTC ; avec l'offre payante,
+ * l'allocation gratuite dépassée est facturée au lieu d'être refusée : un refus isolé
+ * (ou une erreur mal classée) ne doit plus arrêter le journal pour la journée.
+ */
+export const EXHAUSTED_COOLDOWN_MINUTES = 30;
 export const DEFAULT_ASSIST_MODELS = ["@cf/mistralai/mistral-small-3.1-24b-instruct"];
 
 // Tarifs publies par Cloudflare, en neurones par token (entree, sortie).
@@ -83,8 +90,12 @@ async function ensureSchema(db: D1Database) {
       calls INTEGER NOT NULL DEFAULT 0,
       failures INTEGER NOT NULL DEFAULT 0,
       exhausted INTEGER NOT NULL DEFAULT 0,
+      exhausted_at TEXT,
       PRIMARY KEY (day, stage)
-    )`).run().then(() => undefined).catch((error) => {
+    )`).run()
+      // Bases créées avant l'horodatage du refus : colonne ajoutée une fois (erreur « duplicate column » ignorée).
+      .then(() => db.prepare("ALTER TABLE workers_ai_usage ADD COLUMN exhausted_at TEXT").run().catch(() => undefined))
+      .then(() => undefined).catch((error) => {
       schemaReady = null;
       throw error;
     });
@@ -94,18 +105,22 @@ async function ensureSchema(db: D1Database) {
 
 export async function neuronsUsedToday(db: D1Database): Promise<{ used: number; exhausted: boolean }> {
   await ensureSchema(db);
-  const row = await db.prepare("SELECT COALESCE(SUM(neurons), 0) AS used, COALESCE(MAX(exhausted), 0) AS exhausted FROM workers_ai_usage WHERE day = ?")
-    .bind(aiDay()).first<{ used: number; exhausted: number }>();
+  // Seul un refus récent (horodaté) suspend Workers AI ; l'ancien drapeau sans heure est ignoré.
+  const row = await db.prepare(`SELECT COALESCE(SUM(neurons), 0) AS used,
+      COALESCE(MAX(CASE WHEN exhausted = 1 AND exhausted_at >= datetime('now', ?) THEN 1 ELSE 0 END), 0) AS exhausted
+    FROM workers_ai_usage WHERE day = ?`)
+    .bind(`-${EXHAUSTED_COOLDOWN_MINUTES} minutes`, aiDay()).first<{ used: number; exhausted: number }>();
   return { used: Number(row?.used ?? 0), exhausted: Boolean(row?.exhausted) };
 }
 
 export async function recordNeurons(db: D1Database, stage: string, neurons: number, ok: boolean, exhausted = false) {
   try {
     await ensureSchema(db);
-    await db.prepare(`INSERT INTO workers_ai_usage (day, stage, neurons, calls, failures, exhausted) VALUES (?, ?, ?, 1, ?, ?)
+    await db.prepare(`INSERT INTO workers_ai_usage (day, stage, neurons, calls, failures, exhausted, exhausted_at) VALUES (?, ?, ?, 1, ?, ?, CASE WHEN ? = 1 THEN datetime('now') END)
       ON CONFLICT(day, stage) DO UPDATE SET neurons = neurons + excluded.neurons, calls = calls + 1,
-        failures = failures + excluded.failures, exhausted = MAX(exhausted, excluded.exhausted)`)
-      .bind(aiDay(), stage, Math.max(0, neurons), ok ? 0 : 1, exhausted ? 1 : 0).run();
+        failures = failures + excluded.failures, exhausted = MAX(exhausted, excluded.exhausted),
+        exhausted_at = COALESCE(excluded.exhausted_at, exhausted_at)`)
+      .bind(aiDay(), stage, Math.max(0, neurons), ok ? 0 : 1, exhausted ? 1 : 0, exhausted ? 1 : 0).run();
   } catch {
     /* compteur facultatif */
   }
@@ -130,8 +145,14 @@ export class WorkersAiError extends Error {
   }
 }
 
+/**
+ * Refus explicite « allocation de neurones épuisée » (code 4006). Les erreurs de capacité
+ * temporaire (3040), de contexte trop long ou de délai ne sont PAS des quotas : on passe
+ * au modèle suivant au lieu de suspendre la rédaction.
+ */
 export function isQuotaError(message: string) {
-  return /4006|daily free allocation|neurons|quota|exceeded|capacity/i.test(message);
+  return /\b4006\b|daily free allocation|used up your daily|neurons? (allocation|limit)|account.*(limit|quota).*(reached|exceeded)/i.test(message)
+    && !/capacity temporarily|\b3040\b|context (window|length)|max(imum)? tokens|timeout|timed out/i.test(message);
 }
 
 /** Texte de la reponse, quel que soit le format renvoye par le modele. */

@@ -28,16 +28,19 @@ bucket_name = "bobonews-media"
 [images]
 binding = "IMAGES"
 
-# Moteur de redaction gratuit (allocation quotidienne incluse dans le compte Cloudflare).
+# Moteur de rédaction principal (Workers AI, offre payante plafonnée par AI_DAILY_USD).
 [ai]
 binding = "AI"
 
 [vars]
-# Plafonds internes du moteur, indépendants du contrat Cloudflare.
+# Plafonds internes du moteur. Offre Workers Paid : D1 inclut 25 milliards de lignes lues
+# et 50 M écrites par mois (≈ 830 M lues/jour) : 50 M/jour laisse une large marge.
 D1_EDITORIAL_ROWS = "50000000"
 WORKERS_AI_MODEL = "@cf/mistralai/mistral-small-3.1-24b-instruct"
 WORKERS_AI_REVIEW_MODEL = "@cf/meta/llama-4-scout-17b-16e-instruct"
-WORKERS_AI_DAILY_NEURONS = "30000"
+# Offre Workers Paid : 10 000 neurones/jour inclus, puis 0,011 $ / 1 000 neurones.
+# Plafond technique quotidien ; le plafond financier effectif est AI_DAILY_USD.
+WORKERS_AI_DAILY_NEURONS = "120000"
 # OpenRouter : facultatif, utilise seulement si OPENROUTER_API_KEY existe.
 # Redacteur : modele rapide sans raisonnement (a produit les articles de juillet-aout).
 OPENROUTER_MODEL = "google/gemma-4-31b-it:free"
@@ -51,9 +54,10 @@ IMAGE_SEARCH_ENABLED = "true"
 # 0 € et droits vérifiés. "google" réactiverait Google Images (droits non vérifiés).
 IMAGE_SOURCE_MODE = "licensed"
 AI_ILLUSTRATION = "off"
-# Coût marginal indicatif au-delà de 10 000 neurones, pas une facture.
+# Coût marginal au-delà des 10 000 neurones inclus (tarif Workers AI publié).
 AI_USD_PER_1000 = "0.011"
-AI_DAILY_USD = "0.22"
+# Plafond financier IA : 1 $/jour (≈ 30 $/mois) → 10 000 + 90 909 neurones/jour.
+AI_DAILY_USD = "1.00"
 APIFY_ACTOR_ID = "data_api/google-images-scraper-cheap"
 BRIGHT_DATA_ZONE = "bobo_news_images"
 BRIGHT_DATA_ENDPOINT = "https://api.brightdata.com/request"

@@ -5213,7 +5213,8 @@ async function workersAiChat(env: Env, options: OpenRouterCallOptions, errors: s
   const maxTokens = Math.min(options.maxTokens ?? 4_000, 8_000);
   const deadline = Date.now() + Math.round((options.timeoutMs ?? 60_000) * 1.3);
   for (const model of workersAiModels(env, options.stage)) {
-    const { used, exhausted } = await neuronsUsedToday(env.DB).catch(() => ({ used: limit, exhausted: true }));
+    // Compteur illisible (incident D1 ponctuel) : la rédaction continue, le plafond reste appliqué au passage suivant.
+    const { used, exhausted } = await neuronsUsedToday(env.DB).catch(() => ({ used: 0, exhausted: false }));
     // Estimation prudente : entree complete + la moitie de la sortie maximale.
     const estimate = neuronCost(model, estimateTokens(options.systemPrompt + options.userPrompt), Math.min(maxTokens, 3_000) / 2);
     if (exhausted || !canSpendNeurons(used, estimate, tier, limit)) {
