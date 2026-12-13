@@ -20,7 +20,7 @@ def list_tab(channel_id: str, tab: str):
 
 def list_url(url: str):
     result = subprocess.run(
-        ["yt-dlp", "--flat-playlist", "-J", url],
+        ["yt-dlp", "--flat-playlist", "--extractor-args", "youtube:lang=fr", "-J", url],
         capture_output=True, text=True, timeout=300,
     )
     if result.returncode != 0 or not result.stdout.strip():
