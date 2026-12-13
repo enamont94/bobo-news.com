@@ -1,0 +1,41 @@
+name: Vérification publique du journal
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: [".github/workflows/public-news.yml", "apps/web/src/app/admin/mission-control/page.tsx"]
+permissions: {}
+jobs:
+  public:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Vérifier les publications sans session
+        shell: python
+        run: |
+          import datetime as d, json, zoneinfo, urllib.request as u, urllib.parse as p, concurrent.futures as cf
+          site='https://bobo-news.com'
+          def get(url):
+              with u.urlopen(u.Request(url,headers={'User-Agent':'Mozilla/5.0 (Bobo News monitoring)'}),timeout=30) as r:
+                  return r.read().decode()
+          rows=json.loads(get('https://bobonews-automation.nessimrami123.workers.dev/articles?summary=1&limit=100'))
+          paris=zoneinfo.ZoneInfo('Europe/Paris')
+          def date(x):
+              t=d.datetime.fromisoformat(x.get('published_at') or x['publishedAt'])
+              return (t if t.tzinfo else t.replace(tzinfo=d.timezone.utc)).astimezone(paris)
+          today=[x for x in rows if date(x).date()==d.datetime.now(paris).date()]
+          print('Publications visibles du jour (Paris)',len(today))
+          for x in today or rows[:3]: print(date(x),site+'/articles/'+p.quote(x['slug'],safe=''))
+          slug=p.quote(rows[0]['slug'],safe='')
+          def check(path):
+              try:
+                  body=get(site+path)
+                  present=slug in body
+                  seo='og:title' in body and 'canonical' in body
+                  print('HTTP OK',path,'dernier article',present,'SEO',seo)
+                  return bool(body) and (path not in ['/actualites','/sitemap.xml','/rss.xml'] or present) and (not path.startswith('/articles/') or seo)
+              except Exception as e:
+                  print('Erreur',path,str(e)[:80])
+                  return False
+          with cf.ThreadPoolExecutor(4) as pool:
+              checks=list(pool.map(check,['/','/actualites','/articles/'+slug,'/france','/international','/politique','/economie','/tech','/science','/sport','/culture','/search?q=france','/rss.xml','/sitemap.xml']))
+          assert all(checks) and all(date(a)>=date(b) for a,b in zip(rows,rows[1:]))
