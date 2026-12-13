@@ -76,6 +76,10 @@ jobs:
           q "Appels LLM aujourd'hui par étape" "SELECT stage, model, SUM(ok) ok, SUM(1-ok) ko, substr(MAX(error),1,200) err FROM llm_calls WHERE created_at >= date('now') GROUP BY stage, model ORDER BY ko DESC LIMIT 20"
           q "Brouillons aujourd'hui par statut" "SELECT status, COUNT(*) n, substr(MAX(COALESCE(publication_blocked_reason, failure_reason, last_generation_error, '')),1,250) why FROM article_drafts WHERE created_at >= date('now') OR updated_at >= date('now') GROUP BY status"
           q "DLQ" "SELECT COUNT(*) n, MAX(failed_at) last FROM editorial_dlq"
+          q "Erreurs IA 72 h par statut" "SELECT CASE WHEN model LIKE '@cf/%' THEN 'workers-ai' ELSE 'openrouter' END prov, COALESCE(status,'-') st, COUNT(*) n, MIN(created_at) first, MAX(created_at) last, substr(MAX(error),1,160) e FROM llm_calls WHERE ok=0 AND created_at >= datetime('now','-72 hours') GROUP BY prov, st ORDER BY n DESC"
+          q "Créneaux 72 h : résultat" "SELECT substr(started_at,1,13) h, COUNT(*) n, SUM(articles_published) pub, SUM(status='failed') ko FROM automation_runs WHERE cron='4-59/15 * * * *' AND started_at >= strftime('%Y-%m-%dT%H', 'now','-72 hours') GROUP BY h ORDER BY h DESC LIMIT 80"
+          q "Créneaux manqués : causes 72 h" "SELECT substr(json_extract(details,'$.source'),1,40) src, COUNT(*) n FROM automation_runs WHERE cron='4-59/15 * * * *' AND started_at >= strftime('%Y-%m-%dT%H','now','-72 hours') GROUP BY src ORDER BY n DESC"
+          q "Événements de file 72 h" "SELECT * FROM queue_events ORDER BY rowid DESC LIMIT 15"
           q "Agent logs récents" "SELECT created_at, agent, level, substr(action,1,120) a, substr(detail,1,250) d FROM agent_logs ORDER BY id DESC LIMIT 25"
       - name: Abonnement Cloudflare et consommation Workers AI du compte
         continue-on-error: true
@@ -83,6 +87,7 @@ jobs:
           api() { curl -sS -m 30 -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "https://api.cloudflare.com/client/v4$1"; }
           echo "== Abonnements (noms de plan uniquement)"
           api "/accounts/$CLOUDFLARE_ACCOUNT_ID/subscriptions" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{const j=JSON.parse(s);if(!j.success){console.log("refusé:",JSON.stringify(j.errors).slice(0,300));return}for(const x of j.result||[])console.log(x.rate_plan?.id,"|",x.rate_plan?.public_name||"","|",x.state,"|",x.frequency||"")}catch(e){console.log("non JSON",s.slice(0,200))}})'
+          echo "== Files Cloudflare Queues"; npx --prefix apps/worker wrangler queues list 2>&1 | grep -v "^\s*$" | head -30 || true
           echo "== Workers AI : neurones du compte par jour et par modèle (GraphQL)"
           since=$(date -u -d '-2 days' +%Y-%m-%d)
           q='{"query":"query($a:String!,$d:Date!){viewer{accounts(filter:{accountTag:$a}){aiInferenceAdaptiveGroups(limit:60,filter:{date_geq:$d},orderBy:[date_DESC]){dimensions{date modelId} sum{totalNeurons} count}}}}","variables":{"a":"'$CLOUDFLARE_ACCOUNT_ID'","d":"'$since'"}}'
