@@ -64,3 +64,16 @@ test("retard sur l'objectif et absence de publication alors que des sujets frais
   // Dans la trajectoire : pas d'alerte.
   assert.equal(evaluateHealth({ ...healthy, publishedToday: 10, parisHour: 17, freshSubjects: 50 }).length, 0);
 });
+
+test("sondes actives : fournisseurs IA, file morte, R2 et D1 (un HTTP 200 ne suffit pas)", () => {
+  const up = { configured: true, available: true, state: "actif", lastStatus: null, lastError: null };
+  const down = (provider: string, status: number) => ({ provider, configured: true, available: false, state: "désactivé temporairement", lastStatus: status, lastError: "x" });
+  const partial = evaluateHealth({ ...healthy, providers: [{ provider: "workers-ai", ...up }, down("openrouter", 401), { provider: "gemini", configured: false, available: false, state: "non configuré", lastStatus: null, lastError: null }] });
+  assert.equal(partial.find((item) => item.key === "AI_PROVIDER_DOWN")?.severity, "warning");
+  assert.match(partial.find((item) => item.key === "AI_PROVIDER_DOWN")!.detail, /openrouter.*401/);
+  const all = evaluateHealth({ ...healthy, providers: [down("workers-ai", 503), down("openrouter", 401)] });
+  assert.equal(all.find((item) => item.key === "AI_ALL_PROVIDERS_DOWN")?.severity, "critical");
+  const infra = evaluateHealth({ ...healthy, deadLetters: 7, r2Ok: false, d1Ok: false }).map((item) => item.key).sort();
+  assert.deepEqual(infra, ["D1_DEGRADED", "QUEUE_DEAD_LETTERS", "R2_DOWN"]);
+  assert.deepEqual(evaluateHealth({ ...healthy, deadLetters: 0, r2Ok: true, d1Ok: true, providers: [{ provider: "workers-ai", ...up }] }), []);
+});

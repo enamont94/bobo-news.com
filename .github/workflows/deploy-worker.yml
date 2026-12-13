@@ -100,15 +100,36 @@ jobs:
           }
           NODE
 
+      - name: Créer les files Cloudflare Queues (idempotent)
+        id: queues
+        working-directory: apps/worker
+        run: |
+          missing=0
+          existing=$(npx wrangler queues list 2>/dev/null || true)
+          for q in news-dead-letter news-ingestion news-generation news-validation news-publication news-media news-social; do
+            if echo "$existing" | grep -qw "$q"; then echo "$q : présente"; continue; fi
+            if npx wrangler queues create "$q" >/tmp/q.log 2>&1 || grep -qi "already" /tmp/q.log; then echo "$q : créée"; else echo "::warning::$q non créée : $(tail -c 300 /tmp/q.log)"; missing=1; fi
+          done
+          echo "missing=$missing" >> "$GITHUB_OUTPUT"
+
       - name: Déployer sur Cloudflare
-        run: npm --prefix apps/worker run deploy
+        working-directory: apps/worker
+        run: |
+          if [ "${{ steps.queues.outputs.missing }}" = "1" ]; then
+            # Repli : sans les nouvelles files, le Worker route vers bobonews-news-queue.
+            echo "::warning::Déploiement de repli sans les files par étape."
+            sed '/# lanes:start/,/# lanes:end/d' wrangler.toml > wrangler.fallback.toml
+            npx wrangler deploy --config wrangler.fallback.toml
+          else
+            npx wrangler deploy
+          fi
 
       - name: Vérifier la version du Worker en production
         run: |
           for attempt in {1..6}; do
             if curl -fsS --max-time 15 -H 'Cache-Control: no-cache' \
               https://bobonews-automation.nessimrami123.workers.dev/health \
-              | node -e 'const data = JSON.parse(require("node:fs").readFileSync(0, "utf8")); process.exit(data.ok && data.photoTrackingVersion === 2 ? 0 : 1)'; then
+              | node -e 'const data = JSON.parse(require("node:fs").readFileSync(0, "utf8")); process.exit(data.ok && data.photoTrackingVersion === 2 && data.aiEngine === 2 ? 0 : 1)'; then
               exit 0
             fi
             sleep 10

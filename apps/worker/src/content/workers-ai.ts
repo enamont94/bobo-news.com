@@ -207,3 +207,15 @@ export async function runWorkersAi(ai: AiBinding, model: string, call: WorkersAi
   const neurons = typeof usage?.neurons === "number" ? usage.neurons : neuronCost(model, inputTokens, outputTokens);
   return { text, neurons, durationMs: Date.now() - startedAt, inputTokens, outputTokens };
 }
+
+/**
+ * Coût Workers AI du mois civil (UTC) : par jour, neurones au-delà des 10 000 inclus × tarif.
+ * Lit au plus ~31 × étapes lignes (table agrégée par jour et étape).
+ */
+export async function workersAiMonthCostUsd(db: D1Database, usdPer1000: number, now = new Date()) {
+  if (!(usdPer1000 > 0)) return 0;
+  await ensureSchema(db);
+  const month = now.toISOString().slice(0, 7);
+  const rows = (await db.prepare("SELECT day, SUM(neurons) AS n FROM workers_ai_usage WHERE day >= ? GROUP BY day").bind(`${month}-01`).all<{ day: string; n: number }>()).results ?? [];
+  return rows.reduce((sum, row) => sum + Math.max(0, Number(row.n) - FREE_DAILY_NEURONS) * usdPer1000 / 1000, 0);
+}

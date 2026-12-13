@@ -21,6 +21,84 @@ max_batch_size = 1
 max_concurrency = 5
 max_retries = 5
 
+# lanes:start — files par étape (le déploiement de repli retire ce bloc si une file manque).
+[[queues.producers]]
+binding = "Q_INGESTION"
+queue = "news-ingestion"
+
+[[queues.producers]]
+binding = "Q_GENERATION"
+queue = "news-generation"
+
+[[queues.producers]]
+binding = "Q_VALIDATION"
+queue = "news-validation"
+
+[[queues.producers]]
+binding = "Q_PUBLICATION"
+queue = "news-publication"
+
+[[queues.producers]]
+binding = "Q_MEDIA"
+queue = "news-media"
+
+[[queues.producers]]
+binding = "Q_SOCIAL"
+queue = "news-social"
+
+[[queues.producers]]
+binding = "Q_DEAD_LETTER"
+queue = "news-dead-letter"
+
+[[queues.consumers]]
+queue = "news-ingestion"
+max_batch_size = 5
+max_concurrency = 2
+max_retries = 4
+dead_letter_queue = "news-dead-letter"
+
+[[queues.consumers]]
+queue = "news-generation"
+max_batch_size = 1
+max_concurrency = 3
+max_retries = 4
+dead_letter_queue = "news-dead-letter"
+
+[[queues.consumers]]
+queue = "news-validation"
+max_batch_size = 1
+max_concurrency = 2
+max_retries = 4
+dead_letter_queue = "news-dead-letter"
+
+[[queues.consumers]]
+queue = "news-publication"
+max_batch_size = 1
+max_concurrency = 1
+max_retries = 4
+dead_letter_queue = "news-dead-letter"
+
+[[queues.consumers]]
+queue = "news-media"
+max_batch_size = 5
+max_concurrency = 2
+max_retries = 4
+dead_letter_queue = "news-dead-letter"
+
+[[queues.consumers]]
+queue = "news-social"
+max_batch_size = 10
+max_concurrency = 2
+max_retries = 4
+dead_letter_queue = "news-dead-letter"
+
+[[queues.consumers]]
+queue = "news-dead-letter"
+max_batch_size = 10
+max_retries = 10
+
+# lanes:end
+
 [[r2_buckets]]
 binding = "MEDIA_BUCKET"
 bucket_name = "bobonews-media"
@@ -58,6 +136,12 @@ AI_ILLUSTRATION = "off"
 AI_USD_PER_1000 = "0.011"
 # Plafond financier IA : 1 $/jour (≈ 30 $/mois) → 10 000 + 90 909 neurones/jour.
 AI_DAILY_USD = "1.00"
+# Budget IA mensuel (Workers AI au-delà du gratuit) : au-delà, bascule sur les secours plafonnés.
+AI_MONTHLY_USD = "25"
+# Secours : plafonds d'appels quotidiens (clés en secrets : OPENROUTER_API_KEY, GEMINI_API_KEY).
+OPENROUTER_DAILY_CALLS = "300"
+GEMINI_MODEL = "gemini-2.5-flash"
+GEMINI_DAILY_CALLS = "200"
 APIFY_ACTOR_ID = "data_api/google-images-scraper-cheap"
 BRIGHT_DATA_ZONE = "bobo_news_images"
 BRIGHT_DATA_ENDPOINT = "https://api.brightdata.com/request"

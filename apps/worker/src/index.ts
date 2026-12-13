@@ -16,6 +16,9 @@ import { loadSearchIndex, readManifest, searchIndexEntries, toSearchEntry, updat
 import { ensureBrandingSchema, brandArticle, brandingStatus, runBrandingSweep } from "./media/photo-branding";
 import { normalizeStructuredArticleResponse, type StructuredSection } from "./content/structured-content";
 import { getFreeModelCatalog, getModelStats, rankModels, recordLlmCall } from "./content/model-router";
+import { workersAiMonthCostUsd } from "./content/workers-ai";
+import { alreadyProcessed, configuredLanes, enqueue, enqueueBatch, laneOfQueue, markProcessed, persistDeadLetter } from "./ops/queues";
+import { AllProvidersFailedError, countProviderCall, describeBreaker, failover, geminiChat, GeminiError, PROVIDER_ORDER, providerCallsToday, readBreakers, saveBreaker, withBackoff, type BreakerState, type ProviderName } from "./content/ai-providers";
 import { canSpendNeurons, DEFAULT_ASSIST_MODELS, DEFAULT_REVIEW_MODELS, DEFAULT_WRITE_MODELS, estimateTokens, FREE_DAILY_NEURONS, neuronCost, neuronsUsedToday, recordNeurons, runWorkersAi, tierForStage, usageSummary, WorkersAiError, type AiBinding } from "./content/workers-ai";
 import { hasMalformedStructuredContent } from "./content/structured-content";
 import { editorialPreflight, buildReviewPrompt, formatReviewNotes, parseReviewResponse, REVIEW_SYSTEM_PROMPT, type ReviewResult } from "./content/editorial-review";
@@ -48,6 +51,20 @@ type Env = {
   NEWS_QUEUE: Queue;
   ADMIN_SECRET?: string;
   OPENROUTER_API_KEY?: string;
+  /** Secours indépendant (Google AI Studio). Secret facultatif. */
+  GEMINI_API_KEY?: string;
+  Q_INGESTION?: Queue;
+  Q_GENERATION?: Queue;
+  Q_VALIDATION?: Queue;
+  Q_PUBLICATION?: Queue;
+  Q_MEDIA?: Queue;
+  Q_SOCIAL?: Queue;
+  Q_DEAD_LETTER?: Queue;
+  GEMINI_MODEL?: string;
+  /** Plafonds de dépense : appels/jour des secours payants, budget IA mensuel (USD). */
+  GEMINI_DAILY_CALLS?: string;
+  OPENROUTER_DAILY_CALLS?: string;
+  AI_MONTHLY_USD?: string;
   OPENROUTER_MODEL?: string;
   OPENROUTER_FALLBACK_MODEL?: string;
   OPENROUTER_REVIEW_MODEL?: string;
@@ -108,6 +125,8 @@ type QueueJob = {
   /** Refonte photo : taille du lot et enchaînement automatique. */
   limit?: number;
   chain?: boolean;
+  /** Niveau du budget D1 transmis à la file sociale. */
+  level?: string;
 };
 
 type ClusterDraftRow = {
@@ -686,7 +705,7 @@ const routes: Route[] = [
     if (!requireAdmin(request, env)) return json({ok:false},401);
     const action = url.searchParams.get("action") ?? "";
     if (!["collect","write","retry","publish","sync","all"].includes(action)) return json({ok:false},400);
-    await env.NEWS_QUEUE.send({type:"editorial_"+action,created_at:new Date().toISOString()});
+    await enqueue(env, {type:"editorial_"+action,created_at:new Date().toISOString()});
     return json({queued:true},202);
   }),
   route("POST", "/admin/resilience/sync", resilienceSyncHandler),
@@ -734,8 +753,16 @@ export default {
     if (outageSimulated(rawEnv)) { for (const message of batch.messages) message.retry({ delaySeconds: 600 }); return; }
     const env: Env = { ...rawEnv, WORKERS_AI_DAILY_NEURONS: String(workersAiDailyLimit(rawEnv)), DB: meterD1(rawEnv.DB) };
     const budget = await d1BudgetState(rawEnv.DB, { features: true, limit: positiveLimit(rawEnv.D1_EDITORIAL_ROWS,50_000_000) });
+    const lane = laneOfQueue(batch.queue);
     for (const message of batch.messages) {
+      // File morte : persistance D1 (reprise via « Reprendre les tâches échouées »), jamais de retraitement ici.
+      if (lane === "deadLetter") {
+        try { await persistDeadLetter(env.DB, message.id, message.body); message.ack(); } catch { message.retry({ delaySeconds: 300 }); }
+        continue;
+      }
       const job = normalizeQueueJob(message.body);
+      // Idempotence : message déjà traité (redélivrance) ignoré.
+      if (await alreadyProcessed(env.DB, message.id)) { message.ack(); continue; }
 
       // Budget D1 entamé (≥ 1 M) ou budget photo du jour dépassé : les travaux photo en lot
       // sont abandonnés (aucun traitement rétroactif), le reste continue.
@@ -748,6 +775,7 @@ export default {
 
       try {
         await processQueueJob(env, job);
+        await markProcessed(env.DB, message.id, lane, job.type);
         message.ack();
       } catch (error) {
         const messageText = error instanceof Error ? error.message : "Unexpected queue error";
@@ -756,10 +784,11 @@ export default {
           cluster_id: job.cluster_id ?? null,
           error: messageText,
         });
+        // Ancienne file : file morte gérée ici. Nouvelles files : Cloudflare déplace le message
+        // vers news-dead-letter après max_retries ; on persiste aussi pour ne rien perdre.
         if (message.attempts >= 4) {
-          await env.DB.prepare("CREATE TABLE IF NOT EXISTS editorial_dlq (id TEXT PRIMARY KEY, payload TEXT NOT NULL, failed_at TEXT DEFAULT CURRENT_TIMESTAMP)").run();
-          await env.DB.prepare("INSERT OR IGNORE INTO editorial_dlq(id,payload) VALUES (?,?)").bind(message.id,JSON.stringify(job)).run();
-          message.ack();
+          await persistDeadLetter(env.DB, message.id, job).catch(() => undefined);
+          if (lane === "legacy") message.ack(); else message.retry({ delaySeconds: retryDelay(message.attempts) });
         } else message.retry({delaySeconds: retryDelay(message.attempts)});
       }
     }
@@ -798,7 +827,8 @@ async function runScheduledWithBudget(event: ScheduledController, env: Env, rawE
     const ceiling = positiveLimit(env.D1_EDITORIAL_ROWS, 50_000_000);
     if (budget.level === "critical" || budget.rowsRead >= ceiling || (phase !== GENERATION_CRON && budget.rowsRead >= ceiling * 0.9)) return;
 
-    if (phase === SELECT) ctx.waitUntil(runSupervisor(env, { healer: (incidents) => healPipeline(env, incidents) }).catch(error => console.error("supervisor",error)));
+    // Superviseur toutes les 5 minutes (indépendant du bail de collecte).
+    if (phase === RSS) ctx.waitUntil(runSupervisor(env, supervisorOptions(env)).catch(error => console.error("supervisor",error)));
     await ensurePerformanceIndexes(env).catch(error => console.error("indexes",error));
     const ran = await withLease(env.DB, phase, () => runScheduledAutomation(env, phase));
     if (!ran) { cronOutcome = "déjà en cours"; return; }
@@ -807,7 +837,8 @@ async function runScheduledWithBudget(event: ScheduledController, env: Env, rawE
     }
     if (phase === GENERATION_CRON) {
       await syncResilience(env, { migrate: false, lists: true }).catch(error => console.error("sync",error));
-      await emitStudioWebhook(env, budget.level).catch(error => console.error("studio",error));
+      // Réseaux sociaux : file dédiée (une panne du Studio ne retarde jamais la publication).
+      await enqueue(env, { type: "social_notify", level: budget.level, created_at: new Date().toISOString() }).catch(() => emitStudioWebhook(env, budget.level).catch(error => console.error("studio",error)));
     }
     if (phase === RSS && new Date(event.scheduledTime).getUTCMinutes() === 0 && !atLeast(budget.level, "warn")) {
       ctx.waitUntil(Promise.allSettled([purgeExpiredAnalytics(env), purgeAgentLogs(env)]));
@@ -1044,7 +1075,7 @@ function requireAdmin(request: Request, env: Env) {
 function health({ env }: RouteContext) {
   // Aucune lecture D1 : indique seulement la version et si la panne D1 simulée est active.
   const until = outageSimulationUntil((env as unknown as Record<string, unknown>).D1_OUTAGE_SIMULATION);
-  return json({ ok: true, service: "bobonews-automation", photoTrackingVersion: 2, resilienceVersion: 3, d1OutageSimulation: until !== null, d1OutageSimulationUntil: until === null ? null : Number.isFinite(until) ? new Date(until).toISOString() : "indéfini" });
+  return json({ ok: true, service: "bobonews-automation", photoTrackingVersion: 2, aiEngine: 2, resilienceVersion: 3, d1OutageSimulation: until !== null, d1OutageSimulationUntil: until === null ? null : Number.isFinite(until) ? new Date(until).toISOString() : "indéfini" });
 }
 
 async function pipelineHealth({ env }: RouteContext) {
@@ -1323,6 +1354,22 @@ async function correctDraftFromReview(env: Env, draft: ClusterDraftRow, reviewNo
  *   sous bail de 30 min (idempotent) ;
  * - baux éditoriaux expirés : purgés (un passage interrompu ne bloque pas le suivant).
  */
+/** Sondes actives du superviseur : fournisseurs IA, file morte, D1 et R2 (lectures bornées). */
+function supervisorOptions(env: Env) {
+  return {
+    healer: (incidents: Array<{ key: string }>) => healPipeline(env, incidents),
+    probes: async () => {
+      const [providers, dlq, d1Ok, r2Ok] = await Promise.all([
+        providerStatuses(env).catch(() => undefined),
+        env.DB.prepare("SELECT COUNT(*) AS n FROM editorial_dlq").first<{ n: number }>().then((row) => Number(row?.n ?? 0)).catch(() => null),
+        env.DB.prepare("SELECT 1 AS ok").first().then(() => true).catch(() => false),
+        env.MEDIA_BUCKET ? env.MEDIA_BUCKET.head("search/v1/manifest.json").then(() => true).catch(() => false) : Promise.resolve(null),
+      ]);
+      return { providers, deadLetters: dlq, d1Ok, r2Ok };
+    },
+  };
+}
+
 async function healPipeline(env: Env, incidents: Array<{ key: string }>): Promise<string[]> {
   const keys = new Set(incidents.map((incident) => incident.key));
   const actions: string[] = [];
@@ -1331,6 +1378,11 @@ async function healPipeline(env: Env, incidents: Array<{ key: string }>): Promis
   if (keys.has("AI_UNAVAILABLE")) {
     const cleared = await env.DB.prepare("UPDATE workers_ai_usage SET exhausted = 0, exhausted_at = NULL WHERE day = ? AND exhausted = 1").bind(new Date().toISOString().slice(0, 10)).run().catch(() => null);
     actions.push(cleared?.meta?.changes ? "verrou d'allocation Workers AI levé" : "IA : chaîne de modèles de secours active, aucun verrou à lever");
+  }
+  if (keys.has("QUEUE_DEAD_LETTERS")) {
+    // Reprise bornée (10 tâches recuperables, sous bail) : les autres restent pour l'administrateur.
+    await enqueue(env, { type: "editorial_retry", created_at: new Date().toISOString() });
+    actions.push("reprise des tâches en file morte demandée");
   }
   if (["NO_PUBLICATION_2H", "BACKLOG_BLOCKED", "DAILY_TARGET_LATE", "AI_UNAVAILABLE"].some((key) => keys.has(key))) {
     const queued = await recoverPublication(env);
@@ -1352,7 +1404,7 @@ async function recoverPublication(env: Env): Promise<boolean> {
   const claimed = await env.DB.prepare(`INSERT INTO editorial_leases VALUES ('rescue','supervisor',unixepoch()+1800)
     ON CONFLICT(phase) DO UPDATE SET expires=excluded.expires WHERE editorial_leases.expires<=unixepoch()`).run();
   if (!claimed.meta.changes) return false;
-  await env.NEWS_QUEUE.send({type:"editorial_publish",created_at:new Date().toISOString()});
+  await enqueue(env, {type:"editorial_publish",created_at:new Date().toISOString()});
   return true;
 }
 
@@ -1615,7 +1667,7 @@ async function autoPublishConformantDrafts(env: Env, limit = 100, options: { cat
 }
 
 async function runIngest(env: Env, source: "cron" | "http", payload?: Record<string, unknown>) {
-  await env.NEWS_QUEUE.send({
+  await enqueue(env, {
     type: "ingest_rss",
     source,
     payload,
@@ -1624,7 +1676,7 @@ async function runIngest(env: Env, source: "cron" | "http", payload?: Record<str
 }
 
 async function runCluster(env: Env, source: "cron" | "http", payload?: Record<string, unknown>) {
-  await env.NEWS_QUEUE.send({
+  await enqueue(env, {
     type: "cluster_raw_items",
     source,
     payload,
@@ -1648,7 +1700,7 @@ async function processQueueJob(env: Env, job: QueueJob) {
           for (const row of failed.results) {
             const previous = normalizeQueueJob(JSON.parse(row.payload));
             if (!["ingest_rss","cluster_raw_items","salvage_draft","editorial_collect","editorial_write","editorial_publish","editorial_sync"].includes(previous.type ?? "")) continue;
-            await env.NEWS_QUEUE.send({...previous,created_at:new Date().toISOString()});
+            await enqueue(env, {...previous,created_at:new Date().toISOString()});
             await env.DB.prepare("DELETE FROM editorial_dlq WHERE id=?").bind(row.id).run();
           }
         });
@@ -1666,6 +1718,10 @@ async function processQueueJob(env: Env, job: QueueJob) {
     case "photo_branding": {
       const result = job.article_id !== undefined ? await brandArticle(env, Number(job.article_id)) : await runBrandingSweep(env, { limit: job.limit, chain: job.chain !== false });
       console.log(JSON.stringify({ stage: "photo_branding", ...result }));
+      return;
+    }
+    case "social_notify": {
+      await emitStudioWebhook(env, (job.level as never) ?? "ok");
       return;
     }
     case "photo_retrofit":
@@ -2086,7 +2142,7 @@ async function enqueuePhotoUpgrades(env: Env, limit: number) {
   for (const job of jobs) {
     await env.DB.prepare(`UPDATE ${job.table} SET image_strategy = 'v4-queued', image_search_completed_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP WHERE id = ?`).bind(job.id).run();
   }
-  await env.NEWS_QUEUE.sendBatch(jobs.map((job) => ({ body: { type: "image_backfill", article_id: job.id, source_table: job.table, created_at: new Date().toISOString() } })));
+  await enqueueBatch(env, jobs.map((job) => ({ type: "image_backfill", article_id: job.id, source_table: job.table, created_at: new Date().toISOString() })));
   const remaining = await env.DB.prepare(`SELECT (SELECT COUNT(*) FROM article_drafts WHERE ${PHOTO_UPGRADE_WHERE} AND status <> 'published') + (SELECT COUNT(*) FROM articles WHERE ${PHOTO_UPGRADE_WHERE}) AS n`).first<{ n: number }>();
   return { queued: jobs.length, remaining: remaining?.n ?? 0 };
 }
@@ -2717,7 +2773,7 @@ async function dbTest({ env }: RouteContext) {
 }
 
 async function queueTest({ env }: RouteContext) {
-  await env.NEWS_QUEUE.send({ type: "queue-test", created_at: new Date().toISOString() });
+  await enqueue(env, { type: "queue-test", created_at: new Date().toISOString() });
   return json({ ok: true, queued: true });
 }
 
@@ -3507,7 +3563,7 @@ async function draft({ request, env }: RouteContext) {
   }
 
   // Sans cluster_id : mise en file d'attente pour tous.
-  await env.NEWS_QUEUE.send({
+  await enqueue(env, {
     type: "draft",
     created_at: new Date().toISOString(),
   } satisfies QueueJob);
@@ -3584,7 +3640,7 @@ async function draftStatus({ env }: RouteContext) {
 }
 
 async function queueDraft({ env }: RouteContext) {
-  await env.NEWS_QUEUE.send({ type: "draft", created_at: new Date().toISOString() } satisfies QueueJob);
+  await enqueue(env, { type: "draft", created_at: new Date().toISOString() } satisfies QueueJob);
   return json({ ok: true, queued: true, message: "Le job de draft a ete mis en file d'attente." });
 }
 
@@ -4937,6 +4993,7 @@ function normalizeQueueJob(body: unknown): QueueJob {
     created_at: typeof candidate.created_at === "string" ? candidate.created_at : undefined,
     limit: typeof candidate.limit === "number" ? candidate.limit : undefined,
     chain: typeof candidate.chain === "boolean" ? candidate.chain : undefined,
+    level: typeof candidate.level === "string" ? candidate.level : undefined,
   };
 }
 
@@ -5291,31 +5348,93 @@ async function workersAiChat(env: Env, options: OpenRouterCallOptions, errors: s
 }
 
 /**
- * Appel LLM unique pour tout le Worker. Ordre :
- *   1. Cloudflare Workers AI (gratuit, inclus dans le compte) ;
- *   2. OpenRouter, seulement si une cle est configuree (facultatif).
- * Sans cle OpenRouter et allocation Workers AI epuisee, l'erreur porte le
- * statut 402 : la redaction s'arrete proprement et reprend le lendemain.
+ * Appel LLM unique pour tout le Worker, avec bascule automatique :
+ *   1. Cloudflare Workers AI (principal, plafonné par AI_DAILY_USD et AI_MONTHLY_USD) ;
+ *   2. OpenRouter (secours, si OPENROUTER_API_KEY) ;
+ *   3. Gemini API (secours indépendant, si GEMINI_API_KEY).
+ * Chaque fournisseur a un disjoncteur persistant (ai_provider_health) : un fournisseur en
+ * panne, à court de quota ou à clé refusée est écarté temporairement puis réessayé seul.
+ * Quand aucun fournisseur n'est disponible, l'erreur porte le statut 402 : le créneau
+ * s'arrête proprement et le suivant réessaie (aucune boucle).
  */
 async function openRouterChat(env: Env, options: OpenRouterCallOptions): Promise<OpenRouterCallSuccess> {
-  const freeErrors: string[] = [];
-  const free = await workersAiChat(env, options, freeErrors);
-  if (free.result) return free.result;
-  if (!env.OPENROUTER_API_KEY) {
-    throw new OpenRouterError(
-      freeErrors.length ? `IA gratuite indisponible : ${freeErrors.join(" ; ")}`.slice(0, 900) : "Aucun moteur IA : liaison Workers AI absente et pas de cle OpenRouter",
-      "workers-ai",
-      free.quotaReached ? 402 : 503,
-    );
-  }
+  const breakers = await readBreakers(env.DB);
+  const openRouterCap = positiveLimit(env.OPENROUTER_DAILY_CALLS, 300);
+  const geminiCap = positiveLimit(env.GEMINI_DAILY_CALLS, 200);
   try {
-    return await openRouterChatPaidOrFree(env, options);
+    const { result } = await failover<OpenRouterCallSuccess>([
+      {
+        name: "workers-ai",
+        configured: Boolean(env.AI),
+        precheck: async () => (await aiMonthBudgetReached(env)) ? `budget mensuel atteint (${env.AI_MONTHLY_USD} USD)` : null,
+        call: async () => {
+          const errors: string[] = [];
+          const free = await workersAiChat(env, options, errors);
+          if (free.result) return free.result;
+          throw new WorkersAiError(errors.join(" ; ") || "Workers AI : aucune réponse", "workers-ai", free.quotaReached);
+        },
+        // Notre propre plafond de dépense n'est pas une panne du fournisseur.
+        classify: (error) => {
+          const message = error instanceof Error ? error.message : String(error);
+          if (/budget du jour atteint/.test(message)) return null;
+          const quota = error instanceof WorkersAiError && error.exhausted;
+          return { ok: false, error: message, quota, status: quota ? 429 : 503 };
+        },
+      },
+      {
+        name: "openrouter",
+        configured: Boolean(env.OPENROUTER_API_KEY),
+        precheck: async () => (await providerCallsToday(env.DB, "openrouter")) >= openRouterCap ? `plafond de ${openRouterCap} appels/jour atteint` : null,
+        call: async () => { await countProviderCall(env.DB, "openrouter"); return openRouterChatPaidOrFree(env, options); },
+        classify: (error) => ({ ok: false, status: error instanceof OpenRouterError ? error.status ?? null : null, error: error instanceof Error ? error.message : String(error) }),
+      },
+      {
+        name: "gemini",
+        configured: Boolean(env.GEMINI_API_KEY),
+        precheck: async () => (await providerCallsToday(env.DB, "gemini")) >= geminiCap ? `plafond de ${geminiCap} appels/jour atteint` : null,
+        call: async () => {
+          const startedAt = Date.now();
+          try {
+            const call = await withBackoff(async () => {
+              await countProviderCall(env.DB, "gemini");
+              return geminiChat(env.GEMINI_API_KEY!, { model: env.GEMINI_MODEL?.trim(), systemPrompt: options.systemPrompt, userPrompt: options.userPrompt, maxTokens: options.maxTokens, temperature: options.temperature, timeoutMs: options.timeoutMs });
+            }, { attempts: 2, statusOf: (error) => error instanceof GeminiError ? error.status : null, deadline: startedAt + (options.timeoutMs ?? 60_000) * 1.5 });
+            await recordLlmCall(env.DB, { model: call.model, stage: options.stage, ok: true, status: 200, durationMs: call.durationMs, chars: call.text.length });
+            return { ok: true, text: call.text, model: call.model, status: 200, durationMs: call.durationMs };
+          } catch (error) {
+            const failure = error instanceof GeminiError ? error : new GeminiError(error instanceof Error ? error.message : String(error), null);
+            await recordLlmCall(env.DB, { model: `gemini/${env.GEMINI_MODEL?.trim() || "default"}`, stage: options.stage, ok: false, status: failure.status, durationMs: Date.now() - startedAt, chars: 0, error: failure.message });
+            throw failure;
+          }
+        },
+        classify: (error) => ({ ok: false, status: error instanceof GeminiError ? error.status : null, error: error instanceof Error ? error.message : String(error), retryAfterMs: error instanceof GeminiError ? error.retryAfterMs : null }),
+      },
+    ], breakers, (state) => saveBreaker(env.DB, state));
+    return result;
   } catch (error) {
-    if (error instanceof OpenRouterError && freeErrors.length) {
-      throw new OpenRouterError(`${freeErrors.join(" ; ")} ; ${error.message}`.slice(0, 900), error.model, free.quotaReached ? 402 : error.status);
-    }
-    throw error;
+    const errors = error instanceof AllProvidersFailedError ? error.errors : [error instanceof Error ? error.message : String(error)];
+    console.error(JSON.stringify({ stage: options.stage, event: "ai_all_providers_failed", ref: options.ref ?? null, errors: errors.map((message) => message.slice(0, 200)) }));
+    // 402 : le créneau s'arrête proprement, le suivant réessaie (aucune boucle).
+    throw new OpenRouterError(`Aucun fournisseur IA disponible : ${errors.join(" ; ")}`.slice(0, 900), "multi", 402);
   }
+}
+
+let monthBudgetCache: { at: number; reached: boolean } | null = null;
+/** Budget IA mensuel (Workers AI au-delà du gratuit) ; relu au plus une fois par minute. */
+async function aiMonthBudgetReached(env: Env) {
+  const cap = Number(env.AI_MONTHLY_USD);
+  if (!(cap > 0)) return false;
+  if (monthBudgetCache && Date.now() - monthBudgetCache.at < 60_000) return monthBudgetCache.reached;
+  const cost = await workersAiMonthCostUsd(env.DB, Number(env.AI_USD_PER_1000)).catch(() => 0);
+  monthBudgetCache = { at: Date.now(), reached: cost >= cap };
+  return monthBudgetCache.reached;
+}
+
+/** États des fournisseurs pour Mission Control et le superviseur (jamais de clé). */
+async function providerStatuses(env: Env) {
+  const breakers = await readBreakers(env.DB);
+  const configured: Record<ProviderName, boolean> = { "workers-ai": Boolean(env.AI), openrouter: Boolean(env.OPENROUTER_API_KEY), gemini: Boolean(env.GEMINI_API_KEY) };
+  return PROVIDER_ORDER.map((name) => describeBreaker(breakers[name] as BreakerState, configured[name]));
 }
 
 async function openRouterChatPaidOrFree(env: Env, options: OpenRouterCallOptions): Promise<OpenRouterCallSuccess> {
@@ -6951,7 +7070,7 @@ async function adminPostToday(context: RouteContext): Promise<Response> {
       let queued = 0;
       for (const cluster of (clusters.results ?? [])) {
         try {
-          await env.NEWS_QUEUE.send({ type: "draft", cluster_id: cluster.id, force: true, created_at: new Date().toISOString() } satisfies QueueJob);
+          await enqueue(env, { type: "draft", cluster_id: cluster.id, force: true, created_at: new Date().toISOString() } satisfies QueueJob);
           queued++;
         } catch (error) {
           console.error(`[post-today] Queue send failed for cluster ${cluster.id}`, error);
@@ -7456,7 +7575,7 @@ async function imagesBackfill(context: RouteContext): Promise<Response> {
       ...drafts.map((row) => ({ type: "image_backfill", article_id: row.id, source_table: "article_drafts" as const, require_apify: requireApify, created_at: new Date().toISOString() })),
     ];
     for (let index = 0; index < jobs.length; index += 100) {
-      await context.env.NEWS_QUEUE.sendBatch(jobs.slice(index, index + 100).map((body) => ({ body })));
+      await enqueueBatch(context.env, jobs.slice(index, index + 100) as Array<Record<string, unknown>>);
     }
     return json({ ok: true, queued: jobs.length, dryRun: false, provider: forceOpenverse ? "openverse" : "apify", strategy: "one_article_one_photo" });
   }
@@ -8003,11 +8122,20 @@ async function missionControlHandler(context: RouteContext): Promise<Response> {
     workersAi: { ...workersAi, status: aiUsage?.exhausted ? "suspendu (allocation)" : workersAi.calls && !workersAi.ok ? "en échec" : "disponible", used: aiUsage?.used ?? null, limit: workersAiDailyLimit(env), dailyUsdCap: Number(env.AI_DAILY_USD) || null },
     openRouter: { ...openRouter, configured: Boolean(env.OPENROUTER_API_KEY), status: !env.OPENROUTER_API_KEY ? "non configuré" : openRouter.lastError?.status === 401 && !openRouter.ok ? "clé refusée (401) : renouveler OPENROUTER_API_KEY" : openRouter.calls && !openRouter.ok ? "en échec" : "disponible" },
   };
+  const [breakers, monthCost] = await Promise.all([safe(providerStatuses(env), []), safe(workersAiMonthCostUsd(env.DB, Number(env.AI_USD_PER_1000)), null)]);
+  const dayCost = aiUsage ? Math.max(0, aiUsage.used - FREE_DAILY_NEURONS) * Number(env.AI_USD_PER_1000) / 1000 : null;
+  const budgets = {
+    dailyUsdCap: Number(env.AI_DAILY_USD) || null, monthlyUsdCap: Number(env.AI_MONTHLY_USD) || null,
+    dayUsd: dayCost === null ? null : Number(dayCost.toFixed(3)), monthUsd: monthCost === null ? null : Number(monthCost.toFixed(2)),
+    // Coût réel par article publié aujourd'hui : neurones du jour / publications (UTC ≈ jour de Paris).
+    neuronsPerArticle: aiUsage && targets?.publishedToday ? Math.round(aiUsage.used / targets.publishedToday) : null,
+    usdPerArticle: dayCost !== null && targets?.publishedToday ? Number((dayCost / targets.publishedToday).toFixed(4)) : null,
+  };
   const body = {
     ok: true,
     generatedAt: now.toISOString(),
     cached: false,
-    editorial: { providers, incidents, lastSlot: lastSlot ? { at: lastSlot.started_at, published: lastSlot.articles_published, outcome: slotDetails?.source ?? null, causes: slotDetails?.notes ?? [] } : null, estimatedCost: aiUsage && Number(env.AI_USD_PER_1000)>0 ? {
+    editorial: { providers, breakers, queues: configuredLanes(env), budgets, incidents, lastSlot: lastSlot ? { at: lastSlot.started_at, published: lastSlot.articles_published, outcome: slotDetails?.source ?? null, causes: slotDetails?.notes ?? [] } : null, estimatedCost: aiUsage && Number(env.AI_USD_PER_1000)>0 ? {
       day: (Math.max(0,aiUsage.used-FREE_DAILY_NEURONS)*Number(env.AI_USD_PER_1000)/1000).toFixed(3),
       month: (30*Math.max(0,aiUsage.used-FREE_DAILY_NEURONS)*Number(env.AI_USD_PER_1000)/1000).toFixed(2)
     } : null, published:targets?.publishedToday ?? null, target:HOURLY_ARTICLES_PER_DAY, categories:targets?.categories, lastPublication:lastPublication?.at, lastCollection:lastCollection?.completed_at, aiUsage, aiLimit:workersAiDailyLimit(env), funnel, agents, deadLetters:queue?.n ?? null, ceiling:positiveLimit(env.D1_EDITORIAL_ROWS,50000000) },
@@ -9887,7 +10015,7 @@ async function supervisorStatusHandler({ request, env }: RouteContext): Promise<
 
 async function supervisorRunHandler({ request, env }: RouteContext): Promise<Response> {
   if (!requireAdmin(request, env)) return json({ ok: false, error: "Unauthorized" }, 401);
-  return json({ ok: true, report: await runSupervisor(env, { healer: (incidents) => healPipeline(env, incidents) }) });
+  return json({ ok: true, report: await runSupervisor(env, supervisorOptions(env)) });
 }
 
 async function approveSensitiveDraftHandler({ request, env, params }: RouteContext): Promise<Response> {

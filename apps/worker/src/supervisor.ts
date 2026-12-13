@@ -16,7 +16,7 @@ import { computeFunnel, type Funnel } from "./content/publication-funnel";
  */
 
 export type Severity = "warning" | "critical";
-export type IncidentKey = "PIPELINE_STOPPED" | "LAST_RUN_FAILED" | "RSS_DOWN" | "BACKLOG_BLOCKED" | "NO_VALID_IMAGES" | "NOTIFICATION_FAILED" | "AI_UNAVAILABLE" | "DAILY_TARGET_LATE" | "NO_PUBLICATION_2H";
+export type IncidentKey = "PIPELINE_STOPPED" | "LAST_RUN_FAILED" | "RSS_DOWN" | "BACKLOG_BLOCKED" | "NO_VALID_IMAGES" | "NOTIFICATION_FAILED" | "AI_UNAVAILABLE" | "DAILY_TARGET_LATE" | "NO_PUBLICATION_2H" | "AI_ALL_PROVIDERS_DOWN" | "AI_PROVIDER_DOWN" | "QUEUE_DEAD_LETTERS" | "R2_DOWN" | "D1_DEGRADED";
 
 export type Detected = { key: IncidentKey; severity: Severity; title: string; detail: string };
 
@@ -35,7 +35,14 @@ export type HealthSnapshot = {
   parisHour?: number;
   /** Sujets RSS datés des dernières 24 h encore disponibles. */
   freshSubjects?: number;
+  /** Sondes actives (fournies par le Worker). */
+  providers?: Array<{ provider: string; configured: boolean; available: boolean; state: string; lastStatus: number | null; lastError: string | null }>;
+  deadLetters?: number | null;
+  r2Ok?: boolean | null;
+  d1Ok?: boolean | null;
 };
+
+export const DEAD_LETTER_ALERT = 5;
 
 /** Objectif quotidien du journal (jour civil de Paris). */
 export const DAILY_TARGET = 18;
@@ -94,6 +101,18 @@ export function evaluateHealth(snapshot: HealthSnapshot): Detected[] {
       found.push({ key: "DAILY_TARGET_LATE", severity: "warning", title: "Retard sur l'objectif quotidien", detail: `${snapshot.publishedToday}/${DAILY_TARGET} publiés, ${expected} attendus à ${snapshot.parisHour} h (Paris).` });
     }
   }
+  const configured = (snapshot.providers ?? []).filter((entry) => entry.configured);
+  if (configured.length && !configured.some((entry) => entry.available)) {
+    found.push({ key: "AI_ALL_PROVIDERS_DOWN", severity: "critical", title: "Tous les fournisseurs IA désactivés", detail: configured.map((entry) => `${entry.provider} : ${entry.state}${entry.lastStatus ? ` (HTTP ${entry.lastStatus})` : ""}`).join(" ; ") });
+  } else {
+    const down = configured.filter((entry) => !entry.available);
+    if (down.length) found.push({ key: "AI_PROVIDER_DOWN", severity: "warning", title: "Fournisseur IA de secours désactivé", detail: down.map((entry) => `${entry.provider} : ${entry.state}${entry.lastStatus ? ` (HTTP ${entry.lastStatus})` : ""} — ${(entry.lastError ?? "").slice(0, 160)}`).join(" ; ") });
+  }
+  if ((snapshot.deadLetters ?? 0) >= DEAD_LETTER_ALERT) {
+    found.push({ key: "QUEUE_DEAD_LETTERS", severity: "warning", title: "Tâches en file morte", detail: `${snapshot.deadLetters} tâche(s) ont épuisé leurs essais (news-dead-letter / editorial_dlq).` });
+  }
+  if (snapshot.r2Ok === false) found.push({ key: "R2_DOWN", severity: "critical", title: "Stockage R2 inaccessible", detail: "La sonde R2 (lecture du manifeste) a échoué : copies de secours et images hébergées indisponibles." });
+  if (snapshot.d1Ok === false) found.push({ key: "D1_DEGRADED", severity: "critical", title: "Base D1 en erreur", detail: "La sonde D1 (SELECT 1) a échoué." });
   if (snapshot.funnel.queryError) {
     found.push({ key: "LAST_RUN_FAILED", severity: "warning", title: "Supervision partielle", detail: `Lecture de l'entonnoir impossible : ${snapshot.funnel.queryError}` });
   }
@@ -216,14 +235,14 @@ export async function readSnapshot(db: D1Database, now = Date.now()): Promise<He
 /** Réparations autorisées, fournies par le Worker (relance, bascule de fournisseur). */
 export type Healer = (incidents: Detected[]) => Promise<string[]>;
 
-export async function runSupervisor(env: SupervisorEnv, options: { now?: number; notifier?: Notifier; snapshot?: HealthSnapshot; healer?: Healer } = {}) {
+export async function runSupervisor(env: SupervisorEnv, options: { now?: number; notifier?: Notifier; snapshot?: HealthSnapshot; healer?: Healer; probes?: () => Promise<Partial<HealthSnapshot>> } = {}) {
   const now = options.now ?? Date.now();
   const at = new Date(now).toISOString();
   const notifier = options.notifier ?? resendNotifier(env);
   const report = { detected: [] as Detected[], notified: [] as string[], failed: [] as string[], resolved: [] as string[], escalated: [] as string[], healed: [] as string[] };
   await ensureSupervisorSchema(env.DB);
   try {
-    const snapshot = options.snapshot ?? await readSnapshot(env.DB, now);
+    const snapshot = { ...(options.snapshot ?? await readSnapshot(env.DB, now)), ...(options.probes ? await options.probes().catch(() => ({})) : {}) };
     const detected = evaluateHealth(snapshot);
     report.detected = detected;
     // Récupération automatique d'abord ; l'alerte part si l'incident persiste (cooldown).
