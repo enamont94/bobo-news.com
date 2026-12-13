@@ -1,0 +1,24 @@
+name: Tests rédaction
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ["apps/web/src/config/categories.ts", ".github/workflows/editorial-tests.yml"]
+permissions:
+  contents: read
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        check: ["npm run typecheck","npm run lint","npm --prefix apps/worker run test:integration","npm --prefix apps/web run test:editorial"]
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - run: ${{ matrix.check }}

@@ -22,6 +22,7 @@ const categoryApiLabels: Record<CategorySlug, string> = {
   sport: "Sport",
   politique: "Politique",
   science: "Science",
+  economie: "Économie",
   culture: "Culture",
 };
 
@@ -462,7 +463,7 @@ async function fetchArticleDetailPayload(slug: string): Promise<ApiArticleRespon
     const response = await fetch(`${getApiBaseUrl()}/articles/${encodeURIComponent(slug)}`, {
       headers: { accept: "application/json" },
       // Réutilisée 2 minutes : chaque affichage ne relit plus la base (quota D1 gratuit).
-      next: { revalidate: 120 },
+      next: { revalidate: 30 },
       signal: AbortSignal.timeout(10000),
     });
 
@@ -484,7 +485,7 @@ async function fetchJson<T>(path: string): Promise<T | undefined> {
   try {
     const response = await fetch(`${getApiBaseUrl()}${path}`, {
       headers: { accept: "application/json" },
-      next: { revalidate: 60 },
+      next: { revalidate: 30 },
       signal: AbortSignal.timeout(15000),
     });
 

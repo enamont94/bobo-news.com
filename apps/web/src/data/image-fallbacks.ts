@@ -38,6 +38,7 @@ const categoryLabels: Record<CategorySlug, string> = {
   sport: "Sport",
   politique: "Politique",
   science: "Science",
+  economie: "Économie",
   culture: "Culture",
 };
 
@@ -48,6 +49,7 @@ const containerClass: Record<CategorySlug, { className: string; accent: string }
   sport: { className: "from-emerald-50 via-white to-green-100", accent: "bg-emerald-800" },
   politique: { className: "from-rose-50 via-white to-red-100", accent: "bg-red-800" },
   science: { className: "from-indigo-50 via-white to-slate-100", accent: "bg-indigo-800" },
+  economie: { className: "from-emerald-50 via-white to-teal-100", accent: "bg-teal-800" },
   culture: { className: "from-amber-50 via-white to-orange-100", accent: "bg-amber-700" },
 };
 
@@ -424,6 +426,24 @@ const variants: Record<CategorySlug, VariantDef[]> = {
       </g>`,
     },
   ],
+  economie: [
+    {
+      id: "economie-city", variant: "city",
+      alt: "Illustration éditoriale : quartier d’affaires",
+      themes: ["society", "economy"],
+      scene: (p) => {
+        const heights = [180, 220, 150, 260, 200, 240, 170, 210, 190, 230];
+        return `<g>${gridLines(p)}
+          ${heights.map((h, i) => `<rect x="${80 + i * 110}" y="${520 - h}" width="${50 + (i % 3) * 15}" height="${h}" rx="3" fill="${p.ink}" fill-opacity="${0.08 + (i % 5) * 0.02}"/>`).join("")}
+          ${Array.from({ length: 20 }, (_, i) => {
+            const bx = 90 + Math.floor(i / 4) * 110 + (i % 4) * 20;
+            const by = 490 - heights[Math.floor(i / 4)] + 30 + (i % 4) * 25;
+            return by > 150 ? `<rect x="${bx}" y="${by}" width="12" height="8" rx="2" fill="${p.accent}" fill-opacity="0.2"/>` : "";
+          }).join("")}
+        </g>`;
+      },
+    },
+  ],
   culture: [
     {
       id: "culture-stage", variant: "stage",
@@ -489,6 +509,7 @@ const fallbackPaths: Record<CategorySlug, string[]> = {
   sport: ["/media/placeholders/sport.svg"],
   politique: ["/media/placeholders/politique.svg"],
   science: ["/media/placeholders/science.svg"],
+  economie: ["/media/placeholders/france.svg"],
   culture: ["/media/placeholders/culture.svg"],
 };
 

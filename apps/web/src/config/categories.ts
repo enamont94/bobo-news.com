@@ -24,6 +24,13 @@ export const OFFICIAL_CATEGORIES: CategoryDefinition[] = [
     aliases: ["international", "monde", "étranger", "etranger", "europe", "usa", "chine", "russie"],
   },
   {
+    id: "economie",
+    label: "Économie",
+    slug: "economie",
+    description: "Entreprises, emploi, pouvoir d’achat et marchés en France et dans le monde.",
+    aliases: ["economie", "économie", "finance", "inflation", "bourse"],
+  },
+  {
     id: "tech",
     label: "Tech",
     slug: "tech",
@@ -123,8 +130,8 @@ export function normalizeCategorySlug(value?: string): OfficialCategorySlug {
  */
 export function mapLegacyCategory(category: string): OfficialCategorySlug {
   const legacyMap: Record<string, OfficialCategorySlug> = {
-    "economie": "france",
-    "économie": "france",
+    "economie": "economie",
+    "économie": "economie",
     "technologie": "tech",
     "sante": "science",
     "santé": "science",

@@ -34,6 +34,7 @@ export const categoryDossiers: Record<CategorySlug, Dossier[]> = {
   sport: [],
   politique: [],
   science: [],
+  economie: [],
   culture: [],
 };
 

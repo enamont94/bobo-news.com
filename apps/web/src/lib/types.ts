@@ -5,6 +5,7 @@ export type CategorySlug =
   | "sport"
   | "politique"
   | "science"
+  | "economie"
   | "culture";
 
 export type ArticleStatus = "draft" | "published" | "scheduled" | "archived";

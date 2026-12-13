@@ -1,12 +1,13 @@
 import type { Article, CategorySlug } from "@/lib/types";
 
 /**
- * Cible éditoriale : 1 article par heure, soit 24 articles par jour, répartis
+ * Cible éditoriale : 18 articles par jour, répartis
  * entre les rubriques (le Worker sert en priorité la rubrique la moins servie).
  */
 export const CATEGORY_ORDER: CategorySlug[] = [
   "france",
   "international",
+  "economie",
   "tech",
   "sport",
   "politique",
@@ -15,12 +16,13 @@ export const CATEGORY_ORDER: CategorySlug[] = [
 ];
 
 export const DAILY_CATEGORY_QUOTA: Record<CategorySlug, number> = {
-  // 18 articles par jour : un par heure de 6 h à 23 h (heure de Paris),
+  // 18 articles par jour (heure de Paris),
   // comme le créneau horaire du worker (HOURLY_ARTICLES_PER_DAY).
   france: 3,
   international: 3,
-  politique: 3,
-  sport: 3,
+  politique: 2,
+  sport: 2,
+  economie: 2,
   tech: 2,
   science: 2,
   culture: 2,

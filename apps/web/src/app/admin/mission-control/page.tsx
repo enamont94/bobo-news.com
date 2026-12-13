@@ -11,6 +11,7 @@ type CacheStats = { counts: Record<string, number>; hits: number; misses: number
 type Check = { label: string; url: string; status: number; ms: number; cache?: string | null };
 type Run = { id?: string; status?: string; started_at?: string; articles_published?: number; error?: string | null };
 type MissionControl = {
+  editorial?: { published: number | null; target: number; lastPublication?: string; lastCollection?: string; ceiling: number; aiLimit: number; aiUsage?: {used:number}; deadLetters?: number | null; funnel?: { blocked:number; clusters:number; blockers:Array<{label:string;count:number}> } };
   ok: boolean;
   error?: string;
   generatedAt: string;
@@ -38,7 +39,7 @@ type MissionControl = {
   deployments: null | { actions?: { runs: number; minutes: number; projection30: number; limit: number }; lastDeploy: null | { at: string; sha: string; conclusion: string | null; status: string; url: string }; recent: Array<{ name: string; at: string; sha: string; conclusion: string | null; status: string }> };
   latestArticles: Array<{ title: string; slug: string; category: string; publishedAt: string; imageKind?: string; imageCredit?: string }>;
   pipeline: { runs: Run[]; errors: Run[]; today: PipelineStats; yesterday: PipelineStats; pending: Record<string, number>; pendingTotal: number };
-  crons: Array<{ cron: string; label: string; lastRunAt: string | null; ageMinutes: number | null; level: string | null; outcome: string | null; healthy: boolean }>;
+  crons: Array<{ next?:string; cron: string; label: string; lastRunAt: string | null; ageMinutes: number | null; level: string | null; outcome: string | null; healthy: boolean }>;
   mode: { label: string; budgetLevel: string; degraded: boolean };
 };
 type PipelineStats = { collected: number; published: number; runFailures: number; images: { total: number; photo: number; editorial: number; failed: number; photoRate: number | null; successRate: number | null } };
@@ -120,7 +121,12 @@ export default async function MissionControlPage({ searchParams }: { searchParam
         <Card title="Publication automatique (aujourd’hui)">
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
             <Stat label="Sujets collectés" value={n(data.pipeline.today.collected)} hint={`hier : ${n(data.pipeline.yesterday.collected)}`} />
-            <Stat label="Articles publiés" value={n(data.pipeline.today.published)} hint={`hier : ${n(data.pipeline.yesterday.published)}`} />
+            <Stat label="Publiés à Paris" value={data.editorial?.published ?? "—"} hint={`Objectif quotidien · ${data.editorial?.target ?? "—"}`} />
+            <Stat label="Dernière publication" value={when(data.editorial?.lastPublication)} />
+            <Stat label="Dernière collecte terminée" value={when(data.editorial?.lastCollection)} />
+            <Stat label="Échecs en attente" value={data.editorial?.deadLetters ?? "—"} />
+            <Stat label="Neurones IA" value={data.editorial?.aiUsage ? n(Math.round(data.editorial.aiUsage.used)) : "—"} hint={`Plafond · ${data.editorial?.aiLimit ?? "—"}`} />
+            <Stat label="Bloqués sur 24 h" value={data.editorial?.funnel?.blocked ?? "—"} hint={data.editorial?.funnel?.blockers.map(x=>x.label+" ("+x.count+")").join(" · ")} />
             <Stat label="En attente (3 j)" value={n(data.pipeline.pendingTotal)} hint={Object.entries(data.pipeline.pending).map(([k, v]) => `${k} ${v}`).join(" · ") || "—"} />
             <Stat label="Exécutions en échec" value={n(data.pipeline.today.runFailures)} hint={`hier : ${n(data.pipeline.yesterday.runFailures)}`} />
           </div>
@@ -134,7 +140,7 @@ export default async function MissionControlPage({ searchParams }: { searchParam
           <ul className="space-y-1 text-sm">
             {data.crons.map((cron) => (
               <li key={cron.cron} className="flex justify-between gap-3">
-                <span><span className={`mr-2 inline-block h-2 w-2 rounded-full ${cron.healthy ? "bg-emerald-500" : "bg-red-500"}`} />{cron.label}</span>
+                <span><span className={`mr-2 inline-block h-2 w-2 rounded-full ${cron.healthy ? "bg-emerald-500" : "bg-red-500"}`} />{cron.label} · prochain passage prévu {when(cron.next)}</span>
                 <span className="text-xs text-neutral-500">{cron.lastRunAt ? `${when(cron.lastRunAt)} (il y a ${cron.ageMinutes} min) · ${cron.outcome}` : cron.cron === "20 * * * *" ? "désactivé" : "aucun passage enregistré"}</span>
               </li>
             ))}
@@ -146,7 +152,7 @@ export default async function MissionControlPage({ searchParams }: { searchParam
         <Card title="Consommation D1 aujourd’hui">
           <div className="flex items-center gap-2">
             <span className={`rounded px-2 py-0.5 text-xs font-medium ${LEVEL_TONE[worker.level] ?? ""}`}>{LEVEL_LABEL[worker.level] ?? worker.level}</span>
-            <span className="text-xs text-neutral-500">objectif &lt; 500 000 lignes/jour</span>
+            <span className="text-xs text-neutral-500">plafond éditorial · {data.editorial?.ceiling ? n(data.editorial.ceiling) : "—"} lignes/jour</span>
           </div>
           <div className="mt-3 grid grid-cols-2 gap-3">
             <Stat label="Mesure Cloudflare (réelle)" value={n(cfToday)} hint={cf?.projection ? `projection 24 h : ${n(cf.projection)}` : "en attente du relevé"} />

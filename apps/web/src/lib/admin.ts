@@ -17,6 +17,7 @@ export const categoryLabels: Record<CategorySlug, string> = {
   sport: "Sport",
   politique: "Politique",
   science: "Science",
+  economie: "Économie",
   culture: "Culture",
 };
 
