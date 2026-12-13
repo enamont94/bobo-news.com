@@ -17,6 +17,14 @@ const outbound = { resendFail: true, resendCalls: 0, reviewCalls: 0, external: [
 
 async function outboundService(request) {
   const url = new URL(request.url);
+  if (url.pathname==="/rss" && ["a.example","b.example"].includes(url.hostname)) {
+    const fresh=new Date(Date.now()-60000).toUTCString();
+    const old=new Date(Date.now()-48*3600000).toUTCString();
+    return new Response(`<rss version="2.0"><channel>
+      <item><title>Le théâtre municipal de Rennes annonce sa programmation estivale</title><link>https://${url.hostname}/theatre</link><pubDate>${fresh}</pubDate></item>
+      <item><title>Ancien programme</title><link>https://${url.hostname}/ancien</link><pubDate>${old}</pubDate></item>
+    </channel></rss>`,{headers:{"content-type":"application/rss+xml"}});
+  }
   if (url.hostname === "api.resend.com") {
     outbound.resendCalls++;
     return outbound.resendFail ? new Response("down", { status: 500 }) : Response.json({ id: "email_1" });
@@ -229,6 +237,24 @@ test("une commande expirée quitte la file après quatre échecs",async()=>{
   await worker.queue("test-queue",[msg]);
   const row=await db.prepare("SELECT count(*) n FROM editorial_dlq WHERE id='expired-test'").first();
   assert.equal(row.n,1);
+});
+
+test("les vrais déclencheurs collectent deux flux, ignorent les archives et regroupent sans doublon",async()=>{
+  const worker=await mf.getWorker();
+  const schedule=async cron=>{
+    const report=await worker.scheduled({cron,scheduledTime:Date.now()});
+    assert.equal(report.outcome,"ok",JSON.stringify(report));
+    const row=await db.prepare("SELECT status,error_message FROM automation_runs WHERE cron=? ORDER BY started_at DESC LIMIT 1").bind(cron).first();
+    assert.equal(row?.status,"completed",JSON.stringify(row));
+  };
+  await schedule("*/5 * * * *");
+  await schedule("*/5 * * * *");
+  await schedule("2-59/10 * * * *");
+  await schedule("2-59/10 * * * *");
+  const counts=await db.prepare("SELECT count(*) n,count(distinct ci.cluster_id) groups_count FROM raw_items r JOIN cluster_items ci ON r.id=ci.raw_item_id WHERE r.url LIKE '%/theatre'").first();
+  assert.equal(counts.n,2);
+  assert.equal(counts.groups_count,1);
+  assert.equal((await db.prepare("SELECT count(*) n FROM raw_items WHERE url LIKE '%/ancien'").first()).n,0);
 });
 
 test("aucun appel réseau non prévu", () => {
