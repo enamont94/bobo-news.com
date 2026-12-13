@@ -53,7 +53,7 @@ export function evaluateHealth(snapshot: HealthSnapshot): Detected[] {
   const top = snapshot.funnel.blockers.filter((entry) => entry.code !== "AWAITING_REVIEW").slice(0, 3);
   if (snapshot.inPublicationWindow && snapshot.funnel.drafts >= BACKLOG_MIN_DRAFTS && snapshot.publishedLast6h === 0) {
     const causes = top.length ? top.map((entry) => `${entry.label} : ${entry.count}`).join(" ; ") : "aucune cause enregistrée";
-    found.push({ key: "BACKLOG_BLOCKED", severity: "critical", title: "Brouillons bloqués, aucune publication", detail: `${snapshot.funnel.drafts} brouillon(s) sur 24 h, 0 publication depuis 6 h. Causes : ${causes}.` });
+    found.push({ key: "BACKLOG_BLOCKED", severity: "critical", title: "Brouillons bloqués, aucune publication", detail: `${snapshot.funnel.drafts} brouillon(s) sur 24 h, 0 publication depuis 2 h. Causes : ${causes}.` });
   }
   if (snapshot.funnel.queryError) {
     found.push({ key: "LAST_RUN_FAILED", severity: "warning", title: "Supervision partielle", detail: `Lecture de l'entonnoir impossible : ${snapshot.funnel.queryError}` });
@@ -137,7 +137,7 @@ async function logEvent(db: D1Database, key: string, event: string, detail: stri
 
 function isParisPublicationHour(now: number) {
   const hour = Number(new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/Paris", hour: "2-digit", hourCycle: "h23" }).format(new Date(now)));
-  return hour >= 6 && hour <= 23;
+  return hour >= 0 && hour <= 23;
 }
 
 export async function readSnapshot(db: D1Database, now = Date.now()): Promise<HealthSnapshot> {
@@ -145,7 +145,7 @@ export async function readSnapshot(db: D1Database, now = Date.now()): Promise<He
   const [lastRun, raw6h, pub6h, funnel] = await Promise.all([
     safe(db.prepare("SELECT started_at, status FROM automation_runs ORDER BY started_at DESC LIMIT 1").first<{ started_at: string; status: string }>()),
     safe(db.prepare("SELECT COUNT(*) AS n FROM raw_items WHERE created_at >= datetime('now', '-6 hours')").first<{ n: number }>()),
-    safe(db.prepare("SELECT COUNT(*) AS n FROM article_drafts WHERE status = 'published' AND published_at >= datetime('now', '-6 hours')").first<{ n: number }>()),
+    safe(db.prepare("SELECT COUNT(*) AS n FROM article_drafts WHERE status = 'published' AND published_at >= datetime('now', '-2 hours')").first<{ n: number }>()),
     computeFunnel(db, 24),
   ]);
   return {

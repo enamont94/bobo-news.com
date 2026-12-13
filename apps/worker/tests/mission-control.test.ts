@@ -35,10 +35,10 @@ test("pipeline : collectés, publiés, taux de réussite des images", () => {
   assert.equal(stats.images.successRate, 87.5);
 });
 
-test("CRON : sain si passé il y a moins de 75 min sans erreur", () => {
+test("CRON : sain si passé il y a deux périodes et cinq minutes sans erreur", () => {
   const now = Date.parse("2026-12-12T10:40:00Z");
-  const states = cronStates({ "cron:35 * * * *": JSON.stringify({ at: "2026-12-12T10:35:10Z", outcome: "ok", level: "ok" }), "cron:5 * * * *": JSON.stringify({ at: "2026-12-12T07:05:00Z", outcome: "ok" }) }, now);
-  assert.equal(states.find((s) => s.cron === "35 * * * *")?.healthy, true);
-  assert.equal(states.find((s) => s.cron === "5 * * * *")?.healthy, false);
-  assert.equal(states.find((s) => s.cron === "50 * * * *")?.healthy, false);
+  const states = cronStates({ "cron:4-59/15 * * * *": JSON.stringify({ at: "2026-12-12T10:35:10Z", outcome: "ok", level: "ok" }), "cron:*/5 * * * *": JSON.stringify({ at: "2026-12-12T07:05:00Z", outcome: "ok" }) }, now);
+  assert.equal(states.find((s) => s.cron === "4-59/15 * * * *")?.healthy, true);
+  assert.equal(states.find((s) => s.cron === "*/5 * * * *")?.healthy, false);
+  assert.equal(states.find((s) => s.cron === "2-59/10 * * * *")?.healthy, false);
 });

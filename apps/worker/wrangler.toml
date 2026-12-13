@@ -3,9 +3,8 @@ main = "src/index.ts"
 compatibility_date = "2026-07-03"
 
 [triggers]
-# :05 collecte RSS + regroupement ; :35 redaction, relecture et publication.
-# :20 refonte photographique du catalogue (lots de 50, licences libres vérifiées).
-crons = ["5 * * * *", "20 * * * *", "35 * * * *", "50 * * * *"]
+# Collecte, sélection et publication décalées, baux indépendants.
+crons = ["*/5 * * * *", "2-59/10 * * * *", "4-59/15 * * * *"]
 
 [[d1_databases]]
 binding = "DB"
@@ -20,6 +19,7 @@ queue = "bobonews-news-queue"
 queue = "bobonews-news-queue"
 max_batch_size = 1
 max_concurrency = 5
+max_retries = 5
 
 [[r2_buckets]]
 binding = "MEDIA_BUCKET"
@@ -33,10 +33,11 @@ binding = "IMAGES"
 binding = "AI"
 
 [vars]
-# IA gratuite (prioritaire) : Cloudflare Workers AI, 10 000 neurones/jour.
+# Plafonds internes du moteur, indépendants du contrat Cloudflare.
+D1_EDITORIAL_ROWS = "50000000"
 WORKERS_AI_MODEL = "@cf/mistralai/mistral-small-3.1-24b-instruct"
 WORKERS_AI_REVIEW_MODEL = "@cf/meta/llama-4-scout-17b-16e-instruct"
-WORKERS_AI_DAILY_NEURONS = "10000"
+WORKERS_AI_DAILY_NEURONS = "30000"
 # OpenRouter : facultatif, utilise seulement si OPENROUTER_API_KEY existe.
 # Redacteur : modele rapide sans raisonnement (a produit les articles de juillet-aout).
 OPENROUTER_MODEL = "google/gemma-4-31b-it:free"

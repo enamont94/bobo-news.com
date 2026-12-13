@@ -1,3 +1,4 @@
+import { RSS, SELECT, PUBLISH } from "./editorial-schedule";
 /**
  * Mission Control : calculs purs à partir des compteurs déjà relevés (aucune lecture
  * supplémentaire) — projection quotidienne, ventilation par fonctionnalité, cache.
@@ -55,12 +56,16 @@ export function pipelineStats(rows: FeatureRow[], day: string) {
 
 /** Les 4 CRON du Worker et leur dernier passage (clé resilience_state « cron:<expression> »). */
 export function cronStates(state: Record<string, string>, now = Date.now()) {
-  const expected: Record<string, string> = { "5 * * * *": "Collecte RSS (:05)", "35 * * * *": "Rédaction et publication (:35)", "50 * * * *": "Rattrapage (:50)", "20 * * * *": "Créneau libre (:20, ancienne refonte photo arrêtée)" };
+  const expected: Record<string, string> = { [RSS]:"Collecte RSS · 5 min", [SELECT]:"Sélection et surveillance · 10 min", [PUBLISH]:"Rédaction et publication · 15 min" };
   return Object.entries(expected).map(([cron, label]) => {
     let last: { at?: string; level?: string; outcome?: string } = {};
     try { last = JSON.parse(state[`cron:${cron}`] ?? "{}"); } catch { /* valeur ancienne */ }
     const ageMin = last.at ? Math.round((now - Date.parse(last.at)) / 60_000) : null;
-    const healthy = cron === "20 * * * *" ? true : ageMin !== null && ageMin <= 75 && last.outcome === "ok";
-    return { cron, label, lastRunAt: last.at ?? null, ageMinutes: ageMin, level: last.level ?? null, outcome: last.outcome ?? null, healthy };
+    const interval = cron === RSS ? 5 : cron === SELECT ? 10 : 15;
+    const healthy = ageMin !== null && ageMin >= 0 && ageMin <= interval * 2 + 5 && last.outcome === "ok";
+    const next = new Date(now);
+    next.setUTCSeconds(0,0);
+    do { next.setUTCMinutes(next.getUTCMinutes()+1); } while (next.getUTCMinutes()%interval !== (cron===RSS ? 0 : cron===SELECT ? 2 : 4));
+    return { cron, label, next: next.toISOString(), lastRunAt: last.at ?? null, ageMinutes: ageMin, level: last.level ?? null, outcome: last.outcome ?? null, healthy };
   });
 }

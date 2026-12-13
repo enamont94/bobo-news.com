@@ -1,3 +1,4 @@
+import { RSS, SELECT, PUBLISH, rankCategories, quotas, recent as recentSource, withLease, positiveLimit, retryDelay } from "./ops/editorial-schedule";
 import { acquireLease, releaseLease } from "./ops/lease";
 import { remainingDailyGenerations } from "./content/daily-target";
 import { articleIdentifierFromUnknown } from "./article-id";
@@ -40,6 +41,7 @@ import { ensureSupervisorSchema, runSupervisor, supervisorHealth } from "./super
 import { decideRecommendationHandler, generateInsightsHandler, latestInsightsHandler, metricsHandler, writerStatsHandler } from "./insights";
 
 type Env = {
+  D1_EDITORIAL_ROWS?: string;
   DB: D1Database;
   NEWS_QUEUE: Queue;
   ADMIN_SECRET?: string;
@@ -205,7 +207,7 @@ const FALLBACK_RSS_SOURCES: SourceRow[] = [
   { id: -1, name: "Google News France (7 jours)", url: "https://news.google.com/rss/search?q=actualites+France+when%3A7d&hl=fr&gl=FR&ceid=FR%3Afr", category: "France", active: 1 },
   { id: -2, name: "Google News International (7 jours)", url: "https://news.google.com/rss/search?q=actualites+internationales+when%3A7d&hl=fr&gl=FR&ceid=FR%3Afr", category: "International", active: 1 },
   { id: -3, name: "Google News Politique (7 jours)", url: "https://news.google.com/rss/search?q=actualites+politiques+France+when%3A7d&hl=fr&gl=FR&ceid=FR%3Afr", category: "Politique", active: 1 },
-  { id: -4, name: "Google News Économie (7 jours)", url: "https://news.google.com/rss/search?q=actualites+economie+entreprises+when%3A7d&hl=fr&gl=FR&ceid=FR%3Afr", category: "France", active: 1 },
+  { id: -4, name: "Google News Économie (7 jours)", url: "https://news.google.com/rss/search?q=actualites+economie+entreprises+when%3A7d&hl=fr&gl=FR&ceid=FR%3Afr", category: "Économie", active: 1 },
   { id: -5, name: "Google News Technologie (7 jours)", url: "https://news.google.com/rss/search?q=actualites+technologie+IA+when%3A7d&hl=fr&gl=FR&ceid=FR%3Afr", category: "Tech", active: 1 },
   { id: -6, name: "Google News Sport (7 jours)", url: "https://news.google.com/rss/search?q=actualites+sport+when%3A7d&hl=fr&gl=FR&ceid=FR%3Afr", category: "Sport", active: 1 },
   { id: -7, name: "Google News Culture (7 jours)", url: "https://news.google.com/rss/search?q=actualites+culture+cinema+musique+when%3A7d&hl=fr&gl=FR&ceid=FR%3Afr", category: "Culture", active: 1 },
@@ -358,7 +360,7 @@ type AdminUserRow = {
   last_login_at?: string | null;
 };
 
-const allowedCategories = ["France", "International", "Tech", "Sport", "Politique", "Science", "Culture"] as const;
+const allowedCategories = ["France", "Économie", "International", "Tech", "Sport", "Politique", "Science", "Culture"] as const;
 
 const allowedPublicImageKinds = ["specific", "source", "opengraph", "wikimedia", "pexels", "unsplash", "openverse", "stock", "fallback", "editorial", "generated"] as const;
 const PUBLIC_IMAGE_KIND_SQL = allowedPublicImageKinds.map((kind) => `'${kind}'`).join(", ");
@@ -467,6 +469,7 @@ function isImageDomainAllowed(imageUrl: string): boolean {
 
 // Mots-clés de catégorie pour le classifieur de repli.
 const categoryKeywords: Record<string, string[]> = {
+  Économie: ["économie", "economie", "inflation", "bourse"],
   France: ["france", "français", "francais", "hexagone", "paris", "lyon", "marseille", "nation"],
   International: ["monde", "international", "europe", "usa", "états-unis", "etats-unis", "chine", "russie", "onu", "g7", "g20", "ukraine", "afrique", "asie"],
   Tech: ["tech", "technologie", "ia", "intelligence artificielle", "openai", "google", "apple", "microsoft", "numérique", "numerique", "logiciel", "smartphone", "cyber", "bitcoin", "blockchain"],
@@ -677,6 +680,13 @@ const routes: Route[] = [
   route("GET", "/admin/images/retrofit", retrofitStatusHandler),
   route("GET", "/admin/resilience", resilienceStatusHandler),
   route("GET", "/admin/mission-control", missionControlHandler),
+  route("POST", "/admin/editorial-run", async ({request, env, url}) => {
+    if (!requireAdmin(request, env)) return json({ok:false},401);
+    const action = url.searchParams.get("action") ?? "";
+    if (!["collect","write","retry","publish","sync","all"].includes(action)) return json({ok:false},400);
+    await env.NEWS_QUEUE.send({type:"editorial_"+action,created_at:new Date().toISOString()});
+    return json({queued:true},202);
+  }),
   route("POST", "/admin/resilience/sync", resilienceSyncHandler),
   route("POST", "/admin/images/retrofit/run", retrofitRunHandler),
   route("POST", "/admin/images/retrofit/rollback", retrofitRollbackHandler),
@@ -732,7 +742,7 @@ export default {
         continue;
       }
 
-      await recordQueueEvent(env, job);
+      await recordQueueEvent(env, job).catch(error=>console.error("queue telemetry",error));
 
       try {
         await processQueueJob(env, job);
@@ -744,11 +754,15 @@ export default {
           cluster_id: job.cluster_id ?? null,
           error: messageText,
         });
-        message.retry();
+        if (message.attempts >= 4) {
+          await env.DB.prepare("CREATE TABLE IF NOT EXISTS editorial_dlq (id TEXT PRIMARY KEY, payload TEXT NOT NULL, failed_at TEXT DEFAULT CURRENT_TIMESTAMP)").run();
+          await env.DB.prepare("INSERT OR IGNORE INTO editorial_dlq(id,payload) VALUES (?,?)").bind(message.id,JSON.stringify(job)).run();
+          message.ack();
+        } else message.retry({delaySeconds: retryDelay(message.attempts)});
       }
     }
     // Article publié ou modifié par ce message : copie de secours immédiate.
-    if (budget.level !== "critical") await syncResilience(env, { migrate: false, lists: false }).catch(() => undefined);
+    await syncResilience(env, { migrate: false, lists: false }).catch(() => undefined);
     await flushD1Budget(rawEnv.DB, true);
   },
 
@@ -777,27 +791,41 @@ async function runScheduledWithBudget(event: ScheduledController, env: Env, rawE
   console.log(JSON.stringify({ stage: "d1_budget", cron: event.cron, ...budget }));
   if (budget.level !== "ok") console.warn(JSON.stringify({ stage: "d1_budget_alert", level: budget.level, rowsRead: budget.rowsRead }));
   try {
-    // Réserve critique : aucun traitement automatique, le site reste servi (cache + copie de secours).
-    if (budget.level === "critical") return;
-    // Protection renforcée (≥ 1,5 M) : seules la collecte (:05) et la publication (:35) tournent.
-    if (atLeast(budget.level, "protect") && event.cron !== GENERATION_CRON && event.cron !== "5 * * * *") return;
-    const economy = atLeast(budget.level, "economy");
-    if (!atLeast(budget.level, "suspend") && !featureOverBudget(budget, "photos")) {
-      // Signature graphique des articles publiés ces 3 derniers jours (lecture bornée par
-      // l'index status + published_at) : maintenue en mode économie pour les nouveaux articles.
-      await runBrandingSweep(env, { chain: true }).then((result) => { if (result.processed) console.log(JSON.stringify({ stage: "photo_branding", ...result })); })
-        .catch((error) => console.error(JSON.stringify({ stage: "photo_branding", event: "failed", error: error instanceof Error ? error.message : String(error) })));
+    const phase = event.cron;
+    if (![RSS, SELECT, GENERATION_CRON].includes(phase)) { cronOutcome = "ancien déclencheur"; return; }
+    const ceiling = positiveLimit(env.D1_EDITORIAL_ROWS, 50_000_000);
+    if (budget.rowsRead >= ceiling || (phase !== GENERATION_CRON && budget.rowsRead >= ceiling * 0.9)) return;
+    if (phase === SELECT) ctx.waitUntil(runSupervisor(env).catch(error => console.error("supervisor",error)));
+    await ensurePerformanceIndexes(env).catch(error => console.error("indexes",error));
+    const ran = await withLease(env.DB, phase, () => runScheduledAutomation(env, phase));
+    if (!ran) { cronOutcome = "déjà en cours"; return; }
+    if (phase === GENERATION_CRON) {
+      await syncResilience(env, { migrate: false, lists: true }).catch(error => console.error("sync",error));
+      await emitStudioWebhook(env, budget.level).catch(error => console.error("studio",error));
     }
-    // Superviseur dans sa propre tâche : il tourne même si le pipeline échoue.
-    // Suspendu au-delà de 1 M lignes lues ou si la supervision a épuisé son propre budget.
-    if (!atLeast(budget.level, "warn") && !featureOverBudget(budget, "monitoring")) ctx.waitUntil(runSupervisor(env).catch((error) => console.error(JSON.stringify({ stage: "supervisor", event: "crashed", error: error instanceof Error ? error.message : String(error) }))));
-    await ensurePerformanceIndexes(env);
-    await runScheduledAutomation(env, event.cron);
-    // Studio Bobo News : articles publiés depuis le dernier passage (jamais bloquant pour le site).
-    await emitStudioWebhook(env, budget.level).then((report) => { if (report.status !== "disabled" && report.status !== "idle") console.log(JSON.stringify({ stage: "studio_webhook", ...report })); })
-      .catch((error) => console.error(JSON.stringify({ stage: "studio_webhook", error: error instanceof Error ? error.message : String(error) })));
-    // Copies de secours : articles publiés ou modifiés pendant ce passage, listes, migration.
-    await syncResilience(env, { migrate: !atLeast(budget.level, "warn") && !featureOverBudget(budget, "resilience"), lists: true }).catch((error) => console.error(JSON.stringify({ stage: "resilience_sync", error: error instanceof Error ? error.message : String(error) })));
+    if (phase === RSS && new Date(event.scheduledTime).getUTCMinutes() === 0 && !atLeast(budget.level, "warn")) {
+      ctx.waitUntil(Promise.allSettled([purgeExpiredAnalytics(env), purgeAgentLogs(env)]));
+    }
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
     cronOutcome = "ok";
   } catch (error) {
     cronOutcome = `erreur : ${error instanceof Error ? error.message : String(error)}`.slice(0, 200);
@@ -1087,7 +1115,7 @@ async function purgeExpiredAnalytics(env: Env) {
   };
 }
 
-const GENERATION_CRON = "35 * * * *";
+const GENERATION_CRON = PUBLISH;
 /** Lot horaire de la refonte photographique (filet de sécurité de l'enchaînement automatique). */
 const PHOTO_RETROFIT_CRON = "20 * * * *";
 // Seconde chance a :50, uniquement si rien n'a ete publie a :35.
@@ -1103,12 +1131,12 @@ const HOURLY_MAX_CATEGORY_ATTEMPTS = 3;
  * Si la rubrique n'a aucun sujet exploitable, on passe a la suivante.
  */
 async function runHourlyEditorialSlot(env: Env) {
-  if (!isEditorialPublicationHour()) return { published: 0, category: null as string | null, source: "outside_publication_window", tried: [] as string[], notes: [] as string[] };
+
   const startedAt = Date.now();
   const today = getTodayParisDateStr();
   const targets = await getMissingEditorialTargets(env, today, 99);
   const notes: string[] = [];
-  if (targets.publishedValidTotal >= HOURLY_ARTICLES_PER_DAY) {
+  if (targets.publishedToday >= HOURLY_ARTICLES_PER_DAY) {
     return { published: 0, category: null as string | null, source: "daily_target_reached", tried: [] as string[], notes };
   }
 
@@ -1124,11 +1152,7 @@ async function runHourlyEditorialSlot(env: Env) {
     notes.push(`rattrapage: erreur ${error instanceof Error ? error.message : String(error)}`.slice(0, 200));
   }
 
-  const hour = Number(new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/Paris", hour: "2-digit", hourCycle: "h23" }).format(new Date()));
-  const order = allowedCategories
-    .map((category, index) => ({ category, count: targets.categories[category]?.publishedValid ?? 0, rotation: (((index - hour) % 7) + 7) % 7 }))
-    .sort((a, b) => a.count - b.count || a.rotation - b.rotation)
-    .map((entry) => entry.category);
+  const order = rankCategories(targets.categories);
 
   // 2. Nouvelle redaction : on enchaine les rubriques tant qu'il reste du temps
   //    (une execution planifiee est limitee a 15 minutes).
@@ -1167,6 +1191,7 @@ async function salvageRecentDraft(env: Env): Promise<{ published: boolean; reaso
     SELECT * FROM article_drafts
     WHERE status IN ('draft', 'review_rejected')
       AND created_at >= datetime('now', '-2 days')
+      AND EXISTS (SELECT 1 FROM cluster_items ci JOIN raw_items r ON r.id=ci.raw_item_id WHERE ci.cluster_id=article_drafts.cluster_id AND datetime(r.published_at) BETWEEN datetime('now','-1 day') AND datetime('now'))
       AND LENGTH(COALESCE(content, '')) >= ?
       AND COALESCE(salvage_attempts, 0) < 2
       AND COALESCE(category, '') <> ''
@@ -1227,6 +1252,8 @@ async function salvageRecentDraft(env: Env): Promise<{ published: boolean; reaso
     return { published: false, reason: `#${id} relecture ${review.status}${review.status === "rejected" ? ` : ${formatReviewNotes(review.result).slice(0, 160)}` : ""}` };
   }
 
+  const finalCheck = await validateDraftForPublication(env, { ...draft, content });
+  if (!finalCheck.ok) return { published: false, reason: finalCheck.reason ?? "validation" };
   // Garde d'idempotence : un brouillon déjà publié par un passage concurrent n'est pas republié.
   const salvaged = await env.DB.prepare("UPDATE article_drafts SET status = 'published', published_at = CURRENT_TIMESTAMP, publication_blocked_reason = NULL, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND status <> 'published'").bind(id).run();
   if (!salvaged.meta?.changes) return { published: false, reason: `#${id} déjà publié par un autre passage` };
@@ -1306,63 +1333,10 @@ async function runScheduledAutomation(env: Env, cron: string) {
       VALUES (?, ?, 'running', ?)
     `).bind(runId, cron, startedAt).run();
 
-    await publishDueScheduledArticles(env);
+    let totalPublished = 0;
+    let discovered = 0;
+    if (cron === RSS) {
 
-    // Deux taches planifiees distinctes : la collecte RSS consomme beaucoup de
-    // requetes sortantes et epuisait le quota Cloudflare par execution avant
-    // les appels au LLM (« Too many subrequests »). Chaque phase a desormais
-    // sa propre execution, donc son propre quota.
-    const isGenerationRun = cron === GENERATION_CRON || cron === GENERATION_RETRY_CRON;
-    let pubResult = { published: 0, ignored: 0 };
-    let generateMissingResult: { publishedNow: number; missingAfter: number; openRouterOutage: string | null } = { publishedNow: 0, missingAfter: 0, openRouterOutage: null };
-
-    if (!isGenerationRun) {
-
-      console.log(JSON.stringify({
-        stage: "scheduled",
-        event: "purge_analytics_start",
-        runId,
-      }));
-      const purgeResult = await purgeExpiredAnalytics(env);
-      await purgeAgentLogs(env);
-      console.log(JSON.stringify({
-        stage: "scheduled",
-        event: "purge_analytics_complete",
-        runId,
-        ...purgeResult
-      }));
-
-      console.log(JSON.stringify({
-        stage: "scheduled",
-        event: "ingestion_start",
-        runId,
-      }));
-
-      // Remplacement progressif des photos génériques (Openverse « science »,
-      // « international »…) par une vraie photo au plus près du sujet.
-      try {
-        const upgrade = await enqueuePhotoUpgrades(env, PHOTO_UPGRADES_PER_RUN);
-        console.log(JSON.stringify({ stage: "scheduled", event: "photo_upgrade_queued", runId, ...upgrade }));
-      } catch (error) {
-        console.warn(JSON.stringify({ stage: "scheduled", event: "photo_upgrade_failed", runId, error: error instanceof Error ? error.message : String(error) }));
-      }
-
-      // Rattrapage hors horaire : si rien n'est sorti depuis une heure, un
-      // brouillon pret (texte, photo, relecture) est publie sans attendre :35.
-      try {
-        const lastHour = await env.DB.prepare("SELECT COUNT(*) AS n FROM article_drafts WHERE status = 'published' AND published_at >= datetime('now', '-60 minutes')").first<{ n: number }>();
-        if (isEditorialPublicationHour() && !lastHour?.n) await env.NEWS_QUEUE.send({ type: "salvage_draft", created_at: new Date().toISOString() });
-      } catch { /* facultatif */ }
-
-      // Test actif des modeles gratuits quand aucun n'a reussi recemment.
-      try {
-        const recentSuccess = await env.DB.prepare("SELECT COUNT(*) AS n FROM llm_calls WHERE ok = 1 AND chars >= 800 AND created_at >= datetime('now', '-3 hours')").first<{ n: number }>().catch(() => null);
-        if (!recentSuccess?.n && env.OPENROUTER_API_KEY) await env.NEWS_QUEUE.send({ type: "llm_probe", created_at: new Date().toISOString() });
-      } catch { /* facultatif */ }
-
-      // Le cron doit rester autonome : la Queue gratuite peut être saturée par
-      // d'anciens jobs de rattrapage d'images. L'ingestion éditoriale ne doit
-      // donc pas dépendre d'une nouvelle écriture dans cette Queue.
       const ingestResult = await ingestActiveSources(env);
       console.log(JSON.stringify({
         stage: "scheduled",
@@ -1380,6 +1354,9 @@ async function runScheduledAutomation(env: Env, cron: string) {
         runId,
       );
 
+      discovered = ingestResult.inserted;
+      if (ingestResult.source_count && ingestResult.failed_source_ids.length === ingestResult.source_count) throw Error("RSS: lot inaccessible");
+    } else if (cron === SELECT) {
       console.log(JSON.stringify({
         stage: "scheduled",
         event: "clustering_start",
@@ -1398,61 +1375,23 @@ async function runScheduledAutomation(env: Env, cron: string) {
       }
 
     } else {
-      console.log(JSON.stringify({
-        stage: "scheduled",
-        event: "draft_generation_start",
-        runId,
-      }));
-
-      // La generation est bornee dans runGenerateMissing : traiter 50 anciens
-      // clusters dans le meme cron epuisait le plafond de sous-requetes Worker.
-      console.log(JSON.stringify({
-        stage: "scheduled",
-        event: "draft_generation_complete",
-        runId,
-      }));
-
-      console.log(JSON.stringify({
-        stage: "scheduled",
-        event: "auto_publish_start",
-        runId,
-      }));
-
-      const recentlyPublished = cron === GENERATION_RETRY_CRON
-        ? await env.DB.prepare("SELECT COUNT(*) AS n FROM article_drafts WHERE status = 'published' AND published_at >= datetime('now', '-50 minutes')").first<{ n: number }>()
-        : null;
-      const slot = recentlyPublished?.n
-        ? { published: 0, category: null as string | null, source: "already_published_this_hour", tried: [] as string[], notes: [] as string[] }
-        : await runHourlyEditorialSlot(env);
+      await publishDueScheduledArticles(env);
+      const slot = await runHourlyEditorialSlot(env);
       try {
         await ensureColumn(env, "automation_runs", await getTableColumns(env, "automation_runs"), "details", "TEXT");
         await env.DB.prepare("UPDATE automation_runs SET details = ? WHERE id = ?").bind(JSON.stringify(slot).slice(0, 4000), runId).run();
       } catch { /* suivi facultatif */ }
-      pubResult = { published: slot.source === "draft" ? slot.published : 0, ignored: 0 };
-      generateMissingResult = { publishedNow: slot.source === "generated" ? slot.published : 0, missingAfter: 0, openRouterOutage: null };
-      console.log(JSON.stringify({ stage: "scheduled", event: "hourly_slot", runId, ...slot }));
+      totalPublished = slot.published;
       await logHourlySlot(env, slot, startedAt, runId);
-
-      console.log(JSON.stringify({
-        stage: "scheduled",
-        event: "generate_missing_complete",
-        runId,
-        publishedNow: generateMissingResult.publishedNow,
-        missingAfter: generateMissingResult.missingAfter,
-        openRouterOutage: generateMissingResult.openRouterOutage,
-      }));
     }
-
-    const totalPublished = pubResult.published + generateMissingResult.publishedNow;
-
     const completedAt = new Date().toISOString();
     await env.DB.prepare(`
       UPDATE automation_runs
       SET status = 'completed',
           completed_at = ?,
-          articles_published = ?
+          articles_published = ?, articles_discovered = ?
       WHERE id = ?
-    `).bind(completedAt, totalPublished, runId).run();
+    `).bind(completedAt, totalPublished, discovered, runId).run();
 
     console.log(JSON.stringify({
       stage: "scheduled",
@@ -1460,7 +1399,7 @@ async function runScheduledAutomation(env: Env, cron: string) {
       runId,
       completedAt,
       published: totalPublished,
-      ignored: pubResult.ignored,
+      discovered,
     }));
   } catch (error) {
     const message = error instanceof Error ? error.message : "Unexpected scheduled automation error";
@@ -1549,17 +1488,17 @@ async function autoPublishConformantDrafts(env: Env, limit = 100, options: { cat
   if (options.category) {
     // Creneau horaire : une seule categorie, quota fixe (cf. runHourlyEditorialSlot).
     remainingToday = options.maxPublish ?? 1;
-    remainingByCategory = new Map([[options.category.toLowerCase(), remainingToday]]);
+    remainingByCategory = new Map([[normalizeCategorySlug(options.category), remainingToday]]);
   } else {
     const targets = await getMissingEditorialTargets(env, getTodayParisDateStr(), 2);
-    remainingToday = Math.max(0, 15 - targets.publishedValidTotal);
-    remainingByCategory = new Map(Object.entries(targets.categories).map(([category, entry]) => [category.toLowerCase(), entry.missing]));
+    remainingToday = Math.max(0, HOURLY_ARTICLES_PER_DAY - targets.publishedValidTotal);
+    remainingByCategory = new Map(Object.entries(targets.categories).map(([category, entry]) => [normalizeCategorySlug(category), entry.missing]));
   }
   const drafts = await env.DB.prepare(
     `SELECT * FROM article_drafts d WHERE d.status = 'draft'
       ${options.category ? "AND LOWER(d.category) = LOWER(?)" : ""}
       AND EXISTS (SELECT 1 FROM cluster_items ci JOIN raw_items r ON r.id = ci.raw_item_id
-        WHERE ci.cluster_id = d.cluster_id AND r.published_at >= datetime('now', '-2 days'))
+        WHERE ci.cluster_id = d.cluster_id AND datetime(r.published_at) BETWEEN datetime('now','-24 hours') AND datetime('now'))
       ORDER BY d.created_at DESC LIMIT ?`
   ).bind(...(options.category ? [options.category] : []), Math.min(Math.max(limit, 1), 2000)).all<ClusterDraftRow>();
 
@@ -1626,6 +1565,35 @@ async function runCluster(env: Env, source: "cron" | "http", payload?: Record<st
 
 async function processQueueJob(env: Env, job: QueueJob) {
   switch (job.type) {
+    case "editorial_collect":
+    case "editorial_write":
+    case "editorial_publish":
+    case "editorial_retry":
+    case "editorial_sync":
+    case "editorial_all": {
+      if (!job.created_at || Date.now()-Date.parse(job.created_at)>3600000) throw Error("Commande expirée");
+      const action = job.type.slice("editorial_".length);
+      if (action === "retry") {
+        await withLease(env.DB,"retry",async()=>{
+          const failed = await env.DB.prepare("SELECT id,payload FROM editorial_dlq ORDER BY failed_at LIMIT 10").all<{id:string;payload:string}>();
+          for (const row of failed.results) {
+            const previous = normalizeQueueJob(JSON.parse(row.payload));
+            if (!["ingest_rss","cluster_raw_items","salvage_draft","editorial_collect","editorial_write","editorial_publish","editorial_sync"].includes(previous.type ?? "")) continue;
+            await env.NEWS_QUEUE.send({...previous,created_at:new Date().toISOString()});
+            await env.DB.prepare("DELETE FROM editorial_dlq WHERE id=?").bind(row.id).run();
+          }
+        });
+        return;
+      }
+      const phases = action==="all" ? [RSS,SELECT,PUBLISH] : action==="collect" ? [RSS,SELECT] : action==="sync" ? [] : [PUBLISH];
+      for (const phase of phases) {
+        if ((await d1BudgetState(env.DB)).rowsRead >= positiveLimit(env.D1_EDITORIAL_ROWS,50000000)) throw Error("Budget D1");
+        if (!await withLease(env.DB,phase,()=>runScheduledAutomation(env,phase))) throw Error("Phase en cours");
+      }
+      await syncResilience(env,{migrate:false,lists:true});
+      missionControlCache = null;
+      return;
+    }
     case "photo_branding": {
       const result = job.article_id !== undefined ? await brandArticle(env, Number(job.article_id)) : await runBrandingSweep(env, { limit: job.limit, chain: job.chain !== false });
       console.log(JSON.stringify({ stage: "photo_branding", ...result }));
@@ -2450,22 +2418,15 @@ async function logQueueFailure(
 async function ingestActiveSources(env: Env) {
   await ensureEditorialMediaSchema(env);
 
-  const sourcesResult = await env.DB.prepare(`
-    SELECT id, name, url, category, active
-    FROM sources
-    WHERE COALESCE(active, 1) = 1
-    ORDER BY id ASC
-  `).all<SourceRow>();
-
-  const configuredSources = sourcesResult.results ?? [];
-  const configuredUrls = new Set(configuredSources.map((source) => source.url).filter(Boolean));
-  const sources = [
-    ...configuredSources,
-    ...FALLBACK_RSS_SOURCES.filter((source) =>
-      !configuredUrls.has(source.url) &&
-      !configuredSources.some((configured) => normalizeCategorySlug(configured.category) === normalizeCategorySlug(source.category))
-    ),
-  ];
+  await env.DB.prepare("CREATE TABLE IF NOT EXISTS rss_cursor (id INTEGER PRIMARY KEY, last_id INTEGER NOT NULL)").run();
+  const cursor = await env.DB.prepare("SELECT last_id FROM rss_cursor WHERE id=1").first<{last_id:number}>();
+  const page = (after: number) => env.DB.prepare(`SELECT id,name,url,category,active FROM sources
+    WHERE id > ? AND COALESCE(active,1)=1 ORDER BY id LIMIT 24`).bind(after).all<SourceRow>();
+  let sources = (await page(cursor?.last_id ?? 0)).results ?? [];
+  if (!sources.length && cursor?.last_id) sources = (await page(0)).results ?? [];
+  if (sources.length) {
+    await env.DB.prepare("INSERT INTO rss_cursor VALUES(1,?) ON CONFLICT(id) DO UPDATE SET last_id=excluded.last_id").bind(sources[sources.length-1].id).run();
+  } else sources = [...FALLBACK_RSS_SOURCES];
   let inserted = 0;
   const failedSourceIds: number[] = [];
 
@@ -2476,6 +2437,7 @@ async function ingestActiveSources(env: Env) {
 
     try {
       const response = await fetch(source.url, {
+        signal: AbortSignal.timeout(6000),
         headers: {
           "User-Agent": "Bobo News Worker/1.0",
           Accept: "application/rss+xml, application/atom+xml, text/xml, application/xml;q=0.9, */*;q=0.8",
@@ -2562,7 +2524,7 @@ async function clusterPendingRawItems(env: Env) {
     WHERE cluster_items.raw_item_id IS NULL
       -- Seuls les elements recents comptent : sans cette borne, toute la table
       -- (30 000 lignes) etait relue a chaque collecte.
-      AND raw_items.created_at >= datetime('now', '-3 days')
+      AND raw_items.created_at >= datetime('now', '-1 day') AND datetime(raw_items.published_at) BETWEEN datetime('now','-1 day') AND datetime('now')
     ORDER BY raw_items.created_at DESC, raw_items.id DESC
     LIMIT 250
   `).all<RawItemRow>();
@@ -3611,6 +3573,9 @@ let performanceIndexesReady = false;
 async function ensurePerformanceIndexes(env: Env) {
   if (performanceIndexesReady) return;
   const statements = [
+    "CREATE TABLE IF NOT EXISTS editorial_dlq (id TEXT PRIMARY KEY, payload TEXT NOT NULL, failed_at TEXT DEFAULT CURRENT_TIMESTAMP)",
+    "CREATE INDEX IF NOT EXISTS idx_auto_phase ON automation_runs(cron,status,started_at)",
+    "CREATE INDEX IF NOT EXISTS idx_auto_time ON automation_runs(started_at)",
     "CREATE INDEX IF NOT EXISTS idx_drafts_status_published ON article_drafts(status, published_at)",
     "CREATE INDEX IF NOT EXISTS idx_drafts_cluster ON article_drafts(cluster_id)",
     "CREATE INDEX IF NOT EXISTS idx_drafts_status_created ON article_drafts(status, created_at)",
@@ -3919,6 +3884,12 @@ async function validateDraftForPublication(env: Env, draft: ClusterDraftRow) {
   // le brouillon attend une vraie photo (nouvelle recherche toutes les 2 h pendant 48 h).
   if (normalizeImageKindValue(draft.image_kind, true) === "editorial") return { ok: false, reason: "PHOTO_REQUIRED_EDITORIAL_VISUAL", contentLength };
   if (draft.id === undefined || !(await hasPublicationPhoto(env.DB, "article_drafts", draft.id))) return { ok: false, reason: "PHOTO_RIGHTS_OR_HD_UNVERIFIED", contentLength };
+  if (draft.cluster_id) {
+    const sources = await getClusterSourceItems(env, Number(draft.cluster_id));
+    if (!sources.some(item => item.source_name?.trim() && recentSource(item.published_at))) return { ok:false, reason:"SOURCE_DATE_OR_NAME", contentLength };
+    const credit = await env.DB.prepare("SELECT image_credit FROM article_drafts WHERE id=?").bind(draft.id).first<{image_credit:string|null}>();
+    if (!credit?.image_credit?.trim() || ["generated","fallback"].includes(String(draft.image_kind))) return { ok:false, reason:"PHOTO_OR_CREDIT_REQUIRED", contentLength };
+  }
   const guard = await editorialGuard(env, draft);
   if (guard) return { ok: false, reason: guard, contentLength };
   return { ok: true, reason: undefined, contentLength };
@@ -3946,7 +3917,7 @@ async function editorialGuard(env: Env, draft: ClusterDraftRow): Promise<"SENSIT
     if (!row?.human_approved_at) return "SENSITIVE_REQUIRES_HUMAN";
   }
   const recent = await env.DB.prepare(`SELECT title FROM article_drafts WHERE status = 'published' AND id <> ? AND published_at >= datetime('now', '-72 hours')
-    UNION ALL SELECT title FROM articles WHERE status = 'published' AND published_at >= datetime('now', '-72 hours')`).bind(draft.id ?? -1).all<{ title: string }>().catch(() => ({ results: [] as Array<{ title: string }> }));
+    UNION ALL SELECT title FROM articles WHERE status = 'published' AND published_at >= datetime('now', '-72 hours')`).bind(draft.id ?? -1).all<{ title: string }>();
   if (findDuplicate(title, (recent.results ?? []).map((row) => row.title ?? ""))) return "DUPLICATE_RECENT";
   return null;
 }
@@ -5202,11 +5173,11 @@ async function workersAiChat(env: Env, options: OpenRouterCallOptions, errors: s
   const maxTokens = Math.min(options.maxTokens ?? 4_000, 8_000);
   const deadline = Date.now() + Math.round((options.timeoutMs ?? 60_000) * 1.3);
   for (const model of workersAiModels(env, options.stage)) {
-    const { used, exhausted } = await neuronsUsedToday(env.DB).catch(() => ({ used: 0, exhausted: false }));
+    const { used, exhausted } = await neuronsUsedToday(env.DB).catch(() => ({ used: limit, exhausted: true }));
     // Estimation prudente : entree complete + la moitie de la sortie maximale.
     const estimate = neuronCost(model, estimateTokens(options.systemPrompt + options.userPrompt), Math.min(maxTokens, 3_000) / 2);
     if (exhausted || !canSpendNeurons(used, estimate, tier, limit)) {
-      errors.push(`Workers AI : allocation gratuite du jour atteinte (${Math.round(used)}/${limit} neurones)`);
+      errors.push(`Workers AI : budget du jour atteint (${Math.round(used)}/${limit} neurones)`);
       return { result: null, quotaReached: true };
     }
     const remaining = deadline - Date.now();
@@ -5621,7 +5592,7 @@ function withCors(response: Response) {
 // drafts publiés tant que `articles` est vide (fallback de migration).
 // ---------------------------------------------------------------------------
 
-const allowedCategorySlugs = ["france", "international", "tech", "sport", "politique", "science", "culture"] as const;
+const allowedCategorySlugs = ["france", "economie", "international", "tech", "sport", "politique", "science", "culture"] as const;
 const allowedArticleStatuses = ["draft", "published", "scheduled", "archived"] as const;
 const allowedArticleBadges = ["Nouveau", "Mis à jour", "En direct", "Analyse", "Flash", "Vidéo"] as const;
 
@@ -7168,8 +7139,8 @@ function isFreshFeedItem(publishedAt?: string | null) {
   const timestamp = Date.parse(publishedAt);
   if (!Number.isFinite(timestamp)) return false;
   const now = Date.now();
-  const maxAge = 48 * 60 * 60 * 1000;
-  return timestamp >= now - maxAge && timestamp <= now + 60 * 60 * 1000;
+  const maxAge = 24 * 60 * 60 * 1000;
+  return timestamp >= now - maxAge && timestamp <= now;
 }
 
 async function resolveArticleImageHandler(context: RouteContext): Promise<Response> {
@@ -7914,10 +7885,20 @@ async function missionControlHandler(context: RouteContext): Promise<Response> {
   const opsData = Object.fromEntries(ops.map((row) => { try { return [row.key, { ...JSON.parse(row.value), updatedAt: row.updated_at }]; } catch { return [row.key, { updatedAt: row.updated_at }]; } }));
   const searchManifest = env.MEDIA_BUCKET ? await safe(readManifest(env.MEDIA_BUCKET), null) : null;
   const latest = await safe(serveList(catalogDeps(env), { key: "list||500|1", limit: 500, summary: true }).then((served) => (JSON.parse(served.body) as Array<Record<string, unknown>>).slice(0, 8).map((item) => ({ title: item.title, slug: item.slug, category: item.category, publishedAt: item.published_at ?? item.publishedAt, imageUrl: item.image_url ?? item.imageUrl, imageKind: item.image_kind ?? item.imageKind, imageCredit: item.image_credit ?? item.imageCredit }))), []);
+  const [targets, aiUsage, funnel, queue, lastCollection, lastPublication, agents] = await Promise.all([
+    safe(getMissingEditorialTargets(env,getTodayParisDateStr()),null),
+    safe(neuronsUsedToday(env.DB), null),
+    safe(computeFunnel(env.DB,24),null),
+    safe(env.DB.prepare("SELECT COUNT(*) AS n FROM editorial_dlq").first<{n:number}>(),null),
+    safe(env.DB.prepare("SELECT completed_at FROM automation_runs WHERE cron=? AND status='completed' ORDER BY started_at DESC LIMIT 1").bind(RSS).first<{completed_at:string}>(),null),
+    safe(env.DB.prepare("SELECT MAX(t) AS at FROM (SELECT MAX(published_at) t FROM article_drafts WHERE status='published' UNION ALL SELECT MAX(published_at) FROM articles WHERE status='published')").first<{at:string}>(),null),
+    safe(env.DB.prepare("SELECT agent, MAX(created_at) AS last_at, SUM(level='error') AS errors FROM agent_logs WHERE created_at>=datetime('now','-24 hours') GROUP BY agent").all().then(r=>r.results),null)
+  ]);
   const body = {
     ok: true,
     generatedAt: now.toISOString(),
     cached: false,
+    editorial: { published:targets?.publishedToday ?? null, target:HOURLY_ARTICLES_PER_DAY, categories:targets?.categories, lastPublication:lastPublication?.at, lastCollection:lastCollection?.completed_at, aiUsage, aiLimit:workersAiDailyLimit(env), funnel, agents, deadLetters:queue?.n ?? null, ceiling:positiveLimit(env.D1_EDITORIAL_ROWS,50000000) },
     d1: {
       worker: { day, rowsRead: budget.rowsRead, level: budget.level, projection: projectDaily(budget.rowsRead, now), thresholds: THRESHOLDS },
       features: featureBreakdown(features, day),
@@ -8940,7 +8921,7 @@ async function getMissingEditorialTargets(env: Env, targetDateStr: string, targe
 
   const categoriesStats: Record<string, { target: number; publishedValid: number; missing: number }> = {};
   for (const cat of allowedCategories) {
-    const target = targetPerCategory === 2 && cat === "France" ? 3 : targetPerCategory;
+    const target = targetPerCategory === 2 ? quotas[cat] : targetPerCategory;
     categoriesStats[cat] = {
       target,
       publishedValid: 0,
@@ -8964,6 +8945,7 @@ async function getMissingEditorialTargets(env: Env, targetDateStr: string, targe
     targetPerCategory,
     targetTotal: Object.values(categoriesStats).reduce((sum, item) => sum + item.target, 0),
     publishedValidTotal,
+    publishedToday: [...allPublished.values()].filter(row=>isSameParisDate(row.published_at,targetDateStr)).length,
     missingTotal,
     categories: categoriesStats,
   };
@@ -9074,16 +9056,16 @@ async function runGenerateMissing(env: Env, options: {
       SELECT c.id, c.main_title AS title
       FROM clusters c
       LEFT JOIN article_drafts d ON d.cluster_id = c.id AND d.status = 'published' AND LENGTH(d.content) >= ? AND d.image_url IS NOT NULL AND d.image_url != '' AND d.image_kind IN (${PUBLIC_IMAGE_KIND_SQL})
-      WHERE LOWER(c.category) = LOWER(?) AND d.id IS NULL
+      WHERE c.created_at >= datetime('now','-2 days') AND (LOWER(c.category) = LOWER(?) OR c.category = ?) AND d.id IS NULL
       AND NOT EXISTS (SELECT 1 FROM article_drafts x WHERE x.cluster_id = c.id
         AND (x.status = 'review_rejected' OR COALESCE(x.generation_attempts, 0) >= 3))
       AND EXISTS (SELECT 1 FROM cluster_items ci JOIN raw_items r ON r.id = ci.raw_item_id
-        WHERE ci.cluster_id = c.id AND r.published_at >= datetime('now', '-2 days')
-          AND r.published_at <= datetime('now', '+1 hour'))
+        WHERE ci.cluster_id = c.id AND datetime(r.published_at) BETWEEN datetime('now','-24 hours') AND datetime('now')
+          )
       ORDER BY c.created_at DESC, c.score DESC
       LIMIT ?
     `;
-    const clustersRes = await env.DB.prepare(clustersQuery).bind(Number(MIN_PUBLISHED_ARTICLE_CHARACTERS), catSlug, Math.min(missingCount, MAX_GENERATIONS_PER_RUN - generationAttempts)).all<{ id: number; title: string }>();
+    const clustersRes = await env.DB.prepare(clustersQuery).bind(Number(MIN_PUBLISHED_ARTICLE_CHARACTERS), catSlug, categoryName, Math.min(missingCount, MAX_GENERATIONS_PER_RUN - generationAttempts)).all<{ id: number; title: string }>();
     const clusters = clustersRes.results ?? [];
 
     for (const cluster of clusters) {
@@ -9237,12 +9219,18 @@ async function runGenerateMissing(env: Env, options: {
               }
 
               if (validation.valid && publishIfValid && review?.status === "approved") {
+                const finalCheck = await validateDraftForPublication(env, { ...draft, content: draftContent, image_url: draftImageUrl ?? undefined, image_kind: draftImageKind ?? undefined, image_credit: draftImageCredit ?? undefined });
+                if (!finalCheck.ok) {
+                  await env.DB.prepare("UPDATE article_drafts SET publication_blocked_reason=? WHERE id=? AND status <> 'published'").bind(finalCheck.reason ?? "validation",draft.id).run();
+                  continue;
+                }
                 const update = await env.DB.prepare(`
                   UPDATE article_drafts
                   SET status = 'published', published_at = CURRENT_TIMESTAMP, publication_blocked_reason = NULL
                   WHERE id = ? AND status <> 'published'
                 `).bind(Number(draft.id)).run();
-                if (update.meta?.changes) recordPipelineEvent("published");
+                if (!update.meta?.changes) continue;
+                recordPipelineEvent("published");
 
                 catTarget.published++;
                 remainingDaily--;
