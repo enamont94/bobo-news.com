@@ -12,9 +12,9 @@ export const metadata = adminMetadata("/admin/mission-control");
 type Feature = { key: string; label: string; rowsRead: number; calls: number; budget: number; overBudget: boolean };
 type CacheStats = { counts: Record<string, number>; hits: number; misses: number; hitRate: number | null; avoidedRequests: number };
 type Check = { label: string; url: string; status: number; ms: number; cache?: string | null };
-type Run = { id?: string; status?: string; started_at?: string; articles_published?: number; error?: string | null };
+type Run = { cron?:string; details?:string; id?: string; status?: string; started_at?: string; articles_published?: number; error?: string | null };
 type MissionControl = {
-  editorial?: { published: number | null; target: number; lastPublication?: string; lastCollection?: string; ceiling: number; aiLimit: number; aiUsage?: {used:number}; deadLetters?: number | null; funnel?: { blocked:number; clusters:number; blockers:Array<{label:string;count:number}> } };
+  editorial?: { published: number | null; target: number; lastPublication?: string; lastCollection?: string; ceiling: number; aiLimit: number; aiUsage?: {used:number}; deadLetters?: number | null; funnel?: { queryError?:string; blocked:number; clusters:number; blockers:Array<{label:string;count:number}> } };
   ok: boolean;
   error?: string;
   generatedAt: string;
@@ -151,7 +151,7 @@ export default async function MissionControlPage({ searchParams }: { searchParam
             <Stat label="Dernière collecte terminée" value={when(data.editorial?.lastCollection)} />
             <Stat label="Échecs en attente" value={data.editorial?.deadLetters ?? "—"} />
             <Stat label="Neurones IA" value={data.editorial?.aiUsage ? n(Math.round(data.editorial.aiUsage.used)) : "—"} hint={`Plafond · ${data.editorial?.aiLimit ?? "—"}`} />
-            <Stat label="Bloqués sur 24 h" value={data.editorial?.funnel?.blocked ?? "—"} hint={data.editorial?.funnel?.blockers.map(x=>x.label+" ("+x.count+")").join(" · ")} />
+            <Stat label="Bloqués sur 24 h" value={data.editorial?.funnel?.queryError ? "Indisponible" : data.editorial?.funnel?.blocked ?? "—"} hint={data.editorial?.funnel?.blockers.map(x=>x.label+" ("+x.count+")").join(" · ")} />
             <Stat label="En attente (3 j)" value={n(data.pipeline.pendingTotal)} hint={Object.entries(data.pipeline.pending).map(([k, v]) => `${k} ${v}`).join(" · ") || "—"} />
             <Stat label="Exécutions en échec" value={n(data.pipeline.today.runFailures)} hint={`hier : ${n(data.pipeline.yesterday.runFailures)}`} />
           </div>
@@ -300,7 +300,8 @@ export default async function MissionControlPage({ searchParams }: { searchParam
         <ul className="space-y-1 text-sm">
           {data.pipeline.runs.map((run) => (
             <li key={run.id ?? run.started_at} className={run.status === "failed" ? "text-red-700" : "text-neutral-700"}>
-              {when(run.started_at)} · {run.status} · {n(run.articles_published ?? 0)} publié(s){run.error ? ` · ${run.error}` : ""}
+              {when(run.started_at)} · {data.crons.find(c=>c.cron===run.cron)?.label ?? run.cron} · {run.status} · {n(run.articles_published ?? 0)} publié(s){run.error ? ` · ${run.error}` : ""}
+              {run.details && <details><summary>Décision et blocages</summary><p className="whitespace-pre-wrap break-words">{run.details}</p></details>}
             </li>
           ))}
         </ul>

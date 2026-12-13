@@ -798,11 +798,11 @@ async function runScheduledWithBudget(event: ScheduledController, env: Env, rawE
     const ceiling = positiveLimit(env.D1_EDITORIAL_ROWS, 50_000_000);
     if (budget.rowsRead >= ceiling || (phase !== GENERATION_CRON && budget.rowsRead >= ceiling * 0.9)) return;
 
+    if (phase === SELECT) ctx.waitUntil(runSupervisor(env).catch(error => console.error("supervisor",error)));
     await ensurePerformanceIndexes(env).catch(error => console.error("indexes",error));
     const ran = await withLease(env.DB, phase, () => runScheduledAutomation(env, phase));
     if (!ran) { cronOutcome = "déjà en cours"; return; }
     if (phase === SELECT) {
-      ctx.waitUntil(runSupervisor(env).catch(error => console.error("supervisor",error)));
       ctx.waitUntil(recoverPublication(env).catch(error => console.error("recovery",error)));
     }
     if (phase === GENERATION_CRON) {
@@ -1214,8 +1214,8 @@ async function salvageRecentDraft(env: Env): Promise<{ published: boolean; reaso
   await env.DB.prepare("UPDATE article_drafts SET salvage_attempts = COALESCE(salvage_attempts, 0) + 1, updated_at = CURRENT_TIMESTAMP WHERE id = ?").bind(id).run();
   let content = draft.content ?? "";
 
-  // Brouillon pret mais sans photo : nouvelle recherche avant tout le reste.
-  if (!draft.image_url?.trim() || ["fallback", "stock", "placeholder"].includes(String(draft.image_kind ?? ""))) {
+  // Une URL issue du flux ne constitue pas une preuve de droits.
+  if (await needsLicensedPhoto(env,draft)) {
     const image = await repairImageForArticle(env, {
       id,
       title: draft.title ?? "",
@@ -1223,7 +1223,10 @@ async function salvageRecentDraft(env: Env): Promise<{ published: boolean; reaso
       tags: typeof draft.tags === "string" ? draft.tags.split(",").map((tag: string) => tag.trim()).filter(Boolean) : [],
       clusterId: draft.cluster_id ?? undefined,
     });
-    if (!image?.imageUrl) return { published: false, reason: `#${id} toujours sans photo` };
+    if (!image?.imageUrl) {
+      await env.DB.prepare("UPDATE article_drafts SET publication_blocked_reason='PHOTO_RIGHTS_OR_HD_UNVERIFIED' WHERE id=? AND status <> 'published'").bind(id).run();
+      return { published: false, reason: `#${id} toujours sans photo` };
+    }
     draft.image_url = image.imageUrl;
     draft.image_kind = image.imageKind;
   }
@@ -1352,6 +1355,7 @@ async function runScheduledAutomation(env: Env, cron: string) {
       )
     `).run();
 
+    await ensureColumn(env,"automation_runs",await getTableColumns(env,"automation_runs"),"details","TEXT").catch(error=>console.error("run details",error));
     await env.DB.prepare(`
       INSERT INTO automation_runs (id, cron, status, started_at)
       VALUES (?, ?, 'running', ?)
@@ -1402,7 +1406,7 @@ async function runScheduledAutomation(env: Env, cron: string) {
       await publishDueScheduledArticles(env).catch(error=>console.error("scheduled articles",error));
       const slot = await runHourlyEditorialSlot(env);
       try {
-        await ensureColumn(env, "automation_runs", await getTableColumns(env, "automation_runs"), "details", "TEXT");
+
         await env.DB.prepare("UPDATE automation_runs SET details = ? WHERE id = ?").bind(JSON.stringify(slot).slice(0, 4000), runId).run();
       } catch { /* suivi facultatif */ }
       totalPublished = slot.published;
@@ -7828,6 +7832,12 @@ async function fetchOpenGraphImage(url: string): Promise<{ imageUrl: string; ima
   return null;
 }
 
+async function needsLicensedPhoto(env: Env, draft: ClusterDraftRow) {
+  if (!draft.id || !draft.image_url?.trim() || !draft.image_credit?.trim()) return true;
+  if (["editorial","generated","fallback","placeholder"].includes(draft.image_kind ?? "")) return true;
+  return !await hasPublicationPhoto(env.DB,"article_drafts",draft.id);
+}
+
 async function repairImageForArticle(env: Env, candidate: {
   id: string | number;
   title: string;
@@ -7840,12 +7850,14 @@ async function repairImageForArticle(env: Env, candidate: {
   // Il revendique l'article, interroge le fournisseur disponible, stocke l'image
   // dans R2 puis rattache le média à la ligne D1.
   const { resolveAndPersistArticleImage } = await import("./media/article-image-pipeline");
+  const source = candidate.clusterId ? (await getClusterSourceItems(env,candidate.clusterId)).find(item=>recentSource(item.published_at)) : undefined;
   const result = await resolveAndPersistArticleImage(env, {
+    excerpt: source?.excerpt ?? null,
     id: String(candidate.id),
     title: candidate.title,
     category: candidate.category,
     tags: candidate.tags,
-    source_url: candidate.sourceUrl ?? null,
+    source_url: candidate.sourceUrl ?? source?.url ?? null,
     image_url: null,
     image_alt: null,
   }, "article_drafts", { forceSearch: true });
@@ -7914,7 +7926,7 @@ async function missionControlHandler(context: RouteContext): Promise<Response> {
     safe(env.DB.prepare("SELECT day, feature, rows_read, calls FROM d1_budget_features WHERE day IN (?, ?)").bind(day, yesterday).all<FeatureRow>().then((r) => r.results ?? []), [] as FeatureRow[]),
     safe(env.DB.prepare("SELECT key, value, updated_at FROM ops_metrics").all<{ key: string; value: string; updated_at: string }>().then((r) => r.results ?? []), []),
     safe(env.DB.prepare("SELECT key, value, updated_at FROM resilience_state").all<{ key: string; value: string; updated_at: string }>().then((r) => r.results ?? []), []),
-    safe(env.DB.prepare("SELECT id, status, started_at, completed_at, articles_published, substr(error_message, 1, 300) AS error FROM automation_runs ORDER BY started_at DESC LIMIT 6").all<Record<string, unknown>>().then((r) => r.results ?? []), []),
+    safe(env.DB.prepare("SELECT id, cron, status, started_at, completed_at, articles_published, substr(error_message, 1, 300) AS error, substr(details,1,1600) AS details FROM automation_runs ORDER BY started_at DESC LIMIT 12").all<Record<string, unknown>>().then((r) => r.results ?? []), []),
     // Brouillons en attente des 3 derniers jours (index status + created_at : lecture bornée).
     safe(env.DB.prepare("SELECT status, COUNT(*) AS n FROM article_drafts WHERE status IN ('draft', 'ready', 'reviewed', 'review_pending', 'repair_needed') AND created_at >= datetime('now', '-3 days') GROUP BY status").all<{ status: string; n: number }>().then((r) => r.results ?? []), []),
   ]);
@@ -9196,7 +9208,7 @@ async function runGenerateMissing(env: Env, options: {
                 }
               }
 
-              if (forceImageResolve && (!draftImageUrl || draftImageKind === "stock" || draftImageKind === "fallback")) {
+              if (forceImageResolve && await needsLicensedPhoto(env,draft)) {
                 const resolvedImage = await repairImageForArticle(env, {
                   id: draft.id,
                   title: draft.title,

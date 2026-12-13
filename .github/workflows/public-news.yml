@@ -41,4 +41,9 @@ jobs:
           for endpoint in ['/health','/health/supervisor']:
               try: get('https://bobonews-automation.nessimrami123.workers.dev'+endpoint); print('HTTP OK',endpoint)
               except Exception as err: print(endpoint,str(err)[:60])
+          # Petit test de charge en lecture seule sur le site public.
+          with cf.ThreadPoolExecutor(5) as pool:
+              load=list(pool.map(lambda i: len(get(site+'/actualites'))>0,range(15)))
+          print('Lectures simultanées réussies',sum(load),'sur',len(load))
+          assert all(load)
           assert all(checks) and all(date(a)>=date(b) for a,b in zip(rows,rows[1:]))

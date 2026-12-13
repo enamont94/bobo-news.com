@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ["apps/worker/tests/integration/**","apps/web/src/config/categories.ts", ".github/workflows/editorial-tests.yml"]
+    paths: ["apps/worker/src/index.ts","apps/worker/tests/integration/**","apps/web/src/config/categories.ts", ".github/workflows/editorial-tests.yml"]
 permissions:
   contents: read
 jobs:
