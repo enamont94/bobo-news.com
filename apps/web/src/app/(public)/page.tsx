@@ -1,4 +1,5 @@
 import { OriginalReportages } from "@/components/home/original-reportages";
+import { EphemerideCard } from "@/components/home/ephemeride-card";
 import { buildPageMetadata } from "@/lib/page-metadata";
 import type { Metadata } from "next";
 import Link from "next/link";
@@ -86,6 +87,7 @@ export default async function HomePage() {
             <h1 id="homepage-fallback-title" className="mt-3 text-4xl font-bold tracking-tight text-neutral-950">L&apos;actualité en clair</h1>
             <p className="mt-5 text-lg leading-8 text-neutral-700">Bobo News rassemble les faits essentiels de France et du monde et les replace dans leur contexte. Retrouvez nos rubriques France, International, Politique, Économie, Tech, Sport, Science et Culture, consultez les dernières publications et utilisez la recherche pour trouver un sujet précis. Notre rédaction distingue les faits confirmés, les réactions et les éléments encore incertains afin de proposer une lecture utile, claire et vérifiable.</p>
           </section>
+          <EphemerideCard />
           <OriginalReportages />
         <Last24hStrip recent={recent24h} fallback={latestOverall} />
           {selection}
@@ -157,6 +159,8 @@ export default async function HomePage() {
             </ul>
           </div>
         </section>
+
+        <EphemerideCard />
 
         <OriginalReportages />
         <Last24hStrip recent={recent24h} fallback={latestOverall} />
