@@ -1,5 +1,5 @@
 name: Diagnostic production (lecture seule)
-# Relance : 11:56
+# Relance : rapport final
 
 on:
   workflow_dispatch:
@@ -70,7 +70,7 @@ jobs:
           q "Baux éditoriaux" "SELECT phase, owner, expires, unixepoch() now FROM editorial_leases"
           q "Neurones Workers AI (2 j)" "SELECT * FROM workers_ai_usage WHERE day >= date('now','-1 day') ORDER BY day DESC"
           q "Créneaux de publication (6)" "SELECT started_at, articles_published p, substr(details,1,700) d FROM automation_runs WHERE cron='4-59/15 * * * *' ORDER BY started_at DESC LIMIT 6"
-          q "Publiés aujourd'hui (UTC)" "SELECT published_at, category, review_score, image_kind, substr(image_credit,1,50) credit, slug FROM article_drafts WHERE status='published' AND published_at >= date('now') ORDER BY published_at DESC"
+          q "Publiés aujourd'hui (Paris)" "SELECT published_at, category, review_score, substr(image_credit,1,60) credit, slug FROM article_drafts WHERE status='published' AND published_at >= '2026-12-12 23:00:00' ORDER BY published_at DESC"
           q "Erreurs Workers AI (48 h)" "SELECT created_at, model, stage, substr(error,1,300) e FROM llm_calls WHERE ok=0 AND model LIKE '@cf/%' AND created_at >= datetime('now','-48 hours') ORDER BY id DESC LIMIT 10"
           q "Incidents superviseur" "SELECT key, status, severity, substr(detail,1,200) d, last_seen FROM supervisor_incidents ORDER BY last_seen DESC LIMIT 10"
           q "Appels LLM aujourd'hui par étape" "SELECT stage, model, SUM(ok) ok, SUM(1-ok) ko, substr(MAX(error),1,200) err FROM llm_calls WHERE created_at >= date('now') GROUP BY stage, model ORDER BY ko DESC LIMIT 20"
