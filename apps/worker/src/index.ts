@@ -7,7 +7,7 @@ import { hasPublicationPhoto } from "./media/publication-photo";
 import { isEditorialPublicationHour } from "./content/publication-window";
 import { PHOTO_DUE_WHERE, PHOTO_STRATEGY_COUNTS_SQL, PHOTO_STRATEGY_RECENT_SQL } from "./media/photo-automation";
 import { retrofitStatus, rollbackRetrofit } from "./media/photo-retrofit";
-import { databaseDegraded, deleteSnapshot, hasSnapshot, publicCacheRule, servePublicCached, storeSnapshot } from "./cache/public-cache";
+import { clearPublicMemoryCache, databaseDegraded, deleteSnapshot, hasSnapshot, publicCacheRule, servePublicCached, storeSnapshot } from "./cache/public-cache";
 import { atLeast, d1BudgetState, featureOverBudget, flushD1Budget, meterD1, outageSimulationUntil, recordCacheEvent, recordPipelineEvent, unavailableD1 } from "./cache/d1-budget";
 import { catalogEntryKey, ensureCatalogSchema, serveList, type CatalogDeps, type ListEntry, type ListSpec } from "./cache/catalog";
 import { searchCatalogItems } from "./cache/catalog-search";
@@ -797,10 +797,14 @@ async function runScheduledWithBudget(event: ScheduledController, env: Env, rawE
     if (![RSS, SELECT, GENERATION_CRON].includes(phase)) { cronOutcome = "ancien déclencheur"; return; }
     const ceiling = positiveLimit(env.D1_EDITORIAL_ROWS, 50_000_000);
     if (budget.rowsRead >= ceiling || (phase !== GENERATION_CRON && budget.rowsRead >= ceiling * 0.9)) return;
-    if (phase === SELECT) ctx.waitUntil(runSupervisor(env).catch(error => console.error("supervisor",error)));
+
     await ensurePerformanceIndexes(env).catch(error => console.error("indexes",error));
     const ran = await withLease(env.DB, phase, () => runScheduledAutomation(env, phase));
     if (!ran) { cronOutcome = "déjà en cours"; return; }
+    if (phase === SELECT) {
+      ctx.waitUntil(runSupervisor(env).catch(error => console.error("supervisor",error)));
+      ctx.waitUntil(recoverPublication(env).catch(error => console.error("recovery",error)));
+    }
     if (phase === GENERATION_CRON) {
       await syncResilience(env, { migrate: false, lists: true }).catch(error => console.error("sync",error));
       await emitStudioWebhook(env, budget.level).catch(error => console.error("studio",error));
@@ -1012,7 +1016,8 @@ async function handleFetch(request: Request, env: Env, ctx?: ExecutionContext): 
     if (baseRule) {
       // Plus le budget D1 du jour est entamé, plus les réponses restent longtemps en mémoire.
       const level = requestSimulated(env) ? "ok" as const : (await d1BudgetState(env.DB).catch(() => ({ level: "ok" as const }))).level;
-      const cacheRule = { ...baseRule, ttlMs: baseRule.ttlMs * (atLeast(level, "protect") ? 10 : atLeast(level, "economy") ? 3 : 1) };
+      const list = ["/articles","/articles/published","/articles/search"].includes(url.pathname) || url.pathname.startsWith("/articles/category/");
+      const cacheRule = { ...baseRule, ttlMs: list ? Math.min(30000,baseRule.ttlMs) : baseRule.ttlMs * (atLeast(level, "protect") ? 10 : atLeast(level, "economy") ? 3 : 1) };
       const waitUntil = (promise: Promise<unknown>) => { if (ctx) ctx.waitUntil(promise); else void promise.catch(() => undefined); };
       const simulation = requestSimulated(env) ? { bypassMemory: true, simulatedOutage: true } : {};
       return withCors(await servePublicCached(env, url, cacheRule, async () => matched.route.handler({ request, env, url, params: matched.params }), waitUntil, simulation));
@@ -1028,7 +1033,7 @@ async function handleFetch(request: Request, env: Env, ctx?: ExecutionContext): 
 }
 
 function isProtectedPath(pathname: string) {
-  return protectedPaths.has(pathname.replace(/\/$/, ""));
+  return /^\/drafts(?:\/|$)/.test(pathname) || protectedPaths.has(pathname.replace(/\/$/, ""));
 }
 
 function requireAdmin(request: Request, env: Env) {
@@ -1120,11 +1125,11 @@ async function purgeExpiredAnalytics(env: Env) {
 const GENERATION_CRON = PUBLISH;
 /** Lot horaire de la refonte photographique (filet de sécurité de l'enchaînement automatique). */
 const PHOTO_RETROFIT_CRON = "20 * * * *";
-// Seconde chance a :50, uniquement si rien n'a ete publie a :35.
-const GENERATION_RETRY_CRON = "50 * * * *";
-/** Un article par heure de 6 h a 23 h (Paris), avec rotation des rubriques. */
+
+
+/** Objectif quotidien, jour civil en Europe/Paris. */
 const HOURLY_ARTICLES_PER_DAY = 18;
-const HOURLY_MAX_CATEGORY_ATTEMPTS = 3;
+const HOURLY_MAX_CATEGORY_ATTEMPTS = 8;
 
 /**
  * Creneau editorial horaire : publie UN article dans la rubrique la moins
@@ -1159,6 +1164,7 @@ async function runHourlyEditorialSlot(env: Env) {
   // 2. Nouvelle redaction : on enchaine les rubriques tant qu'il reste du temps
   //    (une execution planifiee est limitee a 15 minutes).
   const tried: string[] = [];
+  let draftingAttempts = 0;
   for (const category of order.slice(0, HOURLY_MAX_CATEGORY_ATTEMPTS)) {
     if (tried.length && Date.now() - startedAt > HOURLY_NEW_ATTEMPT_BUDGET_MS) {
       notes.push("budget de temps atteint");
@@ -1168,11 +1174,13 @@ async function runHourlyEditorialSlot(env: Env) {
     const fromDraft = await autoPublishConformantDrafts(env, 20, { category, maxPublish: 1 });
     if (fromDraft.published > 0) return { published: 1, category, source: "draft", tried, notes };
 
+    if (draftingAttempts >= 3) break;
     const generated = await runGenerateMissing(env, {
       dryRun: false,
       categories: [category],
       targetPerCategory: (targets.categories[category]?.publishedValid ?? 0) + 1,
     });
+    if ((generated.categories[category]?.generated ?? 0) > 0) draftingAttempts++;
     if (generated.publishedNow > 0) return { published: 1, category, source: "generated", tried, notes };
     const blocked = (generated.blockedArticles ?? []) as Array<{ reason?: string; contentLength?: number }>;
     notes.push(`${category}: ${blocked.length ? blocked.map((item) => `${item.reason ?? "?"} (${item.contentLength ?? 0} car.)`).join(" ; ") : (generated.categories[category]?.generated ?? 0) > 0 ? "genere sans publication" : "aucun sujet eligible"}`.slice(0, 400));
@@ -1259,7 +1267,7 @@ async function salvageRecentDraft(env: Env): Promise<{ published: boolean; reaso
   // Garde d'idempotence : un brouillon déjà publié par un passage concurrent n'est pas republié.
   const salvaged = await env.DB.prepare("UPDATE article_drafts SET status = 'published', published_at = CURRENT_TIMESTAMP, publication_blocked_reason = NULL, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND status <> 'published'").bind(id).run();
   if (!salvaged.meta?.changes) return { published: false, reason: `#${id} déjà publié par un autre passage` };
-  recordPipelineEvent("published");
+  publicationCommitted();
   console.log(JSON.stringify({ stage: "scheduled", event: "draft_salvaged", draftId: id, length: content.trim().length }));
   return { published: true, reason: `#${id} publie apres rattrapage`, category: draft.category ?? undefined };
 }
@@ -1298,6 +1306,20 @@ async function correctDraftFromReview(env: Env, draft: ClusterDraftRow, reviewNo
     if (isOpenRouterOutage(error)) throw error;
     return null;
   }
+}
+
+// Le cron normal est indépendant de la file. Un seul secours par demi-heure,
+ // uniquement si aucun créneau récent n’a démarré et si des sujets datés existent.
+async function recoverPublication(env: Env) {
+  const last = await env.DB.prepare("SELECT started_at FROM automation_runs WHERE cron=? ORDER BY started_at DESC LIMIT 1").bind(PUBLISH).first<{started_at:string}>();
+  if (last && Date.now()-Date.parse(last.started_at)<22*60000) return;
+  const recent = await env.DB.prepare("SELECT 1 FROM article_drafts WHERE status='published' AND published_at >= datetime('now','-2 hours') LIMIT 1").first();
+  if (recent) return;
+  const eligible = await env.DB.prepare("SELECT 1 FROM raw_items WHERE created_at>=datetime('now','-24 hours') AND datetime(published_at) BETWEEN datetime('now','-24 hours') AND datetime('now') LIMIT 1").first();
+  if (!eligible) return;
+  const claimed = await env.DB.prepare(`INSERT INTO editorial_leases VALUES ('rescue','supervisor',unixepoch()+1800)
+    ON CONFLICT(phase) DO UPDATE SET expires=excluded.expires WHERE editorial_leases.expires<=unixepoch()`).run();
+  if (claimed.meta.changes) await env.NEWS_QUEUE.send({type:"editorial_publish",created_at:new Date().toISOString()});
 }
 
 async function runScheduledAutomation(env: Env, cron: string) {
@@ -1384,7 +1406,7 @@ async function runScheduledAutomation(env: Env, cron: string) {
         await env.DB.prepare("UPDATE automation_runs SET details = ? WHERE id = ?").bind(JSON.stringify(slot).slice(0, 4000), runId).run();
       } catch { /* suivi facultatif */ }
       totalPublished = slot.published;
-      await logHourlySlot(env, slot, startedAt, runId);
+      await logHourlySlot(env, slot, startedAt, runId).catch(error=>console.error("journal",error));
     }
     const completedAt = new Date().toISOString();
     await env.DB.prepare(`
@@ -1427,7 +1449,7 @@ async function runScheduledAutomation(env: Env, cron: string) {
     } catch {
       // Don't let logging failure crash the run
     }
-    const failedAgent = cron === GENERATION_CRON || cron === GENERATION_RETRY_CRON ? "publication" : "veille";
+    const failedAgent = cron === GENERATION_CRON ? "publication" : "veille";
     await logAgent(env, failedAgent, "error", failedAgent === "veille" ? "Échec de la collecte automatique" : "Échec du créneau de publication", message, runId);
 
     throw error;
@@ -1528,7 +1550,7 @@ async function autoPublishConformantDrafts(env: Env, limit = 100, options: { cat
         "UPDATE article_drafts SET status = 'published', published_at = CURRENT_TIMESTAMP, publication_blocked_reason = NULL WHERE id = ? AND status <> 'published'"
       ).bind(draft.id).run();
       if (!update.meta?.changes) continue; // déjà publié par un passage concurrent
-      recordPipelineEvent("published");
+      publicationCommitted();
       published++;
       remainingToday--;
       remainingByCategory.set(category, (remainingByCategory.get(category) ?? 0) - 1);
@@ -3622,7 +3644,13 @@ async function ensurePerformanceIndexes(env: Env) {
 
 // Liste publique : gardee 60 s par instance (meme requete pour tous les lecteurs).
 const publishedListCache = new Map<string, { at: number; body: string }>();
-const PUBLISHED_LIST_TTL_MS = 60_000;
+function publicationCommitted() {
+  recordPipelineEvent("published");
+  publishedListCache.clear();
+  clearPublicMemoryCache();
+  missionControlCache = null;
+}
+const PUBLISHED_LIST_TTL_MS = 30_000;
 
 async function readPublishedArticlesList(context: RouteContext) {
   const key = context.url.search;
@@ -6147,7 +6175,7 @@ function presentListItem(item: unknown, spec: ListSpec) {
 
 function catalogEntryFromRow(tbl: "articles" | "article_drafts", row: Record<string, unknown>): ListEntry {
   const item = tbl === "articles" ? mapArticleRowToPublicArticle(row as unknown as ArticleRow) : mapDraftRowToPublicArticle(row as unknown as ClusterDraftRow);
-  return { meta: { tbl, id: String(row.id), slug: String((item as { slug?: string }).slug ?? row.slug ?? ""), time: getPublicArticleTime(item), category: String(row.category ?? "") }, item };
+  return { meta: { tbl, id: String(row.id), slug: String((item as { slug?: string }).slug ?? row.slug ?? ""), time: getPublicArticleTime(item), category: normalizeCategorySlug(String(row.category ?? "")) }, item };
 }
 
 function catalogDeps(env: Env): CatalogDeps {
@@ -7045,7 +7073,7 @@ async function adminPostToday(context: RouteContext): Promise<Response> {
         const update = await env.DB.prepare(
           "UPDATE article_drafts SET status = 'published', published_at = COALESCE(published_at, CURRENT_TIMESTAMP) WHERE id = ? AND status <> 'published'"
         ).bind(draft.id).run();
-        if (update.meta?.changes) recordPipelineEvent("published");
+        if (update.meta?.changes) publicationCommitted();
       }
     } else {
       blocked++;
@@ -9241,7 +9269,7 @@ async function runGenerateMissing(env: Env, options: {
                   WHERE id = ? AND status <> 'published'
                 `).bind(Number(draft.id)).run();
                 if (!update.meta?.changes) continue;
-                recordPipelineEvent("published");
+                publicationCommitted();
 
                 catTarget.published++;
                 remainingDaily--;

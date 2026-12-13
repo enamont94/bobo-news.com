@@ -22,6 +22,7 @@ async function outboundService(request) {
     return outbound.resendFail ? new Response("down", { status: 500 }) : Response.json({ id: "email_1" });
   }
   if (url.hostname === "openrouter.ai") {
+    if (outbound.aiDown) { outbound.failedReviews++; return new Response("down",{status:503}); }
     outbound.reviewCalls++;
     const verdict = { verdict: "approve", score: 92, temporal_ok: true, factual_ok: true, category_ok: true, issues: [] };
     return Response.json({ model: "test/review", choices: [{ message: { content: JSON.stringify(verdict) } }], usage: { total_tokens: 10 } });
@@ -198,6 +199,36 @@ test("conférence de rédaction : plan du jour sans appel externe", async () => 
   assert.equal(plan.ok, true, JSON.stringify(plan).slice(0, 300));
   assert.ok(plan.subjects.length > 0);
   assert.ok(plan.subjects.every((subject) => subject.format && subject.sourcing));
+});
+
+test("les brouillons et les commandes refusent une session absente",async()=>{
+  for (const path of ["/drafts","/drafts/1","/admin/mission-control","/admin/editorial-run?action=all"]) {
+    const response=await mf.dispatchFetch("http://localhost"+path,{method:path.includes("editorial-run")?"POST":"GET"});
+    assert.equal(response.status,401,path);
+  }
+  assert.equal((await mf.dispatchFetch("http://localhost/admin/editorial-run?action=unknown",{headers:auth,method:"POST"})).status,400);
+});
+
+test("une panne du relecteur ne doit jamais approuver un brouillon",async()=>{
+  await licensedPhoto(4);
+  await db.prepare("UPDATE article_drafts SET title='Le port de Marseille prépare le retour des ferries' WHERE id=4").run();
+  outbound.failedReviews=0;
+  outbound.aiDown=true;
+  try {
+    await mf.dispatchFetch("http://localhost/admin/editorial/publish-conformant",{headers:auth,method:"POST"});
+    const row=await db.prepare("SELECT status FROM article_drafts WHERE id=4").first();
+    assert.notEqual(row.status,"published");
+    assert.ok(outbound.failedReviews>0);
+  } finally {outbound.aiDown=false;}
+});
+
+test("une commande expirée quitte la file après quatre échecs",async()=>{
+  const worker=await mf.getWorker();
+  const body={type:"editorial_publish",created_at:"2001-01-01T00:00:00Z"};
+  const msg={id:"expired-test",timestamp:new Date(),body,attempts:4};
+  await worker.queue("test-queue",[msg]);
+  const row=await db.prepare("SELECT count(*) n FROM editorial_dlq WHERE id='expired-test'").first();
+  assert.equal(row.n,1);
 });
 
 test("aucun appel réseau non prévu", () => {
