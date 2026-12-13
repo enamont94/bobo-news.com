@@ -7,7 +7,7 @@ import { getPodcastShows } from "@/services/podcasts.service";
 import { PodcastEpisodesSection, PodcastsEmptyState } from "@/components/podcasts/podcast-episodes";
 import { getApiBaseUrl, getPublishedPodcastEpisodes } from "@/services/podcast-episodes.service";
 
-export const metadata: Metadata = buildPageMetadata({ title: "Nos podcasts", description: "Les podcasts et émissions vidéo de Bobo News : Actu Clap, Long Format, Bobo Prod, Objectif Planète Propre, The Rizlaine Podcast & Ça Bouillone, The Grizzly Show, Grenade et Hors Jeux.", path: "/podcasts", kicker: "Bobo News Podcasts" });
+export const metadata: Metadata = buildPageMetadata({ title: "Nos podcasts", description: "Les podcasts et émissions vidéo de Bobo News : Actu Clap, Long Format, Bobo Prod, Objectif Planète Propre, Rizlaine Podcast, Ça Bouillonne, The Grizzly Show, Grenade et Hors Jeux.", path: "/podcasts", kicker: "Bobo News Podcasts" });
 
 export const revalidate = 3600;
 

@@ -1,5 +1,5 @@
 /**
- * Émissions de la page /podcasts : un carrousel par créateur.
+ * Émissions de la page /podcasts : un carrousel par émission.
  * Les chaînes sont archivées chaque jour par .github/workflows/sync-podcasts.yml
  * (voir podcast-channels.json) ; les nouvelles vidéos arrivent aussi via le flux RSS YouTube.
  */
@@ -15,8 +15,13 @@ export type PodcastShowConfig = {
   kind: "videos" | "shorts";
   /** Nombre maximal de vidéos affichées dans le carrousel (les plus récentes). */
   limit?: number;
+  matchesTitle?: (title: string) => boolean;
   minDurationSeconds?: number;
 };
+
+function isCaBouillonne(title: string) {
+  return /(?:^|[^a-z])[cç]a[\s_-]*bouillon{1,2}e\b/i.test(title.normalize("NFC"));
+}
 
 export const podcastShows: PodcastShowConfig[] = [
   {
@@ -61,12 +66,24 @@ export const podcastShows: PodcastShowConfig[] = [
   },
   {
     slug: "rizlaine-sellika",
-    name: "The Rizlaine Podcast & Ça Bouillone",
-    kicker: "Créatrice",
-    tagline: "Les vidéos de The Rizlaine Podcast & Ça Bouillone.",
+    name: "Rizlaine Podcast",
+    kicker: "Podcast",
+    tagline: "Les vidéos de Rizlaine Podcast.",
+    matchesTitle: (title) => !isCaBouillonne(title),
     channelId: "UCEO6h8ZH3bsPwsB5pt1lR2A",
     handle: "@RizlaineSellika",
     accent: "#ec4899",
+    kind: "videos",
+  },
+  {
+    slug: "ca-bouillonne",
+    name: "Ça Bouillonne",
+    kicker: "Émission",
+    tagline: "Les vidéos de Ça Bouillonne.",
+    matchesTitle: isCaBouillonne,
+    channelId: "UCEO6h8ZH3bsPwsB5pt1lR2A",
+    handle: "@RizlaineSellika",
+    accent: "#c2410c",
     kind: "videos",
   },
   {

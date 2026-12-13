@@ -43,7 +43,9 @@ export async function getPodcastShows(): Promise<PodcastShow[]> {
 
     const fresh = feed.filter((entry) => !stored.some((video) => video.id === entry.id)).map((entry): PodcastVideo => ({ id: entry.id, title: entry.title, publishedAt: entry.publishedAt }));
     const merged: PodcastVideo[] = [...fresh, ...stored.map((video) => ({ ...video, publishedAt: feedById.get(video.id)?.publishedAt }))];
-    const filtered = show.minDurationSeconds ? merged.filter((video) => !video.duration || video.duration >= show.minDurationSeconds!) : merged;
+    const { matchesTitle } = show;
+    const byTitle = matchesTitle ? merged.filter((video) => matchesTitle(video.title)) : merged;
+    const filtered = show.minDurationSeconds ? byTitle.filter((video) => !video.duration || video.duration >= show.minDurationSeconds!) : byTitle;
 
     return {
       ...show,
