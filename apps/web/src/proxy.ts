@@ -16,7 +16,7 @@ Pour comprendre notre méthode, consultez https://bobo-news.com/about. Pour nous
 const knownSingleSegmentPaths = new Set([
   "actualites", "a-propos", "about", "contact", "confidentialite",
   "mentions-legales", "politique-confidentialite", "privacy", "search", "publicite", "podcasts", "reportages",
-  "france", "international", "tech", "sport", "politique", "science", "culture",
+  "france", "international", "economie", "tech", "sport", "politique", "science", "culture",
   "llms.txt", "agent-instructions.md", "robots.txt", "sitemap.xml",
   "admin", "admin-login", "redaction",
 ]);
@@ -41,7 +41,7 @@ export async function proxy(request: NextRequest) {
   if (path === "/politique-confidentialite") {
     return NextResponse.redirect(new URL("/privacy", request.url), 308);
   }
-  const categoryAlias = path.match(/^\/categories\/(france|international|tech|sport|politique|science|culture)\/?$/);
+  const categoryAlias = path.match(/^\/categories\/(france|international|economie|tech|sport|politique|science|culture)\/?$/);
   if (categoryAlias) {
     const canonical = request.nextUrl.clone();
     canonical.pathname = `/${categoryAlias[1]}`;

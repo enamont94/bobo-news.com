@@ -11,7 +11,8 @@ test("un brouillon conforme attend la relecture", () => {
 test("la première règle bloquante suit l'ordre réel du pipeline", () => {
   assert.equal(firstBlocker({ ...ready, freshSources: false, contentLength: 10 }), "STALE_SOURCES");
   assert.equal(firstBlocker({ ...ready, contentLength: 4999 }), "CONTENT_TOO_SHORT");
-  assert.equal(firstBlocker({ ...ready, category: "economie" }), "INVALID_CATEGORY");
+  assert.equal(firstBlocker({ ...ready, category: "economie" }), "AWAITING_REVIEW");
+  assert.equal(firstBlocker({ ...ready, category: "inconnue" }), "INVALID_CATEGORY");
   assert.equal(firstBlocker({ ...ready, hasImageUrl: false, photoVerified: false }), "MISSING_IMAGE");
   assert.equal(firstBlocker({ ...ready, photoVerified: false }), "PHOTO_RIGHTS_OR_HD_UNVERIFIED");
   assert.equal(firstBlocker({ ...ready, sensitive: true }), "SENSITIVE_REQUIRES_HUMAN");

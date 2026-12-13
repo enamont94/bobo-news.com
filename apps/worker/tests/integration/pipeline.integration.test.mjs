@@ -139,14 +139,14 @@ test("panne RSS : aucun nouveau sujet depuis 6 h déclenche une alerte critique"
 
 // Fixtures Miniflare seulement. Les droits, dimensions et crédit sont lus en D1 par le Worker.
 async function licensedPhoto(id) {
-  const url = "https://a.example/licensed-"+id+".webp";
+  const url = "https://bobonews-automation.nessimrami123.workers.dev/media/licensed-"+id+".webp";
   await db.prepare(`INSERT INTO media_assets(id,storage_provider,storage_key_article,public_url_article,mime_type,extension,width,height,sha256_hash,alt_text,copyright_notice,rights_status,validation_status,status)
     VALUES (?, 'r2', ?, ?, 'image/webp','webp',1600,900,?,'Tramway','Agence test CC BY','authorized','validated','active')`).bind("test-"+id,"image-"+id,url,"hash-"+id).run();
   await db.prepare("UPDATE article_drafts SET image_url=?,image_kind='wikimedia',image_alt='Tramway',image_credit='Agence test CC BY',image_strategy='v4',featured_image_media_id=? WHERE id=?").bind(url,"test-"+id,id).run();
 }
 
 test("un visuel de substitution ne peut pas être publié, une photo vérifiée exige la relecture", async () => {
-  await db.prepare("UPDATE article_drafts SET image_kind='editorial',image_url='https://a.example/illustration.svg' WHERE id=1").run();
+  await db.prepare("UPDATE article_drafts SET image_kind='editorial',image_url='/media/articles/test/editorial-1234567890abcdef.svg' WHERE id=1").run();
   const submit=()=>mf.dispatchFetch("http://localhost/admin/editorial/publish-conformant",{method:"POST",headers:auth});
   assert.equal((await (await submit()).json()).published,0);
   assert.equal((await db.prepare("SELECT status FROM article_drafts WHERE id=1").first()).status,"draft");

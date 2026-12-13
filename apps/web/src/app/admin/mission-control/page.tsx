@@ -1,3 +1,6 @@
+import { cookies } from "next/headers";
+import { redirect } from "next/navigation";
+import { ADMIN_SESSION_COOKIE, verifyAdminSessionToken } from "@/lib/admin-session";
 import Link from "next/link";
 import { AdminHeader } from "@/components/admin/admin-header";
 import { adminMetadata } from "@/lib/admin-pages";
@@ -81,8 +84,23 @@ function Meter({ value, max, marks }: { value: number; max: number; marks: numbe
   );
 }
 
-export default async function MissionControlPage({ searchParams }: { searchParams: Promise<{ refresh?: string }> }) {
-  const { refresh } = await searchParams;
+const commands = [
+  ["collect","Collecter et regrouper"], ["write","Relancer la rédaction"], ["retry","Reprendre les échecs admissibles"],
+  ["publish","Relancer la publication"], ["sync","Synchroniser les caches"], ["all","Relancer le pipeline"],
+];
+
+async function submitCommand(form: FormData) {
+  "use server";
+  const password = process.env.ADMIN_PASSWORD;
+  if (!password || !await verifyAdminSessionToken((await cookies()).get(ADMIN_SESSION_COOKIE)?.value, password)) throw Error("Session administrateur requise");
+  const action = String(form.get("action"));
+  if (!commands.some(([value]) => value === action)) throw Error("Commande invalide");
+  const result = await callWorkerAdmin<{queued:boolean}>("/admin/editorial-run?action="+action,{method:"POST"});
+  redirect("/admin/mission-control?refresh=1&command="+(result.status===202 && result.data.queued ? "queued":"unknown"));
+}
+
+export default async function MissionControlPage({ searchParams }: { searchParams: Promise<{ refresh?: string; command?: string }> }) {
+  const { refresh, command } = await searchParams;
   const response = await callWorkerAdmin<MissionControl>(`/admin/mission-control${refresh === "1" ? "?refresh=1" : ""}`);
   const data = response.data;
   const action = <Link href="/admin/mission-control?refresh=1" className="rounded-md border border-neutral-300 px-3 py-2 text-sm font-medium hover:bg-neutral-50">Actualiser</Link>;
@@ -117,6 +135,13 @@ export default async function MissionControlPage({ searchParams }: { searchParam
         Mode de fonctionnement : <strong>{data.mode.label}</strong>{data.mode.degraded ? " — le site est servi par les copies de secours R2." : ""}
       </p>
 
+      <Card title="Pilotage du journal">
+        <p>La rédaction et la publication passent par le même créneau éditorial avec relecture obligatoire.</p>
+        <form action={submitCommand} className="mt-3 flex flex-wrap gap-2">
+          {commands.map(([value,label])=><button type="submit" className="rounded border px-3 py-2 text-sm" name="action" value={value} key={value}>{label}</button>)}
+        </form>
+        {command && <p role="status">{command==="queued" ? "Demande mise en file. Actualisez le relevé pour contrôler son exécution." : "Réception non confirmée. Vérifiez la file avant toute relance."}</p>}
+      </Card>
       <div className="grid gap-4 lg:grid-cols-2">
         <Card title="Publication automatique (aujourd’hui)">
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
