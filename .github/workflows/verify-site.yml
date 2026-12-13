@@ -39,7 +39,7 @@ jobs:
         run: |
           check() { if curl -sS -m 30 -A "Mozilla/5.0" "https://bobo-news.com$1" | grep -q -- "$2"; then echo "OK      $1 contient « $2 »"; else echo "ABSENT  $1 ne contient pas « $2 »"; fi; }
           check /podcasts "Objectif Planète Propre"
-          check /podcasts "Rizlaine Sellika"
+          check /podcasts "The Rizlaine Podcast &amp; Ça Bouillone"
           check /podcasts "The Grizzly Show"
           check /podcasts "Grenade"
           check /podcasts "Hors Jeux"

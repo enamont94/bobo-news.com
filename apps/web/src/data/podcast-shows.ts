@@ -61,9 +61,9 @@ export const podcastShows: PodcastShowConfig[] = [
   },
   {
     slug: "rizlaine-sellika",
-    name: "Rizlaine Sellika",
+    name: "The Rizlaine Podcast & Ça Bouillone",
     kicker: "Créatrice",
-    tagline: "Les vidéos de Rizlaine Sellika.",
+    tagline: "Les vidéos de The Rizlaine Podcast & Ça Bouillone.",
     channelId: "UCEO6h8ZH3bsPwsB5pt1lR2A",
     handle: "@RizlaineSellika",
     accent: "#ec4899",
