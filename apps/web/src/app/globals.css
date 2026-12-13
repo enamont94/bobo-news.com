@@ -1868,6 +1868,22 @@ p, li { text-wrap: pretty; }
 .reading-led__bar { position: relative; }
 /* Bouton Question : toujours visible en bas à droite pendant toute la lecture. */
 .article-assistant-fab { position: fixed !important; z-index: 65; }
+/* Bouton « Question » posé au-dessus de la pilule de navigation flottante (mobile). */
+@media (max-width: 1023px) {
+  .article-assistant-fab { bottom: calc(var(--mobile-nav-height) + 10px + env(safe-area-inset-bottom, 0px) + .75rem); }
+}
+/* Feuille de questions sur mobile : au premier plan, navigation masquée, ajustée à la zone visible. */
+@media (max-width: 639px) {
+  .assistant-sheet-open .mobile-bottom-nav,
+  .assistant-sheet-open .article-assistant-fab,
+  .assistant-sheet-open .cookie-banner { display: none !important; }
+  .article-assistant { z-index: 75; inset: auto 0 auto 0; top: var(--assistant-vv-top, 0px); height: var(--assistant-vv-height, 100dvh); }
+  .article-assistant__panel { min-height: min(55dvh, 100%); max-height: calc(100% - max(.75rem, env(safe-area-inset-top, 0px))); }
+  .article-assistant__header { padding-top: 1.1rem; }
+  .article-assistant__panel::before { content: ""; position: absolute; z-index: 1; top: .4rem; left: 50%; width: 2.25rem; height: .3rem; margin-left: -1.125rem; border-radius: 999px; background: #d4d4d4; }
+  .article-assistant__form { padding: .65rem .75rem .4rem; background: #fff; }
+  .article-assistant__note { padding-bottom: max(.6rem, env(safe-area-inset-bottom, 0px)); }
+}
 @media (prefers-reduced-motion: reduce) { .reading-led__bar { transition: none; } }
 
 /* « Votre sélection » : .homepage-section remettait sa marge à zéro et le

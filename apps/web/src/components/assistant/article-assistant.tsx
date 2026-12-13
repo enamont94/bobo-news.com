@@ -50,12 +50,32 @@ export function ArticleAssistant({ article }: ArticleAssistantProps) {
     // Sur mobile, la feuille couvre la page : on bloque le défilement derrière.
     const isMobile = window.matchMedia("(max-width: 639px)").matches;
     const previousOverflow = document.body.style.overflow;
-    if (isMobile) document.body.style.overflow = "hidden";
-    const focusTimer = window.setTimeout(() => inputRef.current?.focus(), 50);
+    const root = document.documentElement;
+    // Feuille mobile : la barre de navigation flottante est masquée (elle recouvrait le champ),
+    // et la feuille suit la zone visible (clavier ouvert, barre d'adresse de Safari).
+    const viewport = window.visualViewport;
+    const fitViewport = () => {
+      if (!viewport) return;
+      root.style.setProperty("--assistant-vv-height", `${Math.round(viewport.height)}px`);
+      root.style.setProperty("--assistant-vv-top", `${Math.round(viewport.offsetTop)}px`);
+    };
+    if (isMobile) {
+      document.body.style.overflow = "hidden";
+      root.classList.add("assistant-sheet-open");
+      fitViewport();
+      viewport?.addEventListener("resize", fitViewport);
+      viewport?.addEventListener("scroll", fitViewport);
+    }
+    const focusTimer = window.setTimeout(() => inputRef.current?.focus({ preventScroll: true }), 50);
     document.addEventListener("keydown", onKey);
     return () => {
       window.clearTimeout(focusTimer);
       document.body.style.overflow = previousOverflow;
+      root.classList.remove("assistant-sheet-open");
+      root.style.removeProperty("--assistant-vv-height");
+      root.style.removeProperty("--assistant-vv-top");
+      viewport?.removeEventListener("resize", fitViewport);
+      viewport?.removeEventListener("scroll", fitViewport);
       document.removeEventListener("keydown", onKey);
     };
   }, [isOpen]);
