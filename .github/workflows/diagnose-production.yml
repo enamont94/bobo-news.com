@@ -4,7 +4,7 @@ name: Diagnostic production (lecture seule)
 on:
   workflow_dispatch:
   push:
-    branches: [main]
+    branches: [main, "claude/**"]
     paths:
       - ".github/workflows/diagnose-production.yml"
 
@@ -26,7 +26,7 @@ jobs:
       - name: Endpoints publics du Worker
         continue-on-error: true
         run: |
-          echo "== /pipeline/health"; curl -sS -m 30 "$WORKER_URL/pipeline/health" | head -c 4000; echo
+          echo "== /pipeline/health"; curl -sS -m 30 "$WORKER_URL/pipeline/health" | head -c 4000; echo; echo "== /health/supervisor"; curl -sS -m 30 "$WORKER_URL/health/supervisor" | head -c 4000; echo
           echo "== /articles?summary=1 (nombre)"; curl -sS -m 30 "$WORKER_URL/articles?summary=1" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{const j=JSON.parse(s);const a=Array.isArray(j)?j:(j.articles||j.data||j.value||[]);console.log("articles:",a.length);console.log(a.slice(0,5).map(x=>[x.published_at||x.publishedAt,x.category,x.title].join(" | ")).join("\n"))}catch(e){console.log("non JSON:",s.slice(0,500))}})'
           for c in france international tech sport politique science culture; do
             printf "%s: " $c; curl -sS -m 30 "$WORKER_URL/articles?category=$c&summary=1" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{const j=JSON.parse(s);const a=Array.isArray(j)?j:(j.articles||j.data||j.value||[]);console.log(a.length)}catch{console.log("?")}})'
@@ -44,7 +44,7 @@ jobs:
           q "Dernières photos v2" "SELECT substr(updated_at,1,16) upd, image_search_provider prov, substr(image_credit,1,40) credit, substr(image_source_page,1,80) page, substr(title,1,60) title FROM article_drafts WHERE image_strategy='v2' ORDER BY updated_at DESC LIMIT 15"
           q "Traces de recherche photo" "SELECT id, image_strategy st, image_search_provider prov, substr(image_search_trace,1,400) trace FROM article_drafts WHERE image_search_trace IS NOT NULL ORDER BY updated_at DESC LIMIT 15"
           q "Usage API images (7 j)" "SELECT * FROM image_api_usage ORDER BY usage_date DESC LIMIT 7"
-          q "Exécutions détaillées" "SELECT id, cron, started_at, articles_published, substr(details,1,900) details FROM automation_runs ORDER BY started_at DESC LIMIT 4"
+          q "Exécutions détaillées" "SELECT id, cron, started_at, status, articles_published, substr(details,1,1500) details, substr(error_message,1,300) err FROM automation_runs ORDER BY started_at DESC LIMIT 8"
           q "Modèles LLM (24 h)" "SELECT model, SUM(ok) ok, SUM(1-ok) ko, ROUND(AVG(duration_ms)/1000) s, MAX(chars) max_chars, MAX(created_at) last FROM llm_calls WHERE created_at >= datetime('now','-24 hours') GROUP BY model ORDER BY ok DESC"
           q "Derniers appels LLM" "SELECT created_at, model, stage, ok, status, duration_ms, chars, substr(error,1,160) error FROM llm_calls ORDER BY id DESC LIMIT 15"
           q "Catalogue gratuit" "SELECT id, context_length FROM llm_free_models ORDER BY created DESC"
@@ -66,6 +66,18 @@ jobs:
           q "Relecture LLM (7 j)" "SELECT review_status, COUNT(*) n, ROUND(AVG(review_score)) avg_score FROM article_drafts WHERE reviewed_at >= datetime('now','-7 days') GROUP BY review_status"
           q "Dernières relectures" "SELECT id, reviewed_at, review_status, review_score, review_model, substr(title,1,80) title, substr(review_notes,1,300) notes FROM article_drafts WHERE reviewed_at IS NOT NULL ORDER BY reviewed_at DESC LIMIT 10"
           q "Clusters récents éligibles (2 j) par catégorie" "SELECT LOWER(c.category) cat, COUNT(DISTINCT c.id) n FROM clusters c JOIN cluster_items ci ON ci.cluster_id = c.id JOIN raw_items r ON r.id = ci.raw_item_id WHERE julianday(r.published_at) >= julianday('now','-2 days') GROUP BY cat"
+          q "État des CRON" "SELECT key, substr(value,1,200) v, updated_at FROM resilience_state WHERE key LIKE 'cron:%'"
+          q "Baux éditoriaux" "SELECT phase, owner, expires, unixepoch() now FROM editorial_leases"
+          q "Neurones Workers AI (3 j)" "SELECT * FROM ai_usage ORDER BY rowid DESC LIMIT 6"
+          q "Appels LLM aujourd'hui par étape" "SELECT stage, model, SUM(ok) ok, SUM(1-ok) ko, substr(MAX(error),1,200) err FROM llm_calls WHERE created_at >= date('now') GROUP BY stage, model ORDER BY ko DESC LIMIT 20"
+          q "Brouillons aujourd'hui par statut" "SELECT status, COUNT(*) n, substr(MAX(COALESCE(publication_blocked_reason, failure_reason, last_generation_error, '')),1,250) why FROM article_drafts WHERE created_at >= date('now') OR updated_at >= date('now') GROUP BY status"
+          q "Jobs par statut" "SELECT type, status, COUNT(*) n, MAX(updated_at) last, substr(MAX(COALESCE(last_error,'')),1,200) err FROM jobs GROUP BY type, status ORDER BY last DESC LIMIT 25"
+          q "DLQ" "SELECT COUNT(*) n, MAX(failed_at) last FROM editorial_dlq"
+          q "Paramètres" "SELECT key, substr(value_json,1,200) v FROM settings"
+          q "Superviseur" "SELECT * FROM supervisor_state LIMIT 20"
+          q "Incidents récents" "SELECT * FROM incidents ORDER BY rowid DESC LIMIT 10"
+          q "Agent logs récents" "SELECT created_at, agent, level, substr(message,1,250) m FROM agent_logs ORDER BY rowid DESC LIMIT 40"
+          q "Schéma tables" "SELECT name FROM sqlite_master WHERE type='table' ORDER BY name"
       - name: Accès aux images publiques
         continue-on-error: true
         run: |
