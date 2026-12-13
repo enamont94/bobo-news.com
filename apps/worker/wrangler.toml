@@ -50,6 +50,10 @@ IMAGE_SEARCH_ENABLED = "true"
 # Photos uniquement sous licence libre vérifiée (Wikipédia/Commons, Openverse) :
 # 0 € et droits vérifiés. "google" réactiverait Google Images (droits non vérifiés).
 IMAGE_SOURCE_MODE = "licensed"
+AI_ILLUSTRATION = "off"
+# Coût marginal indicatif au-delà de 10 000 neurones, pas une facture.
+AI_USD_PER_1000 = "0.011"
+AI_DAILY_USD = "0.22"
 APIFY_ACTOR_ID = "data_api/google-images-scraper-cheap"
 BRIGHT_DATA_ZONE = "bobo_news_images"
 BRIGHT_DATA_ENDPOINT = "https://api.brightdata.com/request"

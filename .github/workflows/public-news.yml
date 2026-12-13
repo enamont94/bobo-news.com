@@ -38,4 +38,7 @@ jobs:
                   return False
           with cf.ThreadPoolExecutor(4) as pool:
               checks=list(pool.map(check,['/','/actualites','/articles/'+slug,'/france','/international','/politique','/economie','/tech','/science','/sport','/culture','/search?q=france','/rss.xml','/sitemap.xml']))
+          for endpoint in ['/health','/health/supervisor']:
+              try: get('https://bobonews-automation.nessimrami123.workers.dev'+endpoint); print('HTTP OK',endpoint)
+              except Exception as err: print(endpoint,str(err)[:60])
           assert all(checks) and all(date(a)>=date(b) for a,b in zip(rows,rows[1:]))

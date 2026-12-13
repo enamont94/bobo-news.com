@@ -13,7 +13,7 @@ import { catalogEntryKey, ensureCatalogSchema, serveList, type CatalogDeps, type
 import { searchCatalogItems } from "./cache/catalog-search";
 import { cacheStats, cronStates, featureBreakdown, pipelineStats, projectDaily, THRESHOLDS, type FeatureRow } from "./ops/mission-control";
 import { loadSearchIndex, readManifest, searchIndexEntries, toSearchEntry, updateSearchIndex, type SearchEntry, type SearchTable } from "./cache/search-index";
-import { brandArticle, brandingStatus, runBrandingSweep } from "./media/photo-branding";
+import { ensureBrandingSchema, brandArticle, brandingStatus, runBrandingSweep } from "./media/photo-branding";
 import { normalizeStructuredArticleResponse, type StructuredSection } from "./content/structured-content";
 import { getFreeModelCatalog, getModelStats, rankModels, recordLlmCall } from "./content/model-router";
 import { canSpendNeurons, DEFAULT_ASSIST_MODELS, DEFAULT_REVIEW_MODELS, DEFAULT_WRITE_MODELS, estimateTokens, FREE_DAILY_NEURONS, neuronCost, neuronsUsedToday, recordNeurons, runWorkersAi, tierForStage, usageSummary, WorkersAiError, type AiBinding } from "./content/workers-ai";
@@ -41,6 +41,8 @@ import { ensureSupervisorSchema, runSupervisor, supervisorHealth } from "./super
 import { decideRecommendationHandler, generateInsightsHandler, latestInsightsHandler, metricsHandler, writerStatsHandler } from "./insights";
 
 type Env = {
+  AI_DAILY_USD?: string;
+  AI_USD_PER_1000?: string;
   D1_EDITORIAL_ROWS?: string;
   DB: D1Database;
   NEWS_QUEUE: Queue;
@@ -730,7 +732,7 @@ export default {
 
   async queue(batch: MessageBatch, rawEnv: Env): Promise<void> {
     if (outageSimulated(rawEnv)) { for (const message of batch.messages) message.retry({ delaySeconds: 600 }); return; }
-    const env: Env = { ...rawEnv, DB: meterD1(rawEnv.DB) };
+    const env: Env = { ...rawEnv, WORKERS_AI_DAILY_NEURONS: String(workersAiDailyLimit(rawEnv)), DB: meterD1(rawEnv.DB) };
     const budget = await d1BudgetState(rawEnv.DB, { features: true });
     for (const message of batch.messages) {
       const job = normalizeQueueJob(message.body);
@@ -770,7 +772,7 @@ export default {
     // Ancien créneau de la refonte photographique du catalogue, arrêtée définitivement :
     // les anciens articles gardent leur image. Le créneau reste libre (moins de lectures D1).
     if (event.cron === PHOTO_RETROFIT_CRON || outageSimulated(rawEnv)) return;
-    const env: Env = { ...rawEnv, DB: meterD1(rawEnv.DB) };
+    const env: Env = { ...rawEnv, WORKERS_AI_DAILY_NEURONS: String(workersAiDailyLimit(rawEnv)), DB: meterD1(rawEnv.DB) };
     ctx.waitUntil(runScheduledWithBudget(event, env, rawEnv, ctx));
   },
 };
@@ -839,7 +841,7 @@ async function runScheduledWithBudget(event: ScheduledController, env: Env, rawE
   }
 }
 
-const RESILIENCE_LISTS = ["", "France", "International", "Tech", "Sport", "Politique", "Science", "Culture"].map((category) => `/articles?limit=500&summary=1${category ? `&category=${encodeURIComponent(category)}` : ""}`);
+const RESILIENCE_LISTS = ["", "France", "Économie", "International", "Tech", "Sport", "Politique", "Science", "Culture"].map((category) => `/articles?limit=500&summary=1${category ? `&category=${encodeURIComponent(category)}` : ""}`);
 const SEARCH_SPEC: ListSpec = { key: "search", limit: 1, summary: true };
 /** Articles ajoutés à l'index de recherche par passage du cron (lecture bornée). */
 const SEARCH_BUILD_PER_RUN = 500;
@@ -1375,7 +1377,7 @@ async function runScheduledAutomation(env: Env, cron: string) {
       }
 
     } else {
-      await publishDueScheduledArticles(env);
+      await publishDueScheduledArticles(env).catch(error=>console.error("scheduled articles",error));
       const slot = await runHourlyEditorialSlot(env);
       try {
         await ensureColumn(env, "automation_runs", await getTableColumns(env, "automation_runs"), "details", "TEXT");
@@ -1740,6 +1742,9 @@ async function ensureEditorialMediaSchema(env: Env) {
       await ensureColumn(env, "raw_items", rawItemColumns, "image_kind", "TEXT DEFAULT 'fallback'");
 
       const draftColumns = await getTableColumns(env, "article_drafts");
+      await ensureBrandingSchema(env.DB);
+      await ensureColumn(env, "article_drafts", draftColumns, "featured_image_media_id", "TEXT");
+      await ensureColumn(env, "article_drafts", draftColumns, "image_strategy", "TEXT");
       await ensureColumn(env, "article_drafts", draftColumns, "image_url", "TEXT");
       await ensureColumn(env, "article_drafts", draftColumns, "image_alt", "TEXT");
       await ensureColumn(env, "article_drafts", draftColumns, "image_credit", "TEXT");
@@ -3648,7 +3653,7 @@ async function readPublishedArticlesListFromDb({ env, url }: RouteContext) {
   let articleQuery = `SELECT * FROM articles WHERE status = 'published' AND image_url IS NOT NULL AND image_url != '' AND image_kind IN (${PUBLIC_IMAGE_KIND_SQL})`;
 
   if (normalizedCategory) {
-    articleQuery += " AND LOWER(category) = LOWER(?)";
+    articleQuery += " AND LOWER(REPLACE(REPLACE(category,'É','e'),'é','e')) = LOWER(REPLACE(REPLACE(?,'É','e'),'é','e'))";
     articleParams.push(normalizedCategory);
   }
 
@@ -3665,7 +3670,7 @@ async function readPublishedArticlesListFromDb({ env, url }: RouteContext) {
   WHERE status = 'published' AND image_url IS NOT NULL AND image_url != '' AND image_kind IN (${PUBLIC_IMAGE_KIND_SQL})  `;
 
   if (normalizedCategory) {
-    draftQuery += " AND LOWER(category) = LOWER(?)";
+    draftQuery += " AND LOWER(REPLACE(REPLACE(category,'É','e'),'é','e')) = LOWER(REPLACE(REPLACE(?,'É','e'),'é','e'))";
     draftParams.push(normalizedCategory);
   }
 
@@ -4835,7 +4840,7 @@ async function readJson<T>(request: Request): Promise<T> {
 
 function isAllowedCategory(category: string): boolean {
   const normalized = category.trim().toLowerCase();
-  return allowedCategories.some((c) => c.toLowerCase() === normalized);
+  return normalized === "economie" || allowedCategories.some((c) => c.toLowerCase() === normalized);
 }
 
 function limitFromUrl(url: URL, fallback = 100) {
@@ -5158,7 +5163,10 @@ function workersAiModels(env: Env, stage: string): string[] {
 
 function workersAiDailyLimit(env: Env) {
   const value = Number(env.WORKERS_AI_DAILY_NEURONS);
-  return Number.isFinite(value) && value > 0 ? value : FREE_DAILY_NEURONS;
+  const rate = Number(env.AI_USD_PER_1000);
+  const cap = Number(env.AI_DAILY_USD);
+  const allowance = Number.isFinite(rate) && rate > 0 && Number.isFinite(cap) && cap >= 0 ? Math.floor(1000 * cap / rate) : 0;
+  return Math.min(Number.isFinite(value) && value > 0 ? value : FREE_DAILY_NEURONS, FREE_DAILY_NEURONS + allowance);
 }
 
 /**
@@ -6230,7 +6238,7 @@ async function adminArticlesList(context: RouteContext): Promise<Response> {
   const articleParams: Array<string | number> = [];
   let articleQuery = "SELECT * FROM articles WHERE 1 = 1";
   if (category) {
-    articleQuery += " AND LOWER(category) = LOWER(?)";
+    articleQuery += " AND LOWER(REPLACE(REPLACE(category,'É','e'),'é','e')) = LOWER(REPLACE(REPLACE(?,'É','e'),'é','e'))";
     articleParams.push(normalizeCategorySlug(category));
   }
   if (status) {
@@ -6251,7 +6259,7 @@ async function adminArticlesList(context: RouteContext): Promise<Response> {
     FROM article_drafts WHERE 1 = 1
   `;
   if (category) {
-    draftQuery += " AND LOWER(category) = LOWER(?)";
+    draftQuery += " AND LOWER(REPLACE(REPLACE(category,'É','e'),'é','e')) = LOWER(REPLACE(REPLACE(?,'É','e'),'é','e'))";
     draftParams.push(normalizeCategorySlug(category));
   }
   if (status) {
@@ -7094,7 +7102,7 @@ async function adminArticleStats({ request, env }: RouteContext): Promise<Respon
       SUM(CASE WHEN LENGTH(TRIM(COALESCE(content, ''))) >= ${PUBLIC_MIN_ARTICLE_CHARS}
         AND image_url IS NOT NULL AND TRIM(image_url) <> ''
         AND TRIM(COALESCE(title, '')) <> '' AND TRIM(COALESCE(excerpt, '')) <> '' AND TRIM(COALESCE(slug, '')) <> ''
-        AND LOWER(category) IN ('france','international','tech','sport','politique','science','culture')
+        AND LOWER(category) IN ('france','international','tech','sport','politique','science','culture','Économie','économie','economie')
         AND image_kind IN ('specific','source','opengraph','wikimedia','pexels','unsplash','serper','openverse','stock','fallback')
         THEN 1 ELSE 0 END) AS conforming
     FROM articles WHERE status = 'published'`).first<{ too_short: number | null; stock: number | null; fallback: number | null; missing: number | null; conforming: number | null }>();
@@ -7898,7 +7906,10 @@ async function missionControlHandler(context: RouteContext): Promise<Response> {
     ok: true,
     generatedAt: now.toISOString(),
     cached: false,
-    editorial: { published:targets?.publishedToday ?? null, target:HOURLY_ARTICLES_PER_DAY, categories:targets?.categories, lastPublication:lastPublication?.at, lastCollection:lastCollection?.completed_at, aiUsage, aiLimit:workersAiDailyLimit(env), funnel, agents, deadLetters:queue?.n ?? null, ceiling:positiveLimit(env.D1_EDITORIAL_ROWS,50000000) },
+    editorial: { estimatedCost: aiUsage && Number(env.AI_USD_PER_1000)>0 ? {
+      day: (Math.max(0,aiUsage.used-FREE_DAILY_NEURONS)*Number(env.AI_USD_PER_1000)/1000).toFixed(3),
+      month: (30*Math.max(0,aiUsage.used-FREE_DAILY_NEURONS)*Number(env.AI_USD_PER_1000)/1000).toFixed(2)
+    } : null, published:targets?.publishedToday ?? null, target:HOURLY_ARTICLES_PER_DAY, categories:targets?.categories, lastPublication:lastPublication?.at, lastCollection:lastCollection?.completed_at, aiUsage, aiLimit:workersAiDailyLimit(env), funnel, agents, deadLetters:queue?.n ?? null, ceiling:positiveLimit(env.D1_EDITORIAL_ROWS,50000000) },
     d1: {
       worker: { day, rowsRead: budget.rowsRead, level: budget.level, projection: projectDaily(budget.rowsRead, now), thresholds: THRESHOLDS },
       features: featureBreakdown(features, day),
@@ -8068,7 +8079,7 @@ async function adminRepairBrandedImages(context: RouteContext): Promise<Response
   let articlesQuery = "SELECT * FROM articles WHERE status = 'published' AND image_url IS NOT NULL AND image_url != ''";
   const articlesParams: any[] = [];
   if (categoryFilter) {
-    articlesQuery += " AND LOWER(category) = LOWER(?)";
+    articlesQuery += " AND LOWER(REPLACE(REPLACE(category,'É','e'),'é','e')) = LOWER(REPLACE(REPLACE(?,'É','e'),'é','e'))";
     articlesParams.push(normalizeCategorySlug(categoryFilter));
   }
   const articleRows = (await env.DB.prepare(articlesQuery).bind(...articlesParams).all<ArticleRow>()).results ?? [];
@@ -8077,7 +8088,7 @@ async function adminRepairBrandedImages(context: RouteContext): Promise<Response
   let draftsQuery = "SELECT * FROM article_drafts WHERE status = 'published' AND image_url IS NOT NULL AND image_url != ''";
   const draftsParams: any[] = [];
   if (categoryFilter) {
-    draftsQuery += " AND LOWER(category) = LOWER(?)";
+    draftsQuery += " AND LOWER(REPLACE(REPLACE(category,'É','e'),'é','e')) = LOWER(REPLACE(REPLACE(?,'É','e'),'é','e'))";
     draftsParams.push(normalizeCategorySlug(categoryFilter));
   }
   const draftRows = (await env.DB.prepare(draftsQuery).bind(...draftsParams).all<ClusterDraftRow>()).results ?? [];
@@ -8335,7 +8346,7 @@ async function adminEditorialRepairExisting(context: RouteContext): Promise<Resp
   let articlesQuery = "SELECT * FROM articles";
   const articlesParams: any[] = [];
   if (categoryFilter) {
-    articlesQuery += " WHERE LOWER(category) = LOWER(?)";
+    articlesQuery += " WHERE LOWER(REPLACE(REPLACE(category,'É','e'),'é','e')) = LOWER(REPLACE(REPLACE(?,'É','e'),'é','e'))";
     articlesParams.push(normalizeCategorySlug(categoryFilter));
   }
   articlesQuery += " ORDER BY COALESCE(published_at, created_at) DESC";
@@ -8346,7 +8357,7 @@ async function adminEditorialRepairExisting(context: RouteContext): Promise<Resp
   let draftsQuery = "SELECT * FROM article_drafts";
   const draftsParams: any[] = [];
   if (categoryFilter) {
-    draftsQuery += " WHERE LOWER(category) = LOWER(?)";
+    draftsQuery += " WHERE LOWER(REPLACE(REPLACE(category,'É','e'),'é','e')) = LOWER(REPLACE(REPLACE(?,'É','e'),'é','e'))";
     draftsParams.push(normalizeCategorySlug(categoryFilter));
   }
   draftsQuery += " ORDER BY COALESCE(published_at, created_at) DESC";
@@ -8930,7 +8941,7 @@ async function getMissingEditorialTargets(env: Env, targetDateStr: string, targe
   }
 
   for (const art of validPublishedList) {
-    const cat = allowedCategories.find(c => c.toLowerCase() === (art.category ?? "").toLowerCase());
+    const cat = allowedCategories.find(c => c.toLowerCase() === (art.category ?? "").toLowerCase().replace(/^economie$/, "économie"));
     if (cat) {
       categoriesStats[cat].publishedValid++;
       categoriesStats[cat].missing = Math.max(0, categoriesStats[cat].target - categoriesStats[cat].publishedValid);

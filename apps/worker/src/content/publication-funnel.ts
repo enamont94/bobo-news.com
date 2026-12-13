@@ -47,7 +47,7 @@ export type DraftFacts = {
   duplicateOfRecent?: boolean;
 };
 
-const CATEGORIES = new Set(["france", "international", "tech", "sport", "politique", "science", "culture"]);
+const CATEGORIES = new Set(["économie","economie","france", "international", "tech", "sport", "politique", "science", "culture"]);
 
 /** Première règle qui empêche la publication, dans l'ordre réel du pipeline. */
 export function firstBlocker(draft: DraftFacts): BlockerCode | null {
@@ -125,7 +125,7 @@ export async function computeFunnel(db: D1Database, windowHours = 24): Promise<F
           AND m.width >= 1200 AND m.height >= 675 AND TRIM(COALESCE(m.copyright_notice, '')) <> ''
           AND (d.image_url = m.public_url_article OR EXISTS (SELECT 1 FROM photo_branding b WHERE b.article_id = d.id AND b.branded_url = d.image_url AND b.state = 'done'))) AS photo_ok,
         EXISTS (SELECT 1 FROM cluster_items ci JOIN raw_items r ON r.id = ci.raw_item_id
-          WHERE ci.cluster_id = d.cluster_id AND r.published_at >= datetime('now', '-2 days')) AS fresh
+          WHERE ci.cluster_id = d.cluster_id AND datetime(r.published_at) BETWEEN datetime('now','-24 hours') AND datetime('now')) AS fresh
       FROM article_drafts d WHERE d.created_at >= datetime('now', ?)`).bind(since).all<Record<string, unknown>>(), { results: [] as Array<Record<string, unknown>> } as any),
   ]);
   const drafts: DraftFacts[] = ((rows as any)?.results ?? []).map((row: Record<string, unknown>) => ({

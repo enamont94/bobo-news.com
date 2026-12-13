@@ -89,6 +89,7 @@ test("backlog bloqué : l'entonnoir montre la cause exacte, sans refus", async (
   const response = await mf.dispatchFetch("http://localhost/admin/pipeline/funnel", { headers: auth });
   const data = await response.json();
   assert.equal(response.status, 200, JSON.stringify(data));
+  assert.ok(!data.business.queryError, data.business.queryError);
   if (data.business.drafts !== 34) console.log("DEBUG funnel", JSON.stringify(data.business));
   assert.equal(data.business.drafts, 34);
   assert.equal(data.business.published, 0);
@@ -136,22 +137,20 @@ test("panne RSS : aucun nouveau sujet depuis 6 h déclenche une alerte critique"
   await db.prepare("UPDATE raw_items SET created_at = datetime('now')").run();
 });
 
-test("absence d'image : visuel éditorial neutre créé dans la médiathèque, puis publication réelle après relecture", async () => {
-  const resolved = await (await mf.dispatchFetch("http://localhost/articles/1/image/resolve?draft=1", { method: "POST", headers: auth })).json();
-  if (resolved.status !== "editorial-visual") console.log("DEBUG resolve", JSON.stringify(resolved), JSON.stringify(await db.prepare("SELECT image_strategy_trace, image_search_status FROM article_drafts WHERE id = 1").first().catch((e) => String(e))));
-  assert.equal(resolved.status, "editorial-visual", JSON.stringify(resolved));
-  const draft = await db.prepare("SELECT image_url, image_kind, image_strategy, featured_image_media_id FROM article_drafts WHERE id = 1").first();
-  assert.equal(draft.image_kind, "editorial");
-  const media = await db.prepare("SELECT original_provider, rights_status, mime_type, width, height, copyright_notice FROM media_assets WHERE id = ?").bind(draft.featured_image_media_id).first();
-  assert.equal(media.original_provider, "bobo-editorial");
-  assert.ok(outbound.sourcePages > 0, "la page source doit avoir été consultée avant le visuel de secours");
-  assert.equal(media.rights_status, "authorized");
-  assert.equal(media.mime_type, "image/svg+xml");
-  const bucket = await mf.getR2Bucket("MEDIA_BUCKET");
-  const key = draft.image_url.replace("https://bobonews-automation.nessimrami123.workers.dev/media/", "");
-  const object = await bucket.get(key);
-  assert.match(await object.text(), /<svg/);
+// Fixtures Miniflare seulement. Les droits, dimensions et crédit sont lus en D1 par le Worker.
+async function licensedPhoto(id) {
+  const url = "https://a.example/licensed-"+id+".webp";
+  await db.prepare(`INSERT INTO media_assets(id,storage_provider,storage_key_article,public_url_article,mime_type,extension,width,height,sha256_hash,alt_text,copyright_notice,rights_status,validation_status,status)
+    VALUES (?, 'r2', ?, ?, 'image/webp','webp',1600,900,?,'Tramway','Agence test CC BY','authorized','validated','active')`).bind("test-"+id,"image-"+id,url,"hash-"+id).run();
+  await db.prepare("UPDATE article_drafts SET image_url=?,image_kind='wikimedia',image_alt='Tramway',image_credit='Agence test CC BY',image_strategy='v4',featured_image_media_id=? WHERE id=?").bind(url,"test-"+id,id).run();
+}
 
+test("un visuel de substitution ne peut pas être publié, une photo vérifiée exige la relecture", async () => {
+  await db.prepare("UPDATE article_drafts SET image_kind='editorial',image_url='https://a.example/illustration.svg' WHERE id=1").run();
+  const submit=()=>mf.dispatchFetch("http://localhost/admin/editorial/publish-conformant",{method:"POST",headers:auth});
+  assert.equal((await (await submit()).json()).published,0);
+  assert.equal((await db.prepare("SELECT status FROM article_drafts WHERE id=1").first()).status,"draft");
+  await licensedPhoto(1);
   const reviewsBefore = outbound.reviewCalls;
   const published = await (await mf.dispatchFetch("http://localhost/admin/editorial/publish-conformant", { method: "POST", headers: auth })).json();
   if (published.published !== 1) console.log("DEBUG publish", JSON.stringify(published).slice(0, 900), JSON.stringify(await db.prepare("SELECT status, image_strategy, image_url, publication_blocked_reason, LENGTH(content) AS len FROM article_drafts WHERE id = 1").first()));
@@ -164,19 +163,18 @@ test("absence d'image : visuel éditorial neutre créé dans la médiathèque, p
   assert.ok(list.some((article) => String(article.slug) === "tramway-1"), "l'article doit apparaître dans la liste publique");
 });
 
-test("remplacement du visuel : sans meilleure photo, l'article publié garde son visuel et reste valide", async () => {
-  const result = await (await mf.dispatchFetch("http://localhost/articles/1/image/resolve?draft=1&force=1", { method: "POST", headers: auth })).json();
-  assert.equal(result.status, "kept", JSON.stringify(result));
-  const row = await db.prepare("SELECT status, image_kind, image_strategy, image_url FROM article_drafts WHERE id = 1").first();
-  assert.equal(row.status, "published");
-  assert.equal(row.image_kind, "editorial");
-  assert.equal(row.image_strategy, "v4");
-  assert.match(row.image_url, /editorial-[0-9a-f]{16}\.svg$/);
+test("la photo publiée ne peut pas être remplacée par un visuel sans droits", async () => {
+  const before=await db.prepare("SELECT image_url FROM article_drafts WHERE id=1").first();
+  await mf.dispatchFetch("http://localhost/articles/1/image/resolve?draft=1&force=1", { method:"POST",headers:auth });
+  const row=await db.prepare("SELECT status,image_url,image_kind FROM article_drafts WHERE id=1").first();
+  assert.equal(row.status,"published");
+  assert.equal(row.image_url,before.image_url);
+  assert.equal(row.image_kind,"wikimedia");
 });
 
 test("sujet sensible : bloqué sans validation humaine, publiable après validation", async () => {
   await db.prepare("UPDATE article_drafts SET title = 'Procès des agresseurs : le verdict attendu à Nantes' WHERE id = 2").run();
-  await mf.dispatchFetch("http://localhost/articles/2/image/resolve?draft=1", { method: "POST", headers: auth });
+  await licensedPhoto(2);
   await mf.dispatchFetch("http://localhost/admin/editorial/publish-conformant", { method: "POST", headers: auth });
   const blocked = await db.prepare("SELECT status, publication_blocked_reason FROM article_drafts WHERE id = 2").first();
   assert.equal(blocked.status, "draft");
@@ -188,7 +186,7 @@ test("sujet sensible : bloqué sans validation humaine, publiable après validat
 test("doublon : un brouillon identique à un article publié est bloqué", async () => {
   const title = (await db.prepare("SELECT title FROM article_drafts WHERE id = 1").first()).title;
   await db.prepare("UPDATE article_drafts SET title = ? WHERE id = 3").bind(`${title} à Nantes`).run();
-  await mf.dispatchFetch("http://localhost/articles/3/image/resolve?draft=1", { method: "POST", headers: auth });
+  await licensedPhoto(3);
   await mf.dispatchFetch("http://localhost/admin/editorial/publish-conformant", { method: "POST", headers: auth });
   const row = await db.prepare("SELECT status, publication_blocked_reason FROM article_drafts WHERE id = 3").first();
   assert.equal(row.status, "draft");
