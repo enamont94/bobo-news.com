@@ -7,7 +7,7 @@ import { getPodcastShows } from "@/services/podcasts.service";
 import { PodcastEpisodesSection, PodcastsEmptyState } from "@/components/podcasts/podcast-episodes";
 import { getApiBaseUrl, getPublishedPodcastEpisodes } from "@/services/podcast-episodes.service";
 
-export const metadata: Metadata = buildPageMetadata({ title: "Nos podcasts", description: "Les podcasts et émissions vidéo de Bobo News : Actu Clap, Long Format, Bobo Prod, Objectif Planète Propre, Rizlaine Podcast, Ça Bouillonne, The Grizzly Show, Grenade et Hors Jeux.", path: "/podcasts", kicker: "Bobo News Podcasts" });
+export const metadata: Metadata = buildPageMetadata({ title: "Nos podcasts", description: "Les podcasts et émissions vidéo de Bobo News : Rizlaine Podcast, Ça Bouillonne, Faktuel, Actu Clap, Long Format, Bobo Prod, Objectif Planète Propre, The Grizzly Show, Grenade et Hors Jeux.", path: "/podcasts", kicker: "Bobo News Podcasts" });
 
 export const revalidate = 3600;
 
@@ -18,6 +18,29 @@ export default async function PodcastsPage() {
   const featuredShow = shows.find((show) => show.videos.length && show.kind === "videos") ?? shows.find((show) => show.videos.length);
   const featured = featuredShow?.videos[0];
 
+  const sections = shows.map((show) => (
+    <section key={show.slug} id={show.slug} className="podcast-show" aria-labelledby={`${show.slug}-title`} style={{ ["--show-accent" as string]: show.accent }}>
+      <header className="podcast-show__header">
+        <div>
+          <p className="podcast-show__kicker">
+            <Headphones aria-hidden="true" className="h-4 w-4" /> {show.kicker}
+          </p>
+          <h2 id={`${show.slug}-title`}>{show.name}</h2>
+          <p className="podcast-show__tagline">{show.tagline}</p>
+        </div>
+        <div className="podcast-show__meta">
+          <span>
+            {show.videos.length} {show.kind === "shorts" ? "formats courts" : "vidéos"}
+          </span>
+          <Link href={show.channelUrl} target="_blank" rel="noopener noreferrer">
+            Voir la chaîne <ArrowUpRight aria-hidden="true" className="h-4 w-4" />
+          </Link>
+        </div>
+      </header>
+      <VideoCarousel showName={show.name} videos={show.videos} vertical={show.kind === "shorts"} />
+    </section>
+  ));
+
   return (
     <div className="podcasts-page">
       <section className="podcasts-hero" aria-labelledby="podcasts-title">
@@ -27,7 +50,7 @@ export default async function PodcastsPage() {
               <Radio aria-hidden="true" className="h-4 w-4" /> Bobo News Podcasts
             </p>
             <h1 id="podcasts-title">Nos podcasts</h1>
-            <p>Entretiens, formats longs et coulisses : toutes les émissions vidéo de la famille Bobo, rangées par créateur.</p>
+            <p>Entretiens, formats longs et coulisses : toutes les émissions vidéo de la famille Bobo, rangées par émission.</p>
             <nav className="podcasts-hero__shows" aria-label="Émissions">
               {shows.map((show) => (
                 <a key={show.slug} href={`#${show.slug}`} style={{ ["--show-accent" as string]: show.accent }}>
@@ -56,30 +79,10 @@ export default async function PodcastsPage() {
       </section>
 
       <div className="podcasts-sections">
-        <PodcastEpisodesSection episodes={episodes} playUrl={playUrl} />
         {!episodes.length && !shows.some((show) => show.videos.length) ? <PodcastsEmptyState /> : null}
-        {shows.map((show) => (
-          <section key={show.slug} id={show.slug} className="podcast-show" aria-labelledby={`${show.slug}-title`} style={{ ["--show-accent" as string]: show.accent }}>
-            <header className="podcast-show__header">
-              <div>
-                <p className="podcast-show__kicker">
-                  <Headphones aria-hidden="true" className="h-4 w-4" /> {show.kicker}
-                </p>
-                <h2 id={`${show.slug}-title`}>{show.name}</h2>
-                <p className="podcast-show__tagline">{show.tagline}</p>
-              </div>
-              <div className="podcast-show__meta">
-                <span>
-                  {show.videos.length} {show.kind === "shorts" ? "formats courts" : "vidéos"}
-                </span>
-                <Link href={show.channelUrl} target="_blank" rel="noopener noreferrer">
-                  Voir la chaîne <ArrowUpRight aria-hidden="true" className="h-4 w-4" />
-                </Link>
-              </div>
-            </header>
-            <VideoCarousel showName={show.name} videos={show.videos} vertical={show.kind === "shorts"} />
-          </section>
-        ))}
+        {sections.slice(0, 3)}
+        <PodcastEpisodesSection episodes={episodes} playUrl={playUrl} />
+        {sections.slice(3)}
       </div>
     </div>
   );

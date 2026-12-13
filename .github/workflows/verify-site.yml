@@ -41,6 +41,7 @@ jobs:
           check /podcasts "Objectif Planète Propre"
           check /podcasts 'id="rizlaine-sellika-title">Rizlaine Podcast</h2>'
           check /podcasts 'id="ca-bouillonne-title">Ça Bouillonne</h2>'
+          check /podcasts 'id="faktuel-title">Faktuel</h2>'
           check /podcasts "The Grizzly Show"
           check /podcasts "Grenade"
           check /podcasts "Hors Jeux"
