@@ -28,38 +28,55 @@ const FEED_REVALIDATE_SECONDS = 3600;
  */
 export async function getPodcastShows(): Promise<PodcastShow[]> {
   const feeds = new Map<string, FeedEntry[]>();
-  await Promise.all(
-    [...new Set(podcastShows.map((show) => show.channelId))].map(async (channelId) => {
-      feeds.set(channelId, await fetchChannelFeed(channelId));
-    }),
-  );
+  const sources = new Set(podcastShows.map(sourceKey));
+  await Promise.all([...sources].map(async (key) => feeds.set(key, await fetchFeed(key))));
+  const store = archive as Record<string, ArchiveChannel>;
+
+  // Vidéos appartenant à chaque playlist (archive + flux récent), pour les retirer du carrousel de la chaîne.
+  const playlistIds = new Map<string, Set<string>>();
+  for (const show of podcastShows) {
+    if (!show.playlistId) continue;
+    const key = sourceKey(show);
+    playlistIds.set(show.playlistId, new Set([...(store[key]?.videos ?? []).map((v) => v.id), ...(feeds.get(key) ?? []).map((v) => v.id)]));
+  }
 
   return podcastShows.map((show) => {
-    const stored = ((archive as Record<string, ArchiveChannel>)[show.channelId]?.[show.kind] ?? []).map(
+    const key = sourceKey(show);
+    const stored = (store[key]?.[show.playlistId ? "videos" : show.kind] ?? []).map(
       (entry): PodcastVideo => ({ id: entry.id, title: entry.t?.trim() || "Vidéo", duration: entry.d ?? null }),
     );
-    const feed = (feeds.get(show.channelId) ?? []).filter((entry) => (show.kind === "shorts" ? entry.isShort : !entry.isShort));
+    const feed = (feeds.get(key) ?? []).filter((entry) => (show.kind === "shorts" ? entry.isShort : !entry.isShort));
     const feedById = new Map(feed.map((entry) => [entry.id, entry]));
 
     const fresh = feed.filter((entry) => !stored.some((video) => video.id === entry.id)).map((entry): PodcastVideo => ({ id: entry.id, title: entry.title, publishedAt: entry.publishedAt }));
     const merged: PodcastVideo[] = [...fresh, ...stored.map((video) => ({ ...video, publishedAt: feedById.get(video.id)?.publishedAt }))];
+    const excluded = (show.excludePlaylists ?? []).flatMap((id) => [...(playlistIds.get(id) ?? [])]);
+    const outsidePlaylists = excluded.length ? merged.filter((video) => !excluded.includes(video.id)) : merged;
     const { matchesTitle } = show;
-    const byTitle = matchesTitle ? merged.filter((video) => matchesTitle(video.title)) : merged;
+    const byTitle = matchesTitle ? outsidePlaylists.filter((video) => matchesTitle(video.title)) : outsidePlaylists;
     const filtered = show.minDurationSeconds ? byTitle.filter((video) => !video.duration || video.duration >= show.minDurationSeconds!) : byTitle;
 
     return {
       ...show,
       videos: show.limit ? filtered.slice(0, show.limit) : filtered,
-      channelUrl: show.handle ? `https://www.youtube.com/${show.handle}` : `https://www.youtube.com/channel/${show.channelId}`,
+      channelUrl: show.playlistId
+        ? `https://www.youtube.com/playlist?list=${show.playlistId}`
+        : show.handle ? `https://www.youtube.com/${show.handle}` : `https://www.youtube.com/channel/${show.channelId}`,
     };
   });
 }
 
+/** Clé de l'archive et du flux : « playlist:<id> » pour une playlist, sinon l'identifiant de chaîne. */
+function sourceKey(show: PodcastShowConfig) {
+  return show.playlistId ? `playlist:${show.playlistId}` : show.channelId;
+}
+
 type FeedEntry = { id: string; title: string; publishedAt?: string; isShort: boolean };
 
-async function fetchChannelFeed(channelId: string): Promise<FeedEntry[]> {
+async function fetchFeed(key: string): Promise<FeedEntry[]> {
+  const query = key.startsWith("playlist:") ? `playlist_id=${encodeURIComponent(key.slice(9))}` : `channel_id=${encodeURIComponent(key)}`;
   try {
-    const response = await fetch(`https://www.youtube.com/feeds/videos.xml?channel_id=${encodeURIComponent(channelId)}`, {
+    const response = await fetch(`https://www.youtube.com/feeds/videos.xml?${query}`, {
       next: { revalidate: FEED_REVALIDATE_SECONDS },
       signal: AbortSignal.timeout(8000),
     });

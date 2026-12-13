@@ -1,7 +1,8 @@
 """Archive complète des vidéos YouTube des chaînes podcasts (yt-dlp, sans clé d'API).
 
 Lit apps/web/src/data/podcast-channels.json et écrit
-apps/web/src/data/podcasts.generated.json : { channelId: { videos: [...], shorts: [...] } }.
+apps/web/src/data/podcasts.generated.json : { channelId: { videos: [...], shorts: [...] },
+"playlist:<id>": { videos: [...] } }.
 """
 import json
 import subprocess
@@ -14,8 +15,12 @@ OUTPUT = ROOT / "apps/web/src/data/podcasts.generated.json"
 
 
 def list_tab(channel_id: str, tab: str):
+    return list_url(f"https://www.youtube.com/channel/{channel_id}/{tab}")
+
+
+def list_url(url: str):
     result = subprocess.run(
-        ["yt-dlp", "--flat-playlist", "-J", f"https://www.youtube.com/channel/{channel_id}/{tab}"],
+        ["yt-dlp", "--flat-playlist", "-J", url],
         capture_output=True, text=True, timeout=300,
     )
     if result.returncode != 0 or not result.stdout.strip():
@@ -30,7 +35,8 @@ def list_tab(channel_id: str, tab: str):
 def main():
     previous = json.loads(OUTPUT.read_text()) if OUTPUT.exists() else {}
     archive = {}
-    for channel in json.loads(CHANNELS.read_text())["channels"]:
+    config = json.loads(CHANNELS.read_text())
+    for channel in config["channels"]:
         cid = channel["id"]
         entry = {}
         for tab in ("videos", "shorts"):
@@ -39,6 +45,11 @@ def main():
             entry[tab] = items if items is not None else previous.get(cid, {}).get(tab, [])
         archive[cid] = entry
         print(f"{channel['name']} ({cid}) : {len(entry['videos'])} vidéos, {len(entry['shorts'])} shorts", file=sys.stderr)
+    for playlist in config.get("playlists", []):
+        key = f"playlist:{playlist['id']}"
+        items = list_url(f"https://www.youtube.com/playlist?list={playlist['id']}")
+        archive[key] = {"videos": items if items is not None else previous.get(key, {}).get("videos", [])}
+        print(f"{playlist['name']} ({key}) : {len(archive[key]['videos'])} vidéos", file=sys.stderr)
     OUTPUT.write_text(json.dumps(archive, ensure_ascii=False, indent=1) + "\n")
 
 

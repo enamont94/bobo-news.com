@@ -13,6 +13,10 @@ export type PodcastShowConfig = {
   accent: string;
   /** "videos" : formats longs (16:9) ; "shorts" : formats courts verticaux. */
   kind: "videos" | "shorts";
+  /** Playlist YouTube : l'émission affiche cette playlist plutôt que toute la chaîne. */
+  playlistId?: string;
+  /** Exclut de la chaîne les vidéos de ces playlists (elles ont leur propre carrousel). */
+  excludePlaylists?: string[];
   /** Nombre maximal de vidéos affichées dans le carrousel (les plus récentes). */
   limit?: number;
   matchesTitle?: (title: string) => boolean;
@@ -23,13 +27,16 @@ function isCaBouillonne(title: string) {
   return /(?:^|[^a-z])[cç]a[\s_-]*bouillon{1,2}e\b/i.test(title.normalize("NFC"));
 }
 
+export const CA_BOUILLONNE_PLAYLIST = "PLr3qsKs9YcnPdMoW3Wf_vgumUrYD1eH73";
+
 export const podcastShows: PodcastShowConfig[] = [
   {
     slug: "rizlaine-sellika",
-    name: "Rizlaine Podcast",
+    name: "The Rizlaine Podcast",
     kicker: "Podcast",
-    tagline: "Les vidéos de Rizlaine Podcast.",
+    tagline: "Les vidéos de The Rizlaine Podcast.",
     matchesTitle: (title) => !isCaBouillonne(title),
+    excludePlaylists: [CA_BOUILLONNE_PLAYLIST],
     channelId: "UCEO6h8ZH3bsPwsB5pt1lR2A",
     handle: "@RizlaineSellika",
     accent: "#ec4899",
@@ -40,7 +47,7 @@ export const podcastShows: PodcastShowConfig[] = [
     name: "Ça Bouillonne",
     kicker: "Émission",
     tagline: "Les vidéos de Ça Bouillonne.",
-    matchesTitle: isCaBouillonne,
+    playlistId: CA_BOUILLONNE_PLAYLIST,
     channelId: "UCEO6h8ZH3bsPwsB5pt1lR2A",
     handle: "@RizlaineSellika",
     accent: "#c2410c",
