@@ -28,3 +28,10 @@ test("100 déclenchements simultanés, un titulaire, libération après erreur",
   await assert.rejects(withLease(db,"pub",async()=>{throw Error("D1");}));
   assert.equal(await run(),true);
 });
+
+import { levelFor } from "../src/cache/d1-budget";
+test("la réserve du plan configuré remplace la coupure de 4,2 M",()=>{
+  assert.equal(levelFor(4200000,50000000),"ok");
+  assert.equal(levelFor(45000000,50000000),"protect");
+  assert.equal(levelFor(50000000,50000000),"critical");
+});

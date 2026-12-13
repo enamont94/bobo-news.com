@@ -8,10 +8,10 @@ import { isEditorialPublicationHour } from "./content/publication-window";
 import { PHOTO_DUE_WHERE, PHOTO_STRATEGY_COUNTS_SQL, PHOTO_STRATEGY_RECENT_SQL } from "./media/photo-automation";
 import { retrofitStatus, rollbackRetrofit } from "./media/photo-retrofit";
 import { clearPublicMemoryCache, databaseDegraded, deleteSnapshot, hasSnapshot, publicCacheRule, servePublicCached, storeSnapshot } from "./cache/public-cache";
-import { atLeast, d1BudgetState, featureOverBudget, flushD1Budget, meterD1, outageSimulationUntil, recordCacheEvent, recordPipelineEvent, unavailableD1 } from "./cache/d1-budget";
+import { editorialThresholds, atLeast, d1BudgetState, featureOverBudget, flushD1Budget, meterD1, outageSimulationUntil, recordCacheEvent, recordPipelineEvent, unavailableD1 } from "./cache/d1-budget";
 import { catalogEntryKey, ensureCatalogSchema, serveList, type CatalogDeps, type ListEntry, type ListSpec } from "./cache/catalog";
 import { searchCatalogItems } from "./cache/catalog-search";
-import { cacheStats, cronStates, featureBreakdown, pipelineStats, projectDaily, THRESHOLDS, type FeatureRow } from "./ops/mission-control";
+import { cacheStats, cronStates, featureBreakdown, pipelineStats, projectDaily, type FeatureRow } from "./ops/mission-control";
 import { loadSearchIndex, readManifest, searchIndexEntries, toSearchEntry, updateSearchIndex, type SearchEntry, type SearchTable } from "./cache/search-index";
 import { ensureBrandingSchema, brandArticle, brandingStatus, runBrandingSweep } from "./media/photo-branding";
 import { normalizeStructuredArticleResponse, type StructuredSection } from "./content/structured-content";
@@ -733,7 +733,7 @@ export default {
   async queue(batch: MessageBatch, rawEnv: Env): Promise<void> {
     if (outageSimulated(rawEnv)) { for (const message of batch.messages) message.retry({ delaySeconds: 600 }); return; }
     const env: Env = { ...rawEnv, WORKERS_AI_DAILY_NEURONS: String(workersAiDailyLimit(rawEnv)), DB: meterD1(rawEnv.DB) };
-    const budget = await d1BudgetState(rawEnv.DB, { features: true });
+    const budget = await d1BudgetState(rawEnv.DB, { features: true, limit: positiveLimit(rawEnv.D1_EDITORIAL_ROWS,50_000_000) });
     for (const message of batch.messages) {
       const job = normalizeQueueJob(message.body);
 
@@ -788,7 +788,7 @@ function requestSimulated(env: Env) {
 }
 
 async function runScheduledWithBudget(event: ScheduledController, env: Env, rawEnv: Env, ctx: ExecutionContext) {
-  const budget = await d1BudgetState(rawEnv.DB, { features: true });
+  const budget = await d1BudgetState(rawEnv.DB, { features: true, limit: positiveLimit(rawEnv.D1_EDITORIAL_ROWS,50_000_000) });
   let cronOutcome = "ignoré (budget)";
   console.log(JSON.stringify({ stage: "d1_budget", cron: event.cron, ...budget }));
   if (budget.level !== "ok") console.warn(JSON.stringify({ stage: "d1_budget_alert", level: budget.level, rowsRead: budget.rowsRead }));
@@ -796,7 +796,7 @@ async function runScheduledWithBudget(event: ScheduledController, env: Env, rawE
     const phase = event.cron;
     if (![RSS, SELECT, GENERATION_CRON].includes(phase)) { cronOutcome = "ancien déclencheur"; return; }
     const ceiling = positiveLimit(env.D1_EDITORIAL_ROWS, 50_000_000);
-    if (budget.rowsRead >= ceiling || (phase !== GENERATION_CRON && budget.rowsRead >= ceiling * 0.9)) return;
+    if (budget.level === "critical" || budget.rowsRead >= ceiling || (phase !== GENERATION_CRON && budget.rowsRead >= ceiling * 0.9)) return;
 
     if (phase === SELECT) ctx.waitUntil(runSupervisor(env).catch(error => console.error("supervisor",error)));
     await ensurePerformanceIndexes(env).catch(error => console.error("indexes",error));
@@ -1015,7 +1015,7 @@ async function handleFetch(request: Request, env: Env, ctx?: ExecutionContext): 
     const baseRule = publicCacheRule(request.method, url, request.headers.has("Authorization"));
     if (baseRule) {
       // Plus le budget D1 du jour est entamé, plus les réponses restent longtemps en mémoire.
-      const level = requestSimulated(env) ? "ok" as const : (await d1BudgetState(env.DB).catch(() => ({ level: "ok" as const }))).level;
+      const level = requestSimulated(env) ? "ok" as const : (await d1BudgetState(env.DB,{limit:positiveLimit(env.D1_EDITORIAL_ROWS,50_000_000)}).catch(() => ({ level: "ok" as const }))).level;
       const list = ["/articles","/articles/published","/articles/search"].includes(url.pathname) || url.pathname.startsWith("/articles/category/");
       const cacheRule = { ...baseRule, ttlMs: list ? Math.min(30000,baseRule.ttlMs) : baseRule.ttlMs * (atLeast(level, "protect") ? 10 : atLeast(level, "economy") ? 3 : 1) };
       const waitUntil = (promise: Promise<unknown>) => { if (ctx) ctx.waitUntil(promise); else void promise.catch(() => undefined); };
@@ -1615,7 +1615,7 @@ async function processQueueJob(env: Env, job: QueueJob) {
       }
       const phases = action==="all" ? [RSS,SELECT,PUBLISH] : action==="collect" ? [RSS,SELECT] : action==="sync" ? [] : [PUBLISH];
       for (const phase of phases) {
-        if ((await d1BudgetState(env.DB)).rowsRead >= positiveLimit(env.D1_EDITORIAL_ROWS,50000000)) throw Error("Budget D1");
+        if ((await d1BudgetState(env.DB,{limit:positiveLimit(env.D1_EDITORIAL_ROWS,50_000_000)})).level === "critical") throw Error("Budget D1");
         if (!await withLease(env.DB,phase,()=>runScheduledAutomation(env,phase))) throw Error("Phase en cours");
       }
       await syncResilience(env,{migrate:false,lists:true});
@@ -7887,7 +7887,7 @@ async function repairImageForArticle(env: Env, candidate: {
 /** Budget D1 du jour, version du catalogue et avancement des copies de secours. */
 async function resilienceStatusHandler(context: RouteContext): Promise<Response> {
   if (!requireAdmin(context.request, context.env)) return json({ ok: false, error: "Unauthorized" }, 401);
-  const budget = await d1BudgetState(context.env.DB);
+  const budget = await d1BudgetState(context.env.DB,{limit:positiveLimit(context.env.D1_EDITORIAL_ROWS,50_000_000)});
   const { state } = await resilienceState(context.env);
   const version = await context.env.DB.prepare("SELECT MAX(id) AS v FROM catalog_changes").first<{ v: number }>().catch(() => null);
   return json({ ok: true, budget, catalogVersion: version?.v ?? 0, state });
@@ -7920,7 +7920,7 @@ async function missionControlHandler(context: RouteContext): Promise<Response> {
   const yesterday = new Date(now.getTime() - 86_400_000).toISOString().slice(0, 10);
   const safe = async <T>(promise: Promise<T>, fallback: T) => { try { return await promise; } catch { return fallback; } };
   await flushD1Budget(env.DB, true);
-  const budget = await d1BudgetState(env.DB, { features: true });
+  const budget = await d1BudgetState(env.DB, { features: true, limit: positiveLimit(env.D1_EDITORIAL_ROWS,50_000_000) });
   await safe(env.DB.prepare("CREATE TABLE IF NOT EXISTS ops_metrics (key TEXT PRIMARY KEY, value TEXT, updated_at TEXT DEFAULT CURRENT_TIMESTAMP)").run(), null);
   const [features, ops, resilience, runs, pending] = await Promise.all([
     safe(env.DB.prepare("SELECT day, feature, rows_read, calls FROM d1_budget_features WHERE day IN (?, ?)").bind(day, yesterday).all<FeatureRow>().then((r) => r.results ?? []), [] as FeatureRow[]),
@@ -7951,7 +7951,7 @@ async function missionControlHandler(context: RouteContext): Promise<Response> {
       month: (30*Math.max(0,aiUsage.used-FREE_DAILY_NEURONS)*Number(env.AI_USD_PER_1000)/1000).toFixed(2)
     } : null, published:targets?.publishedToday ?? null, target:HOURLY_ARTICLES_PER_DAY, categories:targets?.categories, lastPublication:lastPublication?.at, lastCollection:lastCollection?.completed_at, aiUsage, aiLimit:workersAiDailyLimit(env), funnel, agents, deadLetters:queue?.n ?? null, ceiling:positiveLimit(env.D1_EDITORIAL_ROWS,50000000) },
     d1: {
-      worker: { day, rowsRead: budget.rowsRead, level: budget.level, projection: projectDaily(budget.rowsRead, now), thresholds: THRESHOLDS },
+      worker: { day, rowsRead: budget.rowsRead, level: budget.level, projection: projectDaily(budget.rowsRead, now), thresholds: editorialThresholds(budget.limit) },
       features: featureBreakdown(features, day),
       featuresYesterday: featureBreakdown(features, yesterday),
       yesterdayRowsRead: features.filter((row) => row.day === yesterday && !row.feature.startsWith("cache:")).reduce((sum, row) => sum + Number(row.rows_read), 0),

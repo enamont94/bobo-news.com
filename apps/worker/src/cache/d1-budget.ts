@@ -193,7 +193,21 @@ export async function flushD1Budget(db: D1Database, force = false) {
   }
 }
 
-export function levelFor(rowsRead: number): BudgetLevel {
+// Plafonds opérationnels, indépendants du forfait du compte. Les budgets
+// par fonctionnalité restent bas pour les tâches secondaires.
+export function editorialThresholds(limit: number) {
+  return {watch:Math.floor(limit*0.25),warn:Math.floor(limit*0.4),economy:Math.floor(limit*0.5),
+    suspend:Math.floor(limit*0.65),protect:Math.floor(limit*0.9),critical:limit,budget:limit,limit};
+}
+
+export function levelFor(rowsRead: number, limit?: number): BudgetLevel {
+  if (limit && Number.isSafeInteger(limit) && limit>0) {
+    const thresholds = editorialThresholds(limit);
+    for (const stage of ["critical","protect","suspend","economy","warn","watch"] as const) {
+      if (rowsRead >= thresholds[stage]) return stage;
+    }
+    return "ok";
+  }
   if (rowsRead >= D1_CRITICAL_THRESHOLD) return "critical";
   if (rowsRead >= D1_PROTECT_THRESHOLD) return "protect";
   if (rowsRead >= D1_SUSPEND_THRESHOLD) return "suspend";
@@ -211,9 +225,9 @@ export type BudgetState = { day: string; rowsRead: number; level: BudgetLevel; l
  * `{ features: true }` relit aussi la ventilation (crons et file d'attente seulement),
  * pour que le suivi du budget ne devienne pas lui-même une source de lectures.
  */
-export async function d1BudgetState(db: D1Database, options: { features?: boolean } = {}): Promise<BudgetState> {
+export async function d1BudgetState(db: D1Database, options: { features?: boolean; limit?: number } = {}): Promise<BudgetState> {
   const day = today();
-  if (exhaustedDay === day) return { day, rowsRead: D1_DAILY_ROW_LIMIT, level: "critical", limit: D1_DAILY_ROW_LIMIT, features: cachedState?.features ?? {} };
+  if (exhaustedDay === day) return { day, rowsRead: cachedState?.day===day ? cachedState.rowsRead : 0, level: "critical", limit: options.limit ?? D1_DAILY_ROW_LIMIT, features: cachedState?.features ?? {} };
   const stale = !cachedState || cachedState.day !== day || Date.now() - cachedState.at > 60_000;
   const needFeatures = options.features && (stale || cachedState?.featuresAt === undefined || Date.now() - (cachedState.featuresAt ?? 0) > 60_000);
   if (stale || needFeatures) {
@@ -232,7 +246,7 @@ export async function d1BudgetState(db: D1Database, options: { features?: boolea
       };
     } catch (error) {
       noteD1Error(String(error));
-      if (exhaustedDay === day) return { day, rowsRead: D1_DAILY_ROW_LIMIT, level: "critical", limit: D1_DAILY_ROW_LIMIT, features: {} };
+      if (exhaustedDay === day) return { day, rowsRead: cachedState?.day===day ? cachedState.rowsRead : 0, level: "critical", limit: options.limit ?? D1_DAILY_ROW_LIMIT, features: {} };
       cachedState = { day, rowsRead: cachedState?.day === day ? cachedState.rowsRead : 0, features: cachedState?.day === day ? cachedState.features : {}, featuresAt: cachedState?.featuresAt, at: Date.now() };
     }
   }
@@ -240,7 +254,7 @@ export async function d1BudgetState(db: D1Database, options: { features?: boolea
   const rowsRead = state.rowsRead + pendingRows;
   const features = { ...state.features };
   for (const [feature, [rows]] of pendingFeatures) if (!feature.includes(":")) features[feature] = (features[feature] ?? 0) + rows;
-  return { day, rowsRead, level: levelFor(rowsRead), limit: D1_DAILY_ROW_LIMIT, features };
+  return { day, rowsRead, level: levelFor(rowsRead,options.limit), limit: options.limit ?? D1_DAILY_ROW_LIMIT, features };
 }
 
 /** Budget propre d'une fonctionnalité dépassé aujourd'hui (ses traitements non essentiels s'arrêtent). */

@@ -122,7 +122,7 @@ export default async function MissionControlPage({ searchParams }: { searchParam
   const state = data.resilience.state;
   const search = data.resilience.searchIndex;
   const lastDeploy = data.deployments?.lastDeploy;
-  const maxScale = 2_000_000;
+  const maxScale = worker.thresholds.limit;
 
   return (
     <div className="space-y-5">
@@ -184,7 +184,7 @@ export default async function MissionControlPage({ searchParams }: { searchParam
             <Stat label="Compteur du Worker" value={n(worker.rowsRead)} hint={`projection 24 h : ${n(worker.projection)}`} />
           </div>
           <Meter value={Math.max(cfToday ?? 0, worker.rowsRead)} max={maxScale} marks={[worker.thresholds.watch, worker.thresholds.warn, worker.thresholds.economy, worker.thresholds.budget].filter(Boolean)} />
-          <p className="mt-2 text-xs text-neutral-500">Budget interne 500 k : 250 k (50 %) alerte · 375 k (75 %) superviseur et migration arrêtés · 450 k (90 %) économie · 1 M non essentiel suspendu · 1,5 M protection · 4,2 M réserve critique (quota gratuit 5 M).</p>
+          <p className="mt-2 text-xs text-neutral-500">Seuils internes · alerte à {n(worker.thresholds.watch)} lectures, économie à {n(worker.thresholds.economy)}, réserve de publication à {n(worker.thresholds.protect)}. Le plafond du Worker ne représente pas le quota du compte.</p>
           <p className="mt-1 text-xs text-neutral-500">Hier : {n(cfYesterday)} (Cloudflare) · {n(data.d1.yesterdayRowsRead)} (Worker).</p>
         </Card>
 
@@ -243,7 +243,7 @@ export default async function MissionControlPage({ searchParams }: { searchParam
       </div>
 
       <div className="grid gap-4 lg:grid-cols-3">
-        <Card title="R2 (offre gratuite)">
+        <Card title="R2 · consommation">
           {data.r2 ? (
             <div className="space-y-2 text-sm">
               <div>Classe A : {n(data.r2.month.classA)} ({pct(data.r2.month.classA, data.r2.limits.classA)} de 1 M/mois) · projection {n(data.r2.projection30.classA)}</div>
@@ -252,7 +252,7 @@ export default async function MissionControlPage({ searchParams }: { searchParam
             </div>
           ) : <p className="text-sm text-neutral-500">En attente du relevé.</p>}
         </Card>
-        <Card title="Workers (100 000 requêtes/jour) · Vercel">
+        <Card title="Workers · Vercel">
           {data.workers ? (
             <div className="space-y-1 text-sm">
               {data.workers.days.map((day) => <div key={day.day} className="flex justify-between"><span>{day.day}</span><span className="tabular-nums">{n(day.requests)} ({pct(day.requests, data.workers!.limit)}) · {n(day.errors)} erreurs</span></div>)}

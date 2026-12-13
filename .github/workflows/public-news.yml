@@ -1,12 +1,40 @@
 name: Vérification publique du journal
 on:
+  schedule:
+    - cron: "8,23,38,53 * * * *"
   workflow_dispatch:
   push:
     branches: [main]
     paths: [".github/workflows/public-news.yml", "apps/web/src/app/admin/mission-control/page.tsx"]
 permissions: {}
 jobs:
+  freshness:
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Alerter en cas de panne ou de dernière publication absente
+        shell: python
+        run: |
+          import json, urllib.request as req, urllib.parse as parse
+          from datetime import datetime, timezone, timedelta
+          base='https://bobonews-automation.nessimrami123.workers.dev'
+          def get(url):
+              with req.urlopen(req.Request(url,headers={'User-Agent':'Mozilla/5.0 (Bobo News monitoring)'}),timeout=20) as r:
+                  return r.read().decode()
+          latest=json.loads(get(base+'/articles?summary=1&limit=5'))[0]
+          stamp=datetime.fromisoformat(latest.get('published_at') or latest['publishedAt'])
+          if stamp.tzinfo is None: stamp=stamp.replace(tzinfo=timezone.utc)
+          age=datetime.now(timezone.utc)-stamp
+          slug=parse.quote(latest['slug'],safe='')
+          if age>timedelta(minutes=5) and slug not in get('https://bobo-news.com/actualites'):
+              raise SystemExit('Article récent absent du journal')
+          if not json.loads(get(base+'/health/supervisor'))['ok']:
+              raise SystemExit('Superviseur en alerte')
+          if age>timedelta(hours=2):
+              raise SystemExit('Aucune parution depuis deux heures, vérifier les sujets admissibles')
   public:
+    if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
     steps:
       - name: Vérifier les publications sans session
