@@ -4,7 +4,7 @@ on:
     - cron: "8,23,38,53 * * * *"
   workflow_dispatch:
   push:
-    branches: [main]
+    branches: [main, "claude/**"]
     paths: [".github/workflows/public-news.yml", "apps/web/src/app/admin/mission-control/page.tsx"]
 permissions: {}
 jobs:
