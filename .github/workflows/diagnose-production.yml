@@ -80,6 +80,10 @@ jobs:
           q "Créneaux 72 h : résultat" "SELECT substr(started_at,1,13) h, COUNT(*) n, SUM(articles_published) pub, SUM(status='failed') ko FROM automation_runs WHERE cron='4-59/15 * * * *' AND started_at >= strftime('%Y-%m-%dT%H', 'now','-72 hours') GROUP BY h ORDER BY h DESC LIMIT 80"
           q "Créneaux manqués : causes 72 h" "SELECT substr(json_extract(details,'$.source'),1,40) src, COUNT(*) n FROM automation_runs WHERE cron='4-59/15 * * * *' AND started_at >= strftime('%Y-%m-%dT%H','now','-72 hours') GROUP BY src ORDER BY n DESC"
           q "Événements de file 72 h" "SELECT * FROM queue_events ORDER BY rowid DESC LIMIT 15"
+          q "Disjoncteurs IA" "SELECT provider, state, failures, trips, datetime(opened_until/1000,'unixepoch') until, last_status, substr(last_error,1,160) e, datetime(last_success_at/1000,'unixepoch') ok_at, calls FROM ai_provider_health"
+          q "Messages traités par file (24 h)" "SELECT lane, type, COUNT(*) n FROM queue_processed WHERE processed_at >= (unixepoch()-86400)*1000 GROUP BY lane, type"
+          q "File morte persistée" "SELECT id, substr(payload,1,120) p, failed_at FROM editorial_dlq ORDER BY failed_at DESC LIMIT 10"
+          q "Superviseur : journal" "SELECT created_at, key, event, substr(detail,1,200) d FROM supervisor_incident_log ORDER BY id DESC LIMIT 15"
           q "Agent logs récents" "SELECT created_at, agent, level, substr(action,1,120) a, substr(detail,1,250) d FROM agent_logs ORDER BY id DESC LIMIT 25"
       - name: Abonnement Cloudflare et consommation Workers AI du compte
         continue-on-error: true
@@ -92,6 +96,26 @@ jobs:
           since=$(date -u -d '-2 days' +%Y-%m-%d)
           q='{"query":"query($a:String!,$d:Date!){viewer{accounts(filter:{accountTag:$a}){aiInferenceAdaptiveGroups(limit:60,filter:{date_geq:$d},orderBy:[date_DESC]){dimensions{date modelId} sum{totalNeurons} count}}}}","variables":{"a":"'$CLOUDFLARE_ACCOUNT_ID'","d":"'$since'"}}'
           curl -sS -m 30 -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" -H 'content-type: application/json' https://api.cloudflare.com/client/v4/graphql -d "$q" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const j=JSON.parse(s);if(j.errors)console.log("erreurs:",JSON.stringify(j.errors).slice(0,400));for(const r of j.data?.viewer?.accounts?.[0]?.aiInferenceAdaptiveGroups||[])console.log(r.dimensions.date,r.dimensions.modelId,Math.round(r.sum.totalNeurons),"neurones",r.count,"appels")})'
+      - name: Pic de 1 000 visiteurs (1 000 requêtes, 200 simultanées, pages publiques)
+        continue-on-error: true
+        shell: python
+        run: |
+          import concurrent.futures as cf, time, urllib.request as u, statistics, collections
+          pages=['/','/actualites','/france','/international','/sport','/culture','/rss.xml','/sitemap.xml']
+          def hit(i):
+              url='https://bobo-news.com'+pages[i%len(pages)]
+              t=time.time()
+              try:
+                  with u.urlopen(u.Request(url,headers={'User-Agent':'Mozilla/5.0 (Bobo News load test)'}),timeout=30) as r:
+                      r.read(); return r.status, time.time()-t
+              except Exception as e:
+                  return getattr(e,'code',0) or 0, time.time()-t
+          t0=time.time()
+          with cf.ThreadPoolExecutor(200) as pool: res=list(pool.map(hit,range(1000)))
+          codes=collections.Counter(c for c,_ in res); lat=sorted(d for _,d in res)
+          print('Durée totale %.1f s'%(time.time()-t0),'codes',dict(codes))
+          print('Latence p50 %.2f s p95 %.2f s max %.2f s'%(lat[500],lat[950],lat[-1]))
+          print('Taux de succès %.1f %%'%(100*codes.get(200,0)/1000))
       - name: Accès aux images publiques
         continue-on-error: true
         run: |
