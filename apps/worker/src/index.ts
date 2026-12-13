@@ -37,7 +37,7 @@ import { adminSaveSocialAccountHandler, adminSocialHandler, publicSocialAccounts
 import { describeShare, logAgent, purgeAgentLogs } from "./agent-logs";
 import { computeFunnel } from "./content/publication-funnel";
 import { buildConference, findDuplicate, isSensitive, FORMAT_LABELS, type Candidate } from "./content/editorial-conference";
-import { ensureSupervisorSchema, runSupervisor, supervisorHealth } from "./supervisor";
+import { ensureSupervisorSchema, expectedByHour, runSupervisor, supervisorHealth } from "./supervisor";
 import { decideRecommendationHandler, generateInsightsHandler, latestInsightsHandler, metricsHandler, writerStatsHandler } from "./insights";
 
 type Env = {
@@ -1191,6 +1191,10 @@ async function runHourlyEditorialSlot(env: Env) {
 }
 
 const HOURLY_NEW_ATTEMPT_BUDGET_MS = 5 * 60_000;
+/** Second article d'un créneau seulement si le premier a abouti en moins de 6 min. */
+const CATCH_UP_WINDOW_MS = 6 * 60_000;
+/** Retard (articles) sur la trajectoire du jour à partir duquel un créneau peut publier deux articles. */
+const CATCH_UP_DEFICIT = 3;
 const SALVAGE_MIN_CHARACTERS = 2_500;
 
 /** Complete ou corrige le brouillon recent le plus prometteur, puis le relit et le publie s'il est approuve. */
@@ -1431,7 +1435,17 @@ async function runScheduledAutomation(env: Env, cron: string) {
 
     } else {
       await publishDueScheduledArticles(env).catch(error=>console.error("scheduled articles",error));
-      const slot = await runHourlyEditorialSlot(env);
+      let slot = await runHourlyEditorialSlot(env);
+      // Rattrapage : en retard sur la trajectoire de l'objectif, un second article (même relecture,
+      // mêmes contrôles) si le premier a abouti vite. Jamais sans sujet frais disponible.
+      if (slot.published > 0 && Date.now() - Date.parse(startedAt) < CATCH_UP_WINDOW_MS) {
+        const targets = await getMissingEditorialTargets(env, getTodayParisDateStr(), 99).catch(() => null);
+        const parisHour = Number(new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/Paris", hour: "2-digit", hourCycle: "h23" }).format(new Date()));
+        if (targets && expectedByHour(parisHour) - targets.publishedToday >= CATCH_UP_DEFICIT) {
+          const second = await runHourlyEditorialSlot(env);
+          slot = { ...slot, published: slot.published + second.published, notes: [...slot.notes, `rattrapage d'objectif : ${second.published ? `+1 (${second.category})` : second.source}`, ...second.notes] };
+        }
+      }
       try {
 
         await env.DB.prepare("UPDATE automation_runs SET details = ? WHERE id = ?").bind(JSON.stringify(slot).slice(0, 4000), runId).run();
