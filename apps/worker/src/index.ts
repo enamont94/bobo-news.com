@@ -9298,7 +9298,10 @@ async function runGenerateMissing(env: Env, options: {
       LEFT JOIN article_drafts d ON d.cluster_id = c.id AND d.status = 'published' AND LENGTH(d.content) >= ? AND d.image_url IS NOT NULL AND d.image_url != '' AND d.image_kind IN (${PUBLIC_IMAGE_KIND_SQL})
       WHERE c.created_at >= datetime('now','-2 days') AND (LOWER(c.category) = LOWER(?) OR c.category = ?) AND d.id IS NULL
       AND NOT EXISTS (SELECT 1 FROM article_drafts x WHERE x.cluster_id = c.id
-        AND (x.status = 'review_rejected' OR COALESCE(x.generation_attempts, 0) >= 3))
+        AND (x.status = 'review_rejected' OR COALESCE(x.generation_attempts, 0) >= 3
+          -- Sujet déjà rédigé mais sans photo sous licence : le rattrapage retente la photo,
+          -- le créneau passe à un autre sujet frais au lieu de bloquer dessus.
+          OR x.publication_blocked_reason IN ('missing_image', 'PHOTO_RIGHTS_OR_HD_UNVERIFIED')))
       AND EXISTS (SELECT 1 FROM cluster_items ci JOIN raw_items r ON r.id = ci.raw_item_id
         WHERE ci.cluster_id = c.id AND datetime(r.published_at) BETWEEN datetime('now','-24 hours') AND datetime('now')
           )
