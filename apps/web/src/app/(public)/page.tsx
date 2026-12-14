@@ -6,6 +6,7 @@ import Link from "next/link";
 import { ArrowRight, Clock3, Search } from "lucide-react";
 import { AdSlot } from "@/components/ads/ad-slot";
 import { ArticleImage } from "@/components/media/article-image";
+import { hasRealArticleImage } from "@/lib/article-image";
 import { ArticleMeta } from "@/components/article/article-meta";
 import { CategoryBadge } from "@/components/article/category-badge";
 import { HomepageArticleRow } from "@/components/home/homepage-article-row";
@@ -58,7 +59,10 @@ function publicationTime(article: Article) {
 }
 
 export default async function HomePage() {
-  const [{ hero, featured, latest, trending, categoryResults }, recent24h, latestOverall] = await Promise.all([getHomepageData(), getRecentArticles(24), getLatestArticles(8)]);
+  const [{ hero, featured, latest, trending, categoryResults }, recent24h, latestOverall] = await Promise.all([getHomepageData(), getRecentArticles(24), getLatestArticles(60)]);
+  // Fils « dernières publications » : ordre strictement chronologique, uniquement des articles avec un vrai visuel.
+  const latestWithImages = latestOverall.filter(hasRealArticleImage);
+  const recentWithImages = recent24h.filter(hasRealArticleImage);
 
   const secondary = featured.filter((article) => article.id !== hero?.id).slice(0, 2);
   const headlineSlugs = new Set([hero?.slug, ...secondary.map(({ slug }) => slug)]);
@@ -89,7 +93,7 @@ export default async function HomePage() {
           </section>
           <EphemerideCard />
           <OriginalReportages />
-        <Last24hStrip recent={recent24h} fallback={latestOverall} />
+        <Last24hStrip recent={recentWithImages} fallback={latestWithImages} />
           {selection}
           <p className="mt-6"><Link href={routes.actualites} className="font-semibold underline">Voir toute l’actualité</Link></p>
         </Container>
@@ -97,9 +101,10 @@ export default async function HomePage() {
     </>;
   }
 
-  const all = [hero, ...featured, ...latest, ...trending, ...categoryResults.flatMap(([, items]) => items)];
-  const unique = Array.from(new Map(all.map((article) => [article.id, article])).values());
-  const primaryArticles = unique.filter((article) => article.id !== hero.id).slice(0, 6);
+  const primaryArticles = latestWithImages
+    .filter((article) => article.id !== hero.id)
+    .sort((a, b) => publicationTime(b) - publicationTime(a))
+    .slice(0, 6);
   const essential = featured.filter((article) => article.id !== hero.id).slice(0, 4);
   const categorySections = categoryResults.filter(([, items]) => items.length).slice(0, 4);
 
@@ -163,7 +168,7 @@ export default async function HomePage() {
         <EphemerideCard />
 
         <OriginalReportages />
-        <Last24hStrip recent={recent24h} fallback={latestOverall} />
+        <Last24hStrip recent={recentWithImages} fallback={latestWithImages} />
 
         <AdSlot slot="homepage_top" pagePath="/" className="homepage-ad homepage-ad--top" />
 

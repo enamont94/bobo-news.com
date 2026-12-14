@@ -8,6 +8,7 @@ import { OFFICIAL_CATEGORIES } from "@/config/categories";
 import { getPublishedArticles } from "@/services/articles.service";
 import type { Article } from "@/lib/types";
 import { currentTimestamp } from "@/lib/date-utils";
+import { hasRealArticleImage } from "@/lib/article-image";
 
 export const dynamic = "force-dynamic";
 
@@ -26,6 +27,7 @@ export default async function ActualitesPage({ searchParams }: { searchParams: P
 
   const all = (await getPublishedArticles())
     .filter((article) => !activeCategory || article.category === activeCategory)
+    .filter(hasRealArticleImage)
     .sort((a, b) => time(b) - time(a));
   const last24h = all.filter((article) => now - time(article) <= DAY_MS);
   const older = all.filter((article) => now - time(article) > DAY_MS).slice(0, 24);

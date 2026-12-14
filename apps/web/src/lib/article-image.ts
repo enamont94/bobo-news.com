@@ -305,3 +305,13 @@ function getImageCredit(imageKind: ArticleImageKind, imageCredit?: string) {
 
   return undefined;
 }
+
+/**
+ * Vrai visuel d'article (photo ou visuel éditorial résolu), à l'exclusion des
+ * images de repli génériques par rubrique.
+ */
+export function hasRealArticleImage(article: Pick<Article, "imageUrl" | "imageKind" | "imageSource">) {
+  if (!normalizeArticleImageUrl(article.imageUrl)) return false;
+  if (article.imageSource === "local-fallback") return false;
+  return normalizeArticleImageKind(article.imageKind, true) !== "fallback";
+}

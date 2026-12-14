@@ -2,6 +2,7 @@ import { AdSlot } from "@/components/ads/ad-slot";
 import { ArticleCard } from "@/components/article/article-card";
 import { HeroArticle } from "@/components/article/hero-article";
 import { SectionHeader } from "@/components/ui/section-header";
+import { hasRealArticleImage } from "@/lib/article-image";
 import type { Article, Category } from "@/lib/types";
 
 type CategoryPageViewProps = {
@@ -43,7 +44,11 @@ export async function CategoryPageView({ category, articles }: CategoryPageViewP
   const remainingAfterHero = categoryArticles.filter((article) => article.id !== heroId);
   const selectionArticles = remainingAfterHero.slice(0, 4);
   // Toutes les publications restantes sont affichees, aucun article n'est tronque.
-  const followArticles = remainingAfterHero.slice(selectionArticles.length);
+  // « Dernières publications » : ordre chronologique strict, uniquement avec un vrai visuel.
+  const followArticles = remainingAfterHero
+    .slice(selectionArticles.length)
+    .filter(hasRealArticleImage)
+    .sort((a, b) => (Date.parse(b.publishedAt ?? "") || 0) - (Date.parse(a.publishedAt ?? "") || 0));
 
   return (
     <div className="space-y-[var(--space-section)]">
