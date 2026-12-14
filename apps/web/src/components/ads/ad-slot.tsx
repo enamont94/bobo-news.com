@@ -17,11 +17,16 @@ type AdSlotProps = {
   linkUrl?: string;
   className?: string;
   /**
-   * Que afficher si l'emplacement n'est pas vendu. Par défaut rien : la section
-   * publicitaire de chaque page est la création partenaire du layout public.
+   * Que afficher si l'emplacement n'est pas vendu. Par défaut UNSOLD_AD_FALLBACK.
    */
   fallback?: "house" | "none" | "partner";
 };
+
+/**
+ * Rendu des emplacements non vendus : « house » affiche l'encart « Votre marque
+ * ici » (zones visibles et commercialisables), « none » les masque entièrement.
+ */
+const UNSOLD_AD_FALLBACK: NonNullable<AdSlotProps["fallback"]> = "house";
 
 const formatClassName: Record<AdSlotFormat, string> = {
   leaderboard: "min-h-16",
@@ -34,7 +39,7 @@ const formatClassName: Record<AdSlotFormat, string> = {
   sidebar: "min-h-64",
 };
 
-export async function AdSlot({ slot, pagePath, articleSlug, format, label, active, imageUrl, linkUrl, className, fallback = "none" }: AdSlotProps) {
+export async function AdSlot({ slot, pagePath, articleSlug, format, label, active, imageUrl, linkUrl, className, fallback = UNSOLD_AD_FALLBACK }: AdSlotProps) {
   const config = await getPublicAdSlot(slot);
   const resolvedFormat = format ?? config.format;
   const resolvedLabel = label ?? config.label;
@@ -49,14 +54,15 @@ export async function AdSlot({ slot, pagePath, articleSlug, format, label, activ
     if (fallback === "none") return null;
     // Emplacement non vendu : création du partenaire actuel (Bobo Prod).
     if (fallback === "partner") return <div className={className}><BoboProdInline placement={slot.replace(/_/g, "-")} pagePath={pagePath} articleSlug={articleSlug} /></div>;
-    return <HouseAd slot={slot} compact={!isSidebar} className={className} />;
+    return <HouseAd slot={slot} compact={!isSidebar} tall={config.height > 300} className={className} />;
   }
   const resolvedAlt = config.altText ?? resolvedLabel;
   const aspectRatio = config.aspectRatio?.replace(" / ", "/") ?? `${config.width}/${config.height}`;
   const displayText = [config.partnerName, resolvedLabel].filter(Boolean).join(" - ") || resolvedLabel;
 
-  const maxHClass = isSidebar ? "max-h-[300px]" : "max-h-[150px] md:max-h-[220px]";
-  const resolvedMaxHeight = isSidebar ? "300px" : "220px";
+  const isTall = config.height > 300;
+  const maxHClass = isTall ? "max-h-[600px]" : isSidebar ? "max-h-[300px]" : "max-h-[150px] md:max-h-[220px]";
+  const resolvedMaxHeight = isTall ? "600px" : isSidebar ? "300px" : "220px";
 
   const content = (
     <div
@@ -125,9 +131,9 @@ function buildAdClickHref({
   return `${url.pathname}?${url.searchParams.toString()}`;
 }
 
-function HouseAd({ slot, compact, className }: { slot: AdSlotName; compact: boolean; className?: string }) {
+function HouseAd({ slot, compact, tall, className }: { slot: AdSlotName; compact: boolean; tall?: boolean; className?: string }) {
   return (
-    <aside aria-label="Espace publicitaire disponible" className={cn("ad-house", compact ? "ad-house--banner" : "ad-house--box", className)}>
+    <aside aria-label="Espace publicitaire disponible" className={cn("ad-house", compact ? "ad-house--banner" : "ad-house--box", tall && "ad-house--tall", className)}>
       <span className="ad-house__tag">Publicité</span>
       <Megaphone aria-hidden="true" className="ad-house__icon" />
       <div className="ad-house__copy">

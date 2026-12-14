@@ -4,10 +4,12 @@ import Link from "next/link";
 import { Radio } from "lucide-react";
 import { HomepageArticleRow } from "@/components/home/homepage-article-row";
 import { Container } from "@/components/ui/container";
+import { AdSlot } from "@/components/ads/ad-slot";
 import { OFFICIAL_CATEGORIES } from "@/config/categories";
 import { getPublishedArticles } from "@/services/articles.service";
 import type { Article } from "@/lib/types";
 import { currentTimestamp } from "@/lib/date-utils";
+import { hasRealArticleImage } from "@/lib/article-image";
 
 export const dynamic = "force-dynamic";
 
@@ -26,6 +28,7 @@ export default async function ActualitesPage({ searchParams }: { searchParams: P
 
   const all = (await getPublishedArticles())
     .filter((article) => !activeCategory || article.category === activeCategory)
+    .filter(hasRealArticleImage)
     .sort((a, b) => time(b) - time(a));
   const last24h = all.filter((article) => now - time(article) <= DAY_MS);
   const older = all.filter((article) => now - time(article) > DAY_MS).slice(0, 24);
@@ -48,6 +51,8 @@ export default async function ActualitesPage({ searchParams }: { searchParams: P
         </nav>
       </header>
 
+      <AdSlot slot="actualites_top" pagePath="/actualites" className="my-6" />
+
       <section className="actualites-page__section actualites-page__section--live" aria-labelledby="last-24h-title">
         <div className="actualites-page__section-head">
           <h2 id="last-24h-title">
@@ -64,6 +69,8 @@ export default async function ActualitesPage({ searchParams }: { searchParams: P
           <p className="actualites-page__empty">Aucun nouvel article depuis 24 heures. Les prochaines publications apparaîtront ici en premier.</p>
         )}
       </section>
+
+      <AdSlot slot="actualites_in_feed" pagePath="/actualites" className="my-8" />
 
       {older.length ? (
         <section className="actualites-page__section" aria-labelledby="older-title">

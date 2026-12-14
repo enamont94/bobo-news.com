@@ -1979,3 +1979,14 @@ p, li { text-wrap: pretty; }
   .ephemeride > div { padding: 1.1rem 1.15rem; }
   .ephemeride > div:last-child { border-left: 0; }
 }
+
+/* Publicité : colonne de droite exploitable sur ordinateur. La colonne suit la
+   hauteur du contenu et son dernier emplacement (grand angle 300×600) reste
+   collé à l'écran pendant le défilement. */
+.ad-house--tall { min-height: 37.5rem; }
+.sidebar-sticky-ad { display: block; }
+@media (min-width: 1024px) {
+  .homepage-sidebar { position: static; align-self: stretch; }
+  .sidebar-sticky-ad { position: sticky; top: 100px; }
+  .category-sidebar { align-self: stretch; }
+}

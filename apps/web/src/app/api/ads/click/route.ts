@@ -10,6 +10,17 @@ const validSlotIds: AdSlotName[] = [
   "article_top",
   "article_middle",
   "article_bottom",
+  "homepage_after_hero",
+  "homepage_sidebar_2",
+  "homepage_in_feed",
+  "homepage_bottom",
+  "category_top",
+  "category_in_feed",
+  "category_sidebar_2",
+  "article_middle_2",
+  "article_before_related",
+  "actualites_top",
+  "actualites_in_feed",
 ];
 
 export async function GET(request: Request) {

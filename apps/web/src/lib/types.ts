@@ -127,14 +127,25 @@ export type AdSlotName =
   | "category_sidebar"
   | "article_top"
   | "article_middle"
-  | "article_bottom";
+  | "article_bottom"
+  | "homepage_after_hero"
+  | "homepage_sidebar_2"
+  | "homepage_in_feed"
+  | "homepage_bottom"
+  | "category_top"
+  | "category_in_feed"
+  | "category_sidebar_2"
+  | "article_middle_2"
+  | "article_before_related"
+  | "actualites_top"
+  | "actualites_in_feed";
 
 export type AdSlotFormat = "leaderboard" | "large_banner" | "medium_rectangle" | "mobile_banner" | "inline" | "banner" | "rectangle" | "sidebar";
 
 export type AdSlotConfig = {
   id?: AdSlotName;
   slot: AdSlotName;
-  location: "homepage" | "category" | "article";
+  location: "homepage" | "category" | "article" | "actualites";
   format: AdSlotFormat;
   status?: "active" | "inactive";
   label: string;

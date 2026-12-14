@@ -3,9 +3,11 @@ import { EphemerideCard } from "@/components/home/ephemeride-card";
 import { buildPageMetadata } from "@/lib/page-metadata";
 import type { Metadata } from "next";
 import Link from "next/link";
+import { Fragment } from "react";
 import { ArrowRight, Clock3, Search } from "lucide-react";
 import { AdSlot } from "@/components/ads/ad-slot";
 import { ArticleImage } from "@/components/media/article-image";
+import { hasRealArticleImage } from "@/lib/article-image";
 import { ArticleMeta } from "@/components/article/article-meta";
 import { CategoryBadge } from "@/components/article/category-badge";
 import { HomepageArticleRow } from "@/components/home/homepage-article-row";
@@ -58,7 +60,10 @@ function publicationTime(article: Article) {
 }
 
 export default async function HomePage() {
-  const [{ hero, featured, latest, trending, categoryResults }, recent24h, latestOverall] = await Promise.all([getHomepageData(), getRecentArticles(24), getLatestArticles(8)]);
+  const [{ hero, featured, latest, trending, categoryResults }, recent24h, latestOverall] = await Promise.all([getHomepageData(), getRecentArticles(24), getLatestArticles(60)]);
+  // Fils « dernières publications » : ordre strictement chronologique, uniquement des articles avec un vrai visuel.
+  const latestWithImages = latestOverall.filter(hasRealArticleImage);
+  const recentWithImages = recent24h.filter(hasRealArticleImage);
 
   const secondary = featured.filter((article) => article.id !== hero?.id).slice(0, 2);
   const headlineSlugs = new Set([hero?.slug, ...secondary.map(({ slug }) => slug)]);
@@ -89,7 +94,7 @@ export default async function HomePage() {
           </section>
           <EphemerideCard />
           <OriginalReportages />
-        <Last24hStrip recent={recent24h} fallback={latestOverall} />
+        <Last24hStrip recent={recentWithImages} fallback={latestWithImages} />
           {selection}
           <p className="mt-6"><Link href={routes.actualites} className="font-semibold underline">Voir toute l’actualité</Link></p>
         </Container>
@@ -97,9 +102,10 @@ export default async function HomePage() {
     </>;
   }
 
-  const all = [hero, ...featured, ...latest, ...trending, ...categoryResults.flatMap(([, items]) => items)];
-  const unique = Array.from(new Map(all.map((article) => [article.id, article])).values());
-  const primaryArticles = unique.filter((article) => article.id !== hero.id).slice(0, 6);
+  const primaryArticles = latestWithImages
+    .filter((article) => article.id !== hero.id)
+    .sort((a, b) => publicationTime(b) - publicationTime(a))
+    .slice(0, 6);
   const essential = featured.filter((article) => article.id !== hero.id).slice(0, 4);
   const categorySections = categoryResults.filter(([, items]) => items.length).slice(0, 4);
 
@@ -163,7 +169,7 @@ export default async function HomePage() {
         <EphemerideCard />
 
         <OriginalReportages />
-        <Last24hStrip recent={recent24h} fallback={latestOverall} />
+        <Last24hStrip recent={recentWithImages} fallback={latestWithImages} />
 
         <AdSlot slot="homepage_top" pagePath="/" className="homepage-ad homepage-ad--top" />
 
@@ -171,6 +177,8 @@ export default async function HomePage() {
           <Link href={routes.article(hero.slug)} className="homepage-hero-new__media"><ArticleImage src={hero.imageUrl} alt={hero.imageAlt ?? hero.title} category={hero.category} imageKind={hero.imageKind} imageCredit={hero.imageCredit} imageSource={hero.imageSource} ratio="hero" priority className="homepage-hero-new__image-wrapper" id={hero.id} slug={hero.slug} title={hero.title} tags={hero.tags} /></Link>
           <div className="homepage-hero-new__copy"><CategoryBadge category={hero.category} /><Link href={routes.article(hero.slug)}><h2 id="hero-story-title">{hero.title}</h2></Link><p>{hero.excerpt}</p><div className="homepage-hero-new__meta"><ArticleMeta article={hero} showCategory={false} /><span>Par la rédaction Bobo News</span><Link href={routes.article(hero.slug)} className="homepage-read-link">Lire l’article <ArrowRight aria-hidden="true" /></Link></div></div>
         </section>
+
+        <AdSlot slot="homepage_after_hero" pagePath="/" className="homepage-ad" />
 
         <section className="homepage-secondary-stories" aria-labelledby="secondary-stories-title">
           <div className="homepage-section__header homepage-section__header--compact"><h2 id="secondary-stories-title">À la une aussi</h2><Link href="/actualites">Tout voir <ArrowRight aria-hidden="true" /></Link></div>
@@ -184,10 +192,11 @@ export default async function HomePage() {
             <section className="homepage-section" aria-labelledby="latest-title"><div className="homepage-section__header"><div><p className="homepage-section__eyebrow">Le fil éditorial</p><h2 id="latest-title">Dernières publications</h2></div><Link href="/actualites">Tout voir <ArrowRight aria-hidden="true" /></Link></div><div className="homepage-latest-grid">{primaryArticles.map((article, index) => <HomepageArticleRow key={article.id} article={article} priority={index < 2} variant={index === 0 ? "default" : "compact"} />)}</div></section>
             <AdSlot slot="homepage_middle" pagePath="/" className="homepage-ad" />
             <section className="homepage-section homepage-essential" aria-labelledby="essential-title"><div className="homepage-section__header"><div><p className="homepage-section__eyebrow">À garder sous la main</p><h2 id="essential-title">La sélection essentielle</h2></div><Link href="/actualites?sort=popular">Les plus lus <ArrowRight aria-hidden="true" /></Link></div><div className="homepage-essential__grid">{essential.map((article) => <article key={article.id} className="homepage-essential-card"><Link href={routes.article(article.slug)}><ArticleImage src={article.imageUrl} alt={article.imageAlt ?? article.title} category={article.category} imageKind={article.imageKind} imageCredit={article.imageCredit} imageSource={article.imageSource} ratio="featured" id={article.id} slug={article.slug} title={article.title} tags={article.tags} /></Link><div><CategoryBadge category={article.category} /><Link href={routes.article(article.slug)}><h3>{article.title}</h3></Link><p><Clock3 aria-hidden="true" /> {article.readingTime} min de lecture</p></div></article>)}</div></section>
-            {categorySections.map(([category, articles]) => <section key={category} className="homepage-section homepage-category-section" aria-labelledby={`home-category-${category}`}><div className="homepage-section__header"><div><p className="homepage-section__eyebrow">Rubrique</p><h2 id={`home-category-${category}`}>{OFFICIAL_CATEGORIES.find((item) => item.slug === category)?.label ?? category}</h2></div><Link href={routes.category(category)}>Voir la rubrique <ArrowRight aria-hidden="true" /></Link></div><div className="homepage-category-layout"><HomepageArticleRow article={articles[0]} /><div className="homepage-category-list">{articles.slice(1, 4).map((article) => <HomepageArticleRow key={article.id} article={article} variant="compact" />)}</div></div></section>)}
+            {categorySections.map(([category, articles], index) => <Fragment key={category}>{index === 1 ? <AdSlot slot="homepage_in_feed" pagePath="/" className="homepage-ad" /> : null}<section className="homepage-section homepage-category-section" aria-labelledby={`home-category-${category}`}><div className="homepage-section__header"><div><p className="homepage-section__eyebrow">Rubrique</p><h2 id={`home-category-${category}`}>{OFFICIAL_CATEGORIES.find((item) => item.slug === category)?.label ?? category}</h2></div><Link href={routes.category(category)}>Voir la rubrique <ArrowRight aria-hidden="true" /></Link></div><div className="homepage-category-layout"><HomepageArticleRow article={articles[0]} /><div className="homepage-category-list">{articles.slice(1, 4).map((article) => <HomepageArticleRow key={article.id} article={article} variant="compact" />)}</div></div></section></Fragment>)}
           </div>
-          <HomepageSidebar latest={latest} trending={trending.length ? trending : featured} ad={<AdSlot slot="homepage_sidebar" pagePath="/" />} />
+          <HomepageSidebar latest={latest} trending={trending.length ? trending : featured} ad={<AdSlot slot="homepage_sidebar" pagePath="/" />} stickyAd={<AdSlot slot="homepage_sidebar_2" pagePath="/" />} />
         </div>
+        <AdSlot slot="homepage_bottom" pagePath="/" className="homepage-ad" />
       </Container>
     </div>
   </>;

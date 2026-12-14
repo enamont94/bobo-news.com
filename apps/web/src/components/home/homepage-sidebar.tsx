@@ -4,7 +4,7 @@ import { ArrowUpRight, TrendingUp } from "lucide-react";
 import type { Article } from "@/lib/types";
 import { routes } from "@/lib/routes";
 
-export function HomepageSidebar({ latest, trending, ad }: { latest: Article[]; trending: Article[]; ad?: ReactNode }) {
+export function HomepageSidebar({ latest, trending, ad, stickyAd }: { latest: Article[]; trending: Article[]; ad?: ReactNode; stickyAd?: ReactNode }) {
   return (
     <aside className="homepage-sidebar" aria-label="En complément de l’actualité">
       <section className="homepage-widget">
@@ -18,6 +18,8 @@ export function HomepageSidebar({ latest, trending, ad }: { latest: Article[]; t
         <div className="homepage-widget__heading"><h2>À lire maintenant</h2></div>
         <div className="homepage-widget__links">{latest.slice(0, 4).map((article) => <Link key={article.id} href={routes.article(article.slug)}><span><strong>{article.title}</strong><small>{formatDate(article.publishedAt)}</small></span><ArrowUpRight aria-hidden="true" /></Link>)}</div>
       </section>
+
+      {stickyAd ? <div className="sidebar-sticky-ad">{stickyAd}</div> : null}
     </aside>
   );
 }

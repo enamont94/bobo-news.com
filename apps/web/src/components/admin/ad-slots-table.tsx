@@ -13,12 +13,24 @@ const placementLabels: Record<AdSlotConfig["slot"], string> = {
   article_top: "Article haut",
   article_middle: "Article milieu",
   article_bottom: "Article bas",
+  homepage_after_hero: "Homepage sous la une",
+  homepage_sidebar_2: "Homepage grand angle 300x600",
+  homepage_in_feed: "Homepage entre rubriques",
+  homepage_bottom: "Homepage bas",
+  category_top: "Categorie haut",
+  category_in_feed: "Categorie dans le fil",
+  category_sidebar_2: "Categorie grand angle 300x600",
+  article_middle_2: "Article milieu (2)",
+  article_before_related: "Article avant liés",
+  actualites_top: "Actualités haut",
+  actualites_in_feed: "Actualités dans le fil",
 };
 
 const locationLabels: Record<AdSlotConfig["location"], string> = {
   homepage: "Homepage",
   category: "Categorie",
   article: "Article",
+  actualites: "Actualites",
 };
 
 type FeedbackState =
