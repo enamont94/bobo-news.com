@@ -1,3 +1,4 @@
+import { CATEGORY_REGISTRY } from "@bobo/categories";
 import type { CategorySlug } from "@/lib/types";
 import type { EditorialImageTheme } from "@/lib/editorial-theme";
 
@@ -31,21 +32,19 @@ type VariantDef = {
   scene: (p: Palette) => string;
 };
 
-const categoryLabels: Record<CategorySlug, string> = {
-  france: "France",
-  international: "International",
-  tech: "Tech",
-  sport: "Sport",
-  politique: "Politique",
-  science: "Science",
-  economie: "Économie",
-  culture: "Culture",
-};
+const categoryLabels = Object.fromEntries(CATEGORY_REGISTRY.map((c) => [c.id, c.label])) as Record<CategorySlug, string>;
 
 const containerClass: Record<CategorySlug, { className: string; accent: string }> = {
   france: { className: "from-slate-100 via-white to-blue-100", accent: "bg-blue-900" },
   international: { className: "from-teal-50 via-white to-emerald-100", accent: "bg-teal-800" },
-  tech: { className: "from-violet-50 via-white to-indigo-100", accent: "bg-violet-800" },
+  societe: { className: "from-violet-50 via-white to-purple-100", accent: "bg-purple-800" },
+  "faits-divers": { className: "from-rose-50 via-white to-rose-100", accent: "bg-rose-900" },
+  justice: { className: "from-slate-50 via-white to-slate-200", accent: "bg-slate-800" },
+  divertissement: { className: "from-pink-50 via-white to-pink-100", accent: "bg-pink-800" },
+  sante: { className: "from-teal-50 via-white to-cyan-100", accent: "bg-teal-800" },
+  environnement: { className: "from-lime-50 via-white to-green-100", accent: "bg-green-800" },
+  lifestyle: { className: "from-orange-50 via-white to-amber-100", accent: "bg-orange-700" },
+  technologie: { className: "from-violet-50 via-white to-indigo-100", accent: "bg-violet-800" },
   sport: { className: "from-emerald-50 via-white to-green-100", accent: "bg-emerald-800" },
   politique: { className: "from-rose-50 via-white to-red-100", accent: "bg-red-800" },
   science: { className: "from-indigo-50 via-white to-slate-100", accent: "bg-indigo-800" },
@@ -62,7 +61,7 @@ function gridLines(p: Palette) {
   return s;
 }
 
-const variants: Record<CategorySlug, VariantDef[]> = {
+const variants: Partial<Record<CategorySlug, VariantDef[]>> = {
   france: [
     {
       id: "france-institution", variant: "institution",
@@ -184,7 +183,7 @@ const variants: Record<CategorySlug, VariantDef[]> = {
       </g>`,
     },
   ],
-  tech: [
+  technologie: [
     {
       id: "tech-datacenter", variant: "datacenter",
       alt: "Illustration éditoriale : centre de données",
@@ -502,10 +501,10 @@ const variants: Record<CategorySlug, VariantDef[]> = {
 
 /* ------------------------------- Assembly --------------------------------- */
 
-const fallbackPaths: Record<CategorySlug, string[]> = {
+const fallbackPaths: Partial<Record<CategorySlug, string[]>> = {
   france: ["/media/placeholders/france.svg"],
   international: ["/media/placeholders/international.svg"],
-  tech: ["/media/placeholders/tech.svg"],
+  technologie: ["/media/placeholders/tech.svg"],
   sport: ["/media/placeholders/sport.svg"],
   politique: ["/media/placeholders/politique.svg"],
   science: ["/media/placeholders/science.svg"],
@@ -516,7 +515,8 @@ const fallbackPaths: Record<CategorySlug, string[]> = {
 function build(): Record<CategorySlug, ArticleFallbackImage[]> {
   const entries = (Object.keys(variants) as CategorySlug[]).map((category) => {
     const { className, accent } = containerClass[category];
-    const list = variants[category].map((def, index) => ({
+    const paths = fallbackPaths[category] ?? fallbackPaths.france!;
+    const list = (variants[category] ?? []).map((def, index) => ({
       id: def.id,
       category,
       variant: def.variant,
@@ -525,15 +525,15 @@ function build(): Record<CategorySlug, ArticleFallbackImage[]> {
       className,
       accent,
       themes: def.themes,
-      imageUrl: fallbackPaths[category][index % fallbackPaths[category].length] ?? fallbackPaths[category][0],
+      imageUrl: paths[index % paths.length] ?? paths[0],
     }));
     return [category, list] as const;
   });
   return Object.fromEntries(entries) as Record<CategorySlug, ArticleFallbackImage[]>;
 }
 
-export const imageFallbacks: Record<CategorySlug, ArticleFallbackImage[]> = build();
+export const imageFallbacks: Partial<Record<CategorySlug, ArticleFallbackImage[]>> = build();
 
 export function getFallbacksForCategory(category: CategorySlug) {
-  return imageFallbacks[category] ?? imageFallbacks.france;
+  return imageFallbacks[category] ?? imageFallbacks.france!;
 }

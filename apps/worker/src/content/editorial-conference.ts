@@ -9,6 +9,8 @@
  * règlement que l'automate ne peut pas inventer.
  */
 
+import { resolveCategory } from "@bobo/categories";
+
 export type EditorialFormat =
   | "actualite"
   | "culture"
@@ -119,9 +121,10 @@ export function detectFormat(title: string, category: string): EditorialFormat {
   if (/\b(test|on a teste|prise en main|avis complet|banc d essai)\b/.test(text)) return "test-produit";
   if (/\b(comment|qu est ce que|c est quoi|guide|tout savoir|explique|mode d emploi|lexique)\b/.test(text)) return "pedagogique";
   if (/\b(pourquoi|decryptage|analyse|enjeux|ce qu il faut retenir|ce que change|en clair|comprendre)\b/.test(text)) return "decryptage";
-  const cat = category.toLowerCase();
-  if (cat === "tech") return "tech";
-  if (cat === "culture") return "culture";
+  // Catégorie (registre officiel) ≠ format : la catégorie oriente seulement le format par défaut.
+  const cat = resolveCategory(category);
+  if (cat === "technologie") return "tech";
+  if (cat === "culture" || cat === "divertissement") return "culture";
   return "actualite";
 }
 

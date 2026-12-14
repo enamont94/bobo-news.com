@@ -1,3 +1,4 @@
+import { CATEGORY_REGISTRY } from "@bobo/categories";
 import type { AdminArticleStats } from "@/services/articles.service";
 import { getAdminArticleById as fetchAdminArticleById, getAdminArticles, getAdminArticleStats, getPublishedArticles } from "@/services/articles.service";
 import { countPublishedByCategoryForDate, getDailyPublishingStatus } from "@/lib/editorial-quota";
@@ -10,16 +11,8 @@ export const adminStatusLabels: Record<ArticleStatus, string> = {
   archived: "Archivé",
 };
 
-export const categoryLabels: Record<CategorySlug, string> = {
-  france: "France",
-  international: "International",
-  tech: "Tech",
-  sport: "Sport",
-  politique: "Politique",
-  science: "Science",
-  economie: "Économie",
-  culture: "Culture",
-};
+// Libellés officiels (registre partagé @bobo/categories).
+export const categoryLabels = Object.fromEntries(CATEGORY_REGISTRY.map((c) => [c.id, c.label])) as Record<CategorySlug, string>;
 
 export function getAdminArticleById(id: string) {
   return fetchAdminArticleById(id);

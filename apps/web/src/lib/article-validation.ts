@@ -1,3 +1,4 @@
+import { CATEGORY_IDS } from "@bobo/categories";
 import { getCategoryLabel } from "@/config/categories";
 import { getArticleImage, isValidArticleImageUrl } from "@/lib/article-image";
 import { getArticleContentLength, MIN_PUBLISHED_ARTICLE_CHARACTERS } from "@/lib/editorial-rules";
@@ -36,7 +37,7 @@ export type ArticleValidationResult = {
   contentLength: number;
 };
 
-const CATEGORY_SLUGS = new Set<CategorySlug>(["france", "international", "tech", "sport", "politique", "science", "culture"]);
+const CATEGORY_SLUGS = new Set<CategorySlug>(CATEGORY_IDS);
 const FAKE_CONTENT = /lorem ipsum|contenu fictif|texte de remplacement|placeholder|à compléter|a completer/i;
 const UNSAFE_OR_BROKEN_LINK = /\[[^\]]*\]\((?:javascript:|data:|vbscript:)/i;
 

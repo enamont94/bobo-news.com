@@ -1,3 +1,4 @@
+import { getCategory } from "@bobo/categories";
 import { getEditorialImageTheme } from "@/lib/editorial-theme";
 import type { Article, ArticleImageKind, CategorySlug } from "@/lib/types";
 import type { ArticleFallbackImage } from "@/data/image-fallbacks";
@@ -422,6 +423,15 @@ const CATEGORY_ACCENT: Record<string, string> = {
   international: "bg-indigo-500",
   politique: "bg-rose-500",
   tech: "bg-cyan-500",
+  technologie: "bg-cyan-500",
+  economie: "bg-yellow-600",
+  societe: "bg-purple-500",
+  "faits-divers": "bg-rose-700",
+  justice: "bg-slate-600",
+  divertissement: "bg-pink-500",
+  sante: "bg-teal-500",
+  environnement: "bg-green-600",
+  lifestyle: "bg-orange-500",
   sport: "bg-emerald-500",
   science: "bg-violet-500",
   culture: "bg-amber-500",
@@ -448,7 +458,7 @@ function buildFallbackImage(
     id: `local-stock-${category}-${fallbackIndex}`,
     category,
     variant: `local-stock-${fallbackIndex}`,
-    label: CATEGORY_LABEL[category] ?? category,
+    label: getCategory(category)?.label ?? CATEGORY_LABEL[category] ?? category,
     alt: entry.alt,
     imageUrl: entry.path,
     className: "bg-cover bg-center",

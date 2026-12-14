@@ -1,3 +1,4 @@
+import { resolveCategory } from "@bobo/categories";
 ﻿import { callWorker } from "./worker-api";
 import { ensureArticleImage } from "./google-images-scraper";
 
@@ -70,8 +71,7 @@ export async function publishAllConformantDrafts(): Promise<PublishResult> {
       reasons.push("Slug manquant");
     }
 
-    const ALLOWED_CATEGORIES = ["france", "international", "tech", "sport", "politique", "science", "culture"];
-    if (!category || !ALLOWED_CATEGORIES.includes(category.toLowerCase())) {
+    if (!category || !resolveCategory(category)) {
       reasons.push("CatÃ©gorie absente ou incorrecte");
     }
     if (qualityScore < 70 || qualityScore === 45) {

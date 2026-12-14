@@ -2,12 +2,16 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { recent, rankCategories, quotas, retryDelay, positiveLimit, withLease } from "../src/ops/editorial-schedule";
 
-test("18 places, huit rubriques, retard prioritaire", () => {
+test("18 places réparties sur le registre officiel, retard prioritaire, objectif 0 ignoré", () => {
   assert.equal(Object.values(quotas).reduce((a,b)=>a+b),18);
   const counts = Object.fromEntries(Object.keys(quotas).map(k=>[k,{publishedValid:quotas[k]}]));
-  counts["Économie"].publishedValid=0;
-  assert.equal(rankCategories(counts)[0],"Économie");
-  assert.equal(rankCategories(counts).length,8);
+  counts["economie"].publishedValid=0;
+  assert.equal(rankCategories(counts)[0],"economie");
+  // lifestyle a un objectif par défaut de 0 : jamais proposé pour « remplir un quota ».
+  assert.equal(rankCategories(counts).length,14);
+  assert.ok(!rankCategories(counts).includes("lifestyle"));
+  // Réglages d'administration : objectifs remplacés.
+  assert.deepEqual(rankCategories({ sport: { publishedValid: 0 } }, 0, { sport: 3, culture: 0 }), ["sport"]);
 });
 test("sources datées, aucune date future ni archive", () => {
   const now=Date.parse("2026-12-13T12:00Z");

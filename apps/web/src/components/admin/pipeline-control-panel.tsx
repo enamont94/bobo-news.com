@@ -1,5 +1,6 @@
 "use client";
 
+import { CATEGORY_IDS } from "@bobo/categories";
 import { useRouter } from "next/navigation";
 import { LoaderCircle } from "lucide-react";
 import { useRef, useState, useCallback } from "react";
@@ -81,7 +82,7 @@ export function PipelineControlPanel() {
           date: "today",
           targetPerCategory: 1,
           dryRun: false,
-          categories: ["France", "International", "Tech", "Sport", "Politique", "Science", "Culture"],
+          categories: CATEGORY_IDS,
           forceGenerate: true,
           forceImageResolve: true,
           publishIfValid: true,

@@ -1,32 +1,14 @@
+import { CATEGORY_REGISTRY } from "@bobo/categories";
 import type { Article, CategorySlug } from "@/lib/types";
 
 /**
  * Cible éditoriale : 18 articles par jour, répartis
  * entre les rubriques (le Worker sert en priorité la rubrique la moins servie).
  */
-export const CATEGORY_ORDER: CategorySlug[] = [
-  "france",
-  "international",
-  "economie",
-  "tech",
-  "sport",
-  "politique",
-  "science",
-  "culture",
-];
+// Ordre et objectifs par défaut du registre officiel (modifiables dans Admin → Catégories).
+export const CATEGORY_ORDER: CategorySlug[] = [...CATEGORY_REGISTRY].filter((c) => c.active).sort((a, b) => a.order - b.order).map((c) => c.id);
 
-export const DAILY_CATEGORY_QUOTA: Record<CategorySlug, number> = {
-  // 18 articles par jour (heure de Paris),
-  // comme le créneau horaire du worker (HOURLY_ARTICLES_PER_DAY).
-  france: 3,
-  international: 3,
-  politique: 2,
-  sport: 2,
-  economie: 2,
-  tech: 2,
-  science: 2,
-  culture: 2,
-};
+export const DAILY_CATEGORY_QUOTA = Object.fromEntries(CATEGORY_REGISTRY.map((c) => [c.id, c.dailyTarget])) as Record<CategorySlug, number>;
 
 export const DAILY_TOTAL_TARGET = CATEGORY_ORDER.reduce((sum, category) => sum + DAILY_CATEGORY_QUOTA[category], 0);
 export const MIN_CATEGORY_PER_DAY = 1;
@@ -38,7 +20,7 @@ export const DRAFT_SCORE_MIN = 60;
 export const MAJOR_TOPIC_SCORE = 90;
 
 export function getCategoryQuota(category: CategorySlug) {
-  return DAILY_CATEGORY_QUOTA[category] ?? 3;
+  return DAILY_CATEGORY_QUOTA[category] ?? 0;
 }
 
 export function getMissingArticleCountByCategory(category: CategorySlug, published: number) {

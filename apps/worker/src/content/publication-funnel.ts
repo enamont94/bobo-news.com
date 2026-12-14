@@ -47,7 +47,7 @@ export type DraftFacts = {
   duplicateOfRecent?: boolean;
 };
 
-const CATEGORIES = new Set(["économie","economie","france", "international", "tech", "sport", "politique", "science", "culture"]);
+import { resolveCategory } from "@bobo/categories";
 
 /** Première règle qui empêche la publication, dans l'ordre réel du pipeline. */
 export function firstBlocker(draft: DraftFacts): BlockerCode | null {
@@ -55,7 +55,7 @@ export function firstBlocker(draft: DraftFacts): BlockerCode | null {
   if (draft.status === "review_rejected") return "REVIEW_REJECTED";
   if (!draft.freshSources) return "STALE_SOURCES";
   if (draft.contentLength < MIN_PUBLIC_CHARACTERS) return "CONTENT_TOO_SHORT";
-  if (!draft.category || !CATEGORIES.has(draft.category.toLowerCase())) return "INVALID_CATEGORY";
+  if (!draft.category || !resolveCategory(draft.category)) return "INVALID_CATEGORY";
   if (!draft.hasImageUrl) return "MISSING_IMAGE";
   if (!draft.photoVerified) return "PHOTO_RIGHTS_OR_HD_UNVERIFIED";
   if (draft.sensitive && !draft.humanApproved) return "SENSITIVE_REQUIRES_HUMAN";

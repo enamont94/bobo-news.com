@@ -13,8 +13,11 @@ export type InsightsEnv = { DB: D1Database; ADMIN_SECRET?: string };
 type Context = { request: Request; env: InsightsEnv; url: URL; params: Record<string, string> };
 export type ChatFn = (systemPrompt: string, userPrompt: string) => Promise<{ text: string; model?: string }>;
 
-export const CATEGORIES = ["france", "international", "politique", "tech", "sport", "science", "culture"] as const;
-const CATEGORY_LABELS: Record<string, string> = { france: "France", international: "International", politique: "Politique", tech: "Tech", sport: "Sport", science: "Science", culture: "Culture" };
+import { CATEGORY_IDS, CATEGORY_REGISTRY } from "@bobo/categories";
+
+// Registre officiel partagé : aucune liste locale.
+export const CATEGORIES = CATEGORY_IDS;
+const CATEGORY_LABELS: Record<string, string> = Object.fromEntries(CATEGORY_REGISTRY.map((c) => [c.id, c.label]));
 
 export const ACTION_TYPES = ["update_article_seo", "generate_article", "publish_ready_drafts"] as const;
 export type ActionType = (typeof ACTION_TYPES)[number];
@@ -275,7 +278,7 @@ Règles :
 Chaque recommandation peut porter UNE action automatique parmi cette liste, ou "action": null si c'est un conseil à appliquer à la main :
 1. {"type":"update_article_seo","slug":"<slug exact d'un article de la liste>","seoTitle":"<55 à 70 caractères>","seoDescription":"<120 à 160 caractères>"}
    Pour réécrire le titre et la description de partage d'un article existant (fidèles à son sujet, sans exagération ni clic facile).
-2. {"type":"generate_article","category":"<france|international|politique|tech|sport|science|culture>"}
+2. {"type":"generate_article","category":"<${CATEGORY_IDS.join("|")}>"}
    Pour rédiger un article de plus dans une rubrique qui attire des lecteurs mais manque d'articles.
 3. {"type":"publish_ready_drafts"}
    Seulement si des brouillons sont prêts (readyDrafts > 0).

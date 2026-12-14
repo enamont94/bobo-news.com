@@ -1,15 +1,20 @@
 export const RSS = "*/5 * * * *";
 export const SELECT = "2-59/10 * * * *";
 export const PUBLISH = "4-59/15 * * * *";
-export const quotas: Record<string, number> = {
-  France: 3, International: 3, Politique: 2, Économie: 2, Tech: 2, Science: 2, Sport: 2, Culture: 2,
-};
+import { CATEGORY_REGISTRY } from "@bobo/categories";
 
-export function rankCategories(counts: Record<string, { publishedValid: number }>, now = Date.now()) {
-  const keys = Object.keys(quotas);
+/** Objectifs quotidiens par défaut du registre officiel (remplacés par les réglages admin). */
+export const quotas: Record<string, number> = Object.fromEntries(CATEGORY_REGISTRY.map((c) => [c.id, c.dailyTarget]));
+
+/**
+ * Ordre de traitement des catégories : plus gros déficit d'abord, rotation pour départager.
+ * Une catégorie sans objectif (0 ou désactivée) n'est jamais proposée.
+ */
+export function rankCategories(counts: Record<string, { publishedValid: number }>, now = Date.now(), targets: Record<string, number> = quotas) {
+  const keys = Object.keys(targets).filter((k) => (targets[k] ?? 0) > 0);
   const pivot = Math.floor(now / 900000) % keys.length;
   const rotated = keys.slice(pivot).concat(keys.slice(0, pivot));
-  const deficit = (key: string) => quotas[key] - (counts[key]?.publishedValid ?? 0);
+  const deficit = (key: string) => (targets[key] ?? 0) - (counts[key]?.publishedValid ?? 0);
   return rotated.sort((a,b) => deficit(b) - deficit(a));
 }
 

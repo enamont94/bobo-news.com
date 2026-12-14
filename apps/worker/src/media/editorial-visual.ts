@@ -1,3 +1,4 @@
+import { getCategory } from "@bobo/categories";
 import type { D1Database, R2Bucket } from "@cloudflare/workers-types";
 import { BRAND_CATEGORY_BADGES, BRAND_LOGO_BADGE } from "./brand-assets.generated";
 import { BRAND_LAYOUT, brandCategorySlug } from "./brand-layout";
@@ -100,7 +101,11 @@ const CATEGORY_STYLE: Record<string, { from: string; to: string; accent: string;
   france: { from: "#2b2f36", to: "#14161a", accent: "#ef4444", icon: "france" },
   international: { from: "#25303b", to: "#121820", accent: "#f59e0b", icon: "globe" },
   politique: { from: "#5b1a2a", to: "#2a0a13", accent: "#fda4af", icon: "columns" },
-  tech: { from: "#33175a", to: "#150a26", accent: "#c4b5fd", icon: "chip" },
+  technologie: { from: "#33175a", to: "#150a26", accent: "#c4b5fd", icon: "chip" },
+  divertissement: { from: "#831843", to: "#3b0a20", accent: "#f9a8d4", icon: "film" },
+  "faits-divers": { from: "#4c0519", to: "#1f0209", accent: "#fda4af", icon: "news" },
+  justice: { from: "#1e293b", to: "#0b1120", accent: "#cbd5e1", icon: "columns" },
+  lifestyle: { from: "#7c2d12", to: "#2a0f05", accent: "#fed7aa", icon: "people" },
   sport: { from: "#14532d", to: "#052e16", accent: "#86efac", icon: "medal" },
   science: { from: "#134e4a", to: "#042f2e", accent: "#5eead4", icon: "atom" },
   culture: { from: "#7c2d12", to: "#3b1206", accent: "#fdba74", icon: "film" },
@@ -172,7 +177,7 @@ ${tricolor}
 }
 
 function brandCategoryLabel(slug: string) {
-  return ({ france: "France", international: "International", politique: "Politique", tech: "Tech", sport: "Sport", science: "Science", culture: "Culture", economie: "Économie", societe: "Société", sante: "Santé", environnement: "Environnement" } as Record<string, string>)[slug] ?? "Actualité";
+  return getCategory(slug)?.label ?? "Actualité";
 }
 
 async function sha256Hex(text: string) {

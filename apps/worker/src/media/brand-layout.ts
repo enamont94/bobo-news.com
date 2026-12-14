@@ -1,3 +1,4 @@
+import { resolveCategory, type CategoryId } from "@bobo/categories";
 /**
  * Mise en page de la signature graphique Bobo News, commune aux photos
  * (Cloudflare Images, Worker) et au marquage rétroactif hors ligne
@@ -11,15 +12,21 @@ export const BRAND_WIDTH = 1200;
 export const BRAND_HEIGHT = 675;
 export const BRAND_LAYOUT = { logoLeft: 26, logoTop: 30, categoryRight: 26, categoryTop: 37 } as const;
 
-const ALIASES: Record<string, string> = {
-  france: "france", international: "international", monde: "international", politique: "politique",
-  tech: "tech", technologie: "tech", technologies: "tech", numerique: "tech", sport: "sport", sports: "sport",
-  science: "science", sciences: "science", culture: "culture", economie: "economie", eco: "economie",
-  societe: "societe", sante: "sante", environnement: "environnement", planete: "environnement",
-};
-
-/** Rubrique (libellé ou slug, casse et accents indifférents) → pastille. */
+/** Rubrique (libellé, slug ou alias hérité, casse et accents indifférents) → pastille officielle. */
 export function brandCategorySlug(category: string | null | undefined): string {
-  const key = (category ?? "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().trim();
-  return ALIASES[key] ?? "actualite";
+  return resolveCategory(category ?? "") ?? "actualite";
+}
+
+/**
+ * Catégorie officielle → famille visuelle des banques d'images historiques (7 thèmes).
+ * Sert uniquement aux recherches de photos de repli, jamais à l'affichage.
+ */
+const THEME_FAMILY: Record<CategoryId, string> = {
+  france: "france", international: "international", politique: "politique", economie: "france", societe: "france",
+  "faits-divers": "france", justice: "france", sport: "sport", culture: "culture", divertissement: "culture",
+  technologie: "tech", science: "science", sante: "science", environnement: "science", lifestyle: "culture",
+};
+export function mediaThemeKey(category: string | null | undefined): string {
+  const id = resolveCategory(category ?? "");
+  return id ? THEME_FAMILY[id] : String(category ?? "").toLowerCase();
 }

@@ -71,7 +71,7 @@ export default async function HomePage() {
   const trendCutoff = hoursAgo(48);
   const selection = (
     <PersonalizedNews
-      topics={OFFICIAL_CATEGORIES}
+      topics={[...OFFICIAL_CATEGORIES]}
       articles={newest.map(toSelectionArticle)}
       trending={trending.filter((article) => !headlineSlugs.has(article.slug) && publicationTime(article) >= trendCutoff)
         .map(toSelectionArticle)}
@@ -85,7 +85,7 @@ export default async function HomePage() {
           <section className="mb-10 max-w-3xl" aria-labelledby="homepage-fallback-title">
             <p className="text-sm font-semibold uppercase tracking-[0.08em] text-neutral-500">Bobo News</p>
             <h1 id="homepage-fallback-title" className="mt-3 text-4xl font-bold tracking-tight text-neutral-950">L&apos;actualité en clair</h1>
-            <p className="mt-5 text-lg leading-8 text-neutral-700">Bobo News rassemble les faits essentiels de France et du monde et les replace dans leur contexte. Retrouvez nos rubriques France, International, Politique, Économie, Tech, Sport, Science et Culture, consultez les dernières publications et utilisez la recherche pour trouver un sujet précis. Notre rédaction distingue les faits confirmés, les réactions et les éléments encore incertains afin de proposer une lecture utile, claire et vérifiable.</p>
+            <p className="mt-5 text-lg leading-8 text-neutral-700">Bobo News rassemble les faits essentiels de France et du monde et les replace dans leur contexte. Retrouvez nos rubriques {OFFICIAL_CATEGORIES.map((c) => c.label).join(", ")}, consultez les dernières publications et utilisez la recherche pour trouver un sujet précis. Notre rédaction distingue les faits confirmés, les réactions et les éléments encore incertains afin de proposer une lecture utile, claire et vérifiable.</p>
           </section>
           <EphemerideCard />
           <OriginalReportages />

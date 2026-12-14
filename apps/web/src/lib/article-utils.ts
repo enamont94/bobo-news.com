@@ -1,7 +1,9 @@
+import { CATEGORY_IDS, resolveCategory } from "@bobo/categories";
 import type { Article, ArticleSections, ArticleStatus, CategorySlug, EditorialBadge } from "@/lib/types";
 
 export const ARTICLE_STATUSES: ArticleStatus[] = ["draft", "published", "scheduled", "archived"];
-export const CATEGORY_SLUGS: CategorySlug[] = ["france", "international", "tech", "sport", "politique", "science", "culture"];
+// Registre officiel partagé : aucune liste locale.
+export const CATEGORY_SLUGS: CategorySlug[] = [...CATEGORY_IDS];
 export const EDITORIAL_BADGES: EditorialBadge[] = ["Nouveau", "Mis à jour", "En direct", "Analyse", "Flash", "Vidéo"];
 
 export function calculateReadingTime(content?: string, fallbackMinutes = 1) {
@@ -28,9 +30,9 @@ export function normalizeArticleStatus(status?: string): ArticleStatus {
   return ARTICLE_STATUSES.includes(status as ArticleStatus) ? (status as ArticleStatus) : "draft";
 }
 
+/** Libellé, slug ou ancien slug (« Tech », « Économie »…) → slug officiel ; repli « france ». */
 export function normalizeCategory(category?: string): CategorySlug {
-  const normalized = String(category || "").trim().toLowerCase();
-  return CATEGORY_SLUGS.includes(normalized as CategorySlug) ? (normalized as CategorySlug) : "france";
+  return resolveCategory(category ?? "") ?? "france";
 }
 
 export function normalizeBadge(badge?: string): EditorialBadge | undefined {

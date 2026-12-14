@@ -1,13 +1,7 @@
-export type NewsCategorySlug =
-  | "a-la-une"
-  | "france"
-  | "international"
-  | "politique"
-  | "economie"
-  | "tech"
-  | "sport"
-  | "culture"
-  | "sante";
+import type { CategoryId } from "@bobo/categories";
+
+/** « À la une » + catégories du registre officiel. */
+export type NewsCategorySlug = "a-la-une" | CategoryId;
 
 export type NewsArticle = {
   id: string;

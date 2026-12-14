@@ -20,10 +20,13 @@ BLUE = (29, 78, 216)      # bleu Bobo News (#1d4ed8)
 WHITE = (255, 255, 255)
 SCALE = 3                 # suréchantillonnage pour des bords nets
 
+# Registre officiel (packages/categories/src/registry.ts) + pastille neutre « Actualité ».
+# Garder synchronisé : tests/brand-badges.test.ts vérifie qu'aucune catégorie ne manque.
 CATEGORIES = {
-    "france": "France", "international": "International", "politique": "Politique", "tech": "Tech",
-    "sport": "Sport", "science": "Science", "culture": "Culture", "economie": "Économie",
-    "societe": "Société", "sante": "Santé", "environnement": "Environnement", "actualite": "Actualité",
+    "france": "France", "international": "International", "politique": "Politique", "economie": "Économie",
+    "societe": "Société", "faits-divers": "Faits divers", "justice": "Justice", "sport": "Sport",
+    "culture": "Culture", "divertissement": "Divertissement", "technologie": "Technologie", "science": "Science",
+    "sante": "Santé", "environnement": "Environnement", "lifestyle": "Lifestyle", "actualite": "Actualité",
 }
 
 
@@ -98,7 +101,7 @@ def write_module():
     lines.append("export const BRAND_CATEGORY_LABELS: Record<string, string> = " + repr(CATEGORIES).replace("'", '"') + ";")
     lines.append("export const BRAND_CATEGORY_BADGES: Record<string, BrandBadge> = {")
     for slug in CATEGORIES:
-        lines.append(f"  {slug}: {entry(f'cat-{slug}.png')},")
+        lines.append(f"  \"{slug}\": {entry(f'cat-{slug}.png')},")
     lines.append("};")
     (ROOT / "apps/worker/src/media/brand-assets.generated.ts").write_text("\n".join(lines) + "\n")
 

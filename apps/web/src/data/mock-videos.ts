@@ -19,7 +19,7 @@ export const videos: Video[] = [
     id: "vid-003",
     title: "Tech : ce robot humanoïde bat un record mondial",
     duration: "01:15",
-    category: "tech",
+    category: "technologie",
     publishedAt: "2026-07-02T08:10:00+02:00",
   },
 ];

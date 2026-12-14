@@ -8,6 +8,7 @@ export type AdminPageInfo = { title: string; description: string };
 const PAGES: Record<string, AdminPageInfo> = {
   "/admin": { title: "Accueil", description: "Vue d’ensemble de Bobo News : articles publiés, brouillons à relire et activité du jour." },
   "/admin/guide": { title: "Guide", description: "Premiers pas, mode d’emploi de chaque espace et questions fréquentes de l’administration." },
+  "/admin/categories": { title: "Catégories", description: "Registre officiel des catégories : production, objectifs, couverture et règles de classification." },
   "/admin/pilotage": { title: "Pilotage", description: "Les chiffres clés du site analysés par l’IA, avec des recommandations applicables d’un clic." },
   "/admin/office": { title: "Bureau des agents", description: "Les 4 agents IA de Bobo News en direct : veille RSS, rédaction, réseaux sociaux et publication." },
   "/admin/editorial": { title: "Éditorial", description: "La rédaction automatique : brouillons prêts, textes à réécrire et articles par rubrique." },

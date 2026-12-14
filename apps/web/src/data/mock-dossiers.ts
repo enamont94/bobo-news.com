@@ -27,10 +27,10 @@ export const dossiers: Dossier[] = [
   },
 ];
 
-export const categoryDossiers: Record<CategorySlug, Dossier[]> = {
+export const categoryDossiers: Partial<Record<CategorySlug, Dossier[]>> = {
   france: [],
   international: [],
-  tech: [],
+  technologie: [],
   sport: [],
   politique: [],
   science: [],

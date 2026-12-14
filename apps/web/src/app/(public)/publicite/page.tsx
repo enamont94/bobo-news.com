@@ -11,7 +11,7 @@ const placements: Record<AdSlotName, { title: string; description: string }> = {
   homepage_top: { title: "Bannière d'accueil", description: "Premier écran de la page d'accueil, juste avant la une." },
   homepage_middle: { title: "Grand format d'accueil", description: "Au cœur du fil des dernières publications." },
   homepage_sidebar: { title: "Pavé colonne d'accueil", description: "Colonne « Les plus lus », visible pendant la lecture." },
-  category_sidebar: { title: "Pavé rubrique", description: "Ciblage thématique : France, International, Tech, Sport…" },
+  category_sidebar: { title: "Pavé rubrique", description: "Ciblage thématique : France, International, Technologie, Sport…" },
   article_top: { title: "Bannière article (haut)", description: "Sous le titre de chaque article." },
   article_middle: { title: "Bannière article (milieu)", description: "Au milieu du texte, au moment de plus forte attention." },
   article_bottom: { title: "Bannière article (fin)", description: "En fin de lecture, avant les articles liés." },

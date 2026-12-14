@@ -1,5 +1,6 @@
 "use client";
 
+import { CATEGORY_REGISTRY } from "@bobo/categories";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 
@@ -57,7 +58,7 @@ export function RepairArticlesPanel() {
   const [loading, setLoading] = useState(false);
   const [dryRun, setDryRun] = useState(true);
   const [limit, setLimit] = useState(10);
-  const [category, setCategory] = useState("Sport");
+  const [category, setCategory] = useState("sport");
   const [repairContent, setRepairContent] = useState(true);
   const [repairImages, setRepairImages] = useState(true);
   const [publishIfValid, setPublishIfValid] = useState(true);
@@ -175,13 +176,9 @@ export function RepairArticlesPanel() {
                     className="border border-neutral-300 bg-white px-2 py-1.5 text-sm font-medium"
                   >
                     <option value="Tous">Toutes les catégories</option>
-                    <option value="France">France</option>
-                    <option value="International">International</option>
-                    <option value="Tech">Tech</option>
-                    <option value="Sport">Sport</option>
-                    <option value="Politique">Politique</option>
-                    <option value="Science">Science</option>
-                    <option value="Culture">Culture</option>
+                    {CATEGORY_REGISTRY.map((c) => (
+                      <option key={c.id} value={c.id}>{c.label}</option>
+                    ))}
                   </select>
                 </div>
 

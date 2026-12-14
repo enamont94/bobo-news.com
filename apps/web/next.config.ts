@@ -1,6 +1,8 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
+  // Registre des catégories partagé avec le Worker (paquet TypeScript du monorepo).
+  transpilePackages: ["@bobo/categories"],
   // Métadonnées (title, Open Graph, X) toujours écrites dans le <head> du HTML
   // initial : Telegram, Pinterest, Viber, Mastodon… ne figurent pas dans la
   // liste par défaut des robots et recevraient sinon des métadonnées streamées.
