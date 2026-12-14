@@ -3,6 +3,7 @@ import type { Metadata } from "next";
 import { BarChart3, LayoutTemplate, Mail, ShieldCheck } from "lucide-react";
 import { Container } from "@/components/ui/container";
 import { adSlotsList } from "@/data/ad-slots";
+import { AdvertiseForm } from "@/components/ads/advertise-form";
 import type { AdSlotName } from "@/lib/types";
 
 export const metadata: Metadata = buildPageMetadata({ title: "Annoncer sur Bobo News", description: "Emplacements publicitaires sur Bobo News : formats, positions et mesure d'audience first-party. Contactez la régie.", path: "/publicite", kicker: "Publicité", accent: "#31cdcf" });
@@ -37,7 +38,6 @@ const benefits = [
 export default async function AdvertisePage({ searchParams }: { searchParams: Promise<{ emplacement?: string }> }) {
   const { emplacement } = await searchParams;
   const selected = emplacement && emplacement in placements ? (emplacement as AdSlotName) : undefined;
-  const subject = encodeURIComponent(`Publicité Bobo News${selected ? ` - ${placements[selected].title}` : ""}`);
 
   return (
     <Container className="py-12 md:py-20">
@@ -48,7 +48,7 @@ export default async function AdvertisePage({ searchParams }: { searchParams: Pr
           <p className="text-lg leading-8">
             Bobo News propose des emplacements publicitaires visibles et clairement identifiés, sur la page d&apos;accueil, dans les rubriques et au fil des articles.
           </p>
-          <a href={`mailto:contact@bobo-news.com?subject=${subject}`} className="inline-flex items-center gap-2 rounded-full bg-[#0b2f8a] px-5 py-3 text-sm font-semibold text-white hover:bg-blue-700">
+          <a href="#demande" className="inline-flex items-center gap-2 rounded-full bg-[#0b2f8a] px-5 py-3 text-sm font-semibold text-white hover:bg-blue-700">
             <Mail aria-hidden="true" className="h-4 w-4" /> Demander une offre
           </a>
         </header>
@@ -86,14 +86,14 @@ export default async function AdvertisePage({ searchParams }: { searchParams: Pr
           </div>
         </section>
 
-        <section className="rounded-3xl bg-[#0b2f8a] px-6 py-10 text-white md:px-10">
-          <h2 className="text-2xl font-bold">Parlons de votre campagne</h2>
-          <p className="mt-3 max-w-2xl leading-7 text-neutral-300">
-            Indiquez l&apos;emplacement souhaité, vos dates et votre lien de destination. Nous revenons vers vous avec une proposition et des statistiques d&apos;audience récentes.
-          </p>
-          <a href={`mailto:contact@bobo-news.com?subject=${subject}`} className="mt-6 inline-flex items-center gap-2 rounded-full bg-white px-5 py-3 text-sm font-semibold text-neutral-950 hover:bg-blue-100">
-            <Mail aria-hidden="true" className="h-4 w-4" /> contact@bobo-news.com
-          </a>
+        <section id="demande" aria-labelledby="advertise-form-title" className="scroll-mt-28 space-y-6">
+          <div className="max-w-2xl space-y-3">
+            <h2 id="advertise-form-title" className="text-2xl font-bold text-neutral-950">Être présent sur Bobo News</h2>
+            <p className="leading-7 text-neutral-600">
+              Indiquez l&apos;emplacement souhaité, vos dates et votre lien de destination. Nous revenons vers vous avec une proposition et des statistiques d&apos;audience récentes.
+            </p>
+          </div>
+          <AdvertiseForm placements={adSlotsList.map((slot) => placements[slot.slot].title)} defaultPlacement={selected ? placements[selected].title : undefined} />
         </section>
       </div>
     </Container>

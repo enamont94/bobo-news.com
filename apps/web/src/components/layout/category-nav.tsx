@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Headphones } from "lucide-react";
-import { categories } from "@/data/mock-categories";
+import { headerCategories as categories } from "@/data/mock-categories";
 import { routes } from "@/lib/routes";
 import { cn } from "@/lib/utils";
 

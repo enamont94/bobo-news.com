@@ -42,6 +42,7 @@ import { adminSaveSocialAccountHandler, adminSocialHandler, publicSocialAccounts
 import { describeShare, logAgent, purgeAgentLogs } from "./agent-logs";
 import { computeFunnel } from "./content/publication-funnel";
 import { buildConference, findDuplicate, isSensitive, FORMAT_LABELS, type Candidate } from "./content/editorial-conference";
+import { advertiseRequestHandler } from "./advertise-request";
 import { ensureSupervisorSchema, expectedByHour, runSupervisor, supervisorHealth } from "./supervisor";
 import { decideRecommendationHandler, generateInsightsHandler, latestInsightsHandler, metricsHandler, writerStatsHandler } from "./insights";
 
@@ -94,6 +95,8 @@ type Env = {
   ALERT_EMAIL_TO?: string;
   ALERT_EMAIL_ESCALATION?: string;
   ALERT_EMAIL_FROM?: string;
+  /** Destinataire du formulaire publicité (défaut : bobonews.gestion@gmail.com). */
+  ADVERTISE_EMAIL_TO?: string;
   /** Webhook signé vers le Studio (Social Autopilot) : désactivé si absent. */
   STUDIO_WEBHOOK_URL?: string;
   STUDIO_WEBHOOK_SECRET?: string;
@@ -607,6 +610,7 @@ const routes: Route[] = [
   route("POST", "/publish", publish),
   route("POST", "/analytics/event", analyticsEvent),
   route("POST", "/articles/ask", articleQuestion),
+  route("POST", "/contact/advertise", advertiseRequestHandler),
   route("POST", "/writers/login", writerLogin),
   route("GET", "/writers", writersList),
   route("POST", "/writers", writerCreate),
