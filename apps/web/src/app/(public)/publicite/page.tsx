@@ -15,6 +15,17 @@ const placements: Record<AdSlotName, { title: string; description: string }> = {
   article_top: { title: "Bannière article (haut)", description: "Sous le titre de chaque article." },
   article_middle: { title: "Bannière article (milieu)", description: "Au milieu du texte, au moment de plus forte attention." },
   article_bottom: { title: "Bannière article (fin)", description: "En fin de lecture, avant les articles liés." },
+  homepage_after_hero: { title: "Billboard sous la une", description: "Juste après l’article à la une, en plein premier écran de lecture." },
+  homepage_sidebar_2: { title: "Grand angle colonne d’accueil", description: "Format 300×600 qui reste visible dans la colonne de droite pendant le défilement (ordinateur)." },
+  homepage_in_feed: { title: "Bannière entre les rubriques", description: "Entre les blocs de rubriques de la page d’accueil." },
+  homepage_bottom: { title: "Bannière bas d’accueil", description: "En fin de page d’accueil, avant le pied de page." },
+  category_top: { title: "Bannière rubrique (haut)", description: "Sous le titre de chaque rubrique." },
+  category_in_feed: { title: "Bannière dans le fil de rubrique", description: "Au milieu des dernières publications de la rubrique." },
+  category_sidebar_2: { title: "Grand angle rubrique", description: "Format 300×600 qui reste visible dans la colonne de droite des rubriques (ordinateur)." },
+  article_middle_2: { title: "Bannière article (deuxième partie)", description: "Dans la deuxième moitié du texte." },
+  article_before_related: { title: "Bannière avant les articles liés", description: "Après la lecture, juste avant les recommandations." },
+  actualites_top: { title: "Bannière fil d’actualités", description: "En haut de la page Actualités, sous les filtres." },
+  actualites_in_feed: { title: "Grand format fil d’actualités", description: "Entre les dernières 24 heures et les articles précédents." },
 };
 
 const benefits = [

@@ -1,3 +1,4 @@
+import { Fragment } from "react";
 import { AdSlot } from "@/components/ads/ad-slot";
 import { ArticleCard } from "@/components/article/article-card";
 import { HeroArticle } from "@/components/article/hero-article";
@@ -59,6 +60,8 @@ export async function CategoryPageView({ category, articles }: CategoryPageViewP
         <p className="mt-2 max-w-2xl text-sm font-medium leading-6 text-neutral-700 sm:mt-3 sm:text-base sm:leading-7">{category.description}</p>
       </section>
 
+      <AdSlot slot="category_top" pagePath={`/${category.slug}`} />
+
       {/* Main 2-column layout */}
       <div className="grid gap-8 lg:grid-cols-[1fr_320px] lg:items-start">
         {/* Left Column: Hero Article + Follow Articles */}
@@ -69,8 +72,13 @@ export async function CategoryPageView({ category, articles }: CategoryPageViewP
             <div className="space-y-6">
               <SectionHeader title="Dernières publications" />
               <div className="divide-y divide-neutral-200 border-y border-neutral-200">
-                {followArticles.map((article) => (
-                  <ArticleCard key={article.id} article={article} horizontal className="py-4" />
+                {followArticles.map((article, index) => (
+                  <Fragment key={article.id}>
+                    {index === Math.min(5, followArticles.length - 1) && index > 0 ? (
+                      <AdSlot slot="category_in_feed" pagePath={`/${category.slug}`} className="py-4" />
+                    ) : null}
+                    <ArticleCard article={article} horizontal className="py-4" />
+                  </Fragment>
                 ))}
               </div>
             </div>
@@ -78,7 +86,7 @@ export async function CategoryPageView({ category, articles }: CategoryPageViewP
         </div>
 
         {/* Right Column: Sidebar */}
-        <aside className="space-y-8">
+        <aside className="category-sidebar space-y-8">
           {selectionArticles.length > 0 && (
             <div className="space-y-4">
               <SectionHeader title="La sélection essentielle" />
@@ -92,6 +100,10 @@ export async function CategoryPageView({ category, articles }: CategoryPageViewP
 
           {/* Partner Ad Slot placed in the sidebar below the Selection */}
           <AdSlot slot="category_sidebar" pagePath={`/${category.slug}`} />
+
+          <div className="sidebar-sticky-ad">
+            <AdSlot slot="category_sidebar_2" pagePath={`/${category.slug}`} />
+          </div>
         </aside>
       </div>
 

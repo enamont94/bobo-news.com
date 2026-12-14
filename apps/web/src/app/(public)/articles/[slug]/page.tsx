@@ -122,7 +122,7 @@ export default async function ArticlePage({ params }: { params: Promise<{ slug: 
           ) : null}
           <div className="article-layout mt-10 sm:mt-14">
             <ArticleReadingRail title={article.title} slug={article.slug} excerpt={article.excerpt} readingTime={article.readingTime} sections={readingOutline} latestArticles={latest} trendingArticles={trending} />
-            <div className="article-column"><ArticleBody article={article} midContent={<AdSlot slot="article_middle" pagePath={`/articles/${article.slug}`} articleSlug={article.slug} fallback="partner" />} /></div>
+            <div className="article-column"><ArticleBody article={article} midContent={<AdSlot slot="article_middle" pagePath={`/articles/${article.slug}`} articleSlug={article.slug} fallback="partner" />} lateContent={<AdSlot slot="article_middle_2" pagePath={`/articles/${article.slug}`} articleSlug={article.slug} />} /></div>
           </div>
           {article.updatedAt ? <p className="article-source-note text-xs text-neutral-500">Mis à jour le {new Date(article.updatedAt).toLocaleDateString("fr-FR")}</p> : null}
           <section className="article-share-end" aria-label="Partager et suivre Bobo News">
@@ -130,6 +130,7 @@ export default async function ArticlePage({ params }: { params: Promise<{ slug: 
             <LiveFollowLinks title="Suivez Bobo News" />
           </section>
           <section className="article-author-card" aria-label="Auteur de l’article"><div className="article-author-card__avatar" aria-hidden="true">BN</div><div><p className="article-rail__label">Rédaction</p><h2>Bobo News</h2><p>Une rédaction indépendante qui privilégie les faits, le contexte et la clarté.</p></div></section>
+          <AdSlot slot="article_before_related" pagePath={`/articles/${article.slug}`} articleSlug={article.slug} className="my-8 sm:my-10" />
           <RelatedArticles articles={related} />
           <AdSlot slot="article_bottom" pagePath={`/articles/${article.slug}`} articleSlug={article.slug} className="mt-8 sm:mt-10" />
         </article>
