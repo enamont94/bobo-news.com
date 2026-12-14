@@ -47,6 +47,9 @@ Page unique **Admin → Catégories** (`/admin/categories`) : tableau compact (p
 Routes Worker : `GET /api/categories` (public, cache 5 min), `GET /admin/categories`, `PATCH /admin/categories/:id`, `GET /admin/categories/review`, `POST /admin/categories/review/:id`.
 
 Statistiques : préagrégées dans `category_stats` (3 `GROUP BY` servis par les index, 15 upserts en un batch), recalculées au plus toutes les 10 minutes par le cron (budget D1 « ok » seulement).
+« Erreurs bloquantes » ne compte que les brouillons des 48 dernières heures portant un `publication_blocked_reason` : l'arriéré ancien abandonné n'est pas une erreur actionnable.
+
+Migration en production (14/12/2026) : brouillons et articles via `0019` généré par `scripts/migrate-categories.ts` ; `clusters`, `raw_items` et `sources` (tout l'historique) renommés par lots de 3 000 lignes.
 
 ## URL publiques
 
