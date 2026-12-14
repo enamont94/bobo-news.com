@@ -163,7 +163,7 @@ export async function refreshCategoryStats(db: D1Database) {
       SUM(CASE WHEN status = 'draft' THEN 1 ELSE 0 END) AS drafts,
       SUM(CASE WHEN status = 'published' AND substr(published_at, 1, 10) = ? THEN 1 ELSE 0 END) AS published_today,
       SUM(CASE WHEN status = 'scheduled' THEN 1 ELSE 0 END) AS scheduled,
-      SUM(CASE WHEN status = 'draft' AND COALESCE(publication_blocked_reason, '') <> '' THEN 1 ELSE 0 END) AS blocked,
+      SUM(CASE WHEN status = 'draft' AND COALESCE(publication_blocked_reason, '') <> '' AND created_at >= datetime('now', '-2 days') THEN 1 ELSE 0 END) AS blocked,
       ${extra} AS review,
       MAX(CASE WHEN status = 'published' THEN published_at END) AS last_published_at,
       SUM(CASE WHEN status = 'published' AND published_at >= datetime('now', '-7 days') THEN 1 ELSE 0 END) AS published_7d
