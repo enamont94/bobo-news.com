@@ -1,5 +1,6 @@
 "use client";
 
+import { CATEGORY_REGISTRY } from "@bobo/categories";
 import { useCallback, useState } from "react";
 import { ArrowDownRight, ArrowUpRight, Check, CheckCheck, Loader2, Minus, Sparkles, X } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -7,7 +8,7 @@ import type { InsightRecommendation, InsightReport, InsightsMetrics, Recommendat
 
 type Data = { metrics: InsightsMetrics | null; report: InsightReport | null; history: InsightRecommendation[]; error?: string };
 
-const CATEGORY_LABELS: Record<string, string> = { france: "France", international: "International", politique: "Politique", tech: "Tech", sport: "Sport", science: "Science", culture: "Culture" };
+const CATEGORY_LABELS: Record<string, string> = Object.fromEntries(CATEGORY_REGISTRY.map((c) => [c.id, c.label]));
 const buttonClass = "inline-flex min-h-10 items-center justify-center gap-2 rounded-lg px-3.5 text-sm font-semibold transition disabled:cursor-not-allowed disabled:opacity-50";
 
 const fmt = (value: number) => value.toLocaleString("fr-FR");

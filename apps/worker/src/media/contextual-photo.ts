@@ -1,3 +1,4 @@
+import { mediaThemeKey } from "./brand-layout";
 /**
  * Contexte photographique d'un article, sans appel réseau.
  *
@@ -188,7 +189,7 @@ export function nationalTeamPages(article: { title: string; excerpt?: string | n
 }
 
 export function categorySlugOf(category: string | null | undefined): string {
-  const key = normalizeText(category ?? "");
+  const key = mediaThemeKey(category);
   return CATEGORY_DEFAULTS[key] ? key : "actualite";
 }
 

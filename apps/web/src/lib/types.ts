@@ -1,12 +1,7 @@
-export type CategorySlug =
-  | "france"
-  | "international"
-  | "tech"
-  | "sport"
-  | "politique"
-  | "science"
-  | "economie"
-  | "culture";
+import type { CategoryId } from "@bobo/categories";
+
+/** Slug de catégorie : identifiant du registre officiel (@bobo/categories). */
+export type CategorySlug = CategoryId;
 
 export type ArticleStatus = "draft" | "published" | "scheduled" | "archived";
 

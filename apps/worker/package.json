@@ -15,5 +15,8 @@
     "tsx": "^4.23.4",
     "typescript": "^5.9.2",
     "wrangler": "^4.107.0"
+  },
+  "dependencies": {
+    "@bobo/categories": "*"
   }
 }

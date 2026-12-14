@@ -1,12 +1,13 @@
 import type { NextRequest } from "next/server";
 import { NextResponse } from "next/server";
+import { CATEGORY_IDS, LEGACY_SLUG_REDIRECTS, resolveCategory } from "@bobo/categories";
 import { ADMIN_SESSION_COOKIE, verifyAdminSessionToken } from "@/lib/admin-session";
 import { LINK_PREVIEW_BOTS, adminPreviewHtml } from "@/lib/admin-pages";
 import { WRITER_SESSION_COOKIE, verifyWriterSessionToken, writerSessionSecret } from "@/lib/writer-session";
 
 const HOME_MARKDOWN = `# Bobo News
 
-Bobo News est un média français indépendant. Nous expliquons l'actualité avec les faits, le contexte, les acteurs et les enjeux : France, International, Politique, Économie, Tech, Sport, Science et Culture.
+Bobo News est un média français indépendant. Nous expliquons l'actualité avec les faits, le contexte, les acteurs et les enjeux : France, International, Politique, Économie, Société, Faits divers, Justice, Sport, Culture, Divertissement, Technologie, Science, Santé, Environnement et Lifestyle.
 
 Consultez les dernières publications sur https://bobo-news.com/actualites, recherchez un sujet sur https://bobo-news.com/search, ou parcourez les articles publics dans https://bobo-news.com/sitemap.xml.
 
@@ -16,7 +17,8 @@ Pour comprendre notre méthode, consultez https://bobo-news.com/about. Pour nous
 const knownSingleSegmentPaths = new Set([
   "actualites", "a-propos", "about", "contact", "confidentialite",
   "mentions-legales", "politique-confidentialite", "privacy", "search", "publicite", "podcasts", "reportages",
-  "france", "international", "economie", "tech", "sport", "politique", "science", "culture",
+  // Rubriques du registre officiel + anciens slugs redirigés.
+  ...CATEGORY_IDS, ...Object.keys(LEGACY_SLUG_REDIRECTS),
   "llms.txt", "agent-instructions.md", "robots.txt", "sitemap.xml",
   "admin", "admin-login", "redaction",
 ]);
@@ -41,11 +43,15 @@ export async function proxy(request: NextRequest) {
   if (path === "/politique-confidentialite") {
     return NextResponse.redirect(new URL("/privacy", request.url), 308);
   }
-  const categoryAlias = path.match(/^\/categories\/(france|international|economie|tech|sport|politique|science|culture)\/?$/);
-  if (categoryAlias) {
-    const canonical = request.nextUrl.clone();
-    canonical.pathname = `/${categoryAlias[1]}`;
-    return NextResponse.redirect(canonical, 308);
+  // /categories/<rubrique> et anciens slugs (/tech) → URL canonique /<slug officiel>, en 301.
+  const categoryPath = path.match(/^\/(?:categories\/)?([a-z-]+)\/?$/);
+  if (categoryPath && (path.startsWith("/categories/") || LEGACY_SLUG_REDIRECTS[categoryPath[1]])) {
+    const target = resolveCategory(categoryPath[1]);
+    if (target) {
+      const canonical = request.nextUrl.clone();
+      canonical.pathname = `/${target}`;
+      return NextResponse.redirect(canonical, 301);
+    }
   }
   if (path === "/admin-login") {
     // Page de connexion : jamais indexée, jamais mise en cache.

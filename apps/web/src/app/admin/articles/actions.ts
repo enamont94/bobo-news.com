@@ -1,5 +1,6 @@
 "use server";
 
+import { CATEGORY_IDS } from "@bobo/categories";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import {
@@ -51,8 +52,9 @@ function revalidateArticlePaths(slug?: string) {
   revalidatePath("/admin/articles");
   revalidatePath("/admin");
 
-  for (const category of ["france", "international", "tech", "sport", "politique", "science", "culture"]) {
-    revalidatePath(`/categories/${category}`);
+  // URL canonique des rubriques : /<slug officiel> (registre partagé).
+  for (const category of CATEGORY_IDS) {
+    revalidatePath(`/${category}`);
   }
 
   if (slug) {

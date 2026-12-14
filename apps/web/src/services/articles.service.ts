@@ -1,3 +1,4 @@
+import { CATEGORY_REGISTRY, resolveCategory } from "@bobo/categories";
 import { articlesMock } from "@/data/articles.mock";
 import { articleLongForm } from "@/data/articles-content";
 import { cleanEditorialMarkdown, frenchTitleCase } from "@/lib/editorial-text";
@@ -15,16 +16,8 @@ import type { Article, CategorySlug } from "@/lib/types";
 
 const DEFAULT_API_URL = "https://bobonews-automation.nessimrami123.workers.dev";
 
-const categoryApiLabels: Record<CategorySlug, string> = {
-  france: "France",
-  international: "International",
-  tech: "Tech",
-  sport: "Sport",
-  politique: "Politique",
-  science: "Science",
-  economie: "Économie",
-  culture: "Culture",
-};
+// Catégories : registre officiel partagé (@bobo/categories).
+const categoryApiLabels = Object.fromEntries(CATEGORY_REGISTRY.map((c) => [c.id, c.label])) as Record<CategorySlug, string>;
 
 // Ne conserve côté public que les articles réellement publiables (>= 10 000 caractères, image, etc.).
 const mockArticlesStore: Article[] = articlesMock.map(normalizeArticle).filter(isArticlePublishable);
@@ -377,7 +370,7 @@ export function updateArticleMock(id: string, data: Partial<Article>) {
 }
 
 async function fetchApiArticles(category?: CategorySlug) {
-  const categoryParam = category ? `&category=${encodeURIComponent(categoryApiLabels[category])}` : "";
+  const categoryParam = category ? `&category=${encodeURIComponent(category)}` : "";
   // Le catalogue public peut contenir beaucoup d'archives. La homepage et la
   // recherche n'ont pas besoin de charger plusieurs milliers de lignes à
   // chaque rendu : on garde une fenêtre suffisamment large pour couvrir les
@@ -658,13 +651,7 @@ function normalizeTags(tags?: string | string[]) {
 }
 
 function mapApiCategory(category?: string): CategorySlug {
-  const normalized = category
-    ?.normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .toLocaleLowerCase("fr-FR");
-
-  const match = Object.entries(categoryApiLabels).find(([, label]) => label.toLocaleLowerCase("fr-FR") === normalized);
-  return (match?.[0] as CategorySlug | undefined) ?? normalizeCategory(normalized);
+  return resolveCategory(category ?? "") ?? normalizeCategory(category);
 }
 
 function normalizeApiDate(value?: string) {

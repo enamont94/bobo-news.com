@@ -1,3 +1,5 @@
+import { CATEGORY_IDS, CATEGORY_REGISTRY, classifyArticle, resolveCategory, type CategoryId } from "@bobo/categories";
+import { adminCategoriesHandler, adminCategoryDecideHandler, adminCategoryReviewHandler, adminUpdateCategoryHandler, categoryTargets, classificationOverrides, maybeRefreshCategoryStats, publicCategoriesHandler } from "./categories";
 import { RSS, SELECT, PUBLISH, rankCategories, quotas, recent as recentSource, withLease, positiveLimit, retryDelay } from "./ops/editorial-schedule";
 import { acquireLease, releaseLease } from "./ops/lease";
 import { remainingDailyGenerations } from "./content/daily-target";
@@ -225,14 +227,14 @@ type ParsedFeedItem = {
 // Sources de secours stables : les anciennes URLs Google News configurées en
 // base peuvent parfois renvoyer des archives au lieu du flux courant.
 const FALLBACK_RSS_SOURCES: SourceRow[] = [
-  { id: -1, name: "Google News France (7 jours)", url: "https://news.google.com/rss/search?q=actualites+France+when%3A7d&hl=fr&gl=FR&ceid=FR%3Afr", category: "France", active: 1 },
-  { id: -2, name: "Google News International (7 jours)", url: "https://news.google.com/rss/search?q=actualites+internationales+when%3A7d&hl=fr&gl=FR&ceid=FR%3Afr", category: "International", active: 1 },
-  { id: -3, name: "Google News Politique (7 jours)", url: "https://news.google.com/rss/search?q=actualites+politiques+France+when%3A7d&hl=fr&gl=FR&ceid=FR%3Afr", category: "Politique", active: 1 },
-  { id: -4, name: "Google News Économie (7 jours)", url: "https://news.google.com/rss/search?q=actualites+economie+entreprises+when%3A7d&hl=fr&gl=FR&ceid=FR%3Afr", category: "Économie", active: 1 },
-  { id: -5, name: "Google News Technologie (7 jours)", url: "https://news.google.com/rss/search?q=actualites+technologie+IA+when%3A7d&hl=fr&gl=FR&ceid=FR%3Afr", category: "Tech", active: 1 },
-  { id: -6, name: "Google News Sport (7 jours)", url: "https://news.google.com/rss/search?q=actualites+sport+when%3A7d&hl=fr&gl=FR&ceid=FR%3Afr", category: "Sport", active: 1 },
-  { id: -7, name: "Google News Culture (7 jours)", url: "https://news.google.com/rss/search?q=actualites+culture+cinema+musique+when%3A7d&hl=fr&gl=FR&ceid=FR%3Afr", category: "Culture", active: 1 },
-  { id: -8, name: "Google News Santé (7 jours)", url: "https://news.google.com/rss/search?q=actualites+sante+medecine+when%3A7d&hl=fr&gl=FR&ceid=FR%3Afr", category: "Science", active: 1 },
+  { id: -1, name: "Google News France (7 jours)", url: "https://news.google.com/rss/search?q=actualites+France+when%3A7d&hl=fr&gl=FR&ceid=FR%3Afr", category: "france", active: 1 },
+  { id: -2, name: "Google News International (7 jours)", url: "https://news.google.com/rss/search?q=actualites+internationales+when%3A7d&hl=fr&gl=FR&ceid=FR%3Afr", category: "international", active: 1 },
+  { id: -3, name: "Google News Politique (7 jours)", url: "https://news.google.com/rss/search?q=actualites+politiques+France+when%3A7d&hl=fr&gl=FR&ceid=FR%3Afr", category: "politique", active: 1 },
+  { id: -4, name: "Google News Économie (7 jours)", url: "https://news.google.com/rss/search?q=actualites+economie+entreprises+when%3A7d&hl=fr&gl=FR&ceid=FR%3Afr", category: "economie", active: 1 },
+  { id: -5, name: "Google News Technologie (7 jours)", url: "https://news.google.com/rss/search?q=actualites+technologie+IA+when%3A7d&hl=fr&gl=FR&ceid=FR%3Afr", category: "technologie", active: 1 },
+  { id: -6, name: "Google News Sport (7 jours)", url: "https://news.google.com/rss/search?q=actualites+sport+when%3A7d&hl=fr&gl=FR&ceid=FR%3Afr", category: "sport", active: 1 },
+  { id: -7, name: "Google News Culture (7 jours)", url: "https://news.google.com/rss/search?q=actualites+culture+cinema+musique+when%3A7d&hl=fr&gl=FR&ceid=FR%3Afr", category: "culture", active: 1 },
+  { id: -8, name: "Google News Santé (7 jours)", url: "https://news.google.com/rss/search?q=actualites+sante+medecine+when%3A7d&hl=fr&gl=FR&ceid=FR%3Afr", category: "sante", active: 1 },
 ];
 
 type RawItemRow = {
@@ -381,7 +383,8 @@ type AdminUserRow = {
   last_login_at?: string | null;
 };
 
-const allowedCategories = ["France", "Économie", "International", "Tech", "Sport", "Politique", "Science", "Culture"] as const;
+// Registre officiel partagé (@bobo/categories) : aucune liste de catégories locale.
+const allowedCategories: readonly CategoryId[] = CATEGORY_IDS;
 
 const allowedPublicImageKinds = ["specific", "source", "opengraph", "wikimedia", "pexels", "unsplash", "openverse", "stock", "fallback", "editorial", "generated"] as const;
 const PUBLIC_IMAGE_KIND_SQL = allowedPublicImageKinds.map((kind) => `'${kind}'`).join(", ");
@@ -488,17 +491,7 @@ function isImageDomainAllowed(imageUrl: string): boolean {
   }
 }
 
-// Mots-clés de catégorie pour le classifieur de repli.
-const categoryKeywords: Record<string, string[]> = {
-  Économie: ["économie", "economie", "inflation", "bourse"],
-  France: ["france", "français", "francais", "hexagone", "paris", "lyon", "marseille", "nation"],
-  International: ["monde", "international", "europe", "usa", "états-unis", "etats-unis", "chine", "russie", "onu", "g7", "g20", "ukraine", "afrique", "asie"],
-  Tech: ["tech", "technologie", "ia", "intelligence artificielle", "openai", "google", "apple", "microsoft", "numérique", "numerique", "logiciel", "smartphone", "cyber", "bitcoin", "blockchain"],
-  Sport: ["sport", "football", "rugby", "tennis", "basket", "cyclisme", "jeux olympiques", "ligue 1", "champions", "match", "score", "joueur", "champion"],
-  Politique: ["politique", "gouvernement", "président", "president", "assemblée", "assemblee", "sénat", "senat", "loi", "vote", "élection", "election", "parti", "ministre"],
-  Science: ["science", "recherche", "étude", "etude", "médecine", "medecine", "santé", "sante", "climt", "climat", "espace", "nasa", "biologie", "physique"],
-  Culture: ["culture", "cinéma", "cinema", "musique", "livre", "théâtre", "theatre", "exposition", "festival", "art", "série", "serie"],
-};
+
 
 /**
  * Regle editoriale bloquante Bobo News : un article publie doit faire au minimum
@@ -651,6 +644,12 @@ const routes: Route[] = [
   route("GET", "/admin/office", officeHandler),
   route("GET", "/admin/agent-logs", agentLogsHandler),
   route("GET", "/admin/insights/metrics", metricsHandler),
+  route("GET", "/api/categories", publicCategoriesHandler),
+  route("GET", "/categories", publicCategoriesHandler),
+  route("GET", "/admin/categories", adminCategoriesHandler),
+  route("GET", "/admin/categories/review", adminCategoryReviewHandler),
+  route("POST", "/admin/categories/review/:id", adminCategoryDecideHandler),
+  route("PATCH", "/admin/categories/:id", adminUpdateCategoryHandler),
   route("GET", "/admin/insights/latest", latestInsightsHandler),
   route("POST", "/admin/insights/generate", (context) => generateInsightsHandler(context, async (systemPrompt, userPrompt) => {
     const result = await openRouterChat(context.env, { systemPrompt, userPrompt, maxTokens: 2500, temperature: 0.3, timeoutMs: 90_000, stage: "insights" });
@@ -834,6 +833,7 @@ async function runScheduledWithBudget(event: ScheduledController, env: Env, rawE
     if (!ran) { cronOutcome = "déjà en cours"; return; }
     if (phase === SELECT) {
       ctx.waitUntil(recoverPublication(env).catch(error => console.error("recovery",error)));
+      if (budget.level === "ok") ctx.waitUntil(maybeRefreshCategoryStats(env.DB));
     }
     if (phase === GENERATION_CRON) {
       await syncResilience(env, { migrate: false, lists: true }).catch(error => console.error("sync",error));
@@ -876,7 +876,8 @@ async function runScheduledWithBudget(event: ScheduledController, env: Env, rawE
   }
 }
 
-const RESILIENCE_LISTS = ["", "France", "Économie", "International", "Tech", "Sport", "Politique", "Science", "Culture"].map((category) => `/articles?limit=500&summary=1${category ? `&category=${encodeURIComponent(category)}` : ""}`);
+// Mêmes URL que celles du site (slug officiel du registre).
+const RESILIENCE_LISTS = ["", ...CATEGORY_IDS].map((category) => `/articles?limit=500&summary=1${category ? `&category=${encodeURIComponent(category)}` : ""}`);
 const SEARCH_SPEC: ListSpec = { key: "search", limit: 1, summary: true };
 /** Articles ajoutés à l'index de recherche par passage du cron (lecture bornée). */
 const SEARCH_BUILD_PER_RUN = 500;
@@ -1190,7 +1191,7 @@ async function runHourlyEditorialSlot(env: Env) {
     notes.push(`rattrapage: erreur ${error instanceof Error ? error.message : String(error)}`.slice(0, 200));
   }
 
-  const order = rankCategories(targets.categories);
+  const order = rankCategories(targets.categories, Date.now(), Object.fromEntries(Object.entries(targets.categories).map(([k, v]) => [k, v.target])));
 
   // 2. Nouvelle redaction : on enchaine les rubriques tant qu'il reste du temps
   //    (une execution planifiee est limitee a 15 minutes).
@@ -1903,13 +1904,7 @@ async function ensureEditorialMediaSchema(env: Env) {
 
       await env.DB.prepare(`
         INSERT OR IGNORE INTO categories (id, slug, label, display_order) VALUES
-          ('france', 'france', 'France', 1),
-          ('international', 'international', 'International', 2),
-          ('tech', 'tech', 'Tech', 3),
-          ('sport', 'sport', 'Sport', 4),
-          ('politique', 'politique', 'Politique', 5),
-          ('science', 'science', 'Science', 6),
-          ('culture', 'culture', 'Culture', 7)
+          ${CATEGORY_REGISTRY.map((c) => `('${c.id}', '${c.slug}', '${c.label.replace(/'/g, "''")}', ${c.order})`).join(",\n          ")}
       `).run();
 
       // article_sources
@@ -2671,7 +2666,10 @@ async function clusterPendingRawItems(env: Env) {
   for (const item of items) {
     const title = decodeHtmlEntities(item.title ?? "").trim();
     const tokens = tokenizeForClustering(title);
-    const category = normalizeCategoryValue(item.category);
+    // Rubrique du flux = indication ; le contenu de l'élément décide (registre officiel).
+    const sourceCategory = normalizeCategoryValue(item.category);
+    const itemClass = classifyArticle({ title, excerpt: decodeHtmlEntities(String((item as { description?: string | null }).description ?? "")), hint: sourceCategory });
+    const category = itemClass.review ? sourceCategory : itemClass.category;
 
     let bestGroup:
       | {
@@ -4150,16 +4148,25 @@ async function generateDraftForCluster(
   );
   const mergedDraft = finalizeDraftForStorage(enrichedMergedDraft, items.length);
   const qualityScore = normalizeQualityScore(mergedDraft.qualityScore ?? 70);
+  // Classification centralisée sur l'article rédigé : l'agent ne choisit jamais une catégorie
+  // hors registre. Confiance faible : la rubrique du sujet est conservée et l'article est
+  // signalé pour validation humaine.
+  const classification = classifyArticle({ title: mergedDraft.title ?? "", excerpt: mergedDraft.excerpt, content: mergedDraft.content, hint: category, overrides: await classificationOverrides(env.DB) });
+  const finalCategory: CategoryId = classification.review ? category : classification.category;
   const draftId = await upsertDraft(env, {
     clusterId,
     existingDraftId: existingDraft?.id,
-    category,
+    category: finalCategory,
     qualityScore,
     draft: mergedDraft,
   });
+  await env.DB.prepare("UPDATE article_drafts SET category = ?, subcategory = ?, category_confidence = ?, category_review = ?, category_reason = ? WHERE id = ?")
+    .bind(finalCategory, finalCategory === classification.category ? classification.subcategories[0] ?? null : null, classification.confidence, classification.review ? 1 : 0, classification.reason.slice(0, 300), draftId)
+    .run()
+    .catch((error) => console.error("category_classification", error));
 
   await markDraftGenerationSuccess(env, draftId, generation.model ?? getOpenRouterModel(env));
-  await logAgent(env, "redaction", "success", `Brouillon rédigé : « ${mergedDraft.title ?? "sans titre"} »`, `Rubrique ${category} · qualité ${qualityScore}/100 · ${(mergedDraft.content ?? "").trim().length} caractères`, `draft:${draftId}`);
+  await logAgent(env, "redaction", "success", `Brouillon rédigé : « ${mergedDraft.title ?? "sans titre"} »`, `Rubrique ${finalCategory} · qualité ${qualityScore}/100 · ${(mergedDraft.content ?? "").trim().length} caractères`, `draft:${draftId}`);
 
   return {
     ok: true,
@@ -4968,8 +4975,7 @@ async function readJson<T>(request: Request): Promise<T> {
 }
 
 function isAllowedCategory(category: string): boolean {
-  const normalized = category.trim().toLowerCase();
-  return normalized === "economie" || allowedCategories.some((c) => c.toLowerCase() === normalized);
+  return resolveCategory(category) !== null;
 }
 
 function limitFromUrl(url: URL, fallback = 100) {
@@ -5034,25 +5040,14 @@ function booleanFromUnknown(value: unknown) {
   return false;
 }
 
-function normalizeCategoryValue(value?: string) {
-  if (!value) {
-    return "International";
-  }
-
-  const cleaned = decodeHtmlEntities(value).trim().toLowerCase();
-
-  // Correspondance exacte (insensible à la casse).
-  const exactMatch = allowedCategories.find((category) => category.toLowerCase() === cleaned);
-  if (exactMatch) return exactMatch;
-
-  // Classifieur par mots-clés : on cherche si le texte contient un mot-clé de catégorie.
-  for (const [cat, keywords] of Object.entries(categoryKeywords)) {
-    if (keywords.some((kw) => cleaned.includes(kw))) {
-      return cat as (typeof allowedCategories)[number];
-    }
-  }
-
-  return "International";
+/**
+ * Valeur héritée (libellé, slug, alias) → identifiant officiel du registre. Une valeur inconnue
+ * est classée par le moteur centralisé (jamais de catégorie inventée).
+ */
+function normalizeCategoryValue(value?: string | null): CategoryId {
+  if (!value) return "international";
+  const cleaned = decodeHtmlEntities(value).trim();
+  return resolveCategory(cleaned) ?? classifyArticle({ title: cleaned }).category;
 }
 
 function getOpenRouterModel(env: Env) {
@@ -5793,7 +5788,6 @@ function withCors(response: Response) {
 // drafts publiés tant que `articles` est vide (fallback de migration).
 // ---------------------------------------------------------------------------
 
-const allowedCategorySlugs = ["france", "economie", "international", "tech", "sport", "politique", "science", "culture"] as const;
 const allowedArticleStatuses = ["draft", "published", "scheduled", "archived"] as const;
 const allowedArticleBadges = ["Nouveau", "Mis à jour", "En direct", "Analyse", "Flash", "Vidéo"] as const;
 
@@ -6014,13 +6008,8 @@ function estimateReadingTime(content: string) {
   return Math.max(1, Math.round(words / 200));
 }
 
-function normalizeCategorySlug(value?: string): string {
-  const v = (value ?? "")
-    .normalize("NFD")
-    .replace(/[̀-ͯ]/g, "")
-    .trim()
-    .toLowerCase();
-  return (allowedCategorySlugs as readonly string[]).includes(v) ? v : "international";
+function normalizeCategorySlug(value?: string | null): CategoryId {
+  return resolveCategory(value ?? "") ?? "international";
 }
 
 function normalizeArticleStatusValue(value?: string) {
@@ -7295,7 +7284,7 @@ async function adminArticleStats({ request, env }: RouteContext): Promise<Respon
       SUM(CASE WHEN LENGTH(TRIM(COALESCE(content, ''))) >= ${PUBLIC_MIN_ARTICLE_CHARS}
         AND image_url IS NOT NULL AND TRIM(image_url) <> ''
         AND TRIM(COALESCE(title, '')) <> '' AND TRIM(COALESCE(excerpt, '')) <> '' AND TRIM(COALESCE(slug, '')) <> ''
-        AND LOWER(category) IN ('france','international','tech','sport','politique','science','culture','Économie','économie','economie')
+        AND category IN (${CATEGORY_IDS.map((c) => `'${c}'`).join(",")})
         AND image_kind IN ('specific','source','opengraph','wikimedia','pexels','unsplash','serper','openverse','stock','fallback')
         THEN 1 ELSE 0 END) AS conforming
     FROM articles WHERE status = 'published'`).first<{ too_short: number | null; stock: number | null; fallback: number | null; missing: number | null; conforming: number | null }>();
@@ -7905,7 +7894,7 @@ async function reconcileLocalArticleImages(context: RouteContext): Promise<Respo
     const category = String(row.category ?? "").toLowerCase();
     const currentUrl = String(row.image_url ?? "");
     const imageUrl = currentUrl.includes("/editorial/")
-      ? ({ france: "/media/photos/france/paris-skyline.webp", international: "/media/photos/defense/world-flags.webp", politique: "/media/photos/politics/parliament-hemicycle.webp", science: "/media/photos/science/laboratory.webp", sport: "/media/photos/sport/stadium.webp", tech: "/media/photos/tech/ai-network.webp", culture: "/media/photos/culture/cinema-hall.webp" } as Record<string, string>)[category] ?? "/media/photos/generic/paris-skyline.webp"
+      ? ({ france: "/media/photos/france/paris-skyline.webp", international: "/media/photos/defense/world-flags.webp", politique: "/media/photos/politics/parliament-hemicycle.webp", science: "/media/photos/science/laboratory.webp", sport: "/media/photos/sport/stadium.webp", tech: "/media/photos/tech/ai-network.webp", technologie: "/media/photos/tech/ai-network.webp", culture: "/media/photos/culture/cinema-hall.webp" } as Record<string, string>)[category] ?? "/media/photos/generic/paris-skyline.webp"
       : currentUrl;
     try {
       if (includeExternal) {
@@ -9159,9 +9148,10 @@ async function getMissingEditorialTargets(env: Env, targetDateStr: string, targe
     return contentLength >= MIN_PUBLISHED_ARTICLE_CHARACTERS && isImageConform && dateMatch;
   });
 
+  const categoryTargetsMap = await categoryTargets(env.DB);
   const categoriesStats: Record<string, { target: number; publishedValid: number; missing: number }> = {};
   for (const cat of allowedCategories) {
-    const target = targetPerCategory === 2 ? quotas[cat] : targetPerCategory;
+    const target = targetPerCategory === 2 ? (categoryTargetsMap[cat] ?? 0) : targetPerCategory;
     categoriesStats[cat] = {
       target,
       publishedValid: 0,
@@ -9170,7 +9160,7 @@ async function getMissingEditorialTargets(env: Env, targetDateStr: string, targe
   }
 
   for (const art of validPublishedList) {
-    const cat = allowedCategories.find(c => c.toLowerCase() === (art.category ?? "").toLowerCase().replace(/^economie$/, "économie"));
+    const cat = resolveCategory(art.category);
     if (cat) {
       categoriesStats[cat].publishedValid++;
       categoriesStats[cat].missing = Math.max(0, categoriesStats[cat].target - categoriesStats[cat].publishedValid);
@@ -9276,10 +9266,8 @@ async function runGenerateMissing(env: Env, options: {
   const blockedArticlesReport: any[] = [];
   let generationAttempts = 0;
 
-  const categoriesToProcess: Array<typeof allowedCategories[number]> = Array.isArray(options.categories)
-    ? options.categories
-        .map(c => allowedCategories.find(ac => ac.toLowerCase() === String(c).toLowerCase()))
-        .filter((c): c is typeof allowedCategories[number] => Boolean(c))
+  const categoriesToProcess: CategoryId[] = Array.isArray(options.categories)
+    ? options.categories.map((c) => resolveCategory(String(c))).filter((c): c is CategoryId => Boolean(c))
     : [...allowedCategories];
 
   for (const categoryName of categoriesToProcess) {
