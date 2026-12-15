@@ -19,7 +19,11 @@ function apiBase() {
 }
 
 export const getLiveSocialAccounts = cache(async (): Promise<SocialAccount[]> => {
-  const fallback = getSocialAccounts();
+  const fallback = sanitizeSocialAccounts([
+    ...getSocialAccounts(),
+    { platform: "instagram", url: "https://www.instagram.com/bobonewscom/" },
+    { platform: "x", url: "https://x.com/Bobo_Newss" },
+  ]);
   try {
     const response = await fetch(`${apiBase()}/social/accounts`, { next: { revalidate: 300, tags: [SOCIAL_ACCOUNTS_TAG] }, signal: AbortSignal.timeout(4000) });
     if (!response.ok) return fallback;
