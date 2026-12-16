@@ -16,7 +16,6 @@ import {
 import type { InstagramPost } from "@/services/instagram.service";
 
 type InstagramCarouselProps = {
-  username: string;
   avatar: string;
   posts: InstagramPost[];
 };
@@ -25,11 +24,11 @@ const MAX_ROTATION_DEG = 46;
 const AUTO_SCROLL_MS = 4500;
 
 /**
- * Carrousel « coverflow » 3D au format iPhone dédié aux vidéos (Reels) de @bobonewscom.
+ * Carrousel « coverflow » 3D au format iPhone dédié aux vidéos de Bobo News sur l'actualité.
  * Défile automatiquement en douceur ; un clic sur l'iPhone central lit directement la vidéo
- * dans l'écran (avec repli automatique vers Instagram si le flux direct est indisponible).
+ * dans l'écran (avec repli automatique vers le lien vidéo si le flux direct est indisponible).
  */
-export function InstagramCarousel({ username, avatar, posts }: InstagramCarouselProps) {
+export function InstagramCarousel({ avatar, posts }: InstagramCarouselProps) {
   const trackRef = useRef<HTMLDivElement>(null);
   const frame = useRef(0);
   const drag = useRef<{ x: number; scroll: number; moved: boolean } | null>(null);
@@ -203,7 +202,7 @@ export function InstagramCarousel({ username, avatar, posts }: InstagramCarousel
         data-scroll-x="true"
         role="list"
         tabIndex={0}
-        aria-label={`Vidéos Instagram de @${username} (flèches gauche et droite pour faire défiler)`}
+        aria-label="Vidéos de Bobo News sur l’actualité (flèches gauche et droite pour faire défiler)"
         onScroll={scheduleLayout}
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
@@ -279,10 +278,6 @@ export function InstagramCarousel({ username, avatar, posts }: InstagramCarousel
                         className="instagram-reel__poster"
                       />
 
-                      <span className="instagram-reel__badge" aria-hidden="true">
-                        Reels
-                      </span>
-
                       <span className="instagram-reel__play" aria-hidden="true">
                         {isLoading ? (
                           <Loader2 className="h-6 w-6 animate-spin" />
@@ -309,7 +304,7 @@ export function InstagramCarousel({ username, avatar, posts }: InstagramCarousel
                             decoding="async"
                             draggable={false}
                           />
-                          <span>@{username}</span>
+                          <span>Bobo News</span>
                         </div>
                         <p className="instagram-reel__title">{post.title}</p>
                         <span className="instagram-reel__homebar" aria-hidden="true" />
@@ -339,7 +334,7 @@ export function InstagramCarousel({ username, avatar, posts }: InstagramCarousel
           type="button"
           className="podcast-coverflow__arrow"
           onClick={goPrev}
-          aria-label="Vidéo Instagram précédente"
+          aria-label="Vidéo précédente"
         >
           <ChevronLeft aria-hidden="true" />
         </button>
@@ -348,7 +343,7 @@ export function InstagramCarousel({ username, avatar, posts }: InstagramCarousel
           <p className="podcast-card__title">{active.title}</p>
           <div className="instagram-coverflow__submeta">
             <span className="podcast-card__date tabular-nums">
-              {activeIndex + 1} / {posts.length} · @{username}
+              {activeIndex + 1} / {posts.length} · Bobo News
             </span>
             <a
               href={active.permalink}
@@ -356,7 +351,7 @@ export function InstagramCarousel({ username, avatar, posts }: InstagramCarousel
               rel="noopener noreferrer"
               className="instagram-coverflow__open"
             >
-              Voir sur Instagram <ArrowUpRight aria-hidden="true" className="h-3.5 w-3.5" />
+              Ouvrir la vidéo <ArrowUpRight aria-hidden="true" className="h-3.5 w-3.5" />
             </a>
             <button
               type="button"
@@ -376,7 +371,7 @@ export function InstagramCarousel({ username, avatar, posts }: InstagramCarousel
           type="button"
           className="podcast-coverflow__arrow"
           onClick={goNext}
-          aria-label="Vidéo Instagram suivante"
+          aria-label="Vidéo suivante"
         >
           <ChevronRight aria-hidden="true" />
         </button>

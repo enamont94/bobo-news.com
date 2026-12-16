@@ -1993,8 +1993,7 @@ p, li { text-wrap: pretty; }
 
 /* ── Carrousel Instagram (@bobonewscom) au format iPhone sur l'accueil ── */
 .instagram-section {
-  --ig-gradient: linear-gradient(135deg, #f58529 0%, #dd2a7b 52%, #8134af 100%);
-  --ig-accent: #dd2a7b;
+  --ig-accent: var(--bn-blue, #1d4ed8);
   overflow-x: clip;
   padding: 1.5rem 1.25rem 1.35rem;
   border: 1px solid var(--bn-line);
@@ -2055,7 +2054,7 @@ p, li { text-wrap: pretty; }
 }
 .instagram-iphone-card.is-active .instagram-iphone {
   filter:
-    drop-shadow(0 24px 36px rgba(221, 42, 123, .26))
+    drop-shadow(0 24px 36px rgba(29, 78, 216, .26))
     drop-shadow(0 10px 20px rgba(15, 23, 42, .24));
 }
 
