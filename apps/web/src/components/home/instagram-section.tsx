@@ -17,18 +17,18 @@ export async function InstagramSection() {
         <div>
           <p className="podcast-show__kicker instagram-section__kicker">
             <SocialIcon platform="instagram" className="h-4 w-4" />
-            Instagram · @{feed.username}
+            Instagram Reels · @{feed.username}
           </p>
-          <h2 id="instagram-section-title">Bobo News sur Instagram</h2>
+          <h2 id="instagram-section-title">Les vidéos Bobo News sur Instagram</h2>
           <p className="podcast-show__tagline">
-            Les derniers décryptages, carrousels d’actualité et temps forts de la rédaction, au format mobile.
+            Les interviews, reportages rapides et formats courts de la rédaction, au format iPhone.
           </p>
         </div>
 
         <div className="podcast-show__meta">
-          <span className="tabular-nums">{feed.totalPosts} publications</span>
+          <span className="tabular-nums">{feed.posts.length} vidéos</span>
           <a href={feed.profileUrl} target="_blank" rel="noopener noreferrer">
-            Voir le compte <ArrowUpRight aria-hidden="true" className="h-4 w-4" />
+            Voir les Reels <ArrowUpRight aria-hidden="true" className="h-4 w-4" />
           </a>
         </div>
       </header>

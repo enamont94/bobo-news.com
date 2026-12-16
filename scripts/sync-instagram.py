@@ -1,9 +1,9 @@
-"""Synchronise les dernières publications Instagram de @bobonewscom sans clé d'API.
+"""Synchronise uniquement les vidéos (Reels) Instagram de @bobonewscom sans clé d'API.
 
-Récupère les publications publiques depuis https://www.instagram.com/bobonewscom/,
-télécharge des aperçus locaux durables dans apps/web/public/instagram/ (pour ne
-jamais dépendre d'URLs CDN Instagram qui expirent) et met à jour
-apps/web/src/data/instagram-posts.generated.json en conservant l'historique.
+Récupère les Reels publics depuis https://www.instagram.com/bobonewscom/reels/,
+télécharge leurs couvertures verticales 9:16 dans apps/web/public/instagram/
+(pour ne jamais dépendre d'URLs CDN Instagram qui expirent) et met à jour
+apps/web/src/data/instagram-posts.generated.json.
 """
 from __future__ import annotations
 
@@ -19,9 +19,11 @@ OUTPUT = ROOT / "apps/web/src/data/instagram-posts.generated.json"
 PUBLIC_DIR = ROOT / "apps/web/public/instagram"
 USERNAME = "bobonewscom"
 PROFILE_URL = f"https://www.instagram.com/{USERNAME}/"
+REELS_URL = f"https://www.instagram.com/{USERNAME}/reels/"
 GOOGLEBOT_UA = "Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)"
 ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
-MAX_ARCHIVE_POSTS = 24
+MAX_ARCHIVE_VIDEOS = 24
+KEEP_STATIC_FILES = {"avatar.jpg", "iphone-frame.png"}
 
 
 def pk_to_shortcode(pk: str | int) -> str:
@@ -33,16 +35,17 @@ def pk_to_shortcode(pk: str | int) -> str:
     return "".join(reversed(chars))
 
 
-def pick_candidate_url(image_versions: dict | None) -> str | None:
+def pick_vertical_candidate_url(image_versions: dict | None) -> str | None:
     candidates = (image_versions or {}).get("candidates") or []
     if not candidates:
         return None
-    # Privilégie un format net et léger (~640–720 px de large) pour un chargement rapide.
-    for target in (720, 640, 1080):
-        for c in candidates:
-            if c.get("width") == target and c.get("url"):
+    vertical = [c for c in candidates if (c.get("height") or 0) > (c.get("width") or 0) and c.get("url")]
+    pool = vertical if vertical else [c for c in candidates if c.get("url")]
+    for target in (640, 720, 480, 1080):
+        for c in pool:
+            if c.get("width") == target:
                 return c["url"]
-    return candidates[0].get("url")
+    return pool[0].get("url") if pool else None
 
 
 def clean_title(caption: str) -> str:
@@ -50,7 +53,7 @@ def clean_title(caption: str) -> str:
         line = re.sub(r"\s+", " ", raw_line).strip()
         if line and not line.startswith("#"):
             return line[:160]
-    return "Publication Bobo News"
+    return "Vidéo Bobo News"
 
 
 def download_file(url: str, dest: Path) -> bool:
@@ -68,30 +71,21 @@ def download_file(url: str, dest: Path) -> bool:
         return False
 
 
-def extract_profile_data(body: str) -> tuple[int | None, str | None, list[dict]]:
-    desc_match = re.search(r'property="og:description"\s+content="([^"]*)"', body)
-    total_posts: int | None = None
-    if desc_match:
-        desc = html.unescape(desc_match.group(1))
-        count_match = re.search(r"([\d\s,.]+)\s+Posts?", desc, re.IGNORECASE)
-        if count_match:
-            digits = re.sub(r"[^\d]", "", count_match.group(1))
-            if digits:
-                total_posts = int(digits)
-
+def extract_reels_data(body: str) -> tuple[str | None, list[dict]]:
     avatar_match = re.search(r'property="og:image"\s+content="([^"]*)"', body)
     avatar_url = html.unescape(avatar_match.group(1)) if avatar_match else None
 
-    posts: list[dict] = []
+    videos: list[dict] = []
     seen_pks: set[str] = set()
 
     def walk(obj: object) -> None:
         if isinstance(obj, dict):
-            if "image_versions2" in obj and "pk" in obj:
+            is_video = obj.get("media_type") == 2 or obj.get("product_type") == "clips"
+            if is_video and "image_versions2" in obj and "pk" in obj:
                 pk = str(obj["pk"]).split("_")[0]
                 if pk.isdigit() and pk not in seen_pks:
                     seen_pks.add(pk)
-                    posts.append(obj)
+                    videos.append(obj)
                 return
             for value in obj.values():
                 walk(value)
@@ -107,72 +101,77 @@ def extract_profile_data(body: str) -> tuple[int | None, str | None, list[dict]]
         except Exception:
             continue
 
-    return total_posts, avatar_url, posts
+    return avatar_url, videos
 
 
 def main() -> int:
     previous = json.loads(OUTPUT.read_text(encoding="utf-8")) if OUTPUT.exists() else {}
-    req = urllib.request.Request(PROFILE_URL, headers={"User-Agent": GOOGLEBOT_UA})
+    req = urllib.request.Request(REELS_URL, headers={"User-Agent": GOOGLEBOT_UA})
     try:
         with urllib.request.urlopen(req, timeout=25) as response:
             body = response.read().decode("utf-8", "ignore")
     except Exception as exc:
-        print(f"Impossible de joindre Instagram : {exc}", file=sys.stderr)
+        print(f"Impossible de joindre Instagram Reels : {exc}", file=sys.stderr)
         return 0 if previous.get("posts") else 1
 
-    total_posts, avatar_url, raw_posts = extract_profile_data(body)
-    if not raw_posts:
-        print("Aucune publication extraite ; archive précédente conservée.", file=sys.stderr)
+    avatar_url, raw_videos = extract_reels_data(body)
+    if not raw_videos:
+        print("Aucune vidéo extraite ; archive précédente conservée.", file=sys.stderr)
         return 0 if previous.get("posts") else 1
 
     PUBLIC_DIR.mkdir(parents=True, exist_ok=True)
     avatar_local = "/instagram/avatar.jpg"
-    if avatar_url:
+    if avatar_url and not (PUBLIC_DIR / "avatar.jpg").exists():
         download_file(avatar_url, PUBLIC_DIR / "avatar.jpg")
 
-    fresh_posts: list[dict] = []
-    for item in raw_posts:
+    fresh_videos: list[dict] = []
+    for item in raw_videos:
         pk = str(item["pk"]).split("_")[0]
         shortcode = pk_to_shortcode(pk)
         caption = ((item.get("caption") or {}).get("text") or "").strip()
-        image_url = pick_candidate_url(item.get("image_versions2"))
+        image_url = pick_vertical_candidate_url(item.get("image_versions2"))
         local_file = PUBLIC_DIR / f"{shortcode}.jpg"
         has_local = local_file.exists()
         if image_url and not has_local:
             has_local = download_file(image_url, local_file)
         if not has_local:
             continue
-        carousel_media = item.get("carousel_media") or []
-        media_type = item.get("media_type")
-        kind = "video" if media_type == 2 else ("carousel" if len(carousel_media) > 1 or media_type == 8 else "image")
-        fresh_posts.append({
+        fresh_videos.append({
             "id": pk,
             "shortcode": shortcode,
-            "permalink": f"https://www.instagram.com/p/{shortcode}/",
+            "permalink": f"https://www.instagram.com/reel/{shortcode}/",
             "image": f"/instagram/{shortcode}.jpg",
             "title": clean_title(caption),
             "caption": caption[:600],
-            "kind": kind,
-            "slideCount": len(carousel_media) if len(carousel_media) > 1 else 1,
+            "kind": "video",
+            "slideCount": 1,
         })
 
-    # Conserve les anciens posts archivés derrière les nouveaux (sans doublons).
-    seen = {p["shortcode"] for p in fresh_posts}
-    merged = fresh_posts + [
+    # Conserve uniquement les vidéos précédemment archivées derrière les nouvelles.
+    seen = {v["shortcode"] for v in fresh_videos}
+    merged = fresh_videos + [
         p for p in previous.get("posts", [])
-        if p.get("shortcode") not in seen and (PUBLIC_DIR / f"{p.get('shortcode')}.jpg").exists()
+        if p.get("kind") == "video"
+        and p.get("shortcode") not in seen
+        and (PUBLIC_DIR / f"{p.get('shortcode')}.jpg").exists()
     ]
-    merged = merged[:MAX_ARCHIVE_POSTS]
+    merged = merged[:MAX_ARCHIVE_VIDEOS]
+
+    # Supprime les anciennes miniatures qui ne sont plus dans la liste des vidéos.
+    active_files = KEEP_STATIC_FILES | {f"{p['shortcode']}.jpg" for p in merged}
+    for file in PUBLIC_DIR.glob("*.jpg"):
+        if file.name not in active_files:
+            file.unlink(missing_ok=True)
 
     payload = {
         "username": USERNAME,
-        "profileUrl": PROFILE_URL,
+        "profileUrl": REELS_URL,
         "avatar": avatar_local if (PUBLIC_DIR / "avatar.jpg").exists() else previous.get("avatar", "/logo-mark.png"),
-        "totalPosts": total_posts or previous.get("totalPosts") or len(merged),
+        "totalPosts": len(merged),
         "posts": merged,
     }
     OUTPUT.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    print(f"@{USERNAME} : {len(merged)} publications synchronisées (total profil : {payload['totalPosts']})", file=sys.stderr)
+    print(f"@{USERNAME}/reels : {len(merged)} vidéos synchronisées", file=sys.stderr)
     return 0
 
 

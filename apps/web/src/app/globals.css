@@ -2077,9 +2077,7 @@ p, li { text-wrap: pretty; }
   z-index: 1;
   overflow: hidden;
   border-radius: 14% / 6.8%;
-  background: #fff;
-  display: flex;
-  flex-direction: column;
+  background: #09090b;
 }
 .instagram-iphone__screen::after {
   content: "";
@@ -2087,155 +2085,174 @@ p, li { text-wrap: pretty; }
   inset: 0;
   z-index: 2;
   pointer-events: none;
-  background: #fff;
+  background: #09090b;
   opacity: var(--card-shade, 0);
   transition: opacity .14s linear;
 }
 
-/* Zone libre sous la Dynamic Island du cadre PNG */
-.instagram-iphone__safe-top {
-  flex: none;
-  height: 6.4%;
-  min-height: 22px;
-  background: #fff;
-}
-
-/* En-tête de post Instagram */
-.instagram-iphone__topbar {
-  flex: none;
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  padding: 5px 10px 6px;
-  border-bottom: 1px solid #f1f5f9;
-  background: #fff;
-}
-.instagram-iphone__avatar-ring {
-  flex: none;
-  display: grid;
-  place-items: center;
-  width: 26px;
-  height: 26px;
-  padding: 2px;
-  border-radius: 999px;
-  background: var(--ig-gradient);
-}
-.instagram-iphone__avatar-ring img {
+/* Plein écran 9:16 Reels dans l'iPhone */
+.instagram-reel__trigger {
+  position: relative;
+  display: block;
   width: 100%;
   height: 100%;
+  padding: 0;
+  border: 0;
+  background: #09090b;
+  color: #fff;
+  text-align: left;
+  cursor: pointer;
+}
+.instagram-reel__poster {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+  -webkit-user-drag: none;
+  transition: transform .3s ease;
+}
+.instagram-iphone-card.is-active .instagram-reel__trigger:hover .instagram-reel__poster {
+  transform: scale(1.025);
+}
+
+.instagram-reel__badge {
+  position: absolute;
+  top: 9.5%;
+  left: 12px;
+  z-index: 1;
+  border-radius: 999px;
+  background: rgba(9, 9, 11, .56);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  padding: 3px 9px;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: .04em;
+  text-transform: uppercase;
+  color: #fff;
+}
+
+.instagram-reel__play {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  z-index: 1;
+  transform: translate(-50%, -50%);
+  display: grid;
+  place-items: center;
+  width: 3.35rem;
+  height: 3.35rem;
+  border-radius: 999px;
+  background: rgba(9, 9, 11, .58);
+  border: 1.5px solid rgba(255, 255, 255, .85);
+  color: #fff;
+  box-shadow: 0 12px 28px rgba(0, 0, 0, .45);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  transition: transform .18s ease, background-color .18s ease, opacity .18s ease;
+}
+.instagram-iphone-card:not(.is-active) .instagram-reel__play,
+.instagram-iphone-card:not(.is-active) .instagram-reel__rail,
+.instagram-iphone-card:not(.is-active) .instagram-reel__badge {
+  opacity: 0;
+}
+.instagram-iphone-card.is-active .instagram-reel__trigger:hover .instagram-reel__play {
+  transform: translate(-50%, -50%) scale(1.08);
+  background: var(--ig-accent);
+  border-color: #fff;
+}
+
+.instagram-reel__rail {
+  position: absolute;
+  right: 10px;
+  bottom: 22%;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  color: #fff;
+  filter: drop-shadow(0 2px 6px rgba(0, 0, 0, .55));
+  transition: opacity .18s ease;
+}
+
+.instagram-reel__overlay {
+  position: absolute;
+  inset: auto 0 0 0;
+  z-index: 1;
+  padding: 2.5rem 2.4rem .65rem .8rem;
+  background: linear-gradient(180deg, transparent 0%, rgba(9, 9, 11, .55) 45%, rgba(9, 9, 11, .88) 100%);
+  color: #fff;
+}
+.instagram-reel__author {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  font-weight: 800;
+  text-shadow: 0 1px 4px rgba(0, 0, 0, .6);
+}
+.instagram-reel__author img {
+  width: 22px;
+  height: 22px;
   border-radius: 999px;
   object-fit: cover;
   border: 1.5px solid #fff;
   background: #0b1220;
   -webkit-user-drag: none;
 }
-.instagram-iphone__author {
-  min-width: 0;
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  line-height: 1.15;
-}
-.instagram-iphone__author strong {
-  font-size: 10.5px;
-  font-weight: 800;
-  color: #0f172a;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.instagram-iphone__author span {
-  font-size: 9px;
-  color: #64748b;
-}
-.instagram-iphone__pill {
-  flex: none;
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
-  border-radius: 999px;
-  background: #0f172a;
-  padding: 2px 6px;
-  font-size: 9.5px;
-  font-weight: 700;
-  color: #fff;
-  font-variant-numeric: tabular-nums;
-}
-
-/* Visuel 4:5 intégral (aucun rognage du graphisme Bobo News) */
-.instagram-iphone__media {
-  flex: none;
-  position: relative;
-  width: 100%;
-  aspect-ratio: 4 / 5;
-  overflow: hidden;
-  background: #071120;
-}
-.instagram-iphone__media img {
-  width: 100%;
-  height: 100%;
-  display: block;
-  object-fit: cover;
-  -webkit-user-drag: none;
-}
-
-/* Pied d'écran Instagram + barre Home iOS */
-.instagram-iphone__footer {
-  flex: 1;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-  padding: 8px 10px 8px;
-  background: #fff;
-}
-.instagram-iphone__actions {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  color: #0f172a;
-}
-.instagram-iphone__actions-left {
-  display: inline-flex;
-  align-items: center;
-  gap: 9px;
-}
-.instagram-iphone__dots {
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
-}
-.instagram-iphone__dots span {
-  width: 4px;
-  height: 4px;
-  border-radius: 999px;
-  background: #cbd5e1;
-}
-.instagram-iphone__dots span.is-current {
-  background: #1d4ed8;
-}
-.instagram-iphone__caption {
-  margin-top: 6px;
+.instagram-reel__title {
+  margin-top: 5px;
   display: -webkit-box;
-  -webkit-line-clamp: 3;
+  -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
   overflow: hidden;
   font-size: 10.5px;
   line-height: 1.35;
-  color: #334155;
+  color: rgba(255, 255, 255, .92);
+  text-shadow: 0 1px 3px rgba(0, 0, 0, .65);
 }
-.instagram-iphone__caption strong {
-  color: #0f172a;
-  font-weight: 800;
-}
-.instagram-iphone__homebar {
+.instagram-reel__homebar {
   display: block;
-  width: 36%;
+  width: 40%;
   height: 3.5px;
-  margin: auto auto 0;
+  margin: 8px auto 0;
   border-radius: 999px;
-  background: #0f172a;
-  opacity: .22;
+  background: rgba(255, 255, 255, .72);
 }
+
+/* Lecteur vidéo MP4 intégré directement dans l'écran de l'iPhone */
+.instagram-reel__player {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  background: #000;
+}
+.instagram-reel__player video {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+  background: #000;
+}
+.instagram-reel__close {
+  position: absolute;
+  top: 9.5%;
+  right: 10px;
+  z-index: 2;
+  display: grid;
+  place-items: center;
+  width: 1.85rem;
+  height: 1.85rem;
+  border-radius: 999px;
+  background: rgba(9, 9, 11, .72);
+  color: #fff;
+  border: 1px solid rgba(255, 255, 255, .3);
+  cursor: pointer;
+}
+.instagram-reel__close:hover { background: var(--ig-accent); }
 
 /* Barre de légende et contrôles sous le carrousel (calquée sur Podcasts) */
 .instagram-coverflow__caption {

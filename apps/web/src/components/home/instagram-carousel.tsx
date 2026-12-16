@@ -3,15 +3,15 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   ArrowUpRight,
-  Bookmark,
   ChevronLeft,
   ChevronRight,
   Heart,
-  Layers,
+  Loader2,
   MessageCircle,
   Pause,
   Play,
   Send,
+  X,
 } from "lucide-react";
 import type { InstagramPost } from "@/services/instagram.service";
 
@@ -25,9 +25,9 @@ const MAX_ROTATION_DEG = 46;
 const AUTO_SCROLL_MS = 4500;
 
 /**
- * Carrousel « coverflow » 3D au format iPhone pour les publications Instagram de @bobonewscom.
- * Défile automatiquement en douceur, se met en pause au survol / focus / glisser,
- * et supporte souris, doigt, trackpad, clavier et flèches — inspiré du carrousel Podcasts.
+ * Carrousel « coverflow » 3D au format iPhone dédié aux vidéos (Reels) de @bobonewscom.
+ * Défile automatiquement en douceur ; un clic sur l'iPhone central lit directement la vidéo
+ * dans l'écran (avec repli automatique vers Instagram si le flux direct est indisponible).
  */
 export function InstagramCarousel({ username, avatar, posts }: InstagramCarouselProps) {
   const trackRef = useRef<HTMLDivElement>(null);
@@ -37,6 +37,8 @@ export function InstagramCarousel({ username, avatar, posts }: InstagramCarousel
   const [activeIndex, setActiveIndex] = useState(0);
   const [isPaused, setIsPaused] = useState(false);
   const [isHovering, setIsHovering] = useState(false);
+  const [playing, setPlaying] = useState<{ shortcode: string; videoUrl: string } | null>(null);
+  const [loadingShortcode, setLoadingShortcode] = useState<string | null>(null);
 
   const layout = useCallback(() => {
     const track = trackRef.current;
@@ -68,12 +70,19 @@ export function InstagramCarousel({ username, avatar, posts }: InstagramCarousel
       const pull = -clamped * card.offsetWidth * 0.18;
       card.style.transform = `translateX(${pull}px) translateZ(${depth}px) rotateY(${rotate}deg) scale(${scale})`;
       card.style.zIndex = String(100 - Math.round(distance * 10));
-      card.style.setProperty("--card-shade", String(Math.min(distance, 1.5) * 0.28));
+      card.style.setProperty("--card-shade", String(Math.min(distance, 1.5) * 0.3));
     });
+
+    if (closest !== activeIndexRef.current) {
+      setPlaying((current) => {
+        const nextPost = posts[closest];
+        return current && nextPost && current.shortcode === nextPost.shortcode ? current : null;
+      });
+    }
 
     activeIndexRef.current = closest;
     setActiveIndex(closest);
-  }, []);
+  }, [posts]);
 
   const scheduleLayout = useCallback(() => {
     cancelAnimationFrame(frame.current);
@@ -100,9 +109,9 @@ export function InstagramCarousel({ username, avatar, posts }: InstagramCarousel
     });
   }, []);
 
-  // Défilement automatique fluide en boucle, mis en pause au survol, au glisser ou si reduced-motion.
+  // Défilement automatique fluide en boucle, mis en pause pendant la lecture, au survol ou si reduced-motion.
   useEffect(() => {
-    if (posts.length <= 1 || isPaused || isHovering) return;
+    if (posts.length <= 1 || isPaused || isHovering || playing || loadingShortcode) return;
     const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     if (reduceMotion) return;
 
@@ -113,10 +122,11 @@ export function InstagramCarousel({ username, avatar, posts }: InstagramCarousel
     }, AUTO_SCROLL_MS);
 
     return () => window.clearInterval(timer);
-  }, [posts.length, isPaused, isHovering, scrollToIndex]);
+  }, [posts.length, isPaused, isHovering, playing, loadingShortcode, scrollToIndex]);
 
   const onPointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
     if (event.pointerType !== "mouse" || !trackRef.current) return;
+    if ((event.target as HTMLElement).closest("video, .instagram-reel__close")) return;
     drag.current = { x: event.clientX, scroll: trackRef.current.scrollLeft, moved: false };
     trackRef.current.classList.add("is-dragging");
   };
@@ -138,22 +148,46 @@ export function InstagramCarousel({ username, avatar, posts }: InstagramCarousel
     if (moved) scrollToIndex(activeIndexRef.current);
   };
 
-  const onCardClick = (event: React.MouseEvent<HTMLAnchorElement>, index: number) => {
-    if (drag.current?.moved) {
-      event.preventDefault();
+  const playReel = async (post: InstagramPost) => {
+    setLoadingShortcode(post.shortcode);
+    try {
+      const response = await fetch(`/api/instagram/reel/${encodeURIComponent(post.shortcode)}`);
+      if (response.ok) {
+        const data = (await response.json()) as { videoUrl?: string | null };
+        if (data.videoUrl) {
+          setPlaying({ shortcode: post.shortcode, videoUrl: data.videoUrl });
+          setLoadingShortcode(null);
+          return;
+        }
+      }
+    } catch {
+      // Repli vers Instagram si la lecture intégrée échoue.
+    }
+    setLoadingShortcode(null);
+    window.open(post.permalink, "_blank", "noopener,noreferrer");
+  };
+
+  const onCardAction = (index: number, post: InstagramPost) => {
+    if (drag.current?.moved) return;
+    if (index !== activeIndex) {
+      setPlaying(null);
+      scrollToIndex(index);
       return;
     }
-    if (index !== activeIndex) {
-      event.preventDefault();
-      scrollToIndex(index);
-    }
+    void playReel(post);
   };
 
   if (!posts.length) return null;
 
   const active = posts[activeIndex] ?? posts[0];
-  const goPrev = () => scrollToIndex((activeIndex - 1 + posts.length) % posts.length);
-  const goNext = () => scrollToIndex((activeIndex + 1) % posts.length);
+  const goPrev = () => {
+    setPlaying(null);
+    scrollToIndex((activeIndex - 1 + posts.length) % posts.length);
+  };
+  const goNext = () => {
+    setPlaying(null);
+    scrollToIndex((activeIndex + 1) % posts.length);
+  };
 
   return (
     <div
@@ -169,7 +203,7 @@ export function InstagramCarousel({ username, avatar, posts }: InstagramCarousel
         data-scroll-x="true"
         role="list"
         tabIndex={0}
-        aria-label={`Publications Instagram de @${username} (flèches gauche et droite pour faire défiler)`}
+        aria-label={`Vidéos Instagram de @${username} (flèches gauche et droite pour faire défiler)`}
         onScroll={scheduleLayout}
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
@@ -188,95 +222,100 @@ export function InstagramCarousel({ username, avatar, posts }: InstagramCarousel
       >
         {posts.map((post, index) => {
           const isActive = index === activeIndex;
+          const isPlaying = isActive && playing?.shortcode === post.shortcode;
+          const isLoading = isActive && loadingShortcode === post.shortcode;
+
           return (
             <article
               key={post.shortcode}
               className={`instagram-iphone-card${isActive ? " is-active" : ""}`}
               role="listitem"
             >
-              <a
-                href={post.permalink}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="instagram-iphone"
-                onClick={(event) => onCardClick(event, index)}
-                draggable={false}
-                aria-label={
-                  isActive
-                    ? `Ouvrir sur Instagram : ${post.title}`
-                    : `Afficher la publication : ${post.title}`
-                }
-              >
-                <div className="instagram-iphone__screen">
-                  <div className="instagram-iphone__safe-top" aria-hidden="true" />
-
-                  <div className="instagram-iphone__topbar">
-                    <span className="instagram-iphone__avatar-ring">
+              <div className="instagram-iphone">
+                <div className="instagram-iphone__screen instagram-iphone__screen--reel">
+                  {isPlaying && playing ? (
+                    <div className="instagram-reel__player">
+                      <video
+                        src={playing.videoUrl}
+                        poster={post.image}
+                        controls
+                        autoPlay
+                        playsInline
+                        onError={() => {
+                          setPlaying(null);
+                          window.open(post.permalink, "_blank", "noopener,noreferrer");
+                        }}
+                      />
+                      <button
+                        type="button"
+                        className="instagram-reel__close"
+                        onClick={() => setPlaying(null)}
+                        aria-label="Fermer la lecture vidéo"
+                      >
+                        <X aria-hidden="true" className="h-4 w-4" />
+                      </button>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      className="instagram-reel__trigger"
+                      onClick={() => onCardAction(index, post)}
+                      aria-label={
+                        isActive
+                          ? `Lire la vidéo : ${post.title}`
+                          : `Afficher la vidéo : ${post.title}`
+                      }
+                    >
                       {/* eslint-disable-next-line @next/next/no-img-element */}
                       <img
-                        src={avatar}
+                        src={post.image}
                         alt=""
-                        width={26}
-                        height={26}
-                        loading="lazy"
+                        width={640}
+                        height={1138}
+                        loading={index < 3 ? "eager" : "lazy"}
                         decoding="async"
+                        referrerPolicy="no-referrer"
                         draggable={false}
+                        className="instagram-reel__poster"
                       />
-                    </span>
-                    <div className="instagram-iphone__author">
-                      <strong>{username}</strong>
-                      <span>Bobo News</span>
-                    </div>
-                    {post.slideCount > 1 ? (
-                      <span className="instagram-iphone__pill" title={`Carrousel de ${post.slideCount} vues`}>
-                        <Layers aria-hidden="true" className="h-3 w-3" />
-                        1/{post.slideCount}
+
+                      <span className="instagram-reel__badge" aria-hidden="true">
+                        Reels
                       </span>
-                    ) : post.kind === "video" ? (
-                      <span className="instagram-iphone__pill">Reel</span>
-                    ) : null}
-                  </div>
 
-                  <div className="instagram-iphone__media">
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img
-                      src={post.image}
-                      alt={post.title}
-                      width={720}
-                      height={900}
-                      loading={index < 3 ? "eager" : "lazy"}
-                      decoding="async"
-                      referrerPolicy="no-referrer"
-                      draggable={false}
-                    />
-                  </div>
+                      <span className="instagram-reel__play" aria-hidden="true">
+                        {isLoading ? (
+                          <Loader2 className="h-6 w-6 animate-spin" />
+                        ) : (
+                          <Play className="h-6 w-6 translate-x-0.5" fill="currentColor" />
+                        )}
+                      </span>
 
-                  <div className="instagram-iphone__footer">
-                    <div className="instagram-iphone__actions" aria-hidden="true">
-                      <div className="instagram-iphone__actions-left">
+                      <div className="instagram-reel__rail" aria-hidden="true">
                         <Heart className="h-4 w-4" />
                         <MessageCircle className="h-4 w-4" />
                         <Send className="h-4 w-4" />
                       </div>
-                      {post.slideCount > 1 ? (
-                        <div className="instagram-iphone__dots">
-                          {Array.from({ length: Math.min(post.slideCount, 5) }).map((_, dotIndex) => (
-                            <span
-                              key={dotIndex}
-                              className={dotIndex === 0 ? "is-current" : undefined}
-                            />
-                          ))}
+
+                      <div className="instagram-reel__overlay">
+                        <div className="instagram-reel__author">
+                          {/* eslint-disable-next-line @next/next/no-img-element */}
+                          <img
+                            src={avatar}
+                            alt=""
+                            width={24}
+                            height={24}
+                            loading="lazy"
+                            decoding="async"
+                            draggable={false}
+                          />
+                          <span>@{username}</span>
                         </div>
-                      ) : null}
-                      <Bookmark className="h-4 w-4" />
-                    </div>
-
-                    <p className="instagram-iphone__caption">
-                      <strong>{username}</strong> {post.title}
-                    </p>
-
-                    <span className="instagram-iphone__homebar" aria-hidden="true" />
-                  </div>
+                        <p className="instagram-reel__title">{post.title}</p>
+                        <span className="instagram-reel__homebar" aria-hidden="true" />
+                      </div>
+                    </button>
+                  )}
                 </div>
 
                 {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -289,7 +328,7 @@ export function InstagramCarousel({ username, avatar, posts }: InstagramCarousel
                   className="instagram-iphone__frame"
                   draggable={false}
                 />
-              </a>
+              </div>
             </article>
           );
         })}
@@ -300,7 +339,7 @@ export function InstagramCarousel({ username, avatar, posts }: InstagramCarousel
           type="button"
           className="podcast-coverflow__arrow"
           onClick={goPrev}
-          aria-label="Publication Instagram précédente"
+          aria-label="Vidéo Instagram précédente"
         >
           <ChevronLeft aria-hidden="true" />
         </button>
@@ -317,7 +356,7 @@ export function InstagramCarousel({ username, avatar, posts }: InstagramCarousel
               rel="noopener noreferrer"
               className="instagram-coverflow__open"
             >
-              Voir le post <ArrowUpRight aria-hidden="true" className="h-3.5 w-3.5" />
+              Voir sur Instagram <ArrowUpRight aria-hidden="true" className="h-3.5 w-3.5" />
             </a>
             <button
               type="button"
@@ -337,7 +376,7 @@ export function InstagramCarousel({ username, avatar, posts }: InstagramCarousel
           type="button"
           className="podcast-coverflow__arrow"
           onClick={goNext}
-          aria-label="Publication Instagram suivante"
+          aria-label="Vidéo Instagram suivante"
         >
           <ChevronRight aria-hidden="true" />
         </button>
