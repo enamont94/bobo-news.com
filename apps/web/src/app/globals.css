@@ -645,8 +645,8 @@ div {
 .homepage-container { width: 95%; max-width: 1500px; padding: 0 0 7rem; }
 .site-header .border-b > div { max-width: var(--content-max); }
 .site-header #category-navigation > div { max-width: var(--content-max); }
-.site-header #category-navigation a { height: 3.5rem; padding-inline: 1.15rem; font-size: 1rem; }
-.site-header #category-navigation a[href="/podcasts"] { height: 2.5rem; }
+.site-header #category-navigation a { height: 3.5rem; padding-inline: 1rem; font-size: 1rem; }
+.site-header #category-navigation a[href="/podcasts"], .site-header #category-navigation a[href="/reportages"] { height: 2.5rem; padding-inline: 1rem; }
 .homepage-intro { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(20rem, .85fr); align-items: end; gap: clamp(2rem, 6vw, 7rem); padding: clamp(4rem, 9vw, 8rem) 0 clamp(3rem, 6vw, 5rem); }
 .homepage-intro__eyebrow, .homepage-section__eyebrow { display: flex; align-items: center; gap: .45rem; margin-bottom: 1rem; color: #2563eb; font-size: .72rem; font-weight: 800; letter-spacing: .11em; text-transform: uppercase; }
 .homepage-intro__eyebrow svg { width: 1rem; height: 1rem; }

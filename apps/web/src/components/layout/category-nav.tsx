@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Headphones } from "lucide-react";
+import { Headphones, Video } from "lucide-react";
 import { headerCategories as categories } from "@/data/mock-categories";
 import { routes } from "@/lib/routes";
 import { cn } from "@/lib/utils";
@@ -39,9 +39,20 @@ export function CategoryNav() {
             </Link>
           );
         })}
-        <Link href="/reportages" aria-current={pathname === "/reportages" ? "page" : undefined} className="inline-flex min-h-11 items-center self-center px-3 text-sm font-bold text-blue-800">Reportages</Link>
+        <Link
+          href="/reportages"
+          aria-current={pathname === "/reportages" ? "page" : undefined}
+          className={cn(
+            "ml-2 flex h-10 min-w-fit items-center gap-2 rounded-full bg-[#0b2f8a] px-3 text-sm font-bold text-white transition-colors hover:bg-blue-700",
+            pathname === "/reportages" && "bg-blue-700",
+          )}
+        >
+          <Video aria-hidden="true" className="h-4 w-4" />
+          Reportages
+        </Link>
         <Link
           href={routes.podcasts}
+          aria-current={pathname === routes.podcasts ? "page" : undefined}
           className={cn(
             "ml-2 flex h-10 min-w-fit items-center gap-2 rounded-full bg-[#0b2f8a] px-3 text-sm font-bold text-white transition-colors hover:bg-blue-700",
             pathname === routes.podcasts && "bg-blue-700",
