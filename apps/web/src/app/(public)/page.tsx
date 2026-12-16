@@ -1,4 +1,5 @@
 import { OriginalReportages } from "@/components/home/original-reportages";
+import { InstagramSection } from "@/components/home/instagram-section";
 import { EphemerideCard } from "@/components/home/ephemeride-card";
 import { buildPageMetadata } from "@/lib/page-metadata";
 import type { Metadata } from "next";
@@ -94,7 +95,8 @@ export default async function HomePage() {
           </section>
           <EphemerideCard />
           <OriginalReportages />
-        <Last24hStrip recent={recentWithImages} fallback={latestWithImages} />
+          <InstagramSection />
+          <Last24hStrip recent={recentWithImages} fallback={latestWithImages} />
           {selection}
           <p className="mt-6"><Link href={routes.actualites} className="font-semibold underline">Voir toute l’actualité</Link></p>
         </Container>
@@ -169,6 +171,7 @@ export default async function HomePage() {
         <EphemerideCard />
 
         <OriginalReportages />
+        <InstagramSection />
         <Last24hStrip recent={recentWithImages} fallback={latestWithImages} />
 
         <AdSlot slot="homepage_top" pagePath="/" className="homepage-ad homepage-ad--top" />
