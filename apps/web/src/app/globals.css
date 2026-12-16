@@ -2042,47 +2042,41 @@ p, li { text-wrap: pretty; }
   will-change: transform;
 }
 
-/* Châssis iPhone réaliste et sobre */
+/* Châssis iPhone basé sur le visuel PNG fourni (/instagram/iphone-frame.png) */
 .instagram-iphone {
   position: relative;
   display: block;
   width: 100%;
-  padding: 8px;
-  border-radius: 36px;
-  background: linear-gradient(145deg, #27272a 0%, #09090b 48%, #18181b 100%);
-  box-shadow:
-    0 24px 48px -22px rgba(15, 23, 42, .55),
-    0 0 0 1px rgba(255, 255, 255, .14) inset,
-    0 0 0 1px rgba(15, 23, 42, .12);
+  aspect-ratio: 149 / 306;
   color: #0f172a;
   text-decoration: none;
-  transition: box-shadow .2s ease;
+  filter: drop-shadow(0 18px 28px rgba(15, 23, 42, .22));
+  transition: filter .22s ease;
 }
-/* Boutons latéraux discrets de l'iPhone */
-.instagram-iphone::before,
-.instagram-iphone::after {
-  content: "";
-  position: absolute;
-  width: 2.5px;
-  border-radius: 2px;
-  background: #27272a;
-  pointer-events: none;
-}
-.instagram-iphone::before { left: -2.5px; top: 22%; height: 42px; }
-.instagram-iphone::after { right: -2.5px; top: 28%; height: 54px; }
-
 .instagram-iphone-card.is-active .instagram-iphone {
-  box-shadow:
-    0 30px 60px -22px rgba(221, 42, 123, .42),
-    0 16px 32px -18px rgba(15, 23, 42, .45),
-    0 0 0 2px var(--ig-accent),
-    0 0 0 1px rgba(255, 255, 255, .18) inset;
+  filter:
+    drop-shadow(0 24px 36px rgba(221, 42, 123, .26))
+    drop-shadow(0 10px 20px rgba(15, 23, 42, .24));
+}
+
+.instagram-iphone__frame {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  width: 100%;
+  height: 100%;
+  display: block;
+  pointer-events: none;
+  user-select: none;
+  -webkit-user-drag: none;
 }
 
 .instagram-iphone__screen {
-  position: relative;
+  position: absolute;
+  inset: 2.2% 4.4% 2.2% 4.4%;
+  z-index: 1;
   overflow: hidden;
-  border-radius: 28px;
+  border-radius: 14% / 6.8%;
   background: #fff;
   display: flex;
   flex-direction: column;
@@ -2091,57 +2085,28 @@ p, li { text-wrap: pretty; }
   content: "";
   position: absolute;
   inset: 0;
+  z-index: 2;
   pointer-events: none;
   background: #fff;
   opacity: var(--card-shade, 0);
   transition: opacity .14s linear;
 }
 
-/* Barre d'état iOS + Dynamic Island */
-.instagram-iphone__status {
-  display: grid;
-  grid-template-columns: 1fr auto 1fr;
-  align-items: center;
-  padding: 7px 14px 4px;
+/* Zone libre sous la Dynamic Island du cadre PNG */
+.instagram-iphone__safe-top {
+  flex: none;
+  height: 6.4%;
+  min-height: 22px;
   background: #fff;
-  color: #0f172a;
-  font-size: 10px;
-  font-weight: 700;
-  line-height: 1;
-}
-.instagram-iphone__time { font-variant-numeric: tabular-nums; }
-.instagram-iphone__island {
-  width: 64px;
-  height: 16px;
-  border-radius: 999px;
-  background: #09090b;
-}
-.instagram-iphone__signals {
-  display: inline-flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 5px;
-}
-.instagram-iphone__signal-bar {
-  width: 11px;
-  height: 8px;
-  border-radius: 1.5px;
-  background: linear-gradient(90deg, #0f172a 0 2px, transparent 2px 3.5px, #0f172a 3.5px 5.5px, transparent 5.5px 7px, #0f172a 7px 9px, transparent 9px);
-}
-.instagram-iphone__battery {
-  width: 16px;
-  height: 8px;
-  border: 1.2px solid #0f172a;
-  border-radius: 2.5px;
-  background: linear-gradient(90deg, #0f172a 0 78%, transparent 78%);
 }
 
 /* En-tête de post Instagram */
 .instagram-iphone__topbar {
+  flex: none;
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 6px 10px 7px;
+  gap: 7px;
+  padding: 5px 10px 6px;
   border-bottom: 1px solid #f1f5f9;
   background: #fff;
 }
@@ -2149,8 +2114,8 @@ p, li { text-wrap: pretty; }
   flex: none;
   display: grid;
   place-items: center;
-  width: 28px;
-  height: 28px;
+  width: 26px;
+  height: 26px;
   padding: 2px;
   border-radius: 999px;
   background: var(--ig-gradient);
@@ -2172,7 +2137,7 @@ p, li { text-wrap: pretty; }
   line-height: 1.15;
 }
 .instagram-iphone__author strong {
-  font-size: 11px;
+  font-size: 10.5px;
   font-weight: 800;
   color: #0f172a;
   overflow: hidden;
@@ -2180,7 +2145,7 @@ p, li { text-wrap: pretty; }
   white-space: nowrap;
 }
 .instagram-iphone__author span {
-  font-size: 9.5px;
+  font-size: 9px;
   color: #64748b;
 }
 .instagram-iphone__pill {
@@ -2190,8 +2155,8 @@ p, li { text-wrap: pretty; }
   gap: 3px;
   border-radius: 999px;
   background: #0f172a;
-  padding: 2px 7px;
-  font-size: 10px;
+  padding: 2px 6px;
+  font-size: 9.5px;
   font-weight: 700;
   color: #fff;
   font-variant-numeric: tabular-nums;
@@ -2199,6 +2164,7 @@ p, li { text-wrap: pretty; }
 
 /* Visuel 4:5 intégral (aucun rognage du graphisme Bobo News) */
 .instagram-iphone__media {
+  flex: none;
   position: relative;
   width: 100%;
   aspect-ratio: 4 / 5;
@@ -2215,7 +2181,11 @@ p, li { text-wrap: pretty; }
 
 /* Pied d'écran Instagram + barre Home iOS */
 .instagram-iphone__footer {
-  padding: 8px 10px 7px;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  padding: 8px 10px 8px;
   background: #fff;
 }
 .instagram-iphone__actions {
@@ -2227,7 +2197,7 @@ p, li { text-wrap: pretty; }
 .instagram-iphone__actions-left {
   display: inline-flex;
   align-items: center;
-  gap: 10px;
+  gap: 9px;
 }
 .instagram-iphone__dots {
   display: inline-flex;
@@ -2235,8 +2205,8 @@ p, li { text-wrap: pretty; }
   gap: 3px;
 }
 .instagram-iphone__dots span {
-  width: 4.5px;
-  height: 4.5px;
+  width: 4px;
+  height: 4px;
   border-radius: 999px;
   background: #cbd5e1;
 }
@@ -2246,13 +2216,12 @@ p, li { text-wrap: pretty; }
 .instagram-iphone__caption {
   margin-top: 6px;
   display: -webkit-box;
-  -webkit-line-clamp: 2;
+  -webkit-line-clamp: 3;
   -webkit-box-orient: vertical;
   overflow: hidden;
-  font-size: 11px;
+  font-size: 10.5px;
   line-height: 1.35;
   color: #334155;
-  min-height: 2.7em;
 }
 .instagram-iphone__caption strong {
   color: #0f172a;
@@ -2260,9 +2229,9 @@ p, li { text-wrap: pretty; }
 }
 .instagram-iphone__homebar {
   display: block;
-  width: 38%;
-  height: 4px;
-  margin: 8px auto 0;
+  width: 36%;
+  height: 3.5px;
+  margin: auto auto 0;
   border-radius: 999px;
   background: #0f172a;
   opacity: .22;
@@ -2318,14 +2287,14 @@ p, li { text-wrap: pretty; }
 .instagram-coverflow__toggle:hover { border-color: var(--bn-blue); color: var(--bn-blue); }
 
 @media (min-width: 768px) {
-  .instagram-coverflow__track { --card-w: 17.5rem; }
+  .instagram-coverflow__track { --card-w: 16rem; }
 }
 @media (min-width: 1024px) {
-  .instagram-coverflow__track { --card-w: 18.25rem; }
+  .instagram-coverflow__track { --card-w: 16.75rem; }
 }
 @media (max-width: 639px) {
   .instagram-section { padding: 1.1rem .9rem 1rem; border-radius: 14px; }
-  .instagram-coverflow__track { --card-w: min(74vw, 16rem); padding-top: 1.25rem; padding-bottom: 1.5rem; }
+  .instagram-coverflow__track { --card-w: min(68vw, 15.25rem); padding-top: 1.25rem; padding-bottom: 1.5rem; }
   .instagram-coverflow__caption { gap: .6rem; }
 }
 @media (prefers-reduced-motion: reduce) {

@@ -208,14 +208,7 @@ export function InstagramCarousel({ username, avatar, posts }: InstagramCarousel
                 }
               >
                 <div className="instagram-iphone__screen">
-                  <div className="instagram-iphone__status" aria-hidden="true">
-                    <span className="instagram-iphone__time">9:41</span>
-                    <span className="instagram-iphone__island" />
-                    <span className="instagram-iphone__signals">
-                      <span className="instagram-iphone__signal-bar" />
-                      <span className="instagram-iphone__battery" />
-                    </span>
-                  </div>
+                  <div className="instagram-iphone__safe-top" aria-hidden="true" />
 
                   <div className="instagram-iphone__topbar">
                     <span className="instagram-iphone__avatar-ring">
@@ -285,6 +278,17 @@ export function InstagramCarousel({ username, avatar, posts }: InstagramCarousel
                     <span className="instagram-iphone__homebar" aria-hidden="true" />
                   </div>
                 </div>
+
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src="/instagram/iphone-frame.png"
+                  alt=""
+                  aria-hidden="true"
+                  width={149}
+                  height={306}
+                  className="instagram-iphone__frame"
+                  draggable={false}
+                />
               </a>
             </article>
           );
