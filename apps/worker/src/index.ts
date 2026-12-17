@@ -39,6 +39,7 @@ import {
 import { getArticleSeo, saveArticleSeo } from "./article-seo";
 import { agentLogsHandler, officeHandler } from "./office";
 import { adminSaveSocialAccountHandler, adminSocialHandler, publicSocialAccountsHandler } from "./social";
+import { publicInstagramReelsHandler, syncInstagramReelsIfStale } from "./instagram-reels";
 import { describeShare, logAgent, purgeAgentLogs } from "./agent-logs";
 import { computeFunnel } from "./content/publication-funnel";
 import { buildConference, findDuplicate, isSensitive, FORMAT_LABELS, type Candidate } from "./content/editorial-conference";
@@ -643,6 +644,7 @@ const routes: Route[] = [
   route("PUT", "/podcast-uploads", uploadPodcastMedia),
   route("GET", "/article-seo/:slug", getArticleSeo),
   route("GET", "/social/accounts", publicSocialAccountsHandler),
+  route("GET", "/social/instagram-reels", publicInstagramReelsHandler),
   route("GET", "/admin/social", adminSocialHandler),
   route("PUT", "/admin/social/accounts/:platform", adminSaveSocialAccountHandler),
   route("GET", "/admin/office", officeHandler),
@@ -841,6 +843,7 @@ async function runScheduledWithBudget(event: ScheduledController, env: Env, rawE
     }
     if (phase === GENERATION_CRON) {
       await syncResilience(env, { migrate: false, lists: true }).catch(error => console.error("sync",error));
+      ctx.waitUntil(syncInstagramReelsIfStale(env).catch((error) => console.error("instagram_reels", error)));
       // Réseaux sociaux : file dédiée (une panne du Studio ne retarde jamais la publication).
       await enqueue(env, { type: "social_notify", level: budget.level, created_at: new Date().toISOString() }).catch(() => emitStudioWebhook(env, budget.level).catch(error => console.error("studio",error)));
     }
