@@ -3,8 +3,13 @@
  *
  * Stocke le manifeste (`instagram/reels.json`) et les miniatures 9:16 durables
  * (`instagram/<shortcode>.jpg`) dans R2 (MEDIA_BUCKET) — zéro lecture D1.
- * Rafraîchi automatiquement par le cron toutes les 15 min et à la demande via
- * GET /social/instagram-reels.
+ *
+ * Stratégie :
+ * 1. Tente une lecture directe de instagram.com/bobonewscom/reels/ (0 coût).
+ * 2. Si Instagram renvoie 429 à l'IP datacenter, bascule sur Apify
+ *    (`apify~instagram-reel-scraper`, via APIFY_API / APIFY_API_2 déjà configurés).
+ * 3. Rafraîchi automatiquement par le cron toutes les 60 minutes (max ~24 appels/jour)
+ *    et servi en < 20 ms depuis R2 sur GET /social/instagram-reels.
  */
 
 export type InstagramReelItem = {
@@ -14,6 +19,7 @@ export type InstagramReelItem = {
   image: string;
   title: string;
   caption: string;
+  publishedAt?: string;
   kind: "video";
   slideCount: 1;
 };
@@ -22,13 +28,15 @@ export type InstagramReelsManifest = {
   username: string;
   profileUrl: string;
   syncedAt: string;
-  source: "live" | "cache";
+  source: "live" | "apify" | "cache";
   videos: InstagramReelItem[];
 };
 
 export type InstagramReelsEnv = {
   MEDIA_BUCKET?: R2Bucket;
   MEDIA_PUBLIC_URL?: string;
+  APIFY_API?: string;
+  APIFY_API_2?: string;
   BRIGHT_DATA_API_KEY?: string;
   BRIGHT_DATA_ZONE?: string;
   BRIGHT_DATA_ENDPOINT?: string;
@@ -38,17 +46,11 @@ type Context = { request: Request; env: InstagramReelsEnv; url: URL; params: Rec
 
 const USERNAME = "bobonewscom";
 const REELS_URL = `https://www.instagram.com/${USERNAME}/reels/`;
-const PROFILE_URL = `https://www.instagram.com/${USERNAME}/`;
 const MANIFEST_KEY = "instagram/reels.json";
-const STALE_MS = 15 * 60 * 1000;
+const STALE_MS = 60 * 60 * 1000;
 const MAX_VIDEOS = 24;
 const SHORTCODE_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
-
-const BOT_USER_AGENTS = [
-  "Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)",
-  "Mozilla/5.0 (Linux; Android 6.0.1; Nexus 5X Build/MMB29P) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)",
-  "Mozilla/5.0 (compatible; bingbot/2.0; +http://www.bing.com/bingbot.htm)",
-];
+const GOOGLEBOT_UA = "Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)";
 
 type RawImageCandidate = { width?: number; height?: number; url?: string };
 type RawInstagramNode = {
@@ -57,6 +59,18 @@ type RawInstagramNode = {
   caption?: { text?: string } | null;
   media_type?: number;
   product_type?: string;
+};
+
+type ApifyReelItem = {
+  id?: string | number;
+  shortCode?: string;
+  shortcode?: string;
+  url?: string;
+  displayUrl?: string;
+  thumbnailUrl?: string;
+  caption?: string;
+  timestamp?: string;
+  type?: string;
 };
 
 type FetchAttempt = {
@@ -77,6 +91,15 @@ function compareNumericDesc(a: string, b: string): number {
   if (da.length !== db.length) return db.length - da.length;
   if (da === db) return 0;
   return db > da ? 1 : -1;
+}
+
+function sortNewestFirst(videos: InstagramReelItem[]): InstagramReelItem[] {
+  return [...videos].sort((a, b) => {
+    const ta = a.publishedAt ? Date.parse(a.publishedAt) : NaN;
+    const tb = b.publishedAt ? Date.parse(b.publishedAt) : NaN;
+    if (Number.isFinite(ta) && Number.isFinite(tb) && ta !== tb) return tb - ta;
+    return compareNumericDesc(a.id, b.id);
+  });
 }
 
 export function pkToShortcode(pk: string): string {
@@ -170,69 +193,107 @@ export function parseInstagramReelsHtml(html: string): InstagramReelItem[] {
     });
   }
 
-  return videos.sort((a, b) => compareNumericDesc(a.id, b.id));
+  return sortNewestFirst(videos);
 }
 
-async function fetchReelsFromInstagram(env: InstagramReelsEnv): Promise<{ videos: InstagramReelItem[]; attempts: FetchAttempt[] }> {
-  const attempts: FetchAttempt[] = [];
-  const collected = new Map<string, InstagramReelItem>();
+function parseApifyReels(items: unknown): InstagramReelItem[] {
+  if (!Array.isArray(items)) return [];
+  const videos: InstagramReelItem[] = [];
+  const seen = new Set<string>();
 
-  for (const targetUrl of [REELS_URL, PROFILE_URL]) {
-    for (const ua of BOT_USER_AGENTS) {
-      const label = `${targetUrl.endsWith("/reels/") ? "reels" : "profile"}:${ua.includes("bingbot") ? "bing" : ua.includes("Android") ? "gbot-mob" : "gbot"}`;
-      try {
-        const response = await fetch(targetUrl, {
-          headers: {
-            "User-Agent": ua,
-            Accept: "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
-            "Accept-Language": "fr-FR,fr;q=0.9",
-          },
-          signal: AbortSignal.timeout(9000),
-        });
-        const html = response.ok ? await response.text() : "";
-        const parsed = html ? parseInstagramReelsHtml(html) : [];
-        attempts.push({ via: label, status: response.status, bytes: html.length, found: parsed.length });
-        for (const item of parsed) {
-          if (!collected.has(item.shortcode)) collected.set(item.shortcode, item);
-        }
-        if (collected.size >= 4) {
-          return { videos: [...collected.values()].sort((a, b) => compareNumericDesc(a.id, b.id)), attempts };
-        }
-      } catch (error) {
-        attempts.push({ via: label, status: null, bytes: 0, found: 0, error: String(error).slice(0, 120) });
-      }
-    }
+  for (const raw of items) {
+    if (!raw || typeof raw !== "object") continue;
+    const item = raw as ApifyReelItem;
+    const shortcode = (item.shortCode ?? item.shortcode ?? "").trim();
+    const id = String(item.id ?? "").split("_")[0];
+    const image = (item.displayUrl ?? item.thumbnailUrl ?? "").trim();
+    if (!shortcode || !image || seen.has(shortcode)) continue;
+    seen.add(shortcode);
+    const caption = (item.caption ?? "").trim();
+    videos.push({
+      id: /^\d+$/.test(id) ? id : shortcode,
+      shortcode,
+      permalink: `https://www.instagram.com/reel/${shortcode}/`,
+      image,
+      title: extractCaptionTitle(caption),
+      caption: caption.slice(0, 600),
+      publishedAt: typeof item.timestamp === "string" && item.timestamp ? item.timestamp : undefined,
+      kind: "video",
+      slideCount: 1,
+    });
   }
 
-  // Secours optionnel via Bright Data si la récupération directe n'a rien renvoyé.
-  if (collected.size === 0 && env.BRIGHT_DATA_API_KEY) {
-    const endpoint = env.BRIGHT_DATA_ENDPOINT ?? "https://api.brightdata.com/request";
+  return sortNewestFirst(videos);
+}
+
+async function fetchReelsViaApify(env: InstagramReelsEnv, attempts: FetchAttempt[]): Promise<InstagramReelItem[]> {
+  const tokens = [env.APIFY_API, env.APIFY_API_2].filter((token): token is string => Boolean(token));
+  if (!tokens.length) {
+    attempts.push({ via: "apify:reels", status: null, bytes: 0, found: 0, error: "APIFY_NOT_CONFIGURED" });
+    return [];
+  }
+
+  for (let i = 0; i < tokens.length; i += 1) {
+    const token = tokens[i];
+    const label = `apify:reels#${i + 1}`;
     try {
-      const response = await fetch(endpoint, {
-        method: "POST",
-        headers: {
-          authorization: `Bearer ${env.BRIGHT_DATA_API_KEY}`,
-          "content-type": "application/json",
+      const response = await fetch(
+        `https://api.apify.com/v2/acts/apify~instagram-reel-scraper/run-sync-get-dataset-items?token=${encodeURIComponent(token)}&timeout=45&memory=256`,
+        {
+          method: "POST",
+          headers: { accept: "application/json", "content-type": "application/json" },
+          body: JSON.stringify({ username: [USERNAME], resultsLimit: 12 }),
+          signal: AbortSignal.timeout(50_000),
         },
-        body: JSON.stringify({
-          zone: env.BRIGHT_DATA_ZONE ?? "bobo_news_images",
-          url: REELS_URL,
-          format: "raw",
-        }),
-        signal: AbortSignal.timeout(20_000),
-      });
-      const html = response.ok ? await response.text() : "";
-      const parsed = html ? parseInstagramReelsHtml(html) : [];
-      attempts.push({ via: "brightdata:reels", status: response.status, bytes: html.length, found: parsed.length });
-      for (const item of parsed) {
-        if (!collected.has(item.shortcode)) collected.set(item.shortcode, item);
+      );
+      const rawText = await response.text().catch(() => "");
+      if (!response.ok) {
+        attempts.push({ via: label, status: response.status, bytes: rawText.length, found: 0, error: rawText.slice(0, 140) });
+        continue;
       }
+      const parsed = parseApifyReels(JSON.parse(rawText));
+      attempts.push({ via: label, status: response.status, bytes: rawText.length, found: parsed.length });
+      if (parsed.length > 0) return parsed;
     } catch (error) {
-      attempts.push({ via: "brightdata:reels", status: null, bytes: 0, found: 0, error: String(error).slice(0, 120) });
+      attempts.push({ via: label, status: null, bytes: 0, found: 0, error: String(error).slice(0, 140) });
     }
   }
 
-  return { videos: [...collected.values()].sort((a, b) => compareNumericDesc(a.id, b.id)), attempts };
+  return [];
+}
+
+async function fetchReelsFromInstagram(
+  env: InstagramReelsEnv,
+): Promise<{ videos: InstagramReelItem[]; source: "live" | "apify" | "cache"; attempts: FetchAttempt[] }> {
+  const attempts: FetchAttempt[] = [];
+
+  // 1. Essai direct gratuit (Googlebot)
+  try {
+    const response = await fetch(REELS_URL, {
+      headers: {
+        "User-Agent": GOOGLEBOT_UA,
+        Accept: "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+        "Accept-Language": "fr-FR,fr;q=0.9",
+      },
+      signal: AbortSignal.timeout(8000),
+    });
+    const html = response.ok ? await response.text() : "";
+    const parsed = html ? parseInstagramReelsHtml(html) : [];
+    attempts.push({ via: "direct:reels", status: response.status, bytes: html.length, found: parsed.length });
+    if (parsed.length > 0) {
+      return { videos: parsed, source: "live", attempts };
+    }
+  } catch (error) {
+    attempts.push({ via: "direct:reels", status: null, bytes: 0, found: 0, error: String(error).slice(0, 120) });
+  }
+
+  // 2. Relais résidentiel Apify (contours 429 Instagram, résultats structurés avec date)
+  const apifyVideos = await fetchReelsViaApify(env, attempts);
+  if (apifyVideos.length > 0) {
+    return { videos: apifyVideos, source: "apify", attempts };
+  }
+
+  return { videos: [], source: "cache", attempts };
 }
 
 async function readManifest(env: InstagramReelsEnv): Promise<InstagramReelsManifest | null> {
@@ -246,7 +307,7 @@ async function readManifest(env: InstagramReelsEnv): Promise<InstagramReelsManif
       username: data.username || USERNAME,
       profileUrl: data.profileUrl || REELS_URL,
       syncedAt: data.syncedAt || new Date(0).toISOString(),
-      source: "cache",
+      source: data.source === "apify" || data.source === "live" ? data.source : "cache",
       videos: data.videos,
     };
   } catch {
@@ -263,7 +324,7 @@ async function persistCoverToR2(env: InstagramReelsEnv, shortcode: string, sourc
     if (existing) return publicUrl;
     const response = await fetch(sourceUrl, {
       headers: { "User-Agent": "Mozilla/5.0" },
-      signal: AbortSignal.timeout(8000),
+      signal: AbortSignal.timeout(10_000),
     });
     if (!response.ok) return sourceUrl;
     const bytes = await response.arrayBuffer();
@@ -280,9 +341,11 @@ async function persistCoverToR2(env: InstagramReelsEnv, shortcode: string, sourc
   }
 }
 
-export async function syncInstagramReels(env: InstagramReelsEnv): Promise<{ manifest: InstagramReelsManifest; attempts: FetchAttempt[] }> {
+export async function syncInstagramReels(
+  env: InstagramReelsEnv,
+): Promise<{ manifest: InstagramReelsManifest; attempts: FetchAttempt[] }> {
   const previous = await readManifest(env);
-  const { videos: fresh, attempts } = await fetchReelsFromInstagram(env);
+  const { videos: fresh, source, attempts } = await fetchReelsFromInstagram(env);
   const nowIso = new Date().toISOString();
 
   if (!fresh.length) {
@@ -298,11 +361,11 @@ export async function syncInstagramReels(env: InstagramReelsEnv): Promise<{ mani
     };
   }
 
-  // Stocke les couvertures des nouvelles vidéos sur R2 (max 6 téléchargements par synchro).
+  // Stocke les couvertures des nouvelles vidéos durablement sur R2.
   const hydrated: InstagramReelItem[] = [];
   let downloads = 0;
   for (const item of fresh) {
-    if (downloads < 6) {
+    if (downloads < 12) {
       const storedUrl = await persistCoverToR2(env, item.shortcode, item.image);
       if (storedUrl !== item.image) downloads += 1;
       hydrated.push({ ...item, image: storedUrl });
@@ -324,13 +387,12 @@ export async function syncInstagramReels(env: InstagramReelsEnv): Promise<{ mani
     merged.push(oldItem);
   }
 
-  merged.sort((a, b) => compareNumericDesc(a.id, b.id));
   const manifest: InstagramReelsManifest = {
     username: USERNAME,
     profileUrl: REELS_URL,
     syncedAt: nowIso,
-    source: "live",
-    videos: merged.slice(0, MAX_VIDEOS),
+    source,
+    videos: sortNewestFirst(merged).slice(0, MAX_VIDEOS),
   };
 
   if (env.MEDIA_BUCKET) {
@@ -352,13 +414,12 @@ export async function syncInstagramReelsIfStale(env: InstagramReelsEnv): Promise
 export async function publicInstagramReelsHandler(context: Context): Promise<Response> {
   const refresh = context.url.searchParams.get("refresh") === "1";
   const debug = context.url.searchParams.get("debug") === "1" || refresh;
-  const cached = refresh ? null : await readManifest(context.env);
-  const age = cached ? Date.now() - (Date.parse(cached.syncedAt) || 0) : Infinity;
+  const cached = await readManifest(context.env);
 
   let manifest: InstagramReelsManifest;
   let attempts: FetchAttempt[] | undefined;
 
-  if (!cached || age >= STALE_MS || !cached.videos.length) {
+  if (refresh || !cached || !cached.videos.length) {
     const result = await syncInstagramReels(context.env);
     manifest = result.manifest;
     attempts = result.attempts;
