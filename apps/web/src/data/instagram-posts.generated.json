@@ -2,8 +2,28 @@
   "username": "bobonewscom",
   "profileUrl": "https://www.instagram.com/bobonewscom/reels/",
   "avatar": "/instagram/avatar.jpg",
-  "totalPosts": 12,
+  "totalPosts": 14,
   "posts": [
+    {
+      "id": "4054411952993493071",
+      "shortcode": "DhEKjCnRmBP",
+      "permalink": "https://www.instagram.com/reel/DhEKjCnRmBP/",
+      "image": "/instagram/DhEKjCnRmBP.jpg",
+      "title": "Yassir Zabiri, le lion de Santander ! 🔥",
+      "caption": "Yassir Zabiri, le lion de Santander ! 🔥 \n\nQuelle future destination pour l'international marocain ? ⏳️🗳\n\n#Zabiri #Santander #Maroc #Morocco #Mercato",
+      "kind": "video",
+      "slideCount": 1
+    },
+    {
+      "id": "4053485394369582078",
+      "shortcode": "DhA331pohP-",
+      "permalink": "https://www.instagram.com/reel/DhA331pohP-/",
+      "image": "/instagram/DhA331pohP-.jpg",
+      "title": "Focus sur Fermin Lopez, l'autre homme fort du Barça ! 🔍🔥",
+      "caption": "Focus sur Fermin Lopez, l'autre homme fort du Barça ! 🔍🔥\n\nEst-il un joueur sous-coté ? 🗳🌡\n\n#Fermin #Raphinha #Yamal #Pedri #Barça",
+      "kind": "video",
+      "slideCount": 1
+    },
     {
       "id": "3841111671150861788",
       "shortcode": "DVOXra9jd3c",

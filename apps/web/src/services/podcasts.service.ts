@@ -18,7 +18,7 @@ export type PodcastShow = PodcastShowConfig & {
 type ArchiveEntry = { id: string; t?: string | null; d?: number | null };
 type ArchiveChannel = { videos?: ArchiveEntry[]; shorts?: ArchiveEntry[] };
 
-const FEED_REVALIDATE_SECONDS = 3600;
+const FEED_REVALIDATE_SECONDS = 600;
 
 /**
  * Catalogue des podcasts : l'archive complète des vidéos de chaque chaîne
@@ -48,7 +48,10 @@ export async function getPodcastShows(): Promise<PodcastShow[]> {
     const feed = (feeds.get(key) ?? []).filter((entry) => (show.kind === "shorts" ? entry.isShort : !entry.isShort));
     const feedById = new Map(feed.map((entry) => [entry.id, entry]));
 
-    const fresh = feed.filter((entry) => !stored.some((video) => video.id === entry.id)).map((entry): PodcastVideo => ({ id: entry.id, title: entry.title, publishedAt: entry.publishedAt }));
+    const fresh = feed
+      .filter((entry) => !stored.some((video) => video.id === entry.id))
+      .sort((a, b) => (Date.parse(b.publishedAt ?? "") || 0) - (Date.parse(a.publishedAt ?? "") || 0))
+      .map((entry): PodcastVideo => ({ id: entry.id, title: entry.title, publishedAt: entry.publishedAt }));
     const merged: PodcastVideo[] = [...fresh, ...stored.map((video) => ({ ...video, publishedAt: feedById.get(video.id)?.publishedAt }))];
     const excluded = (show.excludePlaylists ?? []).flatMap((id) => [...(playlistIds.get(id) ?? [])]);
     const outsidePlaylists = excluded.length ? merged.filter((video) => !excluded.includes(video.id)) : merged;

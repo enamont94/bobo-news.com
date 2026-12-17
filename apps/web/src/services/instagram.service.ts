@@ -21,12 +21,15 @@ export type InstagramFeed = {
   avatar: string;
   totalPosts: number;
   posts: InstagramPost[];
+  source: "live" | "archive";
+  fetchedAt: string;
 };
 
 const USERNAME = "bobonewscom";
 const REELS_URL = `https://www.instagram.com/${USERNAME}/reels/`;
+const PROFILE_URL = `https://www.instagram.com/${USERNAME}/`;
 const GOOGLEBOT_UA = "Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)";
-const REVALIDATE_SECONDS = 1800;
+const LIVE_CACHE_TTL_MS = 5 * 60 * 1000;
 const SHORTCODE_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
 
 type RawImageCandidate = { width?: number; height?: number; url?: string };
@@ -38,12 +41,23 @@ type RawInstagramNode = {
   product_type?: string;
 };
 
+type LiveCacheEntry = {
+  posts: InstagramPost[];
+  expiresAt: number;
+  fetchedAt: string;
+};
+
+let liveCache: LiveCacheEntry | null = null;
+let inFlightFetch: Promise<InstagramPost[]> | null = null;
+
 /**
- * Vidéos (Reels) Instagram de @bobonewscom : combine l'archive locale
- * (couvertures 9:16 stockées dans public/instagram/, garanties sans expiration)
- * avec une lecture distante de /reels/ mise en cache 30 min.
+ * Vidéos (Reels) Instagram de @bobonewscom :
+ * - Lit les derniers Reels directement sur Instagram (cache mémoire 5 min, sans
+ *   passer par le Data Cache Next.js limité à 2 Mo qui échouait sur le HTML brut)
+ * - Fusionne avec l'archive locale (couvertures 9:16 durables dans public/instagram/)
+ * - Trie strictement du plus récent au plus ancien par identifiant numérique Instagram (pk).
  */
-export async function getInstagramFeed(): Promise<InstagramFeed> {
+export async function getInstagramFeed(options?: { bypassCache?: boolean }): Promise<InstagramFeed> {
   const storedVideos: InstagramPost[] = (archive.posts ?? [])
     .filter((post) => post.kind === "video")
     .map((post) => ({
@@ -58,15 +72,18 @@ export async function getInstagramFeed(): Promise<InstagramFeed> {
     }));
 
   const storedByShortcode = new Map(storedVideos.map((video) => [video.shortcode, video]));
-  const live = await fetchLiveInstagramReels();
+  const { posts: live, fetchedAt } = await getLiveInstagramReelsCached(options?.bypassCache === true);
 
   if (!live.length) {
+    const sortedStored = sortNewestFirst(storedVideos);
     return {
       username: archive.username || USERNAME,
       profileUrl: archive.profileUrl || REELS_URL,
       avatar: archive.avatar || "/logo-mark.png",
-      totalPosts: storedVideos.length,
-      posts: storedVideos,
+      totalPosts: sortedStored.length,
+      posts: sortedStored,
+      source: "archive",
+      fetchedAt,
     };
   }
 
@@ -86,29 +103,88 @@ export async function getInstagramFeed(): Promise<InstagramFeed> {
     merged.push(storedVideo);
   }
 
-  const limited = merged.slice(0, 24);
+  const limited = sortNewestFirst(merged).slice(0, 24);
   return {
     username: archive.username || USERNAME,
     profileUrl: archive.profileUrl || REELS_URL,
     avatar: archive.avatar || "/logo-mark.png",
     totalPosts: limited.length,
     posts: limited,
+    source: "live",
+    fetchedAt,
   };
 }
 
-async function fetchLiveInstagramReels(): Promise<InstagramPost[]> {
-  try {
-    const response = await fetch(REELS_URL, {
-      headers: { "User-Agent": GOOGLEBOT_UA, "Accept-Language": "fr-FR,fr;q=0.9" },
-      next: { revalidate: REVALIDATE_SECONDS },
-      signal: AbortSignal.timeout(4500),
-    });
-    if (!response.ok) return [];
-    const html = await response.text();
-    return parseInstagramReelsHtml(html);
-  } catch {
-    return [];
+async function getLiveInstagramReelsCached(bypassCache: boolean): Promise<{ posts: InstagramPost[]; fetchedAt: string }> {
+  const now = Date.now();
+  if (!bypassCache && liveCache && liveCache.expiresAt > now) {
+    return { posts: liveCache.posts, fetchedAt: liveCache.fetchedAt };
   }
+
+  if (!inFlightFetch) {
+    inFlightFetch = fetchLiveInstagramReels().finally(() => {
+      inFlightFetch = null;
+    });
+  }
+
+  const posts = await inFlightFetch;
+  const fetchedAt = new Date().toISOString();
+  if (posts.length > 0) {
+    liveCache = { posts, expiresAt: Date.now() + LIVE_CACHE_TTL_MS, fetchedAt };
+    return { posts, fetchedAt };
+  }
+
+  // En cas d'échec ponctuel, on conserve la dernière lecture live si disponible plutôt que de vider.
+  if (liveCache?.posts.length) {
+    return { posts: liveCache.posts, fetchedAt: liveCache.fetchedAt };
+  }
+
+  return { posts: [], fetchedAt };
+}
+
+export async function fetchLiveInstagramReels(): Promise<InstagramPost[]> {
+  const collected: InstagramPost[] = [];
+  const seen = new Set<string>();
+
+  for (const url of [REELS_URL, PROFILE_URL]) {
+    try {
+      const response = await fetch(url, {
+        headers: {
+          "User-Agent": GOOGLEBOT_UA,
+          Accept: "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+          "Accept-Language": "fr-FR,fr;q=0.9",
+        },
+        cache: "no-store",
+        signal: AbortSignal.timeout(8000),
+      });
+      if (!response.ok) continue;
+      const html = await response.text();
+      for (const video of parseInstagramReelsHtml(html)) {
+        if (seen.has(video.shortcode)) continue;
+        seen.add(video.shortcode);
+        collected.push(video);
+      }
+      // Si /reels/ a renvoyé des vidéos, inutile d'attendre une seconde requête complète.
+      if (collected.length >= 6) break;
+    } catch {
+      // Tente l'URL suivante en secours.
+    }
+  }
+
+  return sortNewestFirst(collected);
+}
+
+/** Trie par identifiant numérique Instagram (pk) décroissant : les vidéos les plus récentes toujours en tête. */
+function sortNewestFirst(posts: InstagramPost[]): InstagramPost[] {
+  return [...posts].sort((a, b) => compareNumericDesc(a.id, b.id));
+}
+
+function compareNumericDesc(a: string, b: string): number {
+  const da = a.replace(/^0+/, "");
+  const db = b.replace(/^0+/, "");
+  if (da.length !== db.length) return db.length - da.length;
+  if (da === db) return 0;
+  return db > da ? 1 : -1;
 }
 
 export function parseInstagramReelsHtml(html: string): InstagramPost[] {
@@ -164,17 +240,21 @@ export function parseInstagramReelsHtml(html: string): InstagramPost[] {
     });
   }
 
-  return videos;
+  return sortNewestFirst(videos);
 }
 
-/** Récupère l'URL directe du flux MP4 d'un Reel Instagram (mise en cache 15 min). */
+/** Récupère l'URL directe du flux MP4 d'un Reel Instagram (sans passer par le cache > 2 Mo). */
 export async function fetchInstagramReelVideoUrl(shortcode: string): Promise<string | null> {
   if (!/^[A-Za-z0-9_-]{6,24}$/.test(shortcode)) return null;
   try {
     const response = await fetch(`https://www.instagram.com/reel/${encodeURIComponent(shortcode)}/`, {
-      headers: { "User-Agent": GOOGLEBOT_UA, "Accept-Language": "fr-FR,fr;q=0.9" },
-      next: { revalidate: 900 },
-      signal: AbortSignal.timeout(5000),
+      headers: {
+        "User-Agent": GOOGLEBOT_UA,
+        Accept: "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+        "Accept-Language": "fr-FR,fr;q=0.9",
+      },
+      cache: "no-store",
+      signal: AbortSignal.timeout(7000),
     });
     if (!response.ok) return null;
     const html = await response.text();

@@ -147,7 +147,7 @@ def main() -> int:
             "slideCount": 1,
         })
 
-    # Conserve uniquement les vidéos précédemment archivées derrière les nouvelles.
+    # Conserve uniquement les vidéos précédemment archivées derrière les nouvelles, triées par date (pk décroissant).
     seen = {v["shortcode"] for v in fresh_videos}
     merged = fresh_videos + [
         p for p in previous.get("posts", [])
@@ -155,6 +155,7 @@ def main() -> int:
         and p.get("shortcode") not in seen
         and (PUBLIC_DIR / f"{p.get('shortcode')}.jpg").exists()
     ]
+    merged.sort(key=lambda item: int(str(item.get("id", "0")).split("_")[0] or "0"), reverse=True)
     merged = merged[:MAX_ARCHIVE_VIDEOS]
 
     # Supprime les anciennes miniatures qui ne sont plus dans la liste des vidéos.
