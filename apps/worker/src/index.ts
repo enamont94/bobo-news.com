@@ -102,6 +102,10 @@ type Env = {
   STUDIO_WEBHOOK_URL?: string;
   STUDIO_WEBHOOK_SECRET?: string;
   STUDIO_PHOTO_KINDS?: string;
+  /** Synchronisation officielle des Reels Instagram (@bobonewscom) via Meta Graph API ou Studio. */
+  INSTAGRAM_ACCESS_TOKEN?: string;
+  INSTAGRAM_USER_ID?: string;
+  STUDIO_INSTAGRAM_REELS_URL?: string;
 };
 
 type RouteContext = {
