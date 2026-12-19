@@ -101,6 +101,18 @@ export function parseLegacyCredit(credit: unknown): PhotoProvenance {
   return out;
 }
 
+/** Les transformations CDN peuvent encapsuler une autre URL, parfois doublement encodée. */
+export function isSiteCover(url: string | null | undefined): boolean {
+  if (!url) return false;
+  let path = url;
+  for (let i = 0; i < 3; i++) {
+    const next = path.replace(/%([0-9a-f]{2})/gi, (_, hex) => String.fromCharCode(parseInt(hex, 16)));
+    if (path === next) break;
+    path = next;
+  }
+  return /(?:^|[/?=&])(?:social|social[-_]visuals?|previews?|thumbnails?|thumbs?|covers?|og[-_]images?|studio-raster)(?:[./_?#&-]|$)/i.test(path);
+}
+
 export function toStudioArticle(row: Record<string, unknown>, env: StudioWebhookEnv, prov: PhotoProvenance = {}) {
   const site = (env.PUBLIC_SITE_URL || "https://bobo-news.com").replace(/\/$/, "");
   const media = (env.MEDIA_PUBLIC_URL || site).replace(/\/$/, "");
@@ -110,11 +122,13 @@ export function toStudioArticle(row: Record<string, unknown>, env: StudioWebhook
   const legacy = parseLegacyCredit(row.image_credit);
   const pick = <K extends keyof PhotoProvenance>(k: K) => prov[k] ?? legacy[k] ?? undefined;
   const httpsOrUndef = (v: unknown) => (typeof v === "string" && /^https:\/\//.test(v) ? v.slice(0, 600) : undefined);
-  const image = imageUrl && kinds.includes(kind)
+  const original = isSiteCover(prov.original) ? undefined : httpsOrUndef(prov.original);
+  const source = original ?? (isSiteCover(imageUrl) ? null : imageUrl);
+  const image = source && kinds.includes(kind)
     ? {
-        url: imageUrl,
+        url: source,
         // Photo brute non signée : le Studio y pose sa propre signature (jamais deux logos).
-        original: httpsOrUndef(prov.original),
+        original,
         credit: row.image_credit ? String(row.image_credit).slice(0, 200) : undefined,
         license: (pick("license") ?? `origine ${kind}${row.image_source ? ` — ${String(row.image_source).slice(0, 80)}` : ""}`).slice(0, 120),
         author: pick("author") ? String(pick("author")).slice(0, 120) : undefined,

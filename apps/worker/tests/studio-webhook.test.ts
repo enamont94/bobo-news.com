@@ -122,3 +122,14 @@ test("provenance : original non signé, auteur et licence structurés, rien d'in
   assert.equal(img.score, 92);
   assert.equal(img.label, undefined);
 });
+
+test("Studio reçoit la photo brute ou aucune composition", () => {
+  const env = { DB: {} as D1Database };
+  const original = "https://bobo-news.com/media/articles/x/original-a.jpg";
+  for (const path of ["media/articles/x/cover.webp", "social/x/story-abc.jpg", "cdn-cgi/image/w=20/%252Fpreview%252Fx.png", "thumbs/a.jpg"]) {
+    const row = { slug: "test", title: "Test photo", published_at: "2026-12-10 09:00:00", image_kind: "specific", image_url: "https://bobo-news.com/" + path };
+    assert.equal(toStudioArticle(row, env)?.image, null);
+    assert.equal(toStudioArticle(row, env, { original })?.image?.url, original);
+    assert.equal(toStudioArticle(row, env, { original: row.image_url })?.image, null);
+  }
+});
