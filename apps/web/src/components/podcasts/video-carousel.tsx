@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ChevronLeft, ChevronRight, Play } from "lucide-react";
 import type { PodcastVideo } from "@/services/podcasts.service";
+import { formatViews } from "@/lib/format-views";
 
 type VideoCarouselProps = {
   showName: string;
@@ -173,6 +174,7 @@ export function VideoCarousel({ showName, videos, vertical = false }: VideoCarou
           <p className="podcast-card__title">{active?.title}</p>
           <p className="podcast-card__date">
             {activeIndex + 1} / {videos.length}
+            {active?.views ? ` · ${formatViews(active.views)}` : ""}
             {active?.publishedAt ? ` · ${formatDate(active.publishedAt)}` : ""}
           </p>
         </div>

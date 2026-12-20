@@ -3,7 +3,9 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { ArrowUpRight, Headphones, Radio } from "lucide-react";
 import { VideoCarousel } from "@/components/podcasts/video-carousel";
-import { getPodcastShows } from "@/services/podcasts.service";
+import { getPodcastShows, getPodcastStats } from "@/services/podcasts.service";
+import { PodcastStatsBand } from "@/components/podcasts/podcast-stats";
+import { formatViews } from "@/lib/format-views";
 import { PodcastEpisodesSection, PodcastsEmptyState } from "@/components/podcasts/podcast-episodes";
 import { getApiBaseUrl, getPublishedPodcastEpisodes } from "@/services/podcast-episodes.service";
 
@@ -17,6 +19,7 @@ export default async function PodcastsPage() {
   const playUrl = (slug: string) => `${apiBase}/podcast-episodes/${encodeURIComponent(slug)}/play`;
   const featuredShow = shows.find((show) => show.videos.length && show.kind === "videos") ?? shows.find((show) => show.videos.length);
   const featured = featuredShow?.videos[0];
+  const stats = getPodcastStats(shows);
 
   const sections = shows.map((show) => (
     <section key={show.slug} id={show.slug} className="podcast-show" aria-labelledby={`${show.slug}-title`} style={{ ["--show-accent" as string]: show.accent }}>
@@ -32,6 +35,7 @@ export default async function PodcastsPage() {
           <span>
             {show.videos.length} {show.kind === "shorts" ? "formats courts" : "vidéos"}
           </span>
+          {show.views > 0 ? <span>{formatViews(show.views)}</span> : null}
           <Link href={show.channelUrl} target="_blank" rel="noopener noreferrer">
             Voir la chaîne <ArrowUpRight aria-hidden="true" className="h-4 w-4" />
           </Link>
@@ -77,6 +81,12 @@ export default async function PodcastsPage() {
           ) : null}
         </div>
       </section>
+
+      {stats.totalViews > 0 ? (
+        <div className="podcasts-sections">
+          <PodcastStatsBand stats={stats} />
+        </div>
+      ) : null}
 
       <div className="podcasts-sections">
         {!episodes.length && !shows.some((show) => show.videos.length) ? <PodcastsEmptyState /> : null}

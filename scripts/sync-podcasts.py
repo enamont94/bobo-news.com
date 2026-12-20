@@ -1,5 +1,7 @@
 """Archive complète des vidéos YouTube des chaînes podcasts (yt-dlp, sans clé d'API).
 
+Chaque vidéo : id, titre (t), durée en secondes (d), vues YouTube (v).
+
 Lit apps/web/src/data/podcast-channels.json et écrit
 apps/web/src/data/podcasts.generated.json : { channelId: { videos: [...], shorts: [...] },
 "playlist:<id>": { videos: [...] } }.
@@ -27,7 +29,7 @@ def list_url(url: str):
         return None
     data = json.loads(result.stdout) or {}
     return [
-        {"id": e["id"], "t": e.get("title"), "d": e.get("duration")}
+        {"id": e["id"], "t": e.get("title"), "d": e.get("duration"), "v": e.get("view_count")}
         for e in (data.get("entries") or []) if e and e.get("id")
     ]
 
