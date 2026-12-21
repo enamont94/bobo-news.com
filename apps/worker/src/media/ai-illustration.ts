@@ -1,6 +1,6 @@
 /**
  * Illustration générée par IA (Cloudflare Workers AI, modèle FLUX.1 schnell, quota
- * gratuit) : dernier recours quand aucune vraie photo pertinente et libre de droits
+ * gratuit) : prioritaire pour la diplomatie bilatérale, sinon dernier recours quand aucune vraie photo pertinente et libre de droits
  * n'a été trouvée, et seulement pour un sujet abstrait.
  *
  * Règles :
@@ -36,6 +36,31 @@ const SENSITIVE = /\b(mort|morte|morts|d[ée]c[èe]s|d[ée]c[ée]d|tu[ée]e?s?|m
 const PERSON_NAME = /(?:^|[\s«"“(])(\p{Lu}[\p{Ll}'’-]+)\s+(?:(?:de|du|des|d'|d’|van|von|der|el|le|la|ben|bin|al)\s+)?\p{Lu}[\p{Ll}'’-]{2,}/gu;
 /** Mots-outils en tête de phrase (« En Suisse », « Les Bleues ») : pas un prénom. */
 const NOT_FIRST_NAMES = new Set(["en", "le", "la", "les", "l", "un", "une", "des", "du", "de", "au", "aux", "dans", "pour", "sur", "avec", "quand", "a", "à", "et", "ou", "pourquoi", "comment", "selon", "chez", "vers", "entre", "depuis", "apres", "après", "avant", "face"]);
+// Only explicit bilateral headlines. The generator receives fixed country names, never raw headline text.
+const countryCodes = "AF AL DZ AD AO AG AR AM AU AT AZ BS BH BD BB BY BE BZ BJ BT BO BA BW BR BN BG BF BI CV KH CM CA CF TD CL CN CO KM CG CD CR CI HR CU CY CZ DK DJ DM DO EC EG SV GQ ER EE SZ ET FJ FI FR GA GM GE DE GH GR GD GT GN GW GY HT HN HU IS IN ID IR IQ IE IL IT JM JP JO KZ KE KI KP KR KW KG LA LV LB LS LR LY LI LT LU MG MW MY MV ML MT MH MR MU MX FM MD MC MN ME MA MZ MM NA NR NP NL NZ NI NE NG MK NO OM PK PW PS PA PG PY PE PH PL PT QA RO RU RW KN LC VC WS SM ST SA SN RS SC SL SG SK SI SB SO ZA SS ES LK SD SR SE CH SY TW TJ TZ TH TL TG TO TT TN TR TM TV UG UA AE GB US UY UZ VU VA VE VN YE ZM ZW".split(" ");
+const fold = (value: string) => value.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+let regions: Map<string, string> | undefined;
+export function diplomaticScene(title: string): string | null {
+  const words = " " + fold(title) + " ";
+  if (!/\b(ambassad(?:eur|rice|e)s?|diplomatie|diplomatiques?|consulats?|normalisation|bilateral(?:e?s?)|bilateraux|rapprochement|relations entre)\b/.test(words)) return null;
+  if (!regions) {
+    const fr = new Intl.DisplayNames(["fr"], { type: "region" });
+    regions = new Map(countryCodes.map(code => [fold(fr.of(code) ?? code), code] as const));
+    for (const [name, code] of Object.entries({ usa: "US", "etats unis d amerique": "US", "grande bretagne": "GB", palestine: "PS", rdc: "CD", "republique democratique du congo": "CD", "emirats arabes unis": "AE", "coree du sud": "KR", "coree du nord": "KP" })) regions.set(name, code);
+  }
+  let remaining = words;
+  const found = new Set<string>();
+  for (const [name, code] of [...regions].sort(([a], [b]) => b.length - a.length)) {
+    if (!remaining.includes(" " + name + " ")) continue;
+    found.add(code);
+    remaining = remaining.split(" " + name + " ").join(" ");
+  }
+  if (found.size !== 2) return null;
+  const en = new Intl.DisplayNames(["en"], { type: "region" });
+  const flags = [...found].map(code => code === "MA" ? "Morocco (red with a single green open five-point pentagram)" : code === "IL" ? "Israel (white with two blue stripes and a blue six-point Star of David)" : en.of(code));
+  return "Two national desk flags only, " + flags[0] + " on the left and " + flags[1] + " on the right, equal height on brass poles, correct emblems fully visible in the central horizontal band, natural fabric folds, softly blurred sunlit diplomatic interior, no lettering or watermark.";
+}
+
 function hasPersonName(title: string) {
   for (const match of ` ${title}`.matchAll(PERSON_NAME)) {
     if (!NOT_FIRST_NAMES.has(match[1].toLowerCase())) return true;
@@ -53,6 +78,7 @@ export function aiIllustrationRefusal(article: ArticleForIllustration): string |
   const text = `${article.title} ${article.excerpt ?? article.summary ?? ""}`;
   if (SENSITIVE.test(text)) return "SUJET_SENSIBLE_OU_EVENEMENT";
   if (hasPersonName(article.title)) return "PERSONNE_OU_NOM_PROPRE";
+  if (diplomaticScene(article.title)) return null;
   const analysis = analyzeArticle({ title: article.title, category: article.category ?? null, excerpt: article.excerpt ?? article.summary ?? "", content: article.content ?? "" } as Parameters<typeof analyzeArticle>[0]);
   if (analysis.subjectKind === "person" || analysis.subjectKind === "match" || analysis.subjectKind === "event") return `SUJET_${analysis.subjectKind.toUpperCase()}`;
   // Produit précis (voiture, fusée, smartphone d'une marque) : un rendu inventé tromperait.
@@ -123,7 +149,7 @@ export async function assignAiIllustration(env: Env, table: "articles" | "articl
   if (budget.exhausted || !canSpendNeurons(budget.used, AI_ILLUSTRATION_NEURONS, "assist", Number(env.WORKERS_AI_DAILY_NEURONS) || 10_000)) { trace.push("illustration IA : quota gratuit réservé à la rédaction"); return null; }
 
   await recordNeurons(env.DB, "ai_illustration", AI_ILLUSTRATION_NEURONS + SCENE_NEURONS, true);
-  const scene = await sceneFor(env, article);
+  const scene = diplomaticScene(article.title) ?? await sceneFor(env, article);
   if (!scene) { trace.push("illustration IA : aucune scène sans personne obtenue"); return null; }
   trace.push(`illustration IA : scène « ${scene.slice(0, 160)} »`);
   const output = await env.AI.run(AI_ILLUSTRATION_MODEL, { prompt: aiIllustrationPrompt(scene), steps: STEPS }) as { image?: string };
@@ -153,6 +179,6 @@ export async function assignAiIllustration(env: Env, table: "articles" | "articl
   await env.DB.prepare(`UPDATE ${table} SET image_url = ?, featured_image_url = ?, featured_image_media_id = ?, image_alt = ?, image_credit = ?, image_source = 'Bobo News (IA)',
       image_kind = '${AI_ILLUSTRATION_KIND}', image_strategy = 'v4', image_status = 'ready', image_search_status = 'ready', updated_at = CURRENT_TIMESTAMP WHERE id = ?`)
     .bind(publicUrl, publicUrl, mediaId, alt, AI_ILLUSTRATION_CREDIT, articleId).run();
-  trace.push("illustration IA générée (sujet abstrait)");
+  trace.push("illustration IA générée (illustration éditoriale)");
   return { mediaId, publicUrl };
 }

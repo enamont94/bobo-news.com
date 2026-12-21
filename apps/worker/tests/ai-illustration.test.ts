@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { aiIllustrationPrompt, cleanScene, aiIllustrationRefusal } from "../src/media/ai-illustration";
+import { diplomaticScene, aiIllustrationPrompt, cleanScene, aiIllustrationRefusal } from "../src/media/ai-illustration";
 
 test("illustration IA : sujets abstraits acceptés, personnes, événements et drames refusés", () => {
   // Titres réels du 08 au 12/12 publiés avec le fond bleu.
@@ -29,4 +29,16 @@ test("illustration IA : scène d'objets uniquement, jamais de personne", () => {
   assert.equal(cleanScene("Two hands hold a ticket."), null);
   assert.equal(cleanScene("ok"), null);
   assert.match(aiIllustrationPrompt("A research station in the snow."), /^A research station in the snow\. .*empty of people/);
+});
+
+test("diplomatie bilatérale : deux pays explicites uniquement", () => {
+  const title = "Israël nomme son premier ambassadeur au Maroc, six ans après la normalisation";
+  assert.match(diplomaticScene(title) ?? "", /Morocco.*Israel|Israel.*Morocco/);
+  assert.equal(aiIllustrationRefusal({ title }), null);
+  assert.match(diplomaticScene("Accord bilatéral entre la France et les États-Unis") ?? "", /United States/);
+  assert.equal(diplomaticScene("Maroc et Israël en finale"), null);
+  assert.equal(diplomaticScene("Diplomatie entre le Maroc, la France et Israël"), null);
+  assert.equal(diplomaticScene("Le Maroc rappelle son ambassadeur"), null);
+  assert.equal(aiIllustrationRefusal({ title, category: "Sport" }), "RUBRIQUE_SPORT");
+  assert.match(aiIllustrationRefusal({ title: title + " en pleine guerre" }) ?? "", /SENSIBLE/);
 });

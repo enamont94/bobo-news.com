@@ -10,7 +10,7 @@ import type { ArticleEntities } from "./image-query-generator";
 import { isFromBlockedDomain, isPressDomain, isStockOrSocialDomain, scoreImageCandidate } from "./image-search";
 import { reviewPhoto } from "./photo-review";
 import { EDITORIAL_VISUAL_PROVIDER, assignEditorialVisual } from "./editorial-visual";
-import { AI_ILLUSTRATION_PROVIDER, assignAiIllustration } from "./ai-illustration";
+import { AI_ILLUSTRATION_PROVIDER, diplomaticScene, assignAiIllustration } from "./ai-illustration";
 import type { AiBinding } from "../content/workers-ai";
 import type { ImageCandidate } from "./media-types";
 
@@ -518,6 +518,26 @@ async function resolveAndPersistArticleImageInner(env: PipelineEnv, article: Art
     // recherches « archives » (sans note) ne sont plus utilisées.
     const legacyEngine = (env.PHOTO_ENGINE ?? "v5").toLowerCase() === "legacy";
     const trace: string[] = [];
+    const tryIllustration = async () => {
+      try {
+        const generated = await assignAiIllustration(env, table, id, { title: article.title, category: article.category ?? null, excerpt: article.excerpt ?? article.summary ?? null, content: article.content ?? null, tags: article.tags ?? [] }, trace);
+        if (generated) {
+          await setImageStrategy(env.DB, table, id, "v4", `Illustration générée par IA (visuel éditorial) : ${trace.join(" | ")}`.slice(0, 900));
+          await env.DB.prepare(`UPDATE ${table} SET publication_blocked_reason = CASE WHEN publication_blocked_reason LIKE 'PHOTO_%' THEN NULL ELSE publication_blocked_reason END WHERE id = ?`).bind(id).run();
+          await mark(env.DB, table, id, "ready", true);
+          log("complete", { articleId: id, provider: AI_ILLUSTRATION_PROVIDER, stored: generated.publicUrl, durationMs: Date.now() - start, status: "ai-illustration" });
+          return { status: "ai-illustration" as const, mediaId: generated.mediaId, imageUrl: generated.publicUrl, provider: AI_ILLUSTRATION_PROVIDER };
+        }
+      } catch (error) {
+        trace.push(`illustration IA KO: ${error instanceof Error ? error.message : String(error)}`.slice(0, 120));
+      }
+      return null;
+    };
+    const preferFlags = !force && !current?.image_url && Boolean(diplomaticScene(article.title));
+    if (preferFlags) {
+      const result = await tryIllustration();
+      if (result) return result;
+    }
     let visualAttempts = 0;
     let reviewUnavailable = false;
     const tryCandidates = async (candidates: ImageCandidate[], query: string, minRelevance: number, relaxed = false) => {
@@ -671,17 +691,9 @@ async function resolveAndPersistArticleImageInner(env: PipelineEnv, article: Art
       // à la main depuis la médiathèque.
       // Sujet abstrait (ni personne, ni événement précis, ni drame) : illustration générée
       // par IA, gratuite (Workers AI), signée et marquée « Illustration générée par IA ».
-      try {
-        const generated = await assignAiIllustration(env, table, id, { title: article.title, category: article.category ?? null, excerpt: article.excerpt ?? article.summary ?? null, content: article.content ?? null, tags: article.tags ?? [] }, trace);
-        if (generated) {
-          await setImageStrategy(env.DB, table, id, "v4", `Illustration générée par IA (aucune photo pertinente) : ${trace.join(" | ")}`.slice(0, 900));
-          await env.DB.prepare(`UPDATE ${table} SET publication_blocked_reason = CASE WHEN publication_blocked_reason LIKE 'PHOTO_%' THEN NULL ELSE publication_blocked_reason END WHERE id = ?`).bind(id).run();
-          await mark(env.DB, table, id, "ready", true);
-          log("complete", { articleId: id, provider: AI_ILLUSTRATION_PROVIDER, stored: generated.publicUrl, durationMs: Date.now() - start, status: "ai-illustration" });
-          return { status: "ai-illustration", mediaId: generated.mediaId, imageUrl: generated.publicUrl, provider: AI_ILLUSTRATION_PROVIDER };
-        }
-      } catch (error) {
-        trace.push(`illustration IA KO: ${error instanceof Error ? error.message : String(error)}`.slice(0, 120));
+      if (!preferFlags) {
+        const result = await tryIllustration();
+        if (result) return result;
       }
       if ((env.PHOTO_EDITORIAL_FALLBACK ?? "").toLowerCase() !== "on") {
         await setImageStrategy(env.DB, table, id, "v4-retry", `IMAGE_PENDING : aucune photo pertinente notée ≥ 75/100 aux droits vérifiés | ${trace.join(" | ")}`.slice(0, 900));

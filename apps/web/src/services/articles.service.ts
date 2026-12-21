@@ -674,6 +674,16 @@ function getPublishedMockArticles() {
 }
 
 async function enrichArticleImage(article: Article): Promise<Article> {
+  if (article.slug === "israel-nomme-son-premier-ambassadeur-au-maroc-six-ans-apres-la-normalisation-29614") {
+    return {
+      ...article,
+      imageUrl: "/images/diplomatie-maroc-israel.webp",
+      imageAlt: "Drapeaux du Maroc et d’Israël sur deux mâts de table",
+      imageKind: "generated",
+      imageSource: "Bobo News (IA)",
+      imageCredit: "Illustration générée par IA · Bobo News",
+    };
+  }
   // Le rendu public ne doit jamais relancer une recherche distante. Une image
   // déjà servie par notre médiathèque (ou validée par le pipeline Worker) est
   // conservée telle quelle. La recherche externe appartient au backend et au
