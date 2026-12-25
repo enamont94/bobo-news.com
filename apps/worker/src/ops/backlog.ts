@@ -66,7 +66,7 @@ export async function startBacklog(db: D1Database, enqueue: BacklogDeps["enqueue
   const days = bounded(input.days, 7, 7); const startDay = new Date().toISOString().slice(0, 10);
   const state: BacklogState = {
     id: crypto.randomUUID(), status: "running", days, since: new Date(Date.now() - days * 86_400_000).toISOString().slice(0, 19).replace("T", " "),
-    limit: Math.floor(bounded(input.limit, 5, 500)) || 1, budgetUsd: bounded(input.budgetUsd, 3, 30), startDay, spentBefore: await spentSince(db, startDay),
+    limit: Math.floor(bounded(input.limit, 5, 500)) || 1, budgetUsd: bounded(input.budgetUsd, 1, 10), startDay, spentBefore: await spentSince(db, startDay),
     cursor: Number.MAX_SAFE_INTEGER, processed: 0, published: 0, skipped: {}, seq: 0, lease: null, leaseUntil: 0,
     failures: 0, pauses: 0, deferred: [], attempts: {}, note: null, updatedAt: new Date().toISOString(),
   };

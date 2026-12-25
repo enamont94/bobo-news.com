@@ -138,10 +138,11 @@ AI_ILLUSTRATION = "off"
 GEMINI_ILLUSTRATIONS = "on"
 GEMINI_IMAGE_MODELS = "gemini-nano-banana-3,gemini-3-pro-image,gemini-3.1-flash-image"
 GEMINI_VISION_MODELS = "gemini-3.8-flash,gemini-3.7-flash,gemini-3.5-flash"
-GEMINI_IMAGE_DAILY_USD = "3"
-GEMINI_IMAGE_MONTHLY_USD = "60"
+# Demande de la rédaction : 30 € par mois au plus, lot compris. 27 $ laissent une marge pour le change et la TVA.
+GEMINI_IMAGE_DAILY_USD = "0.85"
+GEMINI_IMAGE_MONTHLY_USD = "27"
 # Part quotidienne réservée au remplacement des anciennes images (incluse dans le plafond du jour).
-GEMINI_BACKFILL_DAILY_USD = "1.5"
+GEMINI_BACKFILL_DAILY_USD = "0.3"
 # Repli quand ni Gemini ni photo vérifiée : visuel générique maison, identifié comme tel.
 PHOTO_EDITORIAL_FALLBACK = "on"
 # Coût marginal au-delà des 10 000 neurones inclus (tarif Workers AI publié).

@@ -43,9 +43,9 @@ const amount = (value: string | undefined, fallback: number) => {
   return value !== undefined && value !== "" && Number.isFinite(parsed) && parsed >= 0 ? parsed : fallback;
 };
 export const limits = (env: IllustrationEnv) => ({
-  daily: amount(env.GEMINI_IMAGE_DAILY_USD, 3),
-  monthly: amount(env.GEMINI_IMAGE_MONTHLY_USD, 60),
-  backfill: amount(env.GEMINI_BACKFILL_DAILY_USD, 1.5),
+  daily: amount(env.GEMINI_IMAGE_DAILY_USD, 0.85),
+  monthly: amount(env.GEMINI_IMAGE_MONTHLY_USD, 27),
+  backfill: amount(env.GEMINI_BACKFILL_DAILY_USD, 0.3),
   ...(env.GEMINI_BATCH_CAP ? { batch: { since: env.GEMINI_BATCH_CAP.split("|")[0], total: amount(env.GEMINI_BATCH_CAP.split("|")[1], 0) } } : {}),
 });
 

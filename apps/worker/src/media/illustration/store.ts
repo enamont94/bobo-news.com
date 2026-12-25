@@ -35,12 +35,11 @@ const today = () => new Date().toISOString().slice(0, 10);
 export async function reserveSpend(db: D1Database, usd: number, caps: { daily: number; monthly: number; backfill: number; batch?: { since: string; total: number } }, backfill: boolean, day = today()): Promise<boolean> {
   await db.prepare("INSERT OR IGNORE INTO image_generation_budget (day) VALUES (?)").bind(day).run();
   const share = backfill ? usd : 0; const batch = caps.batch;
-  // Un lot a son propre budget, approuvé à part : il n'entame ni le jour ni le mois des articles courants.
-  const lane = batch ? "batch_usd" : "spent_usd - batch_usd";
+  // Un lot a son propre budget et n'entame pas celui du jour, mais le plafond du mois couvre toutes les dépenses.
   const result = await db.prepare(`UPDATE image_generation_budget SET spent_usd = spent_usd + ?, backfill_usd = backfill_usd + ?, batch_usd = batch_usd + ?, calls = calls + 1
     WHERE day = ? AND (? = 1 OR spent_usd - batch_usd + ? <= ?)
       AND (SELECT COALESCE(SUM(batch_usd), 0) FROM image_generation_budget WHERE day >= ?) + ? <= ? AND backfill_usd + ? <= ?
-      AND (SELECT COALESCE(SUM(${lane}), 0) FROM image_generation_budget WHERE day >= ?) + ? <= ?`)
+      AND (SELECT COALESCE(SUM(spent_usd), 0) FROM image_generation_budget WHERE day >= ?) + ? <= ?`)
     .bind(usd, share, batch ? usd : 0, day, batch ? 1 : 0, usd, caps.daily + 1e-9, batch?.since ?? day, batch ? usd : 0, batch ? batch.total + 1e-9 : Number.MAX_SAFE_INTEGER, share, backfill ? caps.backfill + 1e-9 : Number.MAX_SAFE_INTEGER, `${day.slice(0, 7)}-01`, usd, caps.monthly + 1e-9).run();
   return (result.meta.changes ?? 0) > 0;
 }

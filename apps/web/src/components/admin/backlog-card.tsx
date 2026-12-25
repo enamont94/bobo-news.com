@@ -34,7 +34,7 @@ export function BacklogCard({ enabled }: { enabled: boolean }) {
     } catch { setMessage("Échec : serveur injoignable."); } finally { setBusy(false); }
   };
   const publishAll = () => {
-    if (window.confirm("Publier tous les brouillons de moins de 7 jours qui passent les contrôles, avec un budget d’images de 30 $ au plus ?")) void act({ action: "start", limit: 500, budgetUsd: 30 }, "Publication lancée.");
+    if (window.confirm("Publier tous les brouillons de moins de 7 jours qui passent les contrôles, avec un budget d’images de 10 $ au plus ?")) void act({ action: "start", limit: 500, budgetUsd: 10 }, "Publication lancée.");
   };
   const running = backlog?.status === "running";
 
@@ -46,7 +46,7 @@ export function BacklogCard({ enabled }: { enabled: boolean }) {
         {running
           ? <button type="button" className={button} disabled={busy} onClick={() => void act({ action: "stop" }, "Arrêt demandé.")}>Arrêter</button>
           : <>
-            <button type="button" className={button} disabled={busy || !enabled} onClick={() => void act({ action: "start", limit: 5, budgetUsd: 3 }, "Essai lancé.")}>Essayer sur 5 articles</button>
+            <button type="button" className={button} disabled={busy || !enabled} onClick={() => void act({ action: "start", limit: 5, budgetUsd: 1 }, "Essai lancé.")}>Essayer sur 5 articles</button>
             <button type="button" className={button} disabled={busy || !enabled} onClick={publishAll}>Tout publier</button>
           </>}
       </div>

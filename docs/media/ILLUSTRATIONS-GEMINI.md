@@ -51,13 +51,13 @@ Secret : `npx wrangler secret put GEMINI_API_KEY` (dans `apps/worker`). Sans lui
 |---|---|---|
 | `GEMINI_ILLUSTRATIONS` | `on` | `off` coupe la génération |
 | `GEMINI_IMAGE_MODELS`, `GEMINI_VISION_MODELS` | listes | Ordre de préférence |
-| `GEMINI_IMAGE_DAILY_USD`, `GEMINI_IMAGE_MONTHLY_USD` | 3, 60 | Plafonds estimés au tarif public, pas la facture |
-| `GEMINI_BACKFILL_DAILY_USD` | 1,5 | Part réservée aux anciennes images |
+| `GEMINI_IMAGE_DAILY_USD`, `GEMINI_IMAGE_MONTHLY_USD` | 0,85, 27 | 30 € par mois au plus, lots compris. Plafonds estimés au tarif public, pas la facture |
+| `GEMINI_BACKFILL_DAILY_USD` | 0,3 | Part réservée aux anciennes images |
 | `PHOTO_EDITORIAL_FALLBACK` | `on` | `off` : l'article attend une photo au lieu du visuel générique |
 
 Fixer aussi une limite de dépense chez Google : les plafonds ci-dessus sont des estimations.
 
-Les images s'arrêtent à 90 % des plafonds du jour et du mois ; le reste est gardé pour la vérification des faits, sans laquelle aucun nouvel article ne paraît. À 3 $ par jour, le plafond mensuel de 60 $ est atteint en une vingtaine de jours. Les lots de brouillons ont leur propre plafond mensuel, du même montant.
+Les images s'arrêtent à 90 % des plafonds du jour et du mois ; le reste est gardé pour la vérification des faits, sans laquelle aucun nouvel article ne paraît. À 0,85 $ par jour, le plafond de 27 $ couvre un mois entier si aucun lot n'est lancé. Les lots de brouillons comptent dans ce plafond mensuel.
 
 ## Mesure du 25 décembre 2026
 
@@ -76,11 +76,11 @@ Le contrôleur ne reconnaît pas les visages : c'est l'origine de la plupart des
 
 ## Publier un lot de brouillons en attente
 
-Page « Illustrations IA », section « Brouillons en attente ». « Essayer sur 5 articles », puis « Tout publier » (brouillons de moins de 7 jours, 30 $ d'images au plus). Code : `apps/worker/src/ops/backlog.ts`.
+Page « Illustrations IA », section « Brouillons en attente ». « Essayer sur 5 articles », puis « Tout publier » (brouillons de moins de 7 jours, 10 $ d'images au plus). Code : `apps/worker/src/ops/backlog.ts`.
 
 - Un article à la fois : sujet sensible, doublon ou source trop ancienne écarté sans dépense, faits, même événement déjà publié ou annonce dépassée, relecture, image, contrôles de publication, mise en ligne.
 - Tri des sujets sensibles plus large que celui du flux quotidien (`isDelicate`, puis lecture du texte entier) : dans le doute, l'article reste en brouillon.
-- Seuls changent la limite d'âge des sources, le nombre d'articles par jour et le budget d'images, pour ce lot uniquement. Ni ce budget ni ces articles n'entament ceux du jour ou du mois.
+- Seuls changent la limite d'âge des sources, le nombre d'articles par jour et le budget d'images, pour ce lot uniquement. Le lot (10 $ au plus) n'entame pas le budget du jour, mais compte dans le plafond du mois.
 - Le visuel générique ne suffit pas : sans image validée, l'article reste en brouillon.
 - Incident technique : l'article est repris en fin de lot, trois essais au plus, puis il reste en brouillon (« erreur technique »). Trois incidents sans publication entre-temps : pause, reprise au passage horaire ; arrêt après douze pauses.
 - « Arrêter » vaut aussi pour l'article en cours.

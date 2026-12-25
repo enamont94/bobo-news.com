@@ -137,7 +137,7 @@ test("lot : l'arrêt vaut pour l'article en cours, et un ancien lot n'écrase pa
   assert.deepEqual(off.live(), []); assert.equal((await readBacklog(off.db))?.status, "stopped");
 });
 
-test("lot : budget à part, jamais dépassé, sans entamer celui du jour", async () => {
+test("lot : budget propre, sans entamer celui du jour, sous le plafond commun du mois", async () => {
   const t = setup([1, 2, 3]); const day = new Date().toISOString().slice(0, 10);
   await startBacklog(t.db, t.deps.enqueue, { limit: 100, budgetUsd: 4 });
   const caps = { daily: 3, monthly: 60, backfill: 1.5 }; const batch = { ...caps, batch: { since: day, total: 4 } };
@@ -146,9 +146,10 @@ test("lot : budget à part, jamais dépassé, sans entamer celui du jour", async
   assert.equal(await reserveSpend(t.db, 3, caps, false), true, "le budget du jour est intact");
   assert.equal(await reserveSpend(t.db, 0.1, caps, false), false);
   assert.equal(await reserveSpend(t.db, 3, { ...caps, monthly: 6 }, false, "2099-01-01"), true);
-  t.sqlite.exec("INSERT INTO image_generation_budget (day, spent_usd, batch_usd) VALUES ('2099-01-02', 30, 30)");
-  assert.equal(await reserveSpend(t.db, 3, { ...caps, monthly: 6 }, false, "2099-01-03"), true, "le mois des articles courants non plus");
-  assert.equal(await reserveSpend(t.db, 3, { ...caps, monthly: 6 }, false, "2099-01-04"), false);
+  t.sqlite.exec("INSERT INTO image_generation_budget (day, spent_usd, batch_usd) VALUES ('2099-01-02', 1, 1)");
+  assert.equal(await reserveSpend(t.db, 3, { ...caps, monthly: 6 }, false, "2099-01-03"), false, "les dépenses du lot comptent dans le mois");
+  assert.equal(await reserveSpend(t.db, 2, { ...caps, monthly: 6 }, false, "2099-01-03"), true);
+  assert.equal(await reserveSpend(t.db, 0.5, { ...batch, monthly: 6 }, false, "2099-01-04"), false, "le lot non plus ne dépasse pas le mois");
   await t.drain();
   assert.deepEqual(t.live(), []); assert.match((await readBacklog(t.db))?.note ?? "", /Budget/);
 });
