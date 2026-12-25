@@ -156,12 +156,13 @@ async function run(env: IllustrationEnv, table: ArticleTable, id: string | numbe
     if (!verdict) return { status: "unavailable", reason: "QA_UNUSABLE" };
     const second = verdict.accepted ? await secondOpinion(env, copy, article) : null;
     if (verdict.accepted && !second) return { status: "unavailable", reason: "SECOND_REVIEW_UNAVAILABLE" };
-    const veto = second && (!second.related || second.misleading || second.lettering) ? `VETO_${!second.related ? "UNRELATED" : second.misleading ? "MISLEADING" : "LETTERING"}` : null;
+    // Réponse illisible sur cette image : essai perdu (borné à trois), jamais une validation.
+    const veto = second === "unusable" ? "SECOND_REVIEW_UNUSABLE" : second && (!second.related || second.misleading || second.lettering) ? `VETO_${!second.related ? "UNRELATED" : second.misleading ? "MISLEADING" : "LETTERING"}` : null;
     const qa = { threshold: MIN_SCORE, reviewer, verdict, second_reviewer: second ? SECOND_REVIEW_MODEL : null, second, checked_at: new Date().toISOString() };
     if (!verdict.accepted || veto) {
       const reason = veto ?? verdict.reason;
       await reject(db, row.id, reason, qa, verdict.score);
-      feedback = [...verdict.issues, ...(veto ? [second!.reason] : [])].filter(Boolean).slice(0, 6);
+      feedback = [...verdict.issues, ...(veto && second && second !== "unusable" ? [second.reason] : [])].filter(Boolean).slice(0, 6);
       trace.push(`essai ${row.attempt}: ${verdict.score}/100 ${reason}`);
       continue;
     }

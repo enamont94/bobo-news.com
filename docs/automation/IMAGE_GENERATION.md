@@ -1,5 +1,7 @@
 # Image Generation — Bobo News
 
+> Fonctionnement réel : `docs/media/ILLUSTRATIONS-GEMINI.md`.
+
 ## Objectif
 
 Créer des visuels simples et sobres pour les articles.

@@ -239,6 +239,20 @@ test("audit : relecteur indisponible → aucun verdict enregistré", async () =>
   } finally { g.restore(); }
 });
 
+test("réponse illisible du second contrôleur : l'audit continue, la génération n'est jamais validée", async () => {
+  const t = setup({ ai: { run: async () => ({ response: '{"observed":"no signs of, no signs of' }) } });
+  for (const id of [1, 2]) addArticle(t.sqlite, id, { status: "published", image_url: `https://media.example/media/${id}.webp`, image_kind: "specific" });
+  for (const id of [1, 2]) (t.media.files as Map<string, any>).set(`${id}.webp`, { bytes: new Uint8Array(2000).fill(1).buffer, options: {} });
+  const g = geminiFetch({});
+  try {
+    assert.deepEqual(await auditBatch(t.env), { audited: 2 });
+    assert.ok(t.many("SELECT action, reasons FROM image_audits").every((row) => row.action === "unreviewed" || row.reasons), "jamais « ok » sans contrôle");
+    addArticle(t.sqlite, 3);
+    assert.equal((await illustrateArticle(t.env, "article_drafts", 3, [])).status, "exhausted");
+    assert.deepEqual(t.many("SELECT DISTINCT status, reject_reason FROM image_generations").map((row) => ({ ...row })), [{ status: "rejected", reject_reason: "SECOND_REVIEW_UNUSABLE" }]);
+  } finally { g.restore(); }
+});
+
 test("contrôles déterministes : agences de presse et image IA sans mention", () => {
   const base = { id: 1, title: "", image_url: "u", image_kind: "specific", image_credit: "Bobo News", image_source: "", featured_image_locked: 0, provider: "wikimedia-commons", rights_status: "authorized", duplicate_of: null };
   assert.deepEqual(recordDefects(base), []);

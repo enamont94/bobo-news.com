@@ -16,10 +16,10 @@ type Status = {
 
 const REASONS: Record<string, string> = {
   MISLEADING: "trompeuse", UNRELATED: "hors sujet", FALSE_ATTRIBUTION: "attribution fausse", NO_IMAGE: "sans image", UNREADABLE: "illisible",
-  DUPLICATE: "déjà utilisée", RIGHTS_UNVERIFIED: "droits non vérifiés", GENERIC_VISUAL: "visuel générique", EDITOR_REQUEST: "demande de la rédaction",
+  THIRD_PARTY_MARK: "logo ou texte d’un tiers", DUPLICATE: "déjà utilisée", RIGHTS_UNVERIFIED: "droits non vérifiés", GENERIC_VISUAL: "visuel générique", EDITOR_REQUEST: "demande de la rédaction",
 };
 const ACTIONS: Record<string, string> = {
-  repair: "à remplacer", replaced: "remplacée", generic: "visuel générique posé", kept: "conservée après 3 refus", locked: "verrouillée par la rédaction", fact_check: "faits à vérifier", rolled_back: "ancienne image rétablie",
+  repair: "à remplacer", unreviewed: "à contrôler par la rédaction", replaced: "remplacée", generic: "visuel générique posé", kept: "conservée après 3 refus", locked: "verrouillée par la rédaction", fact_check: "faits à vérifier", rolled_back: "ancienne image rétablie",
 };
 const GENERATION: Record<string, string> = { accepted: "publiée", rejected: "refusée", pending_review: "contrôle en attente" };
 const usd = (value: number) => `${value.toFixed(2).replace(".", ",")} $`;

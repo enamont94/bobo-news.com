@@ -19,7 +19,7 @@ export type PublishedImage = {
   provider: string | null; rights_status: string | null; duplicate_of: number | null;
 };
 /** Motifs : les deux premiers trompent le lecteur, ils sont traités d'abord. */
-export const REASON_PRIORITY = ["MISLEADING", "UNRELATED", "FALSE_ATTRIBUTION", "NO_IMAGE", "UNREADABLE", "DUPLICATE", "RIGHTS_UNVERIFIED", "GENERIC_VISUAL"] as const;
+export const REASON_PRIORITY = ["MISLEADING", "UNRELATED", "FALSE_ATTRIBUTION", "NO_IMAGE", "UNREADABLE", "THIRD_PARTY_MARK", "DUPLICATE", "RIGHTS_UNVERIFIED", "GENERIC_VISUAL"] as const;
 export type AuditReason = typeof REASON_PRIORITY[number];
 
 const AGENCIES = /\b(afp|agence france[- ]presse|reuters|getty|associated press|ap photo|epa|sipa|abaca|maxppp)\b/i;
@@ -37,7 +37,7 @@ export function recordDefects(row: PublishedImage): AuditReason[] {
   return reasons;
 }
 export function visualDefects(opinion: SecondOpinion): AuditReason[] {
-  return [...(opinion.misleading ? ["MISLEADING" as const] : []), ...(opinion.related ? [] : ["UNRELATED" as const])];
+  return [...(opinion.misleading ? ["MISLEADING" as const] : []), ...(opinion.related ? [] : ["UNRELATED" as const]), ...(opinion.lettering ? ["THIRD_PARTY_MARK" as const] : [])];
 }
 
 const PUBLISHED_SQL = `SELECT a.id, a.title, a.image_url, a.image_kind, a.image_credit, a.image_source, a.featured_image_locked, m.original_provider AS provider, m.rights_status,
@@ -49,7 +49,7 @@ export async function auditArticle(env: IllustrationEnv, row: PublishedImage): P
   const loaded = await loadArticle(env.DB, "article_drafts", row.id);
   if (!loaded) return true;
   const reasons = new Set(recordDefects(row));
-  let opinion: SecondOpinion | null = null;
+  let opinion: SecondOpinion | "unusable" | null = null;
   if (row.image_url && row.image_kind !== "editorial" && env.IMAGES) {
     const url = row.image_url.startsWith("/") ? new URL(row.image_url, env.MEDIA_PUBLIC_URL).toString() : row.image_url;
     let copy: { bytes: ArrayBuffer; mimeType: string } | null = null;
@@ -58,12 +58,13 @@ export async function auditArticle(env: IllustrationEnv, row: PublishedImage): P
     if (copy) {
       opinion = await secondOpinion(env, copy, loaded.article, "assist");
       if (!opinion) return false;
-      for (const reason of visualDefects(opinion)) reasons.add(reason);
+      // Réponse illisible : consignée, pour qu'un article ne bloque pas la file de l'audit.
+      if (opinion !== "unusable") for (const reason of visualDefects(opinion)) reasons.add(reason);
     }
   }
   const facts = await factStatusOf(env, "article_drafts", row.id);
   const held = facts?.status === "unverified" && !facts.approved;
-  const action = held ? "fact_check" : !reasons.size ? "ok" : row.featured_image_locked ? "locked" : "repair";
+  const action = held ? "fact_check" : !reasons.size ? (opinion === "unusable" ? "unreviewed" : "ok") : row.featured_image_locked ? "locked" : "repair";
   await env.DB.prepare(`INSERT INTO image_audits (article_id, image_url, verdict, reasons, action) VALUES (?, ?, ?, ?, ?)
     ON CONFLICT(article_id) DO UPDATE SET image_url = excluded.image_url, verdict = excluded.verdict, reasons = excluded.reasons, action = excluded.action, attempts = 0, checked_at = CURRENT_TIMESTAMP`)
     .bind(row.id, row.image_url, JSON.stringify({ opinion, facts: facts?.status ?? null }), [...reasons].join(","), action).run();
