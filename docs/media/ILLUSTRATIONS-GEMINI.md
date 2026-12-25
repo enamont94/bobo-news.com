@@ -56,6 +56,8 @@ Secret : `npx wrangler secret put GEMINI_API_KEY` (dans `apps/worker`). Sans lui
 
 Fixer aussi une limite de dépense chez Google : les plafonds ci-dessus sont des estimations.
 
+Les images s'arrêtent à 90 % des plafonds du jour et du mois ; le reste est gardé pour la vérification des faits, sans laquelle aucun nouvel article ne paraît. À 3 $ par jour, le plafond mensuel de 60 $ est atteint en une vingtaine de jours. Les lots de brouillons ont leur propre plafond mensuel, du même montant.
+
 ## Mesure du 25 décembre 2026
 
 Second contrôleur seul, sur 135 images déjà publiées (9 par rubrique, hors visuels génériques).

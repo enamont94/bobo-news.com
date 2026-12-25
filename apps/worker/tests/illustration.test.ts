@@ -188,6 +188,11 @@ test("image déjà validée : jamais régénérée ni soumise au relecteur de ph
     assert.equal((await resolveAndPersistArticleImage(t.env, input, "article_drafts", { forceSearch: true })).status, "generated");
     assert.equal((await resolveAndPersistArticleImage(t.env, input, "article_drafts", { forceSearch: true })).status, "kept");
     assert.equal(g.calls.image.length, 1);
+    // Brouillon réécrit : l'ancienne image n'est pas gardée.
+    const before = t.one("SELECT featured_image_media_id AS id, status FROM article_drafts");
+    t.sqlite.exec("UPDATE article_drafts SET title = 'Une gare rénovée à Metz'");
+    assert.equal((await resolveAndPersistArticleImage(t.env, input, "article_drafts", { forceSearch: true })).status, before.status === "published" ? "kept" : "generated");
+    if (before.status !== "published") assert.notEqual(t.one("SELECT featured_image_media_id AS id FROM article_drafts").id, before.id);
   } finally { g.restore(); }
 });
 
@@ -376,6 +381,18 @@ test("publication automatique : faits vérifiés obligatoires, relais si Gemini 
     const off = setup({ env: { GEMINI_API_KEY: "" } }); addArticle(off.sqlite, 1);
     assert.equal(await publicationFactHold(off.env, 1), null, "sans clé, la publication existante continue");
     assert.equal(g.calls.text.length + g.calls.image.length, 0);
+  } finally { g.restore(); }
+});
+
+test("budget presque atteint : les images s'arrêtent, la vérification des faits continue", async () => {
+  const t = setup({ env: { GEMINI_IMAGE_DAILY_USD: "3" } }); addArticle(t.sqlite, 1);
+  const g = geminiFetch({ brief: [BRIEF] });
+  try {
+    await ensureIllustrationSchema(t.db);
+    t.sqlite.exec("INSERT INTO image_generation_budget (day, spent_usd) VALUES (date('now'), 2.75)");
+    assert.equal(await publicationFactHold(t.env, 1), null);
+    const result = await illustrateArticle(t.env, "article_drafts", 1, []);
+    assert.equal(result.status, "unavailable"); assert.equal(g.calls.image.length, 0);
   } finally { g.restore(); }
 });
 

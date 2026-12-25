@@ -112,6 +112,10 @@ test("lot : messages répétés ou simultanés, une seule étape et la limite re
   let guard = 60;
   while (t.queue.length && guard--) { const job = t.queue.shift(); await Promise.all([backlogStep(t.deps, job), backlogStep(t.deps, { ...job })]); await backlogStep(t.deps, job); }
   assert.deepEqual(t.live(), [4, 5, 6]); assert.deepEqual(t.paid, [6, 5, 4]);
+  // Exécution tuée juste après la publication : l'article compte dans la limite.
+  const p = setup([1, 2, 3]); const run = await startBacklog(p.db, p.deps.enqueue, { limit: 2 });
+  p.sqlite.prepare("UPDATE article_drafts SET status = 'published', publication_batch = ? WHERE id = 3").run(run!.id); await p.drain();
+  assert.deepEqual(p.live(), [2, 3]);
   // Exécution interrompue : le bail expire, le passage horaire reprend au même article.
   const c = setup([1]); await startBacklog(c.db, c.deps.enqueue, {});
   c.sqlite.exec(`UPDATE image_engine_state SET value = json_set(value, '$.seq', 1, '$.lease', 'x', '$.leaseUntil', ${Date.now() + 60_000}) WHERE key = 'publication_backlog'`);

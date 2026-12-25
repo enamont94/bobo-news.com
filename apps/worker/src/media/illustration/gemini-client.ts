@@ -45,13 +45,16 @@ async function post(apiKey: string, model: string, body: unknown, timeoutMs: num
 async function call(env: IllustrationEnv, models: string[], costOf: (model: string) => number, body: unknown, timeoutMs: number, attempts: number, backfill: boolean, sleep?: (ms: number) => Promise<void>) {
   const breaker = await readEngineBreaker(env.DB);
   if (!canCall(breaker)) throw new EngineUnavailableError(`GEMINI_PAUSED ${breaker.lastError ?? ""}`.trim());
+  // Les images s'arrêtent à 90 % des plafonds : la vérification des faits, sans laquelle rien ne paraît, garde le reste.
+  const caps = limits(env); const share = costOf === imageCost ? 0.9 : 1;
+  caps.daily *= share; caps.monthly *= share;
   let lastError: unknown;
   for (const model of models) {
     const cost = costOf(model);
     try {
       const data = await withBackoff(async () => {
         // Chaque envoi est réservé : une relance après un délai dépassé peut être facturée deux fois.
-        if (!(await reserveSpend(env.DB, cost, limits(env), backfill))) throw new EngineUnavailableError("GEMINI_BUDGET_REACHED");
+        if (!(await reserveSpend(env.DB, cost, caps, backfill))) throw new EngineUnavailableError("GEMINI_BUDGET_REACHED");
         try { return await post(env.GEMINI_API_KEY!, model, body, timeoutMs); }
         catch (error) {
           // Sans réponse HTTP (délai dépassé), Google a pu facturer : la réservation est gardée.

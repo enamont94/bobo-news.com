@@ -114,6 +114,8 @@ export async function backlogStep(deps: BacklogDeps, job: { run?: unknown; seq?:
 
   const finish = async (note: string, status: "done" | "stopped" = "done") => { await release(db, { ...state, status, note }, lease); return status; };
   if (!deps.enabled()) return finish("Générateur désactivé", "stopped");
+  // Compté en base : une exécution tuée juste après une publication n'est pas oubliée.
+  state.published = Number((await db.prepare("SELECT COUNT(*) AS n FROM article_drafts WHERE publication_batch = ?").bind(state.id).first<{ n: number }>())?.n ?? 0);
   if (state.published >= state.limit) return finish("Nombre d'articles demandé atteint");
   const remaining = state.budgetUsd - (await spentSince(db, state.startDay) - state.spentBefore);
   if (remaining < 0.1) return finish("Budget du lot atteint");

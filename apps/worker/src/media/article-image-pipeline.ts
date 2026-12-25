@@ -13,7 +13,7 @@ import { EDITORIAL_VISUAL_PROVIDER, assignEditorialVisual } from "./editorial-vi
 import { AI_ILLUSTRATION_PROVIDER, diplomaticScene, assignAiIllustration } from "./ai-illustration";
 import type { AiBinding } from "../content/workers-ai";
 import { GEMINI_ILLUSTRATION_PROVIDER, type IllustrationEnv } from "./illustration/config";
-import { illustrateArticle } from "./illustration/orchestrator";
+import { illustrateArticle, illustrationMatchesText } from "./illustration/orchestrator";
 import type { ImageCandidate } from "./media-types";
 
 type PipelineEnv = IllustrationEnv & {
@@ -452,7 +452,7 @@ async function resolveAndPersistArticleImageInner(env: PipelineEnv, article: Art
     // Même demandé explicitement, un remplacement exige de déverrouiller d'abord.
     if (current?.featured_image_locked) return { status: "locked", imageUrl: current.image_url as string | null };
     let currentRejected = false;
-    const asset = current?.featured_image_media_id ? await env.DB.prepare("SELECT rights_status, width, height, copyright_notice, original_provider FROM media_assets WHERE id = ?").bind(current.featured_image_media_id).first<{ rights_status: string; width: number; height: number; copyright_notice: string; original_provider: string }>() : null;
+    const asset = current?.featured_image_media_id ? await env.DB.prepare("SELECT rights_status, width, height, copyright_notice, original_provider, original_result_id FROM media_assets WHERE id = ?").bind(current.featured_image_media_id).first<{ rights_status: string; width: number; height: number; copyright_notice: string; original_provider: string; original_result_id: string | null }>() : null;
     // Unknown rights must start a licensed replacement search, not get stuck
     // auditing a legacy file that cannot establish permission in the first place.
     // Le visuel éditorial maison n'est pas une photo : on ne l'audite pas (le
@@ -461,11 +461,13 @@ async function resolveAndPersistArticleImageInner(env: PipelineEnv, article: Art
     const isEditorialVisual = asset?.original_provider === EDITORIAL_VISUAL_PROVIDER;
     // Illustration déjà validée par les deux contrôleurs : « PHOTO_NOT_DOCUMENTARY »
     // du relecteur de photos ne s'y applique pas.
-    if (asset?.original_provider === GEMINI_ILLUSTRATION_PROVIDER && asset.rights_status === "authorized" && current?.image_url) {
+    // Brouillon réécrit depuis : son image ne correspond peut-être plus, elle est refaite.
+    const staleIllustration = asset?.original_provider === GEMINI_ILLUSTRATION_PROVIDER && current?.status !== "published" && !(await illustrationMatchesText(env.DB, table, id, asset.original_result_id));
+    if (asset?.original_provider === GEMINI_ILLUSTRATION_PROVIDER && !staleIllustration && asset.rights_status === "authorized" && current?.image_url) {
       await mark(env.DB, table, id, "ready", true);
       return { status: "kept", imageUrl: current.image_url as string, provider: GEMINI_ILLUSTRATION_PROVIDER };
     }
-    if (force && !isEditorialVisual && asset?.rights_status === "authorized" && (current?.image_url || current?.featured_image_url)) {
+    if (force && !isEditorialVisual && !staleIllustration && asset?.rights_status === "authorized" && (current?.image_url || current?.featured_image_url)) {
       const existing = String(current?.image_url || current?.featured_image_url);
       try {
         const url = existing.startsWith("/media/") ? new URL(existing, env.MEDIA_PUBLIC_URL ?? env.PUBLIC_SITE_URL).toString() : existing;

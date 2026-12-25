@@ -44,6 +44,13 @@ export async function inputHash(article: ArticleInput) {
   return (await hashBytes(new TextEncoder().encode(text).buffer as ArrayBuffer)).slice(0, 32);
 }
 
+/** L'illustration a-t-elle été validée pour le texte actuel ? */
+export async function illustrationMatchesText(db: D1Database, table: ArticleTable, id: string | number, generationId: unknown) {
+  await ensureIllustrationSchema(db);
+  const [loaded, generation] = [await loadArticle(db, table, id), await db.prepare("SELECT input_hash FROM image_generations WHERE id = ?").bind(generationId ?? "").first<{ input_hash: string }>()];
+  return Boolean(loaded && generation && generation.input_hash === await inputHash(loaded.article));
+}
+
 type StoredBrief = { brief: Brief; approved: boolean };
 async function readBrief(db: D1Database, key: string, hash: string): Promise<StoredBrief | null> {
   const row = await db.prepare("SELECT brief_json, approved_at FROM image_briefs WHERE article_key = ? AND input_hash = ?").bind(key, hash).first<{ brief_json: string; approved_at: string | null }>();
