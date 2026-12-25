@@ -24,7 +24,7 @@ export async function POST(request: Request) {
       category: typeof body?.category === "string" ? body.category : undefined,
       repairContent: body?.repairContent !== false,
       repairImages: body?.repairImages !== false,
-      publishIfValid: body?.publishIfValid !== false,
+      publishIfValid: body?.publishIfValid === true,
       timeBudgetMs: typeof body?.timeBudgetMs === "number" ? body.timeBudgetMs : undefined,
     });
 

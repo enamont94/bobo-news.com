@@ -231,6 +231,7 @@ test("une panne du relecteur ne doit jamais approuver un brouillon",async()=>{
 });
 
 test("fait central non confirmé : isolé, puis publié seulement après approbation humaine", async () => {
+  const unlicensed = (await db.prepare("SELECT COUNT(*) AS n FROM article_drafts d WHERE d.status='published' AND NOT EXISTS (SELECT 1 FROM media_assets m WHERE m.id = d.featured_image_media_id AND m.rights_status = 'authorized')").first()).n;
   const submit = () => mf.dispatchFetch("http://localhost/admin/editorial/publish-conformant", { method: "POST", headers: auth });
   await licensedPhoto(5);
   await db.prepare("UPDATE article_drafts SET title='Un musée lillois rouvre après deux ans de travaux', category='science' WHERE id=5").run();
@@ -251,6 +252,13 @@ test("fait central non confirmé : isolé, puis publié seulement après approba
   for (const path of ["publish", "force-publish"]) assert.equal((await mf.dispatchFetch(`http://localhost/articles/5/${path}`, { method: "POST", headers: { ...auth, "content-type": "application/json" }, body: "{}" })).status, 409, path);
   assert.equal((await mf.dispatchFetch("http://localhost/articles/5", { method: "PATCH", headers: { ...auth, "content-type": "application/json" }, body: JSON.stringify({ status: "published" }) })).status, 409);
   assert.deepEqual({ ...await db.prepare("SELECT status, publication_blocked_reason AS reason FROM article_drafts WHERE id=5").first() }, { status: "draft", reason: "FACT_CHECK_REQUIRED" });
+  for (const [path, body] of [["repair-existing", { articleId: 5 }], ["repair-existing", { limit: 100 }], ["articles/5/repair", {}]]) {
+    const response = await mf.dispatchFetch(`http://localhost/admin/editorial/${path}`, { method: "POST", headers: { ...auth, "content-type": "application/json" }, body: JSON.stringify({ dryRun: false, publishIfValid: true, repairContent: false, repairImages: false, ...body }) });
+    assert.equal(response.status, 200, path);
+    assert.equal((await db.prepare("SELECT status FROM article_drafts WHERE id=5").first()).status, "draft", path);
+  }
+  assert.equal((await db.prepare("SELECT COUNT(*) AS n FROM article_drafts d WHERE d.status='published' AND NOT EXISTS (SELECT 1 FROM media_assets m WHERE m.id = d.featured_image_media_id AND m.rights_status = 'authorized')").first()).n, unlicensed, "la réparation ne publie rien sans image autorisée");
+  await db.prepare("UPDATE article_drafts SET status='draft' WHERE id=5").run();
   const approved = await mf.dispatchFetch("http://localhost/admin/illustrations/approve-facts", { method: "POST", headers: { ...auth, "content-type": "application/json" }, body: JSON.stringify({ articleId: 5 }) });
   assert.equal(approved.status, 200, await approved.text());
   await submit();

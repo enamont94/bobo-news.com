@@ -482,6 +482,10 @@ test("panne générale : aucun article sain ne quitte la file, aucune image pay�
   };
   assert.deepEqual(await run({ env: { WORKERS_AI_DAILY_NEURONS: "1" } }, {}, 12), { left: 9, images: 0 });
   assert.equal((await run({}, { image: () => new Response("{}", { status: 503 }) }, 24)).left, 9);
+  // Clé refusée ou modèle introuvable : réglage à corriger, aucun article n'est condamné.
+  const badKey = () => new Response(JSON.stringify({ error: { message: "API key not valid" } }), { status: 400 });
+  assert.equal((await run({}, { brief: [badKey()], image: badKey }, 72)).left, 9);
+  for (const code of [403, 404]) assert.equal((await run({}, { image: () => new Response("{}", { status: code }) }, 72)).left, 9, String(code));
 });
 
 test("verrou posé depuis l'administration : respecté partout, même en recherche forcée", async () => {
@@ -499,6 +503,10 @@ test("verrou posé depuis l'administration : respecté partout, même en recherc
     assert.equal(await repairArticle(t.env, 1), "replaced");
     await illustrationAdmin.act(t.env, "regenerate", { articleId: 1 }, async () => undefined);
     assert.equal(await repairArticle(t.env, 1), "replaced");
+    // Verrou posé puis levé sur une illustration à refaire : la demande n'est pas perdue.
+    await illustrationAdmin.act(t.env, "regenerate", { articleId: 1 }, async () => undefined);
+    for (const action of ["lock", "unlock"]) await illustrationAdmin.act(t.env, action, { articleId: 1 }, async () => undefined);
+    assert.equal(t.one("SELECT action FROM image_audits").action, "repair");
     await rollbackArticle(t.db, 1);
     assert.equal(t.one("SELECT image_url FROM article_drafts").image_url, "https://media.example/media/1.webp");
   } finally { g.restore(); }

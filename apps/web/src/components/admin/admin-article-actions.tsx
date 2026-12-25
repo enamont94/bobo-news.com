@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useMemo, useRef, useState } from "react";
-import { Archive, LoaderCircle, Eye, Pencil, RefreshCw, RotateCcw, ShieldAlert, UploadCloud, Wrench } from "lucide-react";
+import { Archive, LoaderCircle, Eye, Lock, LockOpen, Pencil, RefreshCw, RotateCcw, ShieldAlert, UploadCloud, Wrench } from "lucide-react";
 import { getArticleCompliance } from "@/lib/editorial-rules";
 import type { Article } from "@/lib/types";
 
@@ -137,6 +137,14 @@ export function AdminArticleActions({ article, compact = false }: { article: Art
         <button type="button" disabled={Boolean(pendingAction)} onClick={() => runAction("recalculate", `/api/admin/articles/${encodeURIComponent(article.id)}/recalculate`)} className={buttonBase}>
           <RefreshCw className={iconClassName} /> Vérifier la qualité
         </button>
+        {article.imageUrl ? <>
+          <button type="button" disabled={Boolean(pendingAction)} onClick={() => runAction("lock", "/api/admin/illustrations", { action: "lock", articleId: article.id })} className={buttonBase}>
+            <Lock className={iconClassName} /> Garder cette image
+          </button>
+          <button type="button" disabled={Boolean(pendingAction)} onClick={() => runAction("unlock", "/api/admin/illustrations", { action: "unlock", articleId: article.id })} className={buttonBase}>
+            <LockOpen className={iconClassName} /> Autoriser son remplacement
+          </button>
+        </> : null}
         {!editoriallyConform ? (
           <button type="button" disabled={Boolean(pendingAction)} onClick={forcePublish} className={`${buttonBase} border-red-300 bg-red-50 text-red-800 hover:border-red-700`}>
             <ShieldAlert className={iconClassName} /> Forcer la publication
@@ -163,6 +171,8 @@ const actionSuccessLabels: Record<string, string> = {
   force: "Article publie avec succes. Badge Publication forcee enregistre.",
   unpublish: "Article depublie avec succes.",
   archive: "Article archive avec succes.",
+  lock: "Image verrouillée : elle ne sera plus remplacée.",
+  unlock: "Image déverrouillée.",
 };
 
 const actionPendingLabels: Record<string, string> = {

@@ -49,6 +49,7 @@ const LANES: Record<string, Lane> = {
   image_backfill: "media",
   illustration_sweep: "media",
   illustration_repair: "media",
+  publish_backlog: "media",
   social_notify: "social",
 };
 

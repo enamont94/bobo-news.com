@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { BacklogCard } from "@/components/admin/backlog-card";
 import { generatedVariant, isGeneratedImageUrl } from "@/lib/generated-image";
 
 type Row = Record<string, string | number | null>;
@@ -82,6 +83,8 @@ export function IllustrationsPanel() {
         {status.notAudited ? <p className="mt-4 text-xs text-neutral-600">{status.notAudited} article(s) publié(s) à la main ne sont pas couverts par l’audit automatique.</p> : null}
         {status.rejections.length ? <p className="mt-4 text-xs text-neutral-600">Motifs de refus : {status.rejections.map((row) => `${row.reason} (${row.n})`).join(", ")}</p> : null}
       </section>
+
+      <BacklogCard enabled={status.enabled} />
 
       <section className={card}>
         <h2 className={title}>Articles isolés : faits à vérifier</h2>

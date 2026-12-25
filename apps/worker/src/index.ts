@@ -10,6 +10,7 @@ import type { IllustrationEnv } from "./media/illustration/config";
 import { isHeldForFactCheck } from "./media/illustration/store";
 import { publicationFactHold } from "./media/illustration/orchestrator";
 import { illustrationAdmin, illustrationSweep, repairArticle, setImageLock } from "./media/illustration/admin";
+import { backlogStep, readBacklog, resumeBacklog, startBacklog, stopBacklog, type BacklogState } from "./ops/backlog";
 import { isEditorialPublicationHour } from "./content/publication-window";
 import { PHOTO_DUE_WHERE, PHOTO_STRATEGY_COUNTS_SQL, PHOTO_STRATEGY_RECENT_SQL } from "./media/photo-automation";
 import { retrofitStatus, rollbackRetrofit } from "./media/photo-retrofit";
@@ -727,6 +728,8 @@ const routes: Route[] = [
   route("GET", "/admin/images/branding", brandingStatusHandler),
   route("POST", "/admin/images/branding/run", brandingRunHandler),
   route("GET", "/admin/illustrations", (context) => requireAdmin(context.request, context.env) ? illustrationAdmin.status(context.env) : json({ ok: false, error: "Unauthorized" }, 401)),
+  route("GET", "/admin/editorial/backlog", async (context) => requireAdmin(context.request, context.env) ? json({ ok: true, backlog: await readBacklog(context.env.DB) }) : json({ ok: false, error: "Unauthorized" }, 401)),
+  route("POST", "/admin/editorial/backlog/:action", backlogHandler),
   route("POST", "/admin/illustrations/:action", async (context) => {
     if (!requireAdmin(context.request, context.env)) return json({ ok: false, error: "Unauthorized" }, 401);
     return illustrationAdmin.act(context.env, context.params.action, await context.request.json().catch(() => ({})) as Record<string, unknown>, (task) => enqueue(context.env, task));
@@ -1749,7 +1752,13 @@ async function processQueueJob(env: Env, job: QueueJob) {
       await emitStudioWebhook(env, (job.level as never) ?? "ok");
       return;
     }
+    case "publish_backlog": {
+      await ensureEditorialMediaSchema(env);
+      await backlogStep(backlogDeps(env), job as never);
+      return;
+    }
     case "illustration_sweep": {
+      await resumeBacklog(env.DB, (task) => enqueue(env, task));
       console.log(JSON.stringify({ stage: "illustration_sweep", ...await illustrationSweep(env, (task) => enqueue(env, task)) }));
       return;
     }
@@ -1812,28 +1821,62 @@ async function processQueueJob(env: Env, job: QueueJob) {
       await ensureArticlesSchema(env);
       const row = await env.DB.prepare(`SELECT * FROM ${table} WHERE id = ?`).bind(table === "articles" ? String(articleId) : Number(articleId)).first<Record<string, unknown>>();
       if (!row) return;
-      const { resolveAndPersistArticleImage } = await import("./media/article-image-pipeline");
-      const result = await resolveAndPersistArticleImage(env, {
-        id: String(row.id ?? articleId),
-        title: String(row.title ?? ""),
-        category: String(row.category ?? ""),
-        tags: typeof row.tags === "string" ? row.tags.split(",").map((tag) => tag.trim()).filter(Boolean) : [],
-        excerpt: typeof row.excerpt === "string" ? row.excerpt : null,
-        source_url: typeof row.source_url === "string" ? row.source_url : null,
-        image_url: typeof row.image_url === "string" ? row.image_url : null,
-        image_alt: typeof row.image_alt === "string" ? row.image_alt : null,
-        featured_image_media_id: typeof row.featured_image_media_id === "string" ? row.featured_image_media_id : null,
-        featured_image_locked: Number(row.featured_image_locked ?? 0),
-        image_search_completed: Number(row.image_search_completed ?? 0),
-        content: typeof row.content === "string" ? row.content.slice(0, 1600) : null,
-        published_at: typeof row.published_at === "string" ? row.published_at : typeof row.created_at === "string" ? row.created_at : null,
-      }, table, { forceSearch: true, requireApify: job.require_apify === true, purpose: "backfill" });
+      const result = await illustrateRow(env, table, row, { requireApify: job.require_apify === true });
       console.log("[queue] image backfill completed", { table, articleId, status: result.status, provider: result.provider ?? null });
       return;
     }
     default:
       return;
   }
+}
+
+/** Recherche ou génération d'image pour une ligne lue en base. */
+async function illustrateRow(env: Env, table: "articles" | "article_drafts", row: Record<string, unknown>, options: { requireApify?: boolean } = {}) {
+  const { resolveAndPersistArticleImage } = await import("./media/article-image-pipeline");
+  return resolveAndPersistArticleImage(env, {
+    id: String(row.id ?? row.id),
+    title: String(row.title ?? ""),
+    category: String(row.category ?? ""),
+    tags: typeof row.tags === "string" ? row.tags.split(",").map((tag) => tag.trim()).filter(Boolean) : [],
+    excerpt: typeof row.excerpt === "string" ? row.excerpt : null,
+    source_url: typeof row.source_url === "string" ? row.source_url : null,
+    image_url: typeof row.image_url === "string" ? row.image_url : null,
+    image_alt: typeof row.image_alt === "string" ? row.image_alt : null,
+    featured_image_media_id: typeof row.featured_image_media_id === "string" ? row.featured_image_media_id : null,
+    featured_image_locked: Number(row.featured_image_locked ?? 0),
+    image_search_completed: Number(row.image_search_completed ?? 0),
+    content: typeof row.content === "string" ? row.content.slice(0, 1600) : null,
+    published_at: typeof row.published_at === "string" ? row.published_at : typeof row.created_at === "string" ? row.created_at : null,
+  }, table, { forceSearch: true, requireApify: options.requireApify === true, purpose: "backfill" });
+}
+
+function backlogDeps(env: Env): Parameters<typeof backlogStep>[0] {
+  // Budget du lot, sans toucher au plafond quotidien habituel des autres articles.
+  const funded = (state: BacklogState): Env => ({ ...env, GEMINI_IMAGE_DAILY_USD: String(state.budgetUsd) });
+  const window = (state: BacklogState) => (state.days + 3) * 24;
+  return {
+    db: env.DB,
+    enqueue: (task) => enqueue(env, task),
+    guard: (draft, state) => editorialGuard(env, draft as unknown as ClusterDraftRow, window(state)),
+    factHold: (draft, state) => publicationFactHold(funded(state), draft.id),
+    illustrate: (draft, state) => illustrateRow(funded(state), "article_drafts", draft),
+    validate: async (draft, state) => {
+      const result = await validateDraftForPublication(funded(state), draft as unknown as ClusterDraftRow, { sourceDays: state.days + 1, duplicateHours: window(state) });
+      return result.ok ? null : result.reason ?? "validation";
+    },
+    review: async (draft) => (await reviewDraftBeforePublication(env, draft as unknown as ClusterDraftRow)).status,
+    published: publicationCommitted,
+  };
+}
+
+async function backlogHandler(context: RouteContext): Promise<Response> {
+  if (!requireAdmin(context.request, context.env)) return json({ ok: false, error: "Unauthorized" }, 401);
+  if (context.params.action === "stop") return await stopBacklog(context.env.DB) ? json({ ok: true }) : json({ ok: false, error: "Aucun lot en cours" }, 404);
+  if (context.params.action !== "start") return json({ ok: false, error: "Action inconnue" }, 404);
+  if (!context.env.GEMINI_API_KEY) return json({ ok: false, error: "Générateur inactif : ajoutez le secret GEMINI_API_KEY au Worker" }, 409);
+  const body = await context.request.json().catch(() => ({})) as Record<string, unknown>;
+  const state = await startBacklog(context.env.DB, (task) => enqueue(context.env, task), body);
+  return state ? json({ ok: true, backlog: state }, 202) : json({ ok: false, error: "Un lot est déjà en cours" }, 409);
 }
 
 async function ensureEditorialMediaSchema(env: Env) {
@@ -3715,8 +3758,8 @@ async function publish({ request, env }: RouteContext) {
   }
 
   const result = body.id
-    ? await env.DB.prepare("UPDATE article_drafts SET status = 'published', published_at = COALESCE(published_at, CURRENT_TIMESTAMP) WHERE id = ?").bind(body.id).run()
-    : await env.DB.prepare("UPDATE article_drafts SET status = 'published', published_at = COALESCE(published_at, CURRENT_TIMESTAMP) WHERE slug = ?").bind(body.slug).run();
+    ? await env.DB.prepare("UPDATE article_drafts SET status = 'published', published_at = COALESCE(published_at, CURRENT_TIMESTAMP), publication_blocked_reason = NULL WHERE id = ?").bind(body.id).run()
+    : await env.DB.prepare("UPDATE article_drafts SET status = 'published', published_at = COALESCE(published_at, CURRENT_TIMESTAMP), publication_blocked_reason = NULL WHERE slug = ?").bind(body.slug).run();
 
   console.log(`[Worker] Article "${draft.title}" publié avec succès !`);
 
@@ -4037,7 +4080,7 @@ async function reviewDraftBeforePublication(
     : { status: "rejected", result, model: response.model };
 }
 
-async function validateDraftForPublication(env: Env, draft: ClusterDraftRow) {
+async function validateDraftForPublication(env: Env, draft: ClusterDraftRow, options: { sourceDays?: number; duplicateHours?: number } = {}) {
   const contentLength = (draft.content ?? "").trim().length;
 
   // Absolute minimum: 5000 characters
@@ -4062,11 +4105,11 @@ async function validateDraftForPublication(env: Env, draft: ClusterDraftRow) {
   if (draft.id === undefined || !(await hasPublicationPhoto(env.DB, "article_drafts", draft.id))) return { ok: false, reason: "PHOTO_RIGHTS_OR_HD_UNVERIFIED", contentLength };
   if (draft.cluster_id) {
     const sources = await getClusterSourceItems(env, Number(draft.cluster_id));
-    if (!sources.some(item => item.source_name?.trim() && recentSource(item.published_at))) return { ok:false, reason:"SOURCE_DATE_OR_NAME", contentLength };
+    if (!sources.some(item => item.source_name?.trim() && (options.sourceDays ? Date.now() - Date.parse(item.published_at ?? "") <= options.sourceDays * 86_400_000 : recentSource(item.published_at)))) return { ok:false, reason:"SOURCE_DATE_OR_NAME", contentLength };
     const credit = await env.DB.prepare("SELECT image_credit FROM article_drafts WHERE id=?").bind(draft.id).first<{image_credit:string|null}>();
     if (!credit?.image_credit?.trim() || draft.image_kind === "fallback") return { ok:false, reason:"PHOTO_OR_CREDIT_REQUIRED", contentLength };
   }
-  const guard = await editorialGuard(env, draft);
+  const guard = await editorialGuard(env, draft, options.duplicateHours);
   if (guard) return { ok: false, reason: guard, contentLength };
   // En dernier, car payant : les faits de la version à publier doivent avoir été vérifiés.
   const facts = await publicationFactHold(env, Number(draft.id));
@@ -4087,7 +4130,7 @@ async function ensureEditorialGuardColumns(env: Env) {
  * sujet sensible sans validation humaine, ou doublon d'un article publié
  * dans les 72 dernières heures.
  */
-async function editorialGuard(env: Env, draft: ClusterDraftRow): Promise<"SENSITIVE_REQUIRES_HUMAN" | "DUPLICATE_RECENT" | null> {
+async function editorialGuard(env: Env, draft: ClusterDraftRow, duplicateHours = 72): Promise<"SENSITIVE_REQUIRES_HUMAN" | "DUPLICATE_RECENT" | null> {
   await ensureEditorialGuardColumns(env);
   const title = draft.title ?? "";
   if (isSensitive(title)) {
@@ -4095,8 +4138,8 @@ async function editorialGuard(env: Env, draft: ClusterDraftRow): Promise<"SENSIT
     await env.DB.prepare("UPDATE article_drafts SET sensitive_topic = 1 WHERE id = ?").bind(draft.id).run();
     if (!row?.human_approved_at) return "SENSITIVE_REQUIRES_HUMAN";
   }
-  const recent = await env.DB.prepare(`SELECT title FROM article_drafts WHERE status = 'published' AND id <> ? AND published_at >= datetime('now', '-72 hours')
-    UNION ALL SELECT title FROM articles WHERE status = 'published' AND published_at >= datetime('now', '-72 hours')`).bind(draft.id ?? -1).all<{ title: string }>();
+  const recent = await env.DB.prepare(`SELECT title FROM article_drafts WHERE status = 'published' AND id <> ? AND published_at >= datetime('now', ?)
+    UNION ALL SELECT title FROM articles WHERE status = 'published' AND published_at >= datetime('now', ?)`).bind(draft.id ?? -1, `-${duplicateHours} hours`, `-${duplicateHours} hours`).all<{ title: string }>();
   if (findDuplicate(title, (recent.results ?? []).map((row) => row.title ?? ""))) return "DUPLICATE_RECENT";
   return null;
 }
@@ -7299,7 +7342,7 @@ async function adminPostToday(context: RouteContext): Promise<Response> {
       });
       if (!dryRun) {
         const update = await env.DB.prepare(
-          "UPDATE article_drafts SET status = 'published', published_at = COALESCE(published_at, CURRENT_TIMESTAMP) WHERE id = ? AND status <> 'published'"
+          "UPDATE article_drafts SET status = 'published', published_at = COALESCE(published_at, CURRENT_TIMESTAMP), publication_blocked_reason = NULL WHERE id = ? AND status <> 'published'"
         ).bind(draft.id).run();
         if (update.meta?.changes) publicationCommitted();
       }
@@ -8596,7 +8639,7 @@ async function adminEditorialRepairExisting(context: RouteContext): Promise<Resp
   const articleIdFilter = body.articleId !== undefined ? String(body.articleId) : undefined;
   const repairContent = body.repairContent !== false;
   const repairImages = body.repairImages !== false;
-  const publishIfValid = body.publishIfValid !== false;
+  const publishIfValid = body.publishIfValid === true;
   // Budget temps global : la route repond TOUJOURS avant ce delai (rapport partiel si besoin).
   const timeBudgetMs = typeof body.timeBudgetMs === "number"
     ? Math.max(5_000, Math.min(body.timeBudgetMs, 240_000))
@@ -8720,7 +8763,9 @@ async function adminEditorialRepairExisting(context: RouteContext): Promise<Resp
     return dateB - dateA;
   });
 
-  const targets = candidates.slice(0, limit);
+  // Archivés et refusés à la relecture : réparables un par un, jamais en lot ni publiés d'ici.
+  const discarded = (status: unknown) => ["archived", "review_rejected"].includes(String(status));
+  const targets = candidates.filter((candidate) => articleIdFilter || !discarded(candidate.status)).slice(0, limit);
   const reports: any[] = [];
   const failures: Array<{ slug: string; step: string; reason: string }> = [];
   let stoppedEarly = false;
@@ -8848,9 +8893,9 @@ async function adminEditorialRepairExisting(context: RouteContext): Promise<Resp
     } else {
       currentBlockedReason = null;
       isNowConforming = true;
-      if (publishIfValid) {
-        currentStatus = "published";
-        willPublish = true;
+      if (publishIfValid && !discarded(candidate.status)) {
+        // Un article hors ligne garde son statut ici : il n'est publié qu'après les contrôles, plus bas.
+        willPublish = candidate.status !== "published";
       }
     }
 
@@ -8885,6 +8930,25 @@ async function adminEditorialRepairExisting(context: RouteContext): Promise<Resp
               published_at = CASE WHEN ? = 'published' THEN COALESCE(published_at, CURRENT_TIMESTAMP) ELSE published_at END
           WHERE id = ?
         `).bind(currentExcerpt, currentContent, currentIntroduction, currentSectionsJson, currentKeyTakeawaysJson, currentConclusion, currentImageUrl, currentImageKind, currentStatus, currentBlockedReason, currentLength, conformingFlag, currentStatus, Number(candidate.id)).run();
+      }
+
+      if (willPublish) {
+        // Mêmes contrôles que toute publication : droits de l'image, doublons, sujets sensibles, faits.
+        const table = candidate.sourceTable === "articles" ? "articles" : "article_drafts";
+        if (table === "articles") {
+          const check = await validatePublicArticle(env, { id: String(candidate.id), content: currentContent, imageUrl: currentImageUrl, imageKind: currentImageKind, sourceTable: "articles" });
+          currentBlockedReason = check.valid ? null : check.reason ?? "validation";
+        } else {
+          const stored = await getDraftRowById(env, String(candidate.id));
+          const check = stored ? await validateDraftForPublication(env, stored) : null;
+          currentBlockedReason = check?.ok ? null : check?.reason ?? "validation";
+        }
+        willPublish = currentBlockedReason === null;
+        if (willPublish) currentStatus = "published";
+        await env.DB.prepare(`UPDATE ${table} SET status = ?, publication_blocked_reason = ?, published_at = CASE WHEN ? = 1 THEN COALESCE(published_at, CURRENT_TIMESTAMP) ELSE published_at END WHERE id = ?`)
+          .bind(currentStatus, currentBlockedReason, willPublish ? 1 : 0, table === "articles" ? String(candidate.id) : Number(candidate.id)).run();
+        if (willPublish) publicationCommitted();
+        else isNowConforming = false;
       }
     }
 
@@ -9273,9 +9337,10 @@ async function validatePublicArticle(env: Env, article: { id?: string | number; 
     return { valid: false, contentLength, imageValid: false, reason: "invalid_image_kind" };
   }
 
-  // Brouillons : vérifiés sur leur texte final par validateDraftForPublication.
-  if (article.id !== undefined && article.sourceTable === "articles" && await isHeldForFactCheck(env.DB, String(article.id))) return { valid: false, contentLength, imageValid: true, reason: "FACT_CHECK_REQUIRED" };
   if (article.id === undefined || !(await hasPublicationPhoto(env.DB, article.sourceTable, article.id))) return { valid: false, contentLength, imageValid: false, reason: "PHOTO_RIGHTS_OR_HD_UNVERIFIED" };
+  // Avant la relecture, payante elle aussi. Le texte est déjà enregistré par l'appelant.
+  const hold = article.sourceTable === "articles" ? (await isHeldForFactCheck(env.DB, String(article.id)) ? "FACT_CHECK_REQUIRED" : null) : await publicationFactHold(env, Number(article.id));
+  if (hold) return { valid: false, contentLength, imageValid: true, reason: hold };
   return { valid: true, contentLength, imageValid: true, reason: null };
 }
 
@@ -9365,7 +9430,7 @@ async function runGenerateMissing(env: Env, options: {
         AND (x.status = 'review_rejected' OR COALESCE(x.generation_attempts, 0) >= 3
           -- Sujet déjà rédigé mais sans photo sous licence : le rattrapage retente la photo,
           -- le créneau passe à un autre sujet frais au lieu de bloquer dessus.
-          OR x.publication_blocked_reason IN ('missing_image', 'PHOTO_RIGHTS_OR_HD_UNVERIFIED')))
+          OR x.publication_blocked_reason IN ('missing_image', 'PHOTO_RIGHTS_OR_HD_UNVERIFIED', 'FACT_CHECK_REQUIRED', 'FACT_CHECK_PENDING')))
       AND EXISTS (SELECT 1 FROM cluster_items ci JOIN raw_items r ON r.id = ci.raw_item_id
         WHERE ci.cluster_id = c.id AND datetime(r.published_at) BETWEEN datetime('now','-24 hours') AND datetime('now')
           )

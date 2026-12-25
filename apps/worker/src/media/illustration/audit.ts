@@ -12,10 +12,10 @@ import { ensureIllustrationSchema } from "./store";
 /** Audit des images déjà publiées, puis remplacement de celles qui posent problème. */
 export const AUDITS_PER_RUN = 4;
 export const REPAIRS_PER_RUN = 3;
-/** Trois échecs propres à l'article, ou vingt-quatre pannes générales. Budget, pause ou quota : rien n'est compté. */
+/** Trois échecs propres à l'article, ou vingt-quatre pannes générales. Budget, pause, quota, clé ou modèle refusés : rien n'est compté. */
 const FAILURE = 8;
 const MAX_FAILURES = 3 * FAILURE;
-const failureWeight = (reason: string) => /BUDGET|PAUSED|SECOND_REVIEW_UNAVAILABLE/.test(reason) ? 0 : /GEMINI_(HTTP_(5\d\d|408|429)|NETWORK|BODY)|REVIEWER_ERROR|TIME_BUDGET/.test(reason) ? 1 : FAILURE;
+const failureWeight = (reason: string) => /BUDGET|PAUSED|NO_MODEL|SECOND_REVIEW_UNAVAILABLE|GEMINI_HTTP_40[134]|API.?key/i.test(reason) ? 0 : /GEMINI_(HTTP_(400|5\d\d|408|429)|NETWORK|BODY)|REVIEWER_ERROR|TIME_BUDGET/.test(reason) ? 1 : FAILURE;
 
 export type PublishedImage = {
   id: number; title: string; image_url: string | null; image_kind: string | null; image_credit: string | null; image_source: string | null; featured_image_locked: number | null;
@@ -165,7 +165,7 @@ export async function setImageLock(db: D1Database, id: number, locked: boolean):
   if (!result.meta.changes) return false;
   // Déverrouillée, l'image repasse par l'audit.
   await (locked ? db.prepare("UPDATE image_audits SET action = 'locked' WHERE article_id = ? AND action IN ('repair', 'retry')") : db.prepare("DELETE FROM image_audits WHERE article_id = ? AND action = 'locked' AND previous_json IS NULL")).bind(id).run();
-  if (!locked) await db.prepare("UPDATE image_audits SET action = 'retry', attempts = 0 WHERE article_id = ? AND action = 'locked'").bind(id).run();
+  if (!locked) await db.prepare(`UPDATE image_audits SET attempts = 0, action = CASE WHEN (SELECT image_kind FROM article_drafts WHERE id = article_id) != 'generated' THEN 'retry' WHEN reasons = '' THEN 'ok' ELSE 'repair' END WHERE article_id = ? AND action = 'locked'`).bind(id).run();
   return true;
 }
 

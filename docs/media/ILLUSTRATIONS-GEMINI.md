@@ -70,3 +70,12 @@ Second contrôleur seul, sur 135 images déjà publiées (9 par rubrique, hors v
 Le contrôleur ne reconnaît pas les visages : c'est l'origine de la plupart des fausses alertes. Chaque remplacement peut être annulé depuis l'administration.
 
 **Non mesuré** : la qualité des images Gemini et la note de 95/100. Aucun appel réel n'a encore été fait, faute de clé. Les tests automatiques utilisent de fausses réponses Gemini.
+
+## Publier un lot de brouillons en attente
+
+Page « Illustrations IA », section « Brouillons en attente ». « Essayer sur 5 articles », puis « Tout publier » (brouillons de moins de 7 jours, 30 $ d'images au plus). Code : `apps/worker/src/ops/backlog.ts`.
+
+- Un article à la fois : doublon ou sujet sensible écarté sans dépense, faits, image, contrôles de publication, relecture, mise en ligne.
+- Seuls changent la limite d'âge des sources, le nombre d'articles par jour et le budget d'images, pour ce lot uniquement. Cette dépense compte dans le total du jour : les autres articles peuvent attendre le lendemain.
+- Le visuel générique ne suffit pas : sans image validée, l'article reste en brouillon.
+- Panne ou quota épuisé : pause, puis reprise au passage horaire. « Arrêter » prend effet après l'article en cours.

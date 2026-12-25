@@ -61,7 +61,7 @@ export function RepairArticlesPanel() {
   const [category, setCategory] = useState("sport");
   const [repairContent, setRepairContent] = useState(true);
   const [repairImages, setRepairImages] = useState(true);
-  const [publishIfValid, setPublishIfValid] = useState(true);
+  const [publishIfValid, setPublishIfValid] = useState(false);
   const [result, setResult] = useState<RepairResult | null>(null);
 
   const handleRunRepair = async () => {
