@@ -12,9 +12,11 @@ import { reviewPhoto } from "./photo-review";
 import { EDITORIAL_VISUAL_PROVIDER, assignEditorialVisual } from "./editorial-visual";
 import { AI_ILLUSTRATION_PROVIDER, diplomaticScene, assignAiIllustration } from "./ai-illustration";
 import type { AiBinding } from "../content/workers-ai";
+import { GEMINI_ILLUSTRATION_PROVIDER, type IllustrationEnv } from "./illustration/config";
+import { illustrateArticle } from "./illustration/orchestrator";
 import type { ImageCandidate } from "./media-types";
 
-type PipelineEnv = {
+type PipelineEnv = IllustrationEnv & {
   DB: D1Database; MEDIA_BUCKET?: R2Bucket; IMAGES?: ImagesBinding; MEDIA_PUBLIC_URL?: string; PEXELS_API_KEY?: string;
   AI?: AiBinding; WORKERS_AI_DAILY_NEURONS?: string; OPENROUTER_API_KEY?: string;
   IMAGE_SEARCH_DAILY_LIMIT?: string;
@@ -39,12 +41,19 @@ function today() { return new Date().toISOString().slice(0, 10); }
 function log(event: string, fields: Record<string, unknown>) { console.log(JSON.stringify({ event: "IMAGE_PIPELINE", action: event, timestamp: new Date().toISOString(), ...fields })); }
 function lockKey(table: ArticleTable, id: string) { return table === "articles" ? id : `draft:${id}`; }
 
-async function acquireLock(db: D1Database, articleId: string) {
+export async function acquireLock(db: D1Database, articleId: string) {
   const expires = new Date(Date.now() + 10 * 60_000).toISOString();
   const result = await db.prepare("INSERT INTO image_processing_locks (article_id, expires_at) VALUES (?, ?) ON CONFLICT(article_id) DO UPDATE SET locked_at=CURRENT_TIMESTAMP, expires_at=excluded.expires_at WHERE datetime(image_processing_locks.expires_at) <= CURRENT_TIMESTAMP").bind(articleId, expires).run();
   return (result.meta.changes ?? 0) > 0;
 }
-async function releaseLock(db: D1Database, articleId: string) { await db.prepare("DELETE FROM image_processing_locks WHERE article_id = ?").bind(articleId).run(); }
+/** Restore only formerly published rows quarantined solely for their photo. */
+async function restorePublished(db: D1Database, table: ArticleTable, id: string) {
+  await db.prepare(`UPDATE ${table} SET status = 'published', publication_blocked_reason = NULL, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND status = 'draft' AND published_at IS NOT NULL AND image_url IS NOT NULL AND (publication_blocked_reason LIKE 'PHOTO_%') AND length(trim(content)) >= 5000`).bind(id).run();
+}
+export async function extendLock(db: D1Database, articleId: string) {
+  await db.prepare("UPDATE image_processing_locks SET expires_at = ? WHERE article_id = ?").bind(new Date(Date.now() + 10 * 60_000).toISOString(), articleId).run();
+}
+export async function releaseLock(db: D1Database, articleId: string) { await db.prepare("DELETE FROM image_processing_locks WHERE article_id = ?").bind(articleId).run(); }
 async function usage(db: D1Database, field: "request_count" | "success_count" | "failure_count" | "cache_hit_count") {
   await db.prepare(`INSERT INTO image_api_usage (id, provider, usage_date, ${field}) VALUES (?, 'bright-data', ?, 1) ON CONFLICT(provider, usage_date) DO UPDATE SET ${field} = ${field} + 1, updated_at = CURRENT_TIMESTAMP`).bind(`bright_data_${today()}`, today()).run();
 }
@@ -433,7 +442,7 @@ async function resolveAndPersistArticleImageInner(env: PipelineEnv, article: Art
   if (!force && article.featured_image_locked && article.featured_image_media_id) return { status: "locked", mediaId: article.featured_image_media_id };
   if (!(await acquireLock(env.DB, lockId))) return { status: "in_progress" };
   try {
-    const current = await env.DB.prepare(`SELECT image_url, image_kind, featured_image_url, featured_image_media_id, featured_image_locked, image_search_completed, image_search_locked FROM ${table} WHERE id = ?`).bind(id).first<any>();
+    const current = await env.DB.prepare(`SELECT image_url, image_kind, featured_image_url, featured_image_media_id, featured_image_locked, image_search_completed, image_search_locked, status FROM ${table} WHERE id = ?`).bind(id).first<any>();
     if (!force && (current?.featured_image_locked || current?.image_search_locked)) return { status: "search_already_completed" };
     let currentRejected = false;
     const asset = current?.featured_image_media_id ? await env.DB.prepare("SELECT rights_status, width, height, copyright_notice, original_provider FROM media_assets WHERE id = ?").bind(current.featured_image_media_id).first<{ rights_status: string; width: number; height: number; copyright_notice: string; original_provider: string }>() : null;
@@ -443,6 +452,12 @@ async function resolveAndPersistArticleImageInner(env: PipelineEnv, article: Art
     // relecteur visuel le refuserait et dépublierait l'article), on cherche
     // directement une vraie photo pour le remplacer.
     const isEditorialVisual = asset?.original_provider === EDITORIAL_VISUAL_PROVIDER;
+    // Illustration déjà validée par les deux contrôleurs : « PHOTO_NOT_DOCUMENTARY »
+    // du relecteur de photos ne s'y applique pas.
+    if (asset?.original_provider === GEMINI_ILLUSTRATION_PROVIDER && asset.rights_status === "authorized" && current?.image_url) {
+      await mark(env.DB, table, id, "ready", true);
+      return { status: "kept", imageUrl: current.image_url as string, provider: GEMINI_ILLUSTRATION_PROVIDER };
+    }
     if (force && !isEditorialVisual && asset?.rights_status === "authorized" && (current?.image_url || current?.featured_image_url)) {
       const existing = String(current?.image_url || current?.featured_image_url);
       try {
@@ -475,6 +490,26 @@ async function resolveAndPersistArticleImageInner(env: PipelineEnv, article: Art
       }
     }
     if (!force && (current?.featured_image_url || current?.featured_image_media_id || (current?.image_url?.startsWith("/media/") && !["fallback", "stock", "placeholder"].includes(current?.image_kind)))) { await mark(env.DB, table, id, "ready"); return { status: "already-stored", imageUrl: current?.featured_image_url ?? current?.image_url }; }
+    // Étape principale : illustration propre à l'article (Gemini), notée ≥ 95/100 par un
+    // contrôle indépendant. Les photos libres ne sont plus qu'un repli.
+    const trace: string[] = [];
+    if (options.provider !== "openverse" && !options.requireApify) {
+      const illustration = await illustrateArticle(env, table, id, trace, { backfill: current?.status === "published", renewLock: () => extendLock(env.DB, lockId) });
+      if (illustration.status === "accepted") {
+        await setImageStrategy(env.DB, table, id, "v4", trace.join(" | "));
+        await restorePublished(env.DB, table, id);
+        log("complete", { articleId: id, provider: GEMINI_ILLUSTRATION_PROVIDER, score: illustration.score, stored: illustration.publicUrl, durationMs: Date.now() - start, status: "generated" });
+        return { status: "generated", mediaId: illustration.mediaId, imageUrl: illustration.publicUrl, provider: GEMINI_ILLUSTRATION_PROVIDER };
+      }
+      if (illustration.status === "fact-check") {
+        // Un article déjà en ligne n'est pas dépublié automatiquement : il est signalé au tableau de bord.
+        await setImageStrategy(env.DB, table, id, currentRejected || !current?.image_url ? "v4-retry" : "v4", `FACT_CHECK_REQUIRED : ${illustration.reason}`);
+        await env.DB.prepare(`UPDATE ${table} SET publication_blocked_reason = 'FACT_CHECK_REQUIRED' WHERE id = ? AND status <> 'published'`).bind(id).run();
+        await mark(env.DB, table, id, "fact-check-required", true);
+        return { status: "fact-check-required", imageUrl: currentRejected ? null : (current?.image_url as string | null) ?? null, provider: GEMINI_ILLUSTRATION_PROVIDER, errorCode: "FACT_CHECK_REQUIRED" };
+      }
+      if (illustration.status !== "disabled") trace.push(`gemini ${illustration.status}: ${illustration.reason.slice(0, 80)}`);
+    }
     const hasGoogleCse = Boolean(env.GOOGLE_IMAGE_SEARCH_API_KEY && env.GOOGLE_IMAGE_SEARCH_CX);
     const hasSerper = Boolean(env.SERPER_API_KEY);
     const hasScraper = Boolean(env.IMAGE_SCRAPER_SECRET);
@@ -517,7 +552,6 @@ async function resolveAndPersistArticleImageInner(env: PipelineEnv, article: Art
     // Moteur v5 : seules les photos notées ≥ 75/100 sont acceptées ; les anciennes
     // recherches « archives » (sans note) ne sont plus utilisées.
     const legacyEngine = (env.PHOTO_ENGINE ?? "v5").toLowerCase() === "legacy";
-    const trace: string[] = [];
     const tryIllustration = async () => {
       try {
         const generated = await assignAiIllustration(env, table, id, { title: article.title, category: article.category ?? null, excerpt: article.excerpt ?? article.summary ?? null, content: article.content ?? null, tags: article.tags ?? [] }, trace);
@@ -723,8 +757,7 @@ async function resolveAndPersistArticleImageInner(env: PipelineEnv, article: Art
     }
     await usage(env.DB, "success_count"); const assignment = await assignMediaToArticle(env.DB, table, id, selected.mediaId, selected.url, article.title, selected.sourceName, selected.query, false, selected.credit); if (!assignment.changed) { await setImageStrategy(env.DB, table, id, "v4-retry", "PHOTO_LOCKED_REQUIRES_REVIEW"); return { status: "locked", imageUrl: current?.image_url }; } await env.DB.prepare(`UPDATE ${table} SET image_source_url = ?, image_source_page = ?, image_query = ?, image_search_provider = ? WHERE id = ?`).bind(selected.sourceUrl, selected.sourcePage, selected.query, selected.provider, id).run(); await mark(env.DB, table, id, "ready", true);
     await setImageStrategy(env.DB, table, id, "v4", trace.join(" | "));
-    // Restore only formerly published rows quarantined solely for their photo.
-    await env.DB.prepare(`UPDATE ${table} SET status = 'published', publication_blocked_reason = NULL, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND status = 'draft' AND published_at IS NOT NULL AND publication_blocked_reason LIKE 'PHOTO_%' AND length(trim(content)) >= 5000`).bind(id).run();
+    await restorePublished(env.DB, table, id);
     log("complete", { articleId: id, query: selected.query, provider: selected.provider, score: selected.score, stored: selected.url, durationMs: Date.now() - start, status: "ready" }); return { status: "external", mediaId: selected.mediaId, imageUrl: selected.url, provider: selected.provider };
   } finally { await releaseLock(env.DB, lockId); }
 }

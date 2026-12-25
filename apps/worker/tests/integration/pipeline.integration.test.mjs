@@ -194,7 +194,7 @@ test("sujet sensible : bloqué sans validation humaine, publiable après validat
 
 test("doublon : un brouillon identique à un article publié est bloqué", async () => {
   const title = (await db.prepare("SELECT title FROM article_drafts WHERE id = 1").first()).title;
-  await db.prepare("UPDATE article_drafts SET title = ? WHERE id = 3").bind(`${title} à Nantes`).run();
+  await db.prepare("UPDATE article_drafts SET title = ?, category = 'economie' WHERE id = 3").bind(`${title} à Nantes`).run();
   await licensedPhoto(3);
   await mf.dispatchFetch("http://localhost/admin/editorial/publish-conformant", { method: "POST", headers: auth });
   const row = await db.prepare("SELECT status, publication_blocked_reason FROM article_drafts WHERE id = 3").first();
@@ -219,7 +219,7 @@ test("les brouillons et les commandes refusent une session absente",async()=>{
 
 test("une panne du relecteur ne doit jamais approuver un brouillon",async()=>{
   await licensedPhoto(4);
-  await db.prepare("UPDATE article_drafts SET title='Le port de Marseille prépare le retour des ferries' WHERE id=4").run();
+  await db.prepare("UPDATE article_drafts SET title='Le port de Marseille prépare le retour des ferries',category='culture' WHERE id=4").run();
   outbound.failedReviews=0;
   outbound.aiDown=true;
   try {
@@ -228,6 +228,33 @@ test("une panne du relecteur ne doit jamais approuver un brouillon",async()=>{
     assert.notEqual(row.status,"published");
     assert.ok(outbound.failedReviews>0);
   } finally {outbound.aiDown=false;}
+});
+
+test("fait central non confirmé : isolé, puis publié seulement après approbation humaine", async () => {
+  const submit = () => mf.dispatchFetch("http://localhost/admin/editorial/publish-conformant", { method: "POST", headers: auth });
+  await licensedPhoto(5);
+  await db.prepare("UPDATE article_drafts SET title='Un musée lillois rouvre après deux ans de travaux', category='science' WHERE id=5").run();
+  assert.equal((await mf.dispatchFetch("http://localhost/admin/illustrations")).status, 401);
+  const status = await mf.dispatchFetch("http://localhost/admin/illustrations", { headers: auth });
+  assert.equal(status.status, 200);
+  assert.equal((await status.json()).keyConfigured, false);
+  await db.prepare("INSERT INTO image_briefs (article_key, input_hash, brief_json, fact_status, model) VALUES ('draft:5','x','{}','unverified','test')").run();
+  await submit();
+  const held = await db.prepare("SELECT status, publication_blocked_reason FROM article_drafts WHERE id=5").first();
+  assert.deepEqual({ ...held }, { status: "draft", publication_blocked_reason: "FACT_CHECK_REQUIRED" });
+  const approved = await mf.dispatchFetch("http://localhost/admin/illustrations/approve-facts", { method: "POST", headers: { ...auth, "content-type": "application/json" }, body: JSON.stringify({ articleId: 5 }) });
+  assert.equal(approved.status, 200, await approved.text());
+  await submit();
+  assert.equal((await db.prepare("SELECT status FROM article_drafts WHERE id=5").first()).status, "published");
+});
+
+test("les originaux sans mention IA ne sont jamais servis", async () => {
+  const bucket = await mf.getR2Bucket("MEDIA_BUCKET");
+  await bucket.put("originals/draft-1/a.png", "original"); await bucket.put("articles/a.webp", "publique");
+  assert.equal((await mf.dispatchFetch("http://localhost/media/articles/a.webp")).status, 200);
+  for (const path of ["/media/originals/draft-1/a.png", "/media/ORIGINALS/draft-1/a.png", "/media/originals%2Fdraft-1%2Fa.png", "/media/%6Friginals/draft-1/a.png", "/media/x/../originals/draft-1/a.png"]) {
+    assert.ok([401, 404].includes((await mf.dispatchFetch("http://localhost" + path)).status), path);
+  }
 });
 
 test("une commande expirée quitte la file après quatre échecs",async()=>{

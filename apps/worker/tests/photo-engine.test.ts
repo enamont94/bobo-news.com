@@ -166,3 +166,28 @@ test("résolution d'entité : une page sans mot commun avec la mention est refus
     : { entities: {} };
   assert.deepEqual(await resolveEntities(analysis, art, fetcher), []);
 });
+
+// Cas réels publiés avec une image hors sujet avant la correction.
+async function resolveWith(title: string, mention: string, page: { title: string; description: string }, content = "") {
+  const { resolveEntities } = await import("../src/media/photo-engine");
+  const art = { title, excerpt: "", content, category: "france", publishedAt: "2026-12-12T20:00:00Z" };
+  const analysis = { ...analyzeArticle(art), mainEntity: mention, opponents: [], entities: [mention] };
+  return resolveEntities(analysis, art, async (url: string) => url.includes("wikipedia") ? { query: { pages: { "1": { ...page, index: 1, pageprops: { wikibase_item: "Q1" } } } } } : { entities: {} });
+}
+
+test("cause racine : un mot isolé ne se résout pas en homonyme", async () => {
+  assert.deepEqual(await resolveWith("Trois associations LGBT+ portent plainte", "Trois", { title: "Trois-Rivières", description: "ville du Québec" }), []);
+  assert.deepEqual(await resolveWith("SpaceX fait décoller Starship", "Starship", { title: "Starship Troopers", description: "film de Paul Verhoeven" }), []);
+  assert.deepEqual(await resolveWith("Des maires refusent de signer", "Des maires", { title: "Organisation des Nations unies", description: "organisation internationale" }, "L'Organisation des Nations unies est citée."), []);
+  assert.equal((await resolveWith("Mélenchon répond à ses détracteurs", "Mélenchon", { title: "Jean-Luc Mélenchon", description: "homme politique français, né en 1951" })).length, 1, "nom de famille seul : toujours reconnu");
+});
+
+test("cause racine : la photo d'une ville n'illustre pas ce qui s'y passe", () => {
+  const art = { title: "Pantin : un incendie détruit un entrepôt", excerpt: "Un incendie s'est déclaré à Pantin.", content: "", category: "france", publishedAt: "2026-12-12T20:00:00Z" };
+  const analysis = { ...analyzeArticle(art), mainEntity: "Pantin", eventDate: "2026-12-12", eventWords: ["incendie"] };
+  const pantin: ResolvedEntity = { mention: "Pantin", qid: "Q193877", title: "Pantin", description: "commune française", labels: { fr: "Pantin" }, kind: "place" };
+  const file = { title: "Mairie de Pantin", description: "Vue de Pantin", depicts: ["Q193877"], takenAt: "2024-05-01" };
+  assert.equal(scorePhoto(photo(file), analysis, [pantin]).rejected, "LIEU_SANS_RAPPORT_DIRECT");
+  assert.equal(scorePhoto(photo({ ...file, takenAt: "2026-12-12" }), analysis, [pantin]).rejected, "LIEU_SANS_RAPPORT_DIRECT", "le même jour ne suffit pas");
+  assert.notEqual(scorePhoto(photo({ ...file, title: "Incendie à Pantin", description: "Incendie d'un entrepôt", takenAt: "2026-12-12" }), analysis, [pantin]).rejected, "LIEU_SANS_RAPPORT_DIRECT");
+});

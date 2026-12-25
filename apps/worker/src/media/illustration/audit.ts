@@ -1,0 +1,135 @@
+import type { D1Database } from "@cloudflare/workers-types";
+import { acquireLock, extendLock, releaseLock } from "../article-image-pipeline";
+import { assignEditorialVisual } from "../editorial-visual";
+import { downloadImage } from "../remote-image";
+import { readStoredPhoto } from "../stored-photo";
+import { GEMINI_ILLUSTRATION_PROVIDER, geminiIllustrationsEnabled, type IllustrationEnv } from "./config";
+import { factStatusOf, illustrateArticle, loadArticle } from "./orchestrator";
+import { secondOpinion, type SecondOpinion } from "./quality";
+import { reviewCopy } from "./render";
+import { ensureIllustrationSchema } from "./store";
+
+/** Audit des images déjà publiées, puis remplacement de celles qui posent problème. */
+export const AUDITS_PER_RUN = 4;
+export const REPAIRS_PER_RUN = 3;
+const MAX_REPAIR_RUNS = 3;
+
+export type PublishedImage = {
+  id: number; title: string; image_url: string | null; image_kind: string | null; image_credit: string | null; image_source: string | null; featured_image_locked: number | null;
+  provider: string | null; rights_status: string | null; duplicate_of: number | null;
+};
+/** Motifs : les deux premiers trompent le lecteur, ils sont traités d'abord. */
+export const REASON_PRIORITY = ["MISLEADING", "UNRELATED", "FALSE_ATTRIBUTION", "NO_IMAGE", "UNREADABLE", "DUPLICATE", "RIGHTS_UNVERIFIED", "GENERIC_VISUAL"] as const;
+export type AuditReason = typeof REASON_PRIORITY[number];
+
+const AGENCIES = /\b(afp|agence france[- ]presse|reuters|getty|associated press|ap photo|epa|sipa|abaca|maxppp)\b/i;
+
+/** Contrôles certains, sans IA : attribution, droits, doublon, visuel générique. */
+export function recordDefects(row: PublishedImage): AuditReason[] {
+  if (!row.image_url?.trim()) return ["NO_IMAGE"];
+  const reasons: AuditReason[] = [];
+  const claim = `${row.image_credit ?? ""} ${row.image_source ?? ""}`;
+  if (row.image_kind === "editorial") return ["GENERIC_VISUAL"];
+  const generated = row.image_kind === "generated";
+  if ((/wikimedia|commons/i.test(claim) && !/wikimedia|openverse/i.test(row.provider ?? "")) || AGENCIES.test(claim) || (generated && !/IA|intelligence artificielle/i.test(claim))) reasons.push("FALSE_ATTRIBUTION");
+  if (row.rights_status !== "authorized") reasons.push("RIGHTS_UNVERIFIED");
+  if (row.duplicate_of) reasons.push("DUPLICATE");
+  return reasons;
+}
+export function visualDefects(opinion: SecondOpinion): AuditReason[] {
+  return [...(opinion.misleading ? ["MISLEADING" as const] : []), ...(opinion.related ? [] : ["UNRELATED" as const])];
+}
+
+const PUBLISHED_SQL = `SELECT a.id, a.title, a.image_url, a.image_kind, a.image_credit, a.image_source, a.featured_image_locked, m.original_provider AS provider, m.rights_status,
+  (SELECT MIN(b.id) FROM article_drafts b WHERE b.featured_image_media_id = a.featured_image_media_id AND b.status = 'published' AND b.id < a.id) AS duplicate_of
+  FROM article_drafts a LEFT JOIN media_assets m ON m.id = a.featured_image_media_id`;
+
+/** `false` : contrôle visuel indisponible, l'article sera repris (aucun verdict inventé). */
+export async function auditArticle(env: IllustrationEnv, row: PublishedImage): Promise<boolean> {
+  const loaded = await loadArticle(env.DB, "article_drafts", row.id);
+  if (!loaded) return true;
+  const reasons = new Set(recordDefects(row));
+  let opinion: SecondOpinion | null = null;
+  if (row.image_url && row.image_kind !== "editorial" && env.IMAGES) {
+    const url = row.image_url.startsWith("/") ? new URL(row.image_url, env.MEDIA_PUBLIC_URL).toString() : row.image_url;
+    let copy: { bytes: ArrayBuffer; mimeType: string } | null = null;
+    try { copy = await reviewCopy(env.IMAGES, (await readStoredPhoto(env.MEDIA_BUCKET, env.MEDIA_PUBLIC_URL, url) ?? await downloadImage(url)).bytes); }
+    catch { reasons.add("UNREADABLE"); }
+    if (copy) {
+      opinion = await secondOpinion(env, copy, loaded.article, "assist");
+      if (!opinion) return false;
+      for (const reason of visualDefects(opinion)) reasons.add(reason);
+    }
+  }
+  const facts = await factStatusOf(env, "article_drafts", row.id);
+  const held = facts?.status === "unverified" && !facts.approved;
+  const action = held ? "fact_check" : !reasons.size ? "ok" : row.featured_image_locked ? "locked" : "repair";
+  await env.DB.prepare(`INSERT INTO image_audits (article_id, image_url, verdict, reasons, action) VALUES (?, ?, ?, ?, ?)
+    ON CONFLICT(article_id) DO UPDATE SET image_url = excluded.image_url, verdict = excluded.verdict, reasons = excluded.reasons, action = excluded.action, attempts = 0, checked_at = CURRENT_TIMESTAMP`)
+    .bind(row.id, row.image_url, JSON.stringify({ opinion, facts: facts?.status ?? null }), [...reasons].join(","), action).run();
+  return true;
+}
+
+export async function auditBatch(env: IllustrationEnv, limit = AUDITS_PER_RUN) {
+  await ensureIllustrationSchema(env.DB);
+  const rows = (await env.DB.prepare(`${PUBLISHED_SQL} LEFT JOIN image_audits i ON i.article_id = a.id
+    WHERE a.status = 'published' AND (i.article_id IS NULL OR i.image_url IS NOT a.image_url) AND COALESCE(m.original_provider, '') != '${GEMINI_ILLUSTRATION_PROVIDER}'
+    ORDER BY a.published_at DESC LIMIT ?`).bind(limit).all<PublishedImage>()).results ?? [];
+  let audited = 0;
+  for (const row of rows) {
+    if (!(await auditArticle(env, row))) return { audited, stopped: "REVIEWER_UNAVAILABLE" };
+    audited++;
+  }
+  return { audited };
+}
+
+export async function nextRepairs(db: D1Database, limit = REPAIRS_PER_RUN): Promise<number[]> {
+  const rank = `CASE ${REASON_PRIORITY.map((reason, index) => `WHEN instr(i.reasons, '${reason}') > 0 THEN ${index}`).join(" ")} ELSE 99 END`;
+  const rows = await db.prepare(`SELECT i.article_id FROM image_audits i JOIN article_drafts a ON a.id = i.article_id WHERE i.action = 'repair' AND i.attempts < ${MAX_REPAIR_RUNS} AND a.status = 'published'
+    ORDER BY ${rank}, a.published_at DESC LIMIT ?`).bind(limit).all<{ article_id: number }>();
+  return (rows.results ?? []).map((row) => row.article_id);
+}
+
+export const IMAGE_FIELDS = ["image_url", "featured_image_url", "featured_image_media_id", "image_alt", "image_credit", "image_source", "image_kind", "image_source_url", "image_source_page", "image_strategy", "image_status", "image_search_provider"] as const;
+
+/** Remplace l'image d'un article publié. L'ancienne fiche est conservée pour un retour arrière. */
+export async function repairArticle(env: IllustrationEnv, id: number): Promise<string> {
+  await ensureIllustrationSchema(env.DB);
+  if (!geminiIllustrationsEnabled(env)) return "disabled";
+  const row = await env.DB.prepare(`SELECT title, category, excerpt, tags, status, featured_image_locked, ${IMAGE_FIELDS.join(", ")} FROM article_drafts WHERE id = ?`).bind(id).first<Record<string, unknown>>();
+  const audit = await env.DB.prepare("SELECT reasons, action, image_url FROM image_audits WHERE article_id = ?").bind(id).first<{ reasons: string; action: string; image_url: string | null }>();
+  if (!row || row.status !== "published" || audit?.action !== "repair" || row.featured_image_locked || audit.image_url !== row.image_url) return "skipped";
+  const lock = `draft:${id}`;
+  if (!(await acquireLock(env.DB, lock))) return "in_progress";
+  const trace: string[] = [];
+  try {
+    const result = await illustrateArticle(env, "article_drafts", id, trace, { backfill: true, renewLock: () => extendLock(env.DB, lock) });
+    let action = "repair";
+    if (result.status === "accepted") action = "replaced";
+    else if (result.status === "fact-check") action = "fact_check";
+    else if (result.status === "exhausted") {
+      // Trois refus : une image trompeuse, hors sujet ou mal attribuée ne reste pas en ligne pour autant.
+      if (/MISLEADING|UNRELATED|FALSE_ATTRIBUTION|NO_IMAGE|UNREADABLE/.test(audit.reasons)) {
+        await assignEditorialVisual(env, "article_drafts", id, { title: String(row.title), category: row.category as string | null, excerpt: row.excerpt as string | null, tags: row.tags as string | null }, { touchUpdatedAt: false });
+        action = "generic";
+      } else action = "kept";
+    }
+    const changed = action === "replaced" || action === "generic";
+    await env.DB.prepare(`UPDATE image_audits SET action = ?, attempts = attempts + ?, previous_json = CASE WHEN ? THEN ? ELSE previous_json END, repaired_at = CASE WHEN ? THEN CURRENT_TIMESTAMP ELSE repaired_at END,
+      image_url = (SELECT image_url FROM article_drafts WHERE id = ?) WHERE article_id = ?`)
+      .bind(action, result.status === "unavailable" && !/BUDGET|PAUSED|TIME/.test(result.reason) ? 1 : 0, changed ? 1 : 0, JSON.stringify(Object.fromEntries(IMAGE_FIELDS.map((field) => [field, row[field] ?? null]))), changed ? 1 : 0, id, id).run();
+    console.log(JSON.stringify({ event: "ILLUSTRATION_REPAIR", id, action, result: result.status, trace: trace.join(" | ").slice(0, 500) }));
+    return action;
+  } finally { await releaseLock(env.DB, lock); }
+}
+
+export async function rollbackArticle(db: D1Database, id: number): Promise<boolean> {
+  const audit = await db.prepare("SELECT previous_json FROM image_audits WHERE article_id = ? AND previous_json IS NOT NULL").bind(id).first<{ previous_json: string }>();
+  if (!audit) return false;
+  const previous = JSON.parse(audit.previous_json) as Record<string, unknown>;
+  await db.batch([
+    db.prepare(`UPDATE article_drafts SET ${IMAGE_FIELDS.map((field) => `${field} = ?`).join(", ")} WHERE id = ?`).bind(...IMAGE_FIELDS.map((field) => (previous[field] ?? null) as string | null), id),
+    db.prepare("UPDATE image_audits SET action = 'rolled_back', image_url = ?, previous_json = NULL WHERE article_id = ?").bind((previous.image_url ?? null) as string | null, id),
+  ]);
+  return true;
+}

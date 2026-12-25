@@ -77,15 +77,14 @@ export function validateArticleForPublication(input: PublicationValidationInput)
   }
 
   const image = getArticleImage(toArticleImageInput(input));
-  if (!image.src || !image.alt.trim()) error("missing_image", "Image principale ou texte alternatif absent.");
-  if (image.isFallback) warning("fallback_image", "Une illustration éditoriale de catégorie sera utilisée.");
-  if (input.imageUrl && !isValidArticleImageUrl(input.imageUrl)) warning("invalid_image_url", "L’URL fournie sera remplacée par le fallback éditorial.");
+  if (!image?.alt.trim()) warning("missing_image", "Image principale absente ou invalide : l’article sera affiché sans visuel.");
+  if (input.imageUrl && !isValidArticleImageUrl(input.imageUrl)) warning("invalid_image_url", "L’URL fournie sera ignorée.");
   if (input.imageUrl && !input.imageCredit?.trim() && !input.imageSource?.trim()) warning("missing_image_credit", "Source ou crédit de l’image principale absent.");
 
   const markdownImages = [...normalizedMarkdown.matchAll(/!\[[^\]]*\]\((\S+)/g)].map((match) => normalizeImageKey(match[1] ?? ""));
   const uniqueMarkdownImages = new Set(markdownImages);
   if (uniqueMarkdownImages.size !== markdownImages.length) error("duplicate_images", "Images secondaires dupliquées dans l’article.");
-  if (markdownImages.includes(normalizeImageKey(image.src))) error("duplicate_primary_image", "L’image principale est répétée dans le corps de l’article.");
+  if (image && markdownImages.includes(normalizeImageKey(image.src))) error("duplicate_primary_image", "L’image principale est répétée dans le corps de l’article.");
 
   if (!input.sourceName?.trim() && !input.sourceUrl?.trim()) warning("missing_source", "Source éditoriale non renseignée.");
   if (input.sourceUrl && !isSafeUrl(input.sourceUrl)) error("unsafe_source_url", "URL source non autorisée.");

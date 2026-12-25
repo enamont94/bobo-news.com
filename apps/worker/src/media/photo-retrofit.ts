@@ -757,19 +757,17 @@ export async function findReplacement(env: RetrofitEnv, article: RetrofitArticle
           WHERE a.status = 'published' AND a.id != ? AND m.original_source_url = ?`).bind(article.id, candidate.imageUrl).first<{ n: number }>())?.n ?? 0;
         if (usesBefore >= (candidate.tier === "B" ? 1 : 3)) throw new Error(`PHOTO_DEJA_UTILISEE_PAR_${usesBefore}_ARTICLE(S)`);
         const optimized = await renderBrandedCrop(env.IMAGES!, original, article.category);
-        // Relecture visuelle gratuite (allocation Workers AI ou modèle gratuit) :
-        // obligatoire pour le niveau B, refus explicite bloquant pour le niveau A.
+        // Relecture visuelle obligatoire pour TOUTE photo : une métadonnée « représente X »
+        // ne prouve pas que X est le sujet de l'article. Relecteur indisponible = pas de photo.
         const reviewPaused = ((await getState(env.DB, "review:paused_until")) ?? "") > new Date().toISOString();
-        // Photo de lieu (niveau C) : pas de relecture visuelle (quota gratuit).
-        if (candidate.tier !== "C" && visualChecks < 2 && !reviewPaused) {
+        if (visualChecks < 3 && !reviewPaused) {
           visualChecks++;
           spendFetch(counter, 3); // catalogue des modèles gratuits + 2 essais
           const review = await reviewPhoto(env as any, optimized, { title: article.title, excerpt: article.excerpt });
           if (review.unavailable) await setState(env.DB, "review:paused_until", new Date(Date.now() + 20 * 60_000).toISOString());
-          if (!review.accepted && !review.unavailable) throw new Error(review.reason);
-          if (!review.accepted && candidate.tier === "B") throw new Error(`REVUE_VISUELLE_INDISPONIBLE:${review.reason}`);
-          trace.push(`revue ${review.accepted ? "OK" : review.reason}`);
-        } else if (candidate.tier === "B") throw new Error("REVUE_VISUELLE_INDISPONIBLE");
+          if (!review.accepted) throw new Error(review.unavailable ? `REVUE_VISUELLE_INDISPONIBLE:${review.reason}` : review.reason);
+          trace.push("revue OK");
+        } else throw new Error("REVUE_VISUELLE_INDISPONIBLE");
         // Même fichier source déjà utilisé ailleurs : interdit pour une archive
         // quelconque ; toléré (3 articles au plus) pour la photo de référence
         // d'une personnalité, d'un lieu ou d'une institution.

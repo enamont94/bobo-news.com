@@ -2,6 +2,7 @@ import type { D1Database, ImagesBinding, R2Bucket } from "@cloudflare/workers-ty
 import { BRAND_CATEGORY_BADGES, BRAND_LOGO_BADGE } from "./brand-assets.generated";
 import { BRAND_HEIGHT, BRAND_LAYOUT, BRAND_VERSION, BRAND_WIDTH, brandCategorySlug } from "./brand-layout";
 import { EDITORIAL_VISUAL_KIND, EDITORIAL_VISUAL_PROVIDER } from "./editorial-visual";
+import { GEMINI_ILLUSTRATION_PROVIDER } from "./illustration/config";
 
 /**
  * Signature graphique Bobo News sur les visuels des articles publiés.
@@ -98,7 +99,7 @@ export async function brandArticle(env: BrandingEnv, articleId: number): Promise
     const editorial = row.provider === EDITORIAL_VISUAL_PROVIDER || row.image_kind === EDITORIAL_VISUAL_KIND;
     // Ancien visuel typographique : il n'est plus signé mais remplacé par une
     // vraie photo (moteur photo, refonte du catalogue).
-    if (editorial) return { state: "skipped" };
+    if (editorial || row.provider === GEMINI_ILLUSTRATION_PROVIDER) return { state: "skipped" }; // déjà signée, avec sa mention IA
     if (!env.MEDIA_BUCKET || !env.MEDIA_PUBLIC_URL || !env.IMAGES) throw new Error("BRANDING_BINDINGS_MISSING");
     // Photo d'origine : celle de la médiathèque, ou celle déjà enregistrée
     // quand l'image servie est elle-même une déclinaison marquée.
@@ -155,7 +156,7 @@ export async function registerBrandedPhoto(db: D1Database, data: { articleId: nu
 
 /** Articles publiés dont l'image servie n'est pas la déclinaison marquée à jour. */
 // Seuls les articles récents sont signés automatiquement : le catalogue ancien n'est plus retraité.
-const NEEDS_BRANDING = `a.status = 'published' AND a.published_at >= date('now', '-3 days') AND a.image_url IS NOT NULL AND TRIM(a.image_url) != '' AND COALESCE(a.image_kind, '') != 'editorial'
+const NEEDS_BRANDING = `a.status = 'published' AND a.published_at >= date('now', '-3 days') AND a.image_url IS NOT NULL AND TRIM(a.image_url) != '' AND COALESCE(a.image_kind, '') NOT IN ('editorial', 'generated')
   AND (b.article_id IS NULL OR b.version != ? OR b.branded_url IS NULL OR b.branded_url != a.image_url OR COALESCE(b.category, '') != COALESCE(a.category, ''))
   AND NOT (b.state = 'error' AND b.attempts >= ${MAX_ATTEMPTS} AND b.branded_at > datetime('now', '-1 day'))`;
 

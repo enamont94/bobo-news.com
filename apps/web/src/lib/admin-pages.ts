@@ -20,6 +20,7 @@ const PAGES: Record<string, AdminPageInfo> = {
   "/admin/reseaux": { title: "Réseaux sociaux", description: "Comptes officiels Bobo News affichés sur le site, et accès au Studio de publication." },
   "/admin/diffusion": { title: "Diffusion", description: "Textes et visuels prêts à publier pour chaque réseau social." },
   "/admin/media": { title: "Médias", description: "Photographies et licences des articles." },
+  "/admin/illustrations": { title: "Illustrations IA", description: "Génération, contrôle qualité, budget et audit des images des articles." },
   "/admin/ads": { title: "Publicités", description: "Encarts publicitaires affichés sur le site." },
   "/admin/traffic": { title: "Audience", description: "Visiteurs en direct, pages vues et articles les plus lus." },
   "/admin/settings": { title: "Paramètres", description: "Réglages de la publication automatique." },

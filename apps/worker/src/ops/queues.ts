@@ -47,6 +47,8 @@ const LANES: Record<string, Lane> = {
   photo_branding: "media",
   photo_retrofit: "media",
   image_backfill: "media",
+  illustration_sweep: "media",
+  illustration_repair: "media",
   social_notify: "social",
 };
 

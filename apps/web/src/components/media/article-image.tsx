@@ -2,7 +2,8 @@
 
 import { useState } from "react";
 import type { ArticleImageRatio } from "@/lib/article-image";
-import { isBrandedVisualUrl, isValidArticleImageUrl, getFallbackImageForArticle } from "@/lib/article-image";
+import { isBrandedVisualUrl, isValidArticleImageUrl } from "@/lib/article-image";
+import { generatedSrcSet } from "@/lib/generated-image";
 import type { ArticleImageKind, CategorySlug } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { getCategoryLabel } from "@/config/categories";
@@ -17,12 +18,13 @@ type ArticleImageProps = {
   ratio?: ArticleImageRatio;
   priority?: boolean;
   className?: string;
+  showCredit?: boolean;
+  /** Acceptés pour les appels existants ; ils ne choisissent plus d'image de remplacement. */
   id?: string;
   slug?: string;
   title?: string;
   tags?: string[];
   sourceName?: string;
-  showCredit?: boolean;
 };
 
 export function ArticleImage({
@@ -34,29 +36,12 @@ export function ArticleImage({
   priority = false,
   className,
   showCredit = false, // crédit affiché seulement sur la page article (licences CC BY)
-  id,
-  slug,
-  title,
-  tags,
-  sourceName
 }: ArticleImageProps) {
   const resolvedAlt = decodeHtmlEntities(alt);
   const [failedSrc, setFailedSrc] = useState<string | null>(null);
-  const activeSrc = src !== failedSrc ? normalizeDisplayImage(src) : null;
-  const [fallbackFailedSrc, setFallbackFailedSrc] = useState<string | null>(null);
-  const fallbackFailed = !activeSrc && fallbackFailedSrc === (src ?? "");
-
-  // Determiner le fallback
-  const fallback = getFallbackImageForArticle({
-    id: id || "",
-    slug: slug || "",
-    title: title || alt,
-    category,
-    tags,
-    sourceName
-  });
-
-  const displaySrc = activeSrc || fallback.imageUrl;
+  // Image absente ou illisible : emplacement neutre, jamais une photo de la rubrique.
+  const displaySrc = normalizeDisplayImage(src !== failedSrc ? src : undefined);
+  const srcSet = generatedSrcSet(displaySrc);
   // Visuel signé : affiché en entier (logo et rubrique toujours visibles), les
   // marges éventuelles du cadre étant comblées par la même image floutée.
   const branded = isBrandedVisualUrl(displaySrc);
@@ -70,12 +55,14 @@ export function ArticleImage({
           className,
         )}
       >
-        {!fallbackFailed && displaySrc && branded ? (
-          <img src={displaySrc} alt="" aria-hidden="true" decoding="async" loading={priority ? "eager" : "lazy"} className="absolute inset-0 h-full w-full scale-110 object-cover opacity-70 blur-xl" />
+        {displaySrc && branded ? (
+          <img src={displaySrc} srcSet={srcSet} sizes={srcSet && "240px"} alt="" aria-hidden="true" decoding="async" loading={priority ? "eager" : "lazy"} className="absolute inset-0 h-full w-full scale-110 object-cover opacity-70 blur-xl" />
         ) : null}
-        {!fallbackFailed && displaySrc ? (
+        {displaySrc ? (
           <img
             src={displaySrc}
+            srcSet={srcSet}
+            sizes={srcSet && ratioSizes[ratio]}
             alt={resolvedAlt}
             width={1200}
             height={675}
@@ -83,13 +70,7 @@ export function ArticleImage({
             className={cn("absolute inset-0 h-full w-full", branded ? "object-contain" : "object-cover")}
             loading={priority ? "eager" : "lazy"}
             fetchPriority={priority ? "high" : "auto"}
-            onError={() => {
-              if (activeSrc) {
-                setFailedSrc(src ?? null);
-              } else {
-                setFallbackFailedSrc(src ?? "");
-              }
-            }}
+            onError={() => setFailedSrc(src ?? null)}
           />
         ) : (
           <div className="flex h-full w-full flex-col justify-between border-y border-neutral-200 bg-neutral-50 p-5 text-neutral-950 sm:p-7" aria-label={`Article de la rubrique ${getCategoryLabel(category)}`}>
@@ -100,7 +81,7 @@ export function ArticleImage({
         )}
       </div>
 
-      {showCredit && activeSrc && imageCredit && (
+      {showCredit && displaySrc && imageCredit && (
         <figcaption className="mt-2 break-words text-xs leading-5 text-neutral-500">
           {imageCredit ? imageCredit.split(/(https?:\/\/[^\s]+)/g).map((part, index) => /^https?:\/\//.test(part) ? <a key={index} href={part} target="_blank" rel="noopener noreferrer" className="underline">{part.includes("creativecommons.org/") ? "Licence" : "Source"}</a> : part) : resolvedAlt}
         </figcaption>
@@ -139,3 +120,12 @@ const ratioClasses: Record<ArticleImageRatio, string> = {
   thumbnail: "aspect-square min-h-0 w-full",
 };
 
+/** Largeur d'affichage par emplacement (images à plusieurs tailles). */
+const ratioSizes: Record<ArticleImageRatio, string> = {
+  hero: "(max-width: 1280px) 100vw, 1280px",
+  featured: "(max-width: 1024px) 100vw, 800px",
+  card: "(max-width: 640px) 100vw, 420px",
+  related: "(max-width: 640px) 100vw, 420px",
+  inline: "(max-width: 1024px) 100vw, 800px",
+  thumbnail: "160px",
+};

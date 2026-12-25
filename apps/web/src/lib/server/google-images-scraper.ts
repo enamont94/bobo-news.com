@@ -1,19 +1,12 @@
-﻿import { createHash } from "node:crypto";
-import { mkdir, access, readdir } from "node:fs/promises";
-import path from "node:path";
-import { buildImageQuery, buildFallbackQuery } from "./image-search-query";
-
+﻿
 const TIMEOUT_MS = Number(process.env.GOOGLE_IMAGES_TIMEOUT_MS ?? 20_000);
-const MAX_BYTES = 15 * 1024 * 1024;
 const USER_AGENTS = [
   "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0 Safari/537.36",
   "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/130.0 Safari/537.36",
   "Mozilla/5.0 (Macintosh; Intel Mac OS X 14_5) AppleWebKit/605.1.15 Version/17.5 Safari/605.1.15",
 ];
 
-type ArticleImageInput = { id: string; slug?: string; title: string; category?: string; tags?: string[]; excerpt?: string };
 export type ScrapedCandidate = { url: string; width: number; height: number; alt: string; sourcePage?: string; provider?: "bright-data" | "google-playwright" | "google-cse" };
-export type GoogleImageResult = { path: string; query: string; selectedUrl?: string; fallback: boolean; sourceUrl?: string; artist?: string; license?: string; licenseUrl?: string; };
 
 function brightDataCandidates(value: unknown, query: string, output: ScrapedCandidate[] = []): ScrapedCandidate[] {
   if (typeof value === "string") {
@@ -46,7 +39,6 @@ export function isGoogleBlockedPage(pageUrl: string, pageText: string): boolean 
   return /\/sorry(?:\/|$)/i.test(pageUrl) || /unusual traffic|trafic exceptionnel|nos systÃ¨mes ont dÃ©tectÃ©|captcha/i.test(pageText);
 }
 
-function log(label: string, value: string) { console.info(`${label} ${value}`); }
 function randomItem<T>(items: T[]) { return items[Math.floor(Math.random() * items.length)]; }
 function sleep(ms: number) { return new Promise(resolve => setTimeout(resolve, ms)); }
 function looksLikeNoise(url: string, alt: string) {
@@ -139,73 +131,3 @@ export async function scrapeGoogleImages(query: string, maxResults = 12): Promis
     return await searchGoogleCustomImages(query, maxResults).catch((apiError) => { throw apiError instanceof Error ? apiError : error; });
   } finally { await browser.close(); }
 }
-
-async function downloadAndOptimize(candidate: ScrapedCandidate, article: ArticleImageInput): Promise<string | null> {
-  const response = await fetch(candidate.url, { headers: { "user-agent": randomItem(USER_AGENTS), accept: "image/avif,image/webp,image/jpeg,image/png" }, signal: AbortSignal.timeout(TIMEOUT_MS) });
-  if (!response.ok) throw new Error(`IMAGE_HTTP_${response.status}`);
-  const contentType = response.headers.get("content-type") ?? "";
-  if (!contentType.startsWith("image/") || /svg|gif/i.test(contentType)) throw new Error("IMAGE_TYPE_REJECTED");
-  const buffer = Buffer.from(await response.arrayBuffer());
-  if (buffer.length < 10_000 || buffer.length > MAX_BYTES) throw new Error("IMAGE_SIZE_REJECTED");
-  // eslint-disable-next-line @typescript-eslint/ban-ts-comment
-  // @ts-ignore
-  const sharp = (await import("sharp")).default;
-  const metadata = await sharp(buffer).metadata();
-  if (!metadata.width || !metadata.height || metadata.width < 800 || metadata.height < 450) throw new Error("IMAGE_DIMENSIONS_REJECTED");
-  const year = new Date().getUTCFullYear();
-  const month = String(new Date().getUTCMonth() + 1).padStart(2, "0");
-  const relativeDir = `/media/articles/${year}/${month}`;
-  const targetDir = path.join(process.cwd(), "public", relativeDir.replace(/^\//, ""));
-  await mkdir(targetDir, { recursive: true });
-  const filename = `${article.slug || createHash("sha1").update(article.id).digest("hex")}.webp`;
-  const targetPath = path.join(targetDir, filename);
-  await sharp(buffer).rotate().resize({ width: 1600, withoutEnlargement: true }).webp({ quality: 82 }).toFile(targetPath);
-  return `${relativeDir}/${filename}`;
-}
-
-export async function ensureArticleImage(article: ArticleImageInput): Promise<GoogleImageResult> {
-  let existingPath = "";
-  if (article.slug) {
-    const root = path.join(process.cwd(), "public", "media", "articles");
-    try {
-      const files = await readdir(root, { recursive: true });
-      const match = files.find(file => file.toString().endsWith(`${path.sep}${article.slug}.webp`) || file.toString() === `${article.slug}.webp`);
-      if (match) existingPath = `/media/articles/${match.toString().replaceAll(path.sep, "/")}`;
-      if (existingPath) { await access(path.join(process.cwd(), "public", existingPath.slice(1))); log("Image retenue:", existingPath); return { path: existingPath, query: "cache", fallback: false }; }
-    } catch { /* no cache yet */ }
-  }
-
-  const { generateSemanticQueries } = await import("./image-search-query");
-  const queries = generateSemanticQueries(article.title, article.tags ?? []);
-  const started = Date.now();
-  let lastError = "";
-  
-  const { searchWikimediaCommons } = await import("./wikimedia-scraper");
-
-  for (const query of [...new Set(queries)]) {
-    log("Recherche Wikimedia:", query);
-    try {
-      const candidates = await searchWikimediaCommons(query, 3);
-      for (const candidate of candidates) {
-        try {
-          const fakeCandidate = { url: candidate.url, width: 800, height: 600, alt: candidate.title };
-          const savedPath = await downloadAndOptimize(fakeCandidate, article);
-          if (savedPath) {
-            log("Telechargement Wikimedia:", "OK");
-            return { path: savedPath, query, selectedUrl: candidate.url, fallback: false, sourceUrl: candidate.sourceUrl, artist: candidate.artist, license: candidate.license, licenseUrl: candidate.licenseUrl };
-          }
-        } catch (error) {
-          lastError = error instanceof Error ? error.message : "WIKIMEDIA_DOWNLOAD_FAILED";
-        }
-      }
-    } catch (error) {
-      lastError = error instanceof Error ? error.message : "WIKIMEDIA_SEARCH_FAILED";
-    }
-  }
-
-  log("Erreur eventuelle:", lastError || "Aucune image Wikimedia valide");
-  log("Temps:", `${Date.now() - started} ms`);
-  return { path: "", query: queries[0] ?? "", fallback: true };
-}
-
-

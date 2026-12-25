@@ -132,6 +132,17 @@ IMAGE_SEARCH_ENABLED = "true"
 # 0 € et droits vérifiés. "google" réactiverait Google Images (droits non vérifiés).
 IMAGE_SOURCE_MODE = "licensed"
 AI_ILLUSTRATION = "off"
+# Illustrations éditoriales Gemini (docs/media/ILLUSTRATIONS-GEMINI.md). Actives dès que le
+# secret GEMINI_API_KEY existe ; "off" les coupe. Plafonds en USD, estimés au tarif public.
+GEMINI_ILLUSTRATIONS = "on"
+GEMINI_IMAGE_MODELS = "gemini-nano-banana-3,gemini-3-pro-image,gemini-3.1-flash-image"
+GEMINI_VISION_MODELS = "gemini-3.8-flash,gemini-3.7-flash,gemini-3.5-flash"
+GEMINI_IMAGE_DAILY_USD = "3"
+GEMINI_IMAGE_MONTHLY_USD = "60"
+# Part quotidienne réservée au remplacement des anciennes images (incluse dans le plafond du jour).
+GEMINI_BACKFILL_DAILY_USD = "1.5"
+# Repli quand ni Gemini ni photo vérifiée : visuel générique maison, identifié comme tel.
+PHOTO_EDITORIAL_FALLBACK = "on"
 # Coût marginal au-delà des 10 000 neurones inclus (tarif Workers AI publié).
 AI_USD_PER_1000 = "0.011"
 # Plafond financier IA : 1 $/jour (≈ 30 $/mois) → 10 000 + 90 909 neurones/jour.

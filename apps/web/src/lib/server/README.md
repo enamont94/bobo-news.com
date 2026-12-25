@@ -3,7 +3,7 @@
 Le pipeline est organisé en modules :
 
 - `image-search-query.ts` : requête courte et normalisée ;
-- `google-images-scraper.ts` : recherche Playwright et téléchargement local des images ;
+- `google-images-scraper.ts` : recherche Playwright (appelée par le Worker) ;
 - `image-provider.ts` : contrat provider extensible sans modifier le service ;
 - `image-search-service.ts` : cache, filtrage, scoring et déduplication ;
 - `image-search-middleware.ts` : validation des entrées de la route backend ;

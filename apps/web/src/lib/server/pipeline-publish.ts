@@ -1,6 +1,5 @@
 import { resolveCategory } from "@bobo/categories";
 ﻿import { callWorker } from "./worker-api";
-import { ensureArticleImage } from "./google-images-scraper";
 
 export type PublishResult = {
   publishedCount: number;
@@ -58,9 +57,7 @@ export async function publishAllConformantDrafts(): Promise<PublishResult> {
     const content = (draft.content ?? "").trim();
     const category = (draft.category ?? "").trim();
     const qualityScore = draft.quality_score ?? 0;
-    let imageUrl = (draft.image_url ?? "").trim();
-    let imageAlt = (draft.image_alt ?? "").trim();
-    let imageCredit = (draft.image_credit ?? "").trim();
+    const imageUrl = (draft.image_url ?? "").trim();
 
     const reasons: string[] = [];
 
@@ -83,74 +80,9 @@ export async function publishAllConformantDrafts(): Promise<PublishResult> {
     } else if (content.length < 5000) {
       reasons.push(`Contenu trop court : ${content.length} caractÃ¨res (minimum 5 000 requis)`);
     }
-    const isStoredImage = imageUrl.startsWith("/media/");
-    if (!isStoredImage || !imageAlt) {
-      try {
-        const downloaded = await ensureArticleImage({
-          id: String(draft.id),
-          slug,
-          title,
-          category,
-          tags: draft.tags ?? [],
-          excerpt: draft.excerpt,
-        });
-
-        const persisted = downloaded.path
-          ? { 
-              imageUrl: downloaded.path, 
-              imageAlt: title, 
-              imageSource: "wikimedia", 
-              imageKind: "specific",
-              imageCredit: downloaded.artist && downloaded.artist !== "Unknown" ? `${downloaded.artist} (${downloaded.license})` : undefined
-            }
-          : undefined;
-
-        if (persisted?.imageUrl) {
-          const patchResult = await callWorker(`/articles/${encodeURIComponent(String(draft.id))}`, {
-            method: "PATCH",
-            body: JSON.stringify({
-              imageUrl: persisted.imageUrl,
-              imageAlt: persisted.imageAlt,
-              imageCredit: persisted.imageCredit,
-              imageSource: persisted.imageSource,
-              imageKind: persisted.imageKind,
-            }),
-          });
-          if (!patchResult.ok) {
-            reasons.push(`Image Wikimedia trouvÃ©e mais sauvegarde impossible : ${patchResult.message ?? "erreur Worker"}`);
-          } else {
-            imageUrl = persisted.imageUrl;
-            imageAlt = persisted.imageAlt;
-            imageCredit = persisted.imageCredit ?? imageCredit;
-          }
-        }
-      } catch (error) {
-        console.error("[Wikimedia Images] Ã©chec non bloquant", error);
-      }
-    }
-
-    // Si aucune image n'a pu Ãªtre trouvÃ©e, on assigne un fallback propre.
-    if (!imageUrl || !imageUrl.startsWith("/media/")) {
-      const { getFallbackImageForArticle } = await import("@/lib/article-image");
-      const fallbackData = getFallbackImageForArticle({ id: String(draft.id), slug, title, category: category as import("@/lib/types").CategorySlug, tags: draft.tags ?? [], sourceName: undefined });
-      
-      const patchResult = await callWorker(`/articles/${encodeURIComponent(String(draft.id))}`, {
-        method: "PATCH",
-        body: JSON.stringify({
-          imageUrl: fallbackData.imageUrl,
-          imageAlt: title,
-          imageCredit: fallbackData.credit,
-          imageSource: "local-fallback",
-          imageKind: "fallback"
-        }),
-      });
-      if (!patchResult.ok) {
-        reasons.push(`Erreur de sauvegarde fallback : ${patchResult.message ?? "erreur Worker"}`);
-      } else {
-        imageUrl = fallbackData.imageUrl;
-        imageAlt = title;
-      }
-    }
+    // Pas d'image propre à l'article : il n'est pas publié. Le Worker en prépare une
+    // (illustration ou photo vérifiée) ; aucune image de rubrique n'est substituée.
+    if (!imageUrl) reasons.push("Image en attente : illustration ou photo vérifiée requise");
 
     const draftName = title || slug || `Brouillon #${draft.id}`;
 

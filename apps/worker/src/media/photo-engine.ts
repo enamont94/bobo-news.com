@@ -393,6 +393,13 @@ export function scorePhoto(candidate: PhotoCandidate, analysis: PhotoAnalysis, e
   const depicts = new Set(candidate.depicts ?? []);
   const labelsOf = (entity: ResolvedEntity | undefined) => entity ? [entity.title, entity.labels.fr, entity.labels.en, entity.labels.es, entity.mention] : [analysis.mainEntity];
 
+  // Un lieu cité n'est jamais le sujet : la photo d'une ville n'illustre pas ce qui s'y passe,
+  // sauf prise le jour même et légendée comme l'événement.
+  if (main?.kind === "place") {
+    const sameDay = candidate.takenAt ? daysBetween(candidate.takenAt.slice(0, 10), analysis.eventDate) <= 2 : false;
+    if (!sameDay || !analysis.eventWords.some((word) => haystack.includes(` ${normalizeWords(word)} `))) return reject("LIEU_SANS_RAPPORT_DIRECT");
+  }
+
   // Entité principale (30).
   let entity = 0;
   if (main && depicts.has(main.qid)) { entity = 30; reasons.push(`représente ${main.title} (Wikidata ${main.qid})`); }
@@ -473,6 +480,9 @@ export function defaultFetcher(budget: { left: number } = { left: 12 }): Fetcher
 type WikiSearch = { query?: { pages?: Record<string, { title?: string; index?: number; description?: string; pageprops?: { wikibase_item?: string; disambiguation?: string } }> } };
 type WikidataEntities = { entities?: Record<string, { labels?: Record<string, { value: string }>; claims?: Record<string, Array<{ mainsnak?: { datavalue?: { value?: { id?: string } } } }>> }> };
 
+/** Mots vides : « Des maires » ne désigne pas « Organisation des Nations unies ». */
+const MENTION_STOP_WORDS = new Set("un une des les la le de du et en au aux ce ces cette sur pour par avec dans deux trois quatre cinq six sept huit neuf dix the of and".split(" "));
+
 /** Entités du titre résolues sur Wikipédia (fr) et Wikidata, au plus 3, en 2 à 4 requêtes. */
 export async function resolveEntities(analysis: PhotoAnalysis, article: ArticleForPhoto, fetcher: Fetcher): Promise<ResolvedEntity[]> {
   const wanted = [...new Set([analysis.mainEntity, ...analysis.opponents, ...analysis.entities].filter((value): value is string => Boolean(value)))].slice(0, 3);
@@ -494,9 +504,14 @@ export async function resolveEntities(analysis: PhotoAnalysis, article: ArticleF
       if (!isNamedEntityDescription(hit.description)) continue;
       // La page doit correspondre à la mention : tous ses mots significatifs dans l'article, ou la mention entière dans son titre.
       const pageWords = normalizeWords(hit.title.replace(/\s*\([^)]*\)\s*$/, "")).split(" ").filter((word) => word.length > 2);
-      const mentionWords = normalizeWords(mention).split(" ").filter((word) => word.length > 1);
+      const mentionWords = normalizeWords(mention).split(" ").filter((word) => word.length > 1 && !MENTION_STOP_WORDS.has(word));
+      if (!mentionWords.length) continue;
       const pageInArticle = pageWords.length > 0 && pageWords.every((word) => ` ${text} `.includes(` ${word} `));
-      const mentionInPage = mentionWords.every((word) => normalizeWords(hit.title ?? "").split(" ").includes(word));
+      // Un seul mot ne suffit que s'il est tout le titre ou le nom de famille d'une personne :
+      // « Trois » n'est pas « Trois-Rivières », « Starship » n'est pas « Starship Troopers ».
+      const fullPageWords = normalizeWords(hit.title.replace(/\s*\([^)]*\)\s*$/, "")).split(" ");
+      const mentionInPage = mentionWords.every((word) => fullPageWords.includes(word)) && (mentionWords.length > 1 || fullPageWords.length === 1
+        || (fullPageWords[fullPageWords.length - 1] === mentionWords[0] && /\b(?:ne|nee|homme|femme)\b/.test(normalizeWords(hit.description ?? ""))));
       // Et au moins un mot significatif commun avec la mention : « Débranchez CNews » ne doit pas
       // se résoudre en « Organisation des Nations unies » parce que l'ONU est citée ailleurs.
       const pageWordSet = new Set(normalizeWords(hit.title).split(" "));

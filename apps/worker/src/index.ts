@@ -6,6 +6,9 @@ import { remainingDailyGenerations } from "./content/daily-target";
 import { articleIdentifierFromUnknown } from "./article-id";
 import { emitStudioWebhook } from "./studio-webhook";
 import { hasPublicationPhoto } from "./media/publication-photo";
+import type { IllustrationEnv } from "./media/illustration/config";
+import { isHeldForFactCheck } from "./media/illustration/store";
+import { illustrationAdmin, illustrationSweep, repairArticle } from "./media/illustration/admin";
 import { isEditorialPublicationHour } from "./content/publication-window";
 import { PHOTO_DUE_WHERE, PHOTO_STRATEGY_COUNTS_SQL, PHOTO_STRATEGY_RECENT_SQL } from "./media/photo-automation";
 import { retrofitStatus, rollbackRetrofit } from "./media/photo-retrofit";
@@ -47,7 +50,7 @@ import { advertiseRequestHandler } from "./advertise-request";
 import { ensureSupervisorSchema, expectedByHour, runSupervisor, supervisorHealth } from "./supervisor";
 import { decideRecommendationHandler, generateInsightsHandler, latestInsightsHandler, metricsHandler, writerStatsHandler } from "./insights";
 
-type Env = {
+type Env = Omit<IllustrationEnv, "DB" | "AI" | "MEDIA_BUCKET" | "IMAGES"> & {
   AI_DAILY_USD?: string;
   AI_USD_PER_1000?: string;
   D1_EDITORIAL_ROWS?: string;
@@ -722,6 +725,11 @@ const routes: Route[] = [
   route("POST", "/admin/images/retrofit/rollback", retrofitRollbackHandler),
   route("GET", "/admin/images/branding", brandingStatusHandler),
   route("POST", "/admin/images/branding/run", brandingRunHandler),
+  route("GET", "/admin/illustrations", (context) => requireAdmin(context.request, context.env) ? illustrationAdmin.status(context.env) : json({ ok: false, error: "Unauthorized" }, 401)),
+  route("POST", "/admin/illustrations/:action", async (context) => {
+    if (!requireAdmin(context.request, context.env)) return json({ ok: false, error: "Unauthorized" }, 401);
+    return illustrationAdmin.act(context.env, context.params.action, await context.request.json().catch(() => ({})) as Record<string, unknown>, (task) => enqueue(context.env, task));
+  }),
   route("GET", "/admin/images/provider-test", imageProviderTestHandler),
   route("GET", "/admin/images/download-test", imageDownloadTestHandler),
   route("POST", "/admin/editorial/images/repair-branded", adminRepairBrandedImages),
@@ -775,7 +783,7 @@ export default {
 
       // Budget D1 entamé (≥ 1 M) ou budget photo du jour dépassé : les travaux photo en lot
       // sont abandonnés (aucun traitement rétroactif), le reste continue.
-      if ((atLeast(budget.level, "suspend") || featureOverBudget(budget, "photos")) && ["photo_branding", "photo_retrofit", "image_backfill"].includes(String(job.type))) {
+      if ((atLeast(budget.level, "suspend") || featureOverBudget(budget, "photos")) && ["photo_branding", "photo_retrofit", "image_backfill", "illustration_sweep", "illustration_repair"].includes(String(job.type))) {
         message.ack();
         continue;
       }
@@ -850,6 +858,10 @@ async function runScheduledWithBudget(event: ScheduledController, env: Env, rawE
       ctx.waitUntil(syncInstagramReelsIfStale(env).catch((error) => console.error("instagram_reels", error)));
       // Réseaux sociaux : file dédiée (une panne du Studio ne retarde jamais la publication).
       await enqueue(env, { type: "social_notify", level: budget.level, created_at: new Date().toISOString() }).catch(() => emitStudioWebhook(env, budget.level).catch(error => console.error("studio",error)));
+    }
+    if (phase === RSS && new Date(event.scheduledTime).getUTCMinutes() === 30 && !atLeast(budget.level, "warn")) {
+      // Audit progressif du catalogue et remplacement des images fautives, dans la limite des budgets.
+      await enqueue(env, { type: "illustration_sweep", created_at: new Date().toISOString() }).catch(error => console.error("illustrations",error));
     }
     if (phase === RSS && new Date(event.scheduledTime).getUTCMinutes() === 0 && !atLeast(budget.level, "warn")) {
       ctx.waitUntil(Promise.allSettled([purgeExpiredAnalytics(env), purgeAgentLogs(env)]));
@@ -1736,6 +1748,14 @@ async function processQueueJob(env: Env, job: QueueJob) {
       await emitStudioWebhook(env, (job.level as never) ?? "ok");
       return;
     }
+    case "illustration_sweep": {
+      console.log(JSON.stringify({ stage: "illustration_sweep", ...await illustrationSweep(env, (task) => enqueue(env, task)) }));
+      return;
+    }
+    case "illustration_repair": {
+      if (job.article_id !== undefined) await repairArticle(env, Number(job.article_id));
+      return;
+    }
     case "photo_retrofit":
       // Refonte du catalogue arrêtée définitivement : les messages restants sont ignorés.
       return;
@@ -2180,9 +2200,11 @@ async function publishDueScheduledArticles(env: Env) {
       score: article.score,
     });
     const photoApproved = await hasPublicationPhoto(env.DB, "articles", article.id);
-    if (!report.valid || !photoApproved || !article.image_alt?.trim() || !article.source_url?.trim()) {
+    const factCheckHold = await isHeldForFactCheck(env.DB, String(article.id));
+    if (!report.valid || !photoApproved || factCheckHold || !article.image_alt?.trim() || !article.source_url?.trim()) {
       const reasons = [...report.reasons];
       if (!photoApproved) reasons.push("PHOTO_RIGHTS_OR_HD_UNVERIFIED");
+      if (factCheckHold) reasons.push("FACT_CHECK_REQUIRED");
       if (!article.image_alt?.trim()) reasons.push("texte alternatif manquant");
       if (!article.source_url?.trim()) reasons.push("source manquante");
       await env.DB.prepare("UPDATE articles SET status = 'draft', failure_code = 'PUBLICATION_VALIDATION_FAILED', failure_message = ?, publication_blocked_reason = ?, updated_at = ? WHERE id = ? AND status = 'scheduled'")
@@ -4034,15 +4056,16 @@ async function validateDraftForPublication(env: Env, draft: ClusterDraftRow) {
     return { ok: false, reason: "invalid_image_kind", contentLength };
   }
 
-  // Jamais de publication automatique avec l'illustration typographique (« fond bleu ») :
-  // le brouillon attend une vraie photo (nouvelle recherche toutes les 2 h pendant 48 h).
-  if (normalizeImageKindValue(draft.image_kind, true) === "editorial") return { ok: false, reason: "PHOTO_REQUIRED_EDITORIAL_VISUAL", contentLength };
+  // Fait central non confirmé par les sources : isolé jusqu'à la décision d'un humain.
+  if (draft.id !== undefined && await isHeldForFactCheck(env.DB, `draft:${draft.id}`)) return { ok: false, reason: "FACT_CHECK_REQUIRED", contentLength };
+  // Admis : photo vérifiée, illustration IA validée, ou visuel générique maison clairement
+  // identifié (repli). Droits, contrôle et mention sont vérifiés par hasPublicationPhoto.
   if (draft.id === undefined || !(await hasPublicationPhoto(env.DB, "article_drafts", draft.id))) return { ok: false, reason: "PHOTO_RIGHTS_OR_HD_UNVERIFIED", contentLength };
   if (draft.cluster_id) {
     const sources = await getClusterSourceItems(env, Number(draft.cluster_id));
     if (!sources.some(item => item.source_name?.trim() && recentSource(item.published_at))) return { ok:false, reason:"SOURCE_DATE_OR_NAME", contentLength };
     const credit = await env.DB.prepare("SELECT image_credit FROM article_drafts WHERE id=?").bind(draft.id).first<{image_credit:string|null}>();
-    if (!credit?.image_credit?.trim() || ["generated","fallback"].includes(String(draft.image_kind))) return { ok:false, reason:"PHOTO_OR_CREDIT_REQUIRED", contentLength };
+    if (!credit?.image_credit?.trim() || draft.image_kind === "fallback") return { ok:false, reason:"PHOTO_OR_CREDIT_REQUIRED", contentLength };
   }
   const guard = await editorialGuard(env, draft);
   if (guard) return { ok: false, reason: guard, contentLength };
@@ -7432,7 +7455,8 @@ async function mediaDetailHandler(context: RouteContext): Promise<Response> {
 async function serveMediaHandler(context: RouteContext): Promise<Response> {
   if (!context.env.MEDIA_BUCKET) return new Response("Media storage is not configured", { status: 503 });
   const key = context.url.pathname.replace(/^\/media\//, "");
-  if (!key || key.includes("..") || key.startsWith("/")) return new Response("Not found", { status: 404 });
+  // Originaux générés (sans mention visible) : conservés pour la traçabilité, jamais servis.
+  if (!key || key.includes("..") || key.startsWith("/") || /^originals(?:\/|%2f)/i.test(key)) return new Response("Not found", { status: 404 });
   // Lecture partielle (Range) : indispensable pour lire les vidéos des rédacteurs (Safari, avance rapide).
   const range = context.request.headers.get("range")?.match(/^bytes=(\d*)-(\d*)$/);
   if (range) {
@@ -7907,17 +7931,15 @@ async function reconcileLocalArticleImages(context: RouteContext): Promise<Respo
     FROM article_drafts
     WHERE status = 'published'
       AND ${includeExternal ? "COALESCE(image_url, '') LIKE 'http%'" : "COALESCE(image_url, '') LIKE '/media/photos/%'"}
-      AND COALESCE(image_kind, '') != 'specific'
+      AND COALESCE(image_kind, '') NOT IN ('specific', 'generated', 'editorial', 'wikimedia')
       AND COALESCE(image_source, '') != 'manual_image_repair_required'
     ORDER BY COALESCE(published_at, created_at) DESC
     LIMIT ?
   `).bind(limit).all<any>()).results ?? [];
   for (const row of draftRows) {
-    const category = String(row.category ?? "").toLowerCase();
-    const currentUrl = String(row.image_url ?? "");
-    const imageUrl = currentUrl.includes("/editorial/")
-      ? ({ france: "/media/photos/france/paris-skyline.webp", international: "/media/photos/defense/world-flags.webp", politique: "/media/photos/politics/parliament-hemicycle.webp", science: "/media/photos/science/laboratory.webp", sport: "/media/photos/sport/stadium.webp", tech: "/media/photos/tech/ai-network.webp", technologie: "/media/photos/tech/ai-network.webp", culture: "/media/photos/culture/cinema-hall.webp" } as Record<string, string>)[category] ?? "/media/photos/generic/paris-skyline.webp"
-      : currentUrl;
+    const imageUrl = String(row.image_url ?? "");
+    // Ancien visuel de rubrique : jamais remplacé par une autre image de rubrique.
+    if (imageUrl.includes("/editorial/")) continue;
     try {
       if (includeExternal) {
         const { downloadImage, convertToWebp } = await import("./media/remote-image");
@@ -8006,7 +8028,7 @@ async function fetchOpenGraphImage(url: string): Promise<{ imageUrl: string; ima
 
 async function needsLicensedPhoto(env: Env, draft: ClusterDraftRow) {
   if (!draft.id || !draft.image_url?.trim() || !draft.image_credit?.trim()) return true;
-  if (["editorial","generated","fallback","placeholder"].includes(draft.image_kind ?? "")) return true;
+  if (["fallback","placeholder"].includes(draft.image_kind ?? "")) return true;
   return !await hasPublicationPhoto(env.DB,"article_drafts",draft.id);
 }
 
@@ -9220,7 +9242,7 @@ async function validatePublicArticle(env: Env, article: { id?: string | number; 
     return { valid: false, contentLength, imageValid: false, reason: "invalid_image_kind" };
   }
 
-  if (article.imageKind === "editorial") return { valid: false, contentLength, imageValid: false, reason: "PHOTO_REQUIRED_EDITORIAL_VISUAL" };
+  if (article.id !== undefined && await isHeldForFactCheck(env.DB, article.sourceTable === "articles" ? String(article.id) : `draft:${article.id}`)) return { valid: false, contentLength, imageValid: true, reason: "FACT_CHECK_REQUIRED" };
   if (article.id === undefined || !(await hasPublicationPhoto(env.DB, article.sourceTable, article.id))) return { valid: false, contentLength, imageValid: false, reason: "PHOTO_RIGHTS_OR_HD_UNVERIFIED" };
   return { valid: true, contentLength, imageValid: true, reason: null };
 }
@@ -10036,6 +10058,8 @@ async function approveSensitiveDraftHandler({ request, env, params }: RouteConte
   await ensureEditorialGuardColumns(env);
   const result = await env.DB.prepare("UPDATE article_drafts SET human_approved_at = CURRENT_TIMESTAMP, publication_blocked_reason = NULL WHERE id = ? AND status <> 'published'").bind(Number(params.id)).run();
   if (!(result.meta.changes ?? 0)) return json({ ok: false, error: "Brouillon introuvable ou déjà publié" }, 404);
+  // La validation humaine lève aussi l'isolement pour vérification des faits.
+  await env.DB.prepare("UPDATE image_briefs SET approved_at = CURRENT_TIMESTAMP WHERE article_key = ?").bind(`draft:${params.id}`).run().catch(() => undefined);
   await logAgent(env, "publication", "info", `Sujet sensible validé par un humain (brouillon #${params.id})`);
   return json({ ok: true });
 }

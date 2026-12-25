@@ -1,3 +1,4 @@
+import { isGeneratedImageUrl } from "@/lib/generated-image";
 import { getCategoryLabel } from "@/config/categories";
 import { getArticleCanonical, getArticleSeoDescription } from "@/lib/article-seo";
 import { getAllArticles } from "@/services/articles.service";
@@ -26,7 +27,7 @@ export async function GET() {
       <description>${escapeXml(getArticleSeoDescription(article))}</description>
       <category>${escapeXml(getCategoryLabel(article.category))}</category>
       <pubDate>${new Date(article.publishedAt!).toUTCString()}</pubDate>${image ? `
-      <media:content url="${escapeXml(image)}" medium="image" type="image/webp" width="1200" height="675" />
+      <media:content url="${escapeXml(image)}" medium="image" type="image/webp" width="1200" height="675">${isGeneratedImageUrl(image) ? `<media:credit>${escapeXml(article.imageCredit ?? "")}</media:credit>` : ""}</media:content>
       <enclosure url="${escapeXml(image)}" type="image/webp" length="0" />` : ""}
     </item>`;
   });

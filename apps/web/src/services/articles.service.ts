@@ -2,7 +2,7 @@ import { CATEGORY_REGISTRY, resolveCategory } from "@bobo/categories";
 import { articlesMock } from "@/data/articles.mock";
 import { articleLongForm } from "@/data/articles-content";
 import { cleanEditorialMarkdown, frenchTitleCase } from "@/lib/editorial-text";
-import { getArticleImage, getUniqueArticleImages, isValidArticleImageUrl, normalizeArticleImageKind, normalizeArticleImageUrl } from "@/lib/article-image";
+import { getArticleImage, isValidArticleImageUrl, normalizeArticleImageKind, normalizeArticleImageUrl } from "@/lib/article-image";
 import { isArticleLongEnough, isArticlePublishable, isArticleVisible } from "@/lib/editorial-rules";
 import {
   calculateReadingTime,
@@ -88,8 +88,7 @@ type ApiArticleResponse = ApiArticle | {
 export async function getAllArticles() {
   const apiArticles = await fetchApiArticles();
   const sourceArticles = apiArticles ?? [];
-  const articles = await Promise.all(sourceArticles.map(enrichArticleImage));
-  return getUniqueArticleImages(articles);
+  return Promise.all(sourceArticles.map(enrichArticleImage));
 }
 
 export async function getPublicArticles() {
@@ -149,9 +148,9 @@ export async function getPublicArticlesByCategory(category: CategorySlug) {
   const apiArticles = await fetchApiArticles(category);
   const source = await Promise.all((apiArticles ?? []).map(enrichArticleImage));
 
-  return getUniqueArticleImages(source
+  return source
     .filter((article) => article.category.toLowerCase() === category.toLowerCase())
-    .sort(byEditorialRelevance));
+    .sort(byEditorialRelevance);
 }
 
 export async function getArticlesByCategory(category: CategorySlug) {
@@ -696,15 +695,15 @@ async function enrichArticleImage(article: Article): Promise<Article> {
     return article;
   }
 
-  // Les anciennes images source/stock et les URL externes retirées doivent
-  // recevoir une photo locale déterministe, sinon l'interface n'affiche
-  // qu'un placeholder alors que l'article est bien publiable.
+  // Image absente ou retirée : l'emplacement neutre est affiché (ArticleImage), jamais
+  // une photo locale tirée de la rubrique, qui serait sans rapport avec le sujet.
   const resolved = getArticleImage(article);
+  if (!resolved) return { ...article, imageUrl: undefined, imageCredit: undefined, imageSource: undefined };
   return {
     ...article,
     imageUrl: resolved.src,
     imageKind: resolved.imageKind,
-    imageSource: resolved.imageSource ?? (resolved.isFallback ? "local-fallback" : article.imageSource),
+    imageSource: resolved.imageSource,
     imageCredit: resolved.imageCredit ?? article.imageCredit,
     imageAlt: resolved.alt || article.title,
   };
