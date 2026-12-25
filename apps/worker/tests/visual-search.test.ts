@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { fetchCatalogue } from "../src/media/photo-engine";
 import { planFromBrief, resolveSubjects, searchPhotos } from "../src/media/visual-search";
-import { reviewPhoto } from "../src/media/photo-review";
+import { parsePhotoReview, reviewPhoto } from "../src/media/photo-review";
 import { findPlannedPhoto } from "../src/media/photo-retrofit";
 import { addArticle, fakeMedia, memoryD1 } from "./helpers-illustration";
 
@@ -65,7 +65,7 @@ test("contrôle visuel : reçoit la fiche du catalogue et l'interdiction de reco
   const db = { prepare: () => ({ bind() { return this; }, run: async () => ({ meta: {} }), first: async () => null, all: async () => ({ results: [] }) }), exec: async () => ({}), batch: async () => [] };
   const env = { DB: db as never, AI: { run: async (_: string, body: unknown) => { sent = JSON.stringify(body); return { response: JSON.stringify({ relevant: true, photo: true, mediaLogo: false, overlayText: false, synthetic: false, confidence: 1 }) }; } } as never };
   const verdict = await reviewPhoto(env, { bytes: new ArrayBuffer(8), mimeType: "image/jpeg" }, { title: "T" }, { title: "Marine Le Pen 2022", date: "2022", use: "archive" });
-  assert.equal(verdict.accepted, true); assert.match(sent, /Marine Le Pen 2022/); assert.match(sent, /Never recognise anyone from their face/);
+  assert.equal(verdict.accepted, true); assert.match(sent, /Marine Le Pen 2022/); assert.match(sent, /never recognise anyone from their face/);
 });
 
 test("photo trouvée : contrôlée sans notre logo, recherche plafonnée, contrôleur en panne = aucune publication", async () => {
@@ -112,4 +112,13 @@ test("personnalité du titre cherchée en premier ; une personne sans page Wikip
 test("un portrait seul passe devant une photo à deux", async () => {
   const { fetcher } = catalogue([[/titles=/, wiki("François Hollande", "Q157")], [/P180=Q157/, pages(page(1, "François Hollande & Enrico Letta", { DateTimeOriginal: "2024-01-01" }), page(2, "François Hollande", { DateTimeOriginal: "2024-01-01" }))]]);
   assert.equal((await searchPhotos(article, { people: ["François Hollande"], subjects: [], scenes: [] }, fetcher)).photos[0].candidate.title, "François Hollande");
+});
+
+test("photo de catalogue : sujet identique exigé, et refus si le lecteur peut être trompé", () => {
+  const base = { photo: true, mediaLogo: false, overlayText: false, synthetic: false, confidence: 1 };
+  const verdict = (value: object) => parsePhotoReview({ response: JSON.stringify({ ...base, ...value }) }).reason;
+  assert.equal(verdict({ same_subject: true, misleading: false }), "PHOTO_VISUALLY_REVIEWED");
+  assert.equal(verdict({ same_subject: true, misleading: true }), "PHOTO_UNRELATED_SUBJECT");
+  assert.equal(verdict({ same_subject: false, misleading: false }), "PHOTO_UNRELATED_SUBJECT");
+  assert.equal(verdict({ same_subject: true }), "PHOTO_REVIEW_INVALID", "réponse incomplète : jamais une autorisation");
 });
