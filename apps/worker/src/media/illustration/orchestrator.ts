@@ -39,8 +39,11 @@ export async function loadArticle(db: D1Database, table: ArticleTable, id: strin
 }
 const hostOf = (url: string) => { try { return new URL(url).hostname; } catch { return "source"; } };
 
+/** À augmenter quand la direction artistique change : les articles restés sans image retrouvent trois essais. */
+const DIRECTION_VERSION = "photo-2";
+
 export async function inputHash(article: ArticleInput) {
-  const text = JSON.stringify([article.title, article.summary, article.content, article.category]);
+  const text = JSON.stringify([DIRECTION_VERSION, article.title, article.summary, article.content, article.category]);
   return (await hashBytes(new TextEncoder().encode(text).buffer as ArrayBuffer)).slice(0, 32);
 }
 

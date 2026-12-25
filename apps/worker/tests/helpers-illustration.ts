@@ -63,7 +63,7 @@ export function fakeMedia(size = { width: 2752, height: 1536 }) {
 
 export const BRIEF = {
   fact_status: "verified", verified_facts: ["Several rural mayors refuse the bonus."], unverified_claims: [], people: [], places: ["France"], organizations: [], events: [], themes: ["local politics"],
-  visual_subject: "A French rural town hall desk with a tricolour sash beside an unopened official envelope.", must_show: ["tricolour mayor sash"], must_avoid: ["protest"], sensitive: false, treatment: "photographic",
+  visual_subject: "A French rural town hall desk with a tricolour sash beside an unopened official envelope.", photo_prompt: "Close photograph of a tricolour mayor sash on an oak desk, 85 mm lens, soft window light.", must_show: ["tricolour mayor sash"], must_avoid: ["protest"], sensitive: false, treatment: "photographic",
 };
 export const GOOD = { observed: "A mayor's sash on a desk.", unrelated: false, misleading_event: false, wrong_context: false, real_person: false, text_or_watermark: false, logo: false, graphic_content: false, defects: [{ criterion: "visual", severity: "minor", what: "Slightly flat light." }] };
 
