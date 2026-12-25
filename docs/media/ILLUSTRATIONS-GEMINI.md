@@ -77,7 +77,7 @@ Page « Illustrations IA », section « Brouillons en attente ». « Essayer sur
 
 - Un article à la fois : sujet sensible, doublon ou source trop ancienne écarté sans dépense, faits, même événement déjà publié ou annonce dépassée, relecture, image, contrôles de publication, mise en ligne.
 - Tri des sujets sensibles plus large que celui du flux quotidien (`isDelicate`, puis lecture du texte entier) : dans le doute, l'article reste en brouillon.
-- Seuls changent la limite d'âge des sources, le nombre d'articles par jour et le budget d'images, pour ce lot uniquement. Ni ce budget ni ces articles n'entament ceux du jour ; seul le plafond mensuel est commun.
+- Seuls changent la limite d'âge des sources, le nombre d'articles par jour et le budget d'images, pour ce lot uniquement. Ni ce budget ni ces articles n'entament ceux du jour ou du mois.
 - Le visuel générique ne suffit pas : sans image validée, l'article reste en brouillon.
-- Trois incidents techniques d'affilée : retour au premier article touché, pause, reprise au passage horaire ; arrêt après douze pauses. Un incident isolé laisse l'article en brouillon (« erreur technique ») : relancer le lot le reprend.
+- Incident technique : l'article est repris en fin de lot, trois essais au plus, puis il reste en brouillon (« erreur technique »). Trois incidents sans publication entre-temps : pause, reprise au passage horaire ; arrêt après douze pauses.
 - « Arrêter » vaut aussi pour l'article en cours.

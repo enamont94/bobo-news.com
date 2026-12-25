@@ -1,4 +1,5 @@
 import type { D1Database } from "@cloudflare/workers-types";
+import { ensureIllustrationSchema } from "./media/illustration/store";
 import { computeFunnel, type Funnel } from "./content/publication-funnel";
 
 /**
@@ -205,14 +206,15 @@ export async function readSnapshot(db: D1Database, now = Date.now()): Promise<He
   // Début du jour de Paris en UTC (published_at est stocké en UTC, format SQLite).
   const offsetHours = (Date.parse(new Date(now).toLocaleString("en-US", { timeZone: "Europe/Paris" })) - Date.parse(new Date(now).toLocaleString("en-US", { timeZone: "UTC" }))) / 3_600_000;
   const dayStartUtc = new Date(Date.parse(`${parisDay}T00:00:00Z`) - offsetHours * 3_600_000).toISOString().replace("T", " ").slice(0, 19);
+  await ensureIllustrationSchema(db);
   const [lastRun, raw6h, pub6h, funnel, slots, today, fresh] = await Promise.all([
     safe(db.prepare("SELECT started_at, status FROM automation_runs ORDER BY started_at DESC LIMIT 1").first<{ started_at: string; status: string }>()),
     safe(db.prepare("SELECT COUNT(*) AS n FROM raw_items WHERE created_at >= datetime('now', '-6 hours')").first<{ n: number }>()),
-    safe(db.prepare("SELECT COUNT(*) AS n FROM article_drafts WHERE status = 'published' AND published_at >= datetime('now', '-2 hours')").first<{ n: number }>()),
+    safe(db.prepare("SELECT COUNT(*) AS n FROM article_drafts WHERE publication_batch IS NULL AND status = 'published' AND published_at >= datetime('now', '-2 hours')").first<{ n: number }>()),
     computeFunnel(db, 24),
     // Index (cron, status, started_at) : 4 lignes lues.
     safe(db.prepare("SELECT details, articles_published AS published FROM automation_runs WHERE cron = '4-59/15 * * * *' AND status = 'completed' ORDER BY started_at DESC LIMIT 4").all<{ details: string | null; published: number }>()),
-    safe(db.prepare("SELECT COUNT(*) AS n FROM article_drafts WHERE status = 'published' AND published_at >= ?").bind(dayStartUtc).first<{ n: number }>()),
+    safe(db.prepare("SELECT COUNT(*) AS n FROM article_drafts WHERE publication_batch IS NULL AND status = 'published' AND published_at >= ?").bind(dayStartUtc).first<{ n: number }>()),
     // Borné : on veut seulement savoir s'il reste de la matière fraîche.
     safe(db.prepare("SELECT COUNT(*) AS n FROM (SELECT 1 FROM raw_items WHERE created_at >= datetime('now','-24 hours') AND datetime(published_at) BETWEEN datetime('now','-24 hours') AND datetime('now') LIMIT 50)").first<{ n: number }>()),
   ]);

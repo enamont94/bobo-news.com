@@ -14,7 +14,13 @@ const SCHEMA = [
 ];
 let ready: Promise<void> | null = null;
 export async function ensureIllustrationSchema(db: D1Database) {
-  ready ??= (async () => { for (const sql of SCHEMA) await db.prepare(sql).run(); })().catch((error) => { ready = null; throw error; });
+  ready ??= (async () => {
+    for (const sql of SCHEMA) await db.prepare(sql).run();
+    for (const [table, column] of [["image_generation_budget", "batch_usd REAL NOT NULL DEFAULT 0"], ["article_drafts", "publication_batch TEXT"]]) {
+      try { await db.prepare(`ALTER TABLE ${table} ADD COLUMN ${column}`).run(); }
+      catch (error) { if (!/duplicate column|no such table/i.test(String(error))) throw error; }
+    }
+  })().catch((error) => { ready = null; throw error; });
   await ready;
 }
 /** Une base neuve par test. */
@@ -29,11 +35,12 @@ const today = () => new Date().toISOString().slice(0, 10);
 export async function reserveSpend(db: D1Database, usd: number, caps: { daily: number; monthly: number; backfill: number; batch?: { since: string; total: number } }, backfill: boolean, day = today()): Promise<boolean> {
   await db.prepare("INSERT OR IGNORE INTO image_generation_budget (day) VALUES (?)").bind(day).run();
   const share = backfill ? usd : 0; const batch = caps.batch;
-  // Un lot a son propre budget : il n'entame pas celui des articles du jour. Le plafond du mois vaut pour tous.
+  // Un lot a son propre budget, approuvé à part : il n'entame ni le jour ni le mois des articles courants.
+  const lane = batch ? "batch_usd" : "spent_usd - batch_usd";
   const result = await db.prepare(`UPDATE image_generation_budget SET spent_usd = spent_usd + ?, backfill_usd = backfill_usd + ?, batch_usd = batch_usd + ?, calls = calls + 1
     WHERE day = ? AND (? = 1 OR spent_usd - batch_usd + ? <= ?)
       AND (SELECT COALESCE(SUM(batch_usd), 0) FROM image_generation_budget WHERE day >= ?) + ? <= ? AND backfill_usd + ? <= ?
-      AND (SELECT COALESCE(SUM(spent_usd), 0) FROM image_generation_budget WHERE day >= ?) + ? <= ?`)
+      AND (SELECT COALESCE(SUM(${lane}), 0) FROM image_generation_budget WHERE day >= ?) + ? <= ?`)
     .bind(usd, share, batch ? usd : 0, day, batch ? 1 : 0, usd, caps.daily + 1e-9, batch?.since ?? day, batch ? usd : 0, batch ? batch.total + 1e-9 : Number.MAX_SAFE_INTEGER, share, backfill ? caps.backfill + 1e-9 : Number.MAX_SAFE_INTEGER, `${day.slice(0, 7)}-01`, usd, caps.monthly + 1e-9).run();
   return (result.meta.changes ?? 0) > 0;
 }

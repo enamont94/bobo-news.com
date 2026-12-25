@@ -7,7 +7,7 @@ import { articleIdentifierFromUnknown } from "./article-id";
 import { emitStudioWebhook } from "./studio-webhook";
 import { hasPublicationPhoto } from "./media/publication-photo";
 import { geminiIllustrationsEnabled, type IllustrationEnv } from "./media/illustration/config";
-import { isHeldForFactCheck } from "./media/illustration/store";
+import { ensureIllustrationSchema, isHeldForFactCheck } from "./media/illustration/store";
 import { publicationFactHold } from "./media/illustration/orchestrator";
 import { illustrationAdmin, illustrationSweep, repairArticle, setImageLock } from "./media/illustration/admin";
 import { TECHNICAL, backlogStep, readBacklog, resumeBacklog, startBacklog, stopBacklog, type BacklogState } from "./ops/backlog";
@@ -1429,7 +1429,8 @@ async function healPipeline(env: Env, incidents: Array<{ key: string }>): Promis
 async function recoverPublication(env: Env): Promise<boolean> {
   const last = await env.DB.prepare("SELECT started_at FROM automation_runs WHERE cron=? ORDER BY started_at DESC LIMIT 1").bind(PUBLISH).first<{started_at:string}>();
   if (last && Date.now()-Date.parse(last.started_at)<22*60000) return false;
-  const recent = await env.DB.prepare("SELECT 1 FROM article_drafts WHERE status='published' AND published_at >= datetime('now','-2 hours') LIMIT 1").first();
+  await ensureIllustrationSchema(env.DB);
+  const recent = await env.DB.prepare("SELECT 1 FROM article_drafts WHERE publication_batch IS NULL AND status='published' AND published_at >= datetime('now','-2 hours') LIMIT 1").first();
   if (recent) return false;
   const eligible = await env.DB.prepare("SELECT 1 FROM raw_items WHERE created_at>=datetime('now','-24 hours') AND datetime(published_at) BETWEEN datetime('now','-24 hours') AND datetime('now') LIMIT 1").first();
   if (!eligible) return false;
@@ -1807,7 +1808,8 @@ async function processQueueJob(env: Env, job: QueueJob) {
     }
     case "salvage_draft": {
       if (!isEditorialPublicationHour()) return;
-      const recent = await env.DB.prepare("SELECT COUNT(*) AS n FROM article_drafts WHERE status = 'published' AND published_at >= datetime('now', '-55 minutes')").first<{ n: number }>();
+      await ensureIllustrationSchema(env.DB);
+      const recent = await env.DB.prepare("SELECT COUNT(*) AS n FROM article_drafts WHERE publication_batch IS NULL AND status = 'published' AND published_at >= datetime('now', '-55 minutes')").first<{ n: number }>();
       if (recent?.n) return;
       const result = await salvageRecentDraft(env);
       console.log(JSON.stringify({ stage: "queue", event: "salvage_draft", ...result }));

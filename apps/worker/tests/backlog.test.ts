@@ -10,7 +10,6 @@ const HOUR = 3_600_000;
 function setup(ids: number[], over: Partial<BacklogDeps> = {}) {
   resetIllustrationSchemaForTests();
   const { sqlite, db } = memoryD1(); const queue: any[] = []; const paid: number[] = [];
-  sqlite.exec("ALTER TABLE article_drafts ADD COLUMN publication_batch TEXT");
   for (const id of ids) addArticle(sqlite, id, { created_at: recent() });
   const deps: BacklogDeps = {
     db, enqueue: async (task) => { queue.push(task); }, enabled: () => true, guard: async () => null, facts: async () => null,
@@ -65,17 +64,46 @@ test("lot : panne générale (image, contrôle ou relecteur) : pause après troi
     const state = await readBacklog(t.db);
     assert.deepEqual([state?.processed, state?.published, state?.skipped], [5, 5, {}]);
   }
-  const t = setup([1, 2, 3], { review: async () => "unavailable" });
+  const t = setup(Array.from({ length: 40 }, (_, i) => i + 1), { review: async () => "unavailable" });
   await startBacklog(t.db, t.deps.enqueue, { limit: 100 });
   for (let i = 0; i < 20; i++) { await t.drain(); await resumeBacklog(t.db, t.deps.enqueue, Date.now() + HOUR); }
   assert.equal((await readBacklog(t.db))?.status, "stopped", "une panne sans fin arrête le lot");
+  assert.deepEqual([(await readBacklog(t.db))?.skipped, t.paid], [{}, []], "ni article perdu, ni image payée");
 });
 
 test("lot : un incident isolé n'arrête pas les autres articles", async () => {
-  const t = setup([1, 2, 3], { validate: async (draft) => { if (draft.id === 2) throw new Error("boum"); return null; } });
-  await startBacklog(t.db, t.deps.enqueue, { limit: 100 }); await t.drain();
-  assert.deepEqual(t.live(), [1, 3]);
-  assert.deepEqual((await readBacklog(t.db))?.skipped, { ERROR: 1 });
+  // Trois articles voisins toujours en échec : écartés après trois essais, les autres passent.
+  const t = setup([1, 2, 3, 4, 5, 6], { validate: async (draft) => { if ([3, 4, 5].includes(draft.id)) throw new Error("boum"); return null; } });
+  await startBacklog(t.db, t.deps.enqueue, { limit: 100 });
+  for (let i = 0; i < 8; i++) { await t.drain(); await resumeBacklog(t.db, t.deps.enqueue, Date.now() + HOUR); }
+  assert.deepEqual(t.live(), [1, 2, 6]);
+  const state = await readBacklog(t.db);
+  assert.deepEqual([state?.status, state?.skipped, state?.processed], ["done", { ERROR: 3 }, 6]);
+  // Exécution tuée à chaque fois sur le même article : repris trois fois au plus.
+  const k = setup([1, 2]); let kills = 0; const review = k.deps.review;
+  k.deps.review = async (draft) => { if (draft.id === 2) { kills++; await new Promise(() => undefined); } return review(draft); };
+  await startBacklog(k.db, k.deps.enqueue, { limit: 100 });
+  for (let hour = 0; hour < 10; hour++) {
+    const at = Date.now() + hour * HOUR; let busy = true;
+    while (k.queue.length && busy) busy = await Promise.race([backlogStep(k.deps, k.queue.shift(), at).then(() => true), new Promise<boolean>((resolve) => setTimeout(() => resolve(false), 30))]);
+    await resumeBacklog(k.db, k.deps.enqueue, at + HOUR);
+  }
+  assert.equal(kills, 3); assert.deepEqual(k.live(), [1]); assert.equal((await readBacklog(k.db))?.status, "done");
+});
+
+test("lot : une panne mêlée de refus gratuits met aussi en pause", async () => {
+  const t = setup([1, 2, 3, 4, 5, 6, 7, 8, 9], { guard: async (draft) => draft.id % 2 ? "SENSITIVE_REQUIRES_HUMAN" : null, illustrate: async () => ({ status: "editorial" }) });
+  await startBacklog(t.db, t.deps.enqueue, { limit: 100 });
+  assert.equal((await t.drain()).at(-1), "paused");
+  assert.equal((await readBacklog(t.db))?.skipped.ERROR, undefined);
+});
+
+test("lot : une image déjà en place et revalidée suffit, pas un visuel générique", async () => {
+  const t = setup([1, 2], { illustrate: async () => ({ status: "kept" }) });
+  t.sqlite.exec("UPDATE article_drafts SET image_url = 'u', image_kind = CASE id WHEN 1 THEN 'generated' ELSE 'editorial' END");
+  await startBacklog(t.db, t.deps.enqueue, { limit: 100 });
+  for (let i = 0; i < 4; i++) { await t.drain(); await resumeBacklog(t.db, t.deps.enqueue, Date.now() + HOUR); }
+  assert.deepEqual(t.live(), [1]);
 });
 
 test("lot : messages répétés ou simultanés, une seule étape et la limite respectée", async () => {
@@ -113,11 +141,15 @@ test("lot : budget à part, jamais dépassé, sans entamer celui du jour", async
   assert.equal(spent, 4);
   assert.equal(await reserveSpend(t.db, 3, caps, false), true, "le budget du jour est intact");
   assert.equal(await reserveSpend(t.db, 0.1, caps, false), false);
+  assert.equal(await reserveSpend(t.db, 3, { ...caps, monthly: 6 }, false, "2099-01-01"), true);
+  t.sqlite.exec("INSERT INTO image_generation_budget (day, spent_usd, batch_usd) VALUES ('2099-01-02', 30, 30)");
+  assert.equal(await reserveSpend(t.db, 3, { ...caps, monthly: 6 }, false, "2099-01-03"), true, "le mois des articles courants non plus");
+  assert.equal(await reserveSpend(t.db, 3, { ...caps, monthly: 6 }, false, "2099-01-04"), false);
   await t.drain();
   assert.deepEqual(t.live(), []); assert.match((await readBacklog(t.db))?.note ?? "", /Budget/);
 });
 
 test("tri du lot : drames, justice, guerre, élections et santé reconnus, actualité ordinaire admise", () => {
-  for (const title of ["Trois personnes tuées dans une fusillade", "Une fillette tuée dans une collision à Lyon", "Féminicide à Toulouse", "Viols de Mazan : le verdict attendu", "Accident mortel sur l'A7", "Bombardements à Gaza", "Cinq ans de prison pour l'ancien maire", "Présidentielle 2027 : les candidats en tête", "Un adolescent porté disparu", "Meurtre à Nice", "Épidémie de grippe", "Des frappes russes sur Kiev"]) assert.equal(isDelicate(title), true, title);
+  for (const title of ["Trois personnes tuées dans une fusillade", "Une fillette tuée dans une collision à Lyon", "Féminicide à Toulouse", "Viols de Mazan : le verdict attendu", "Accident mortel sur l'A7", "Bombardements à Gaza", "Cinq ans de prison pour l'ancien maire", "Présidentielle 2027 : les candidats en tête", "Un adolescent porté disparu", "Meurtre à Nice", "Épidémie de grippe", "Des frappes russes sur Kiev", "Un corps retrouvé dans la Seine", "Explosion dans une usine", "Un immeuble s'effondre", "Naufrage d'un bateau", "Saisie record de cocaïne", "Un ministre visé par des soupçons"]) assert.equal(isDelicate(title), true, title);
   for (const title of ["Rennes inaugure une ligne de tramway", "Le PSG s'impose à Marseille", "Apple dévoile son nouveau téléphone", "Le Louvre rouvre sa galerie", "La Bourse de Paris finit en hausse"]) assert.equal(isDelicate(title), false, title);
 });
