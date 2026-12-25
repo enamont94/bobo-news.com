@@ -3,7 +3,7 @@ import { callWorker } from "@/lib/server/worker-api";
 
 export const dynamic = "force-dynamic";
 
-const ACTIONS = new Set(["run", "approve-facts", "regenerate", "rollback"]);
+const ACTIONS = new Set(["run", "approve-facts", "regenerate", "rollback", "lock", "unlock"]);
 
 /** Supervision des illustrations générées : budget, contrôle qualité, audit, articles isolés. */
 export async function GET() {

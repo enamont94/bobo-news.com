@@ -242,6 +242,11 @@ test("fait central non confirmé : isolé, puis publié seulement après approba
   await submit();
   const held = await db.prepare("SELECT status, publication_blocked_reason FROM article_drafts WHERE id=5").first();
   assert.deepEqual({ ...held }, { status: "draft", publication_blocked_reason: "FACT_CHECK_REQUIRED" });
+  for (const [action, value] of [["lock", 1], ["unlock", 0]]) {
+    assert.equal((await mf.dispatchFetch(`http://localhost/articles/5/image/${action}`, { method: "POST", headers: auth })).status, 200);
+    assert.equal((await db.prepare("SELECT featured_image_locked AS l FROM article_drafts WHERE id=5").first()).l, value);
+  }
+  assert.equal((await mf.dispatchFetch("http://localhost/articles/999999/image/lock", { method: "POST", headers: auth })).status, 404);
   // Aucun bouton de l'administration ne contourne l'isolement.
   for (const path of ["publish", "force-publish"]) assert.equal((await mf.dispatchFetch(`http://localhost/articles/5/${path}`, { method: "POST", headers: { ...auth, "content-type": "application/json" }, body: "{}" })).status, 409, path);
   assert.equal((await mf.dispatchFetch("http://localhost/articles/5", { method: "PATCH", headers: { ...auth, "content-type": "application/json" }, body: JSON.stringify({ status: "published" }) })).status, 409);

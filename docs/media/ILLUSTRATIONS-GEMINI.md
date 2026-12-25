@@ -29,7 +29,7 @@ Règles :
 - Générateur actif : aucune publication automatique sans vérification des faits. Si Gemini est en panne ou son budget épuisé, Mistral (Workers AI) prend le relais ; sinon le brouillon attend (`FACT_CHECK_PENDING`). Dans ce dernier cas, une personne peut forcer la publication, avec son motif enregistré. Sans aucune source, ou après trois réponses illisibles, l'article attend l'approbation d'une personne.
 - L'approbation vaut pour le texte approuvé : s'il change, il est vérifié de nouveau.
 - Article sans image : illustré avant publication s'il est en brouillon, repéré par l'audit horaire s'il est en ligne.
-- Image verrouillée par la rédaction : jamais remplacée. Toute autre image remplacée sur un article en ligne peut être rétablie.
+- Image verrouillée par la rédaction (« Garder cette image » dans l'administration) : jamais remplacée. Toute autre image remplacée sur un article en ligne peut être rétablie.
 - Personne réelle ou sujet sensible : illustration conceptuelle, jamais une fausse photo de l'événement.
 - Repli, dans l'ordre : photo sous licence contrôlée, puis visuel générique Bobo News, sinon pas de publication automatique.
 - Mention sur l'image et dans la légende : « Illustration générée par intelligence artificielle — Bobo News ». Sur les miniatures, trop petites : « Illustration générée par IA ».

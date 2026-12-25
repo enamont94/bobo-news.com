@@ -1,4 +1,4 @@
-import { auditBatch, nextRepairs, repairArticle, rollbackArticle } from "./audit";
+import { auditBatch, nextRepairs, repairArticle, rollbackArticle, setImageLock } from "./audit";
 import { MIN_SCORE, geminiIllustrationsEnabled, imageModels, limits, visionModels, type IllustrationEnv } from "./config";
 import { articleKey } from "./orchestrator";
 import { ensureIllustrationSchema, readEngineBreaker } from "./store";
@@ -34,7 +34,7 @@ async function status(env: IllustrationEnv): Promise<Response> {
     db.prepare("SELECT COUNT(*) AS n FROM article_drafts WHERE status = 'published'").first<{ n: number }>(),
     db.prepare("SELECT COUNT(*) AS n FROM articles WHERE status = 'published'").first<{ n: number }>().catch(() => null),
   ]);
-  const repairs = await all("SELECT i.article_id, i.reasons, i.action, i.checked_at, i.repaired_at, a.title, a.slug, a.image_url FROM image_audits i JOIN article_drafts a ON a.id = i.article_id WHERE i.action != 'ok' ORDER BY COALESCE(i.repaired_at, i.checked_at) DESC LIMIT 40");
+  const repairs = await all("SELECT i.article_id, i.reasons, i.action, i.checked_at, i.repaired_at, a.title, a.slug, a.image_url, a.featured_image_locked AS locked FROM image_audits i JOIN article_drafts a ON a.id = i.article_id WHERE i.action != 'ok' ORDER BY COALESCE(i.repaired_at, i.checked_at) DESC LIMIT 40");
   return json({
     ok: true, enabled: geminiIllustrationsEnabled(env), keyConfigured: Boolean(env.GEMINI_API_KEY), threshold: MIN_SCORE, models: { image: imageModels(env), vision: visionModels(env) },
     breaker: { state: breaker.state, lastError: breaker.lastError ?? null }, limits: limits(env),
@@ -77,9 +77,10 @@ async function act(env: IllustrationEnv, action: string, body: Record<string, un
     await enqueue({ type: "illustration_repair", article_id: id, created_at });
     return json({ ok: true, queued: true }, 202);
   }
+  if (action === "lock" || action === "unlock") return await setImageLock(env.DB, id, action === "lock") ? json({ ok: true }) : json({ ok: false, error: "Article introuvable" }, 404);
   if (action === "rollback") return await rollbackArticle(env.DB, id) ? json({ ok: true }) : json({ ok: false, error: "Aucune image précédente" }, 404);
   return json({ ok: false, error: "Action inconnue" }, 404);
 }
 
 export const illustrationAdmin = { status, act };
-export { repairArticle };
+export { repairArticle, setImageLock };

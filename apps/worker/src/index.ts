@@ -9,7 +9,7 @@ import { hasPublicationPhoto } from "./media/publication-photo";
 import type { IllustrationEnv } from "./media/illustration/config";
 import { isHeldForFactCheck } from "./media/illustration/store";
 import { publicationFactHold } from "./media/illustration/orchestrator";
-import { illustrationAdmin, illustrationSweep, repairArticle } from "./media/illustration/admin";
+import { illustrationAdmin, illustrationSweep, repairArticle, setImageLock } from "./media/illustration/admin";
 import { isEditorialPublicationHour } from "./content/publication-window";
 import { PHOTO_DUE_WHERE, PHOTO_STRATEGY_COUNTS_SQL, PHOTO_STRATEGY_RECENT_SQL } from "./media/photo-automation";
 import { retrofitStatus, rollbackRetrofit } from "./media/photo-retrofit";
@@ -4057,8 +4057,6 @@ async function validateDraftForPublication(env: Env, draft: ClusterDraftRow) {
     return { ok: false, reason: "invalid_image_kind", contentLength };
   }
 
-  // Fait central non confirmé par les sources : isolé jusqu'à la décision d'un humain.
-  if (draft.id !== undefined && await isHeldForFactCheck(env.DB, `draft:${draft.id}`)) return { ok: false, reason: "FACT_CHECK_REQUIRED", contentLength };
   // Admis : photo vérifiée, illustration IA validée, ou visuel générique maison clairement
   // identifié (repli). Droits, contrôle et mention sont vérifiés par hasPublicationPhoto.
   if (draft.id === undefined || !(await hasPublicationPhoto(env.DB, "article_drafts", draft.id))) return { ok: false, reason: "PHOTO_RIGHTS_OR_HD_UNVERIFIED", contentLength };
@@ -7429,7 +7427,8 @@ async function lockArticleImageHandler(context: RouteContext): Promise<Response>
   if (!requireAdmin(context.request, context.env)) return json({ ok: false, error: "Unauthorized" }, 401);
   await ensureArticlesSchema(context.env);
   await ensureMediaLibrarySchema(context.env);
-  await context.env.DB.prepare("UPDATE articles SET featured_image_locked = 1, updated_at = CURRENT_TIMESTAMP WHERE id = ?").bind(context.params.id).run();
+  const result = await context.env.DB.prepare("UPDATE articles SET featured_image_locked = 1, updated_at = CURRENT_TIMESTAMP WHERE id = ?").bind(context.params.id).run();
+  if (!result.meta.changes && !await setImageLock(context.env.DB, Number(context.params.id) || 0, true)) return json({ ok: false, error: "Article introuvable" }, 404);
   return json({ ok: true, articleId: context.params.id, locked: true });
 }
 
@@ -7437,7 +7436,8 @@ async function unlockArticleImageHandler(context: RouteContext): Promise<Respons
   if (!requireAdmin(context.request, context.env)) return json({ ok: false, error: "Unauthorized" }, 401);
   await ensureArticlesSchema(context.env);
   await ensureMediaLibrarySchema(context.env);
-  await context.env.DB.prepare("UPDATE articles SET featured_image_locked = 0, updated_at = CURRENT_TIMESTAMP WHERE id = ?").bind(context.params.id).run();
+  const result = await context.env.DB.prepare("UPDATE articles SET featured_image_locked = 0, updated_at = CURRENT_TIMESTAMP WHERE id = ?").bind(context.params.id).run();
+  if (!result.meta.changes && !await setImageLock(context.env.DB, Number(context.params.id) || 0, false)) return json({ ok: false, error: "Article introuvable" }, 404);
   return json({ ok: true, articleId: context.params.id, locked: false });
 }
 
@@ -8459,7 +8459,7 @@ async function adminRepairBrandedImages(context: RouteContext): Promise<Response
         } else {
           await env.DB.prepare(`
             UPDATE article_drafts SET image_url = ?, image_alt = ?, image_credit = ?, image_source = ?, image_kind = ?, updated_at = CURRENT_TIMESTAMP
-            WHERE id = ?
+            WHERE id = ? AND COALESCE(featured_image_locked, 0) = 0
           `).bind(resolvedImage.imageUrl, resolvedImage.imageAlt ?? null, resolvedImage.imageCredit ?? null, resolvedImage.imageSource ?? null, resolvedImage.imageKind, row.id).run();
         }
       }
@@ -9273,7 +9273,8 @@ async function validatePublicArticle(env: Env, article: { id?: string | number; 
     return { valid: false, contentLength, imageValid: false, reason: "invalid_image_kind" };
   }
 
-  if (article.id !== undefined && await isHeldForFactCheck(env.DB, article.sourceTable === "articles" ? String(article.id) : `draft:${article.id}`)) return { valid: false, contentLength, imageValid: true, reason: "FACT_CHECK_REQUIRED" };
+  // Brouillons : vérifiés sur leur texte final par validateDraftForPublication.
+  if (article.id !== undefined && article.sourceTable === "articles" && await isHeldForFactCheck(env.DB, String(article.id))) return { valid: false, contentLength, imageValid: true, reason: "FACT_CHECK_REQUIRED" };
   if (article.id === undefined || !(await hasPublicationPhoto(env.DB, article.sourceTable, article.id))) return { valid: false, contentLength, imageValid: false, reason: "PHOTO_RIGHTS_OR_HD_UNVERIFIED" };
   return { valid: true, contentLength, imageValid: true, reason: null };
 }

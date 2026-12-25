@@ -72,6 +72,13 @@ export function parseSecondOpinion(output: unknown): SecondOpinion | null {
   } catch { return null; }
 }
 
+/** Quota du second contrôle : à vérifier avant de payer une image qui ne pourrait pas être validée. */
+export async function secondReviewAvailable(env: IllustrationEnv): Promise<boolean> {
+  if (!env.AI) return false;
+  const budget = await neuronsUsedToday(env.DB);
+  return !budget.exhausted && canSpendNeurons(budget.used, SECOND_REVIEW_NEURONS, "review", Number(env.WORKERS_AI_DAILY_NEURONS) || 10_000);
+}
+
 /** Appel échoué : panne générale ou image que le contrôleur ne supporte pas. */
 export class ReviewerError extends Error {}
 
@@ -101,5 +108,5 @@ export async function secondOpinion(env: IllustrationEnv, image: ReviewImage, ar
       new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error("TIMEOUT")), 30_000); }),
     ]);
     return parseSecondOpinion(output) ?? "unusable";
-  } catch (error) { throw new ReviewerError(String((error as Error)?.message ?? error).slice(0, 160)); } finally { if (timer) clearTimeout(timer); }
+  } catch (error) { throw new ReviewerError(`REVIEWER_ERROR ${String((error as Error)?.message ?? error).slice(0, 160)}`); } finally { if (timer) clearTimeout(timer); }
 }

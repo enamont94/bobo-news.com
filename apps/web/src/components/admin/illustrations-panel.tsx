@@ -121,9 +121,12 @@ export function IllustrationsPanel() {
               <a className="text-sm font-medium text-neutral-950 underline" href={`/articles/${row.slug}`}>{row.title}</a>
               <p className="mt-1 text-xs text-neutral-600">{ACTIONS[String(row.action)] ?? row.action}{row.reasons ? ` : ${labels(row.reasons)}` : ""}</p>
             </div>
-            {row.action === "replaced" || row.action === "generic"
+            <div className="flex flex-wrap gap-2">
+            {row.locked ? null : row.action === "replaced" || row.action === "generic"
               ? <button type="button" className={button} disabled={busy} onClick={() => void act("rollback", Number(row.article_id), "Ancienne image rétablie.")}>Rétablir l’ancienne</button>
               : <button type="button" className={button} disabled={busy || !status.enabled} onClick={() => void act("regenerate", Number(row.article_id), "Génération lancée.")}>Générer maintenant</button>}
+              <button type="button" className={button} disabled={busy} onClick={() => void act(row.locked ? "unlock" : "lock", Number(row.article_id), row.locked ? "Image déverrouillée." : "Image verrouillée : elle ne sera plus remplacée.")}>{row.locked ? "Déverrouiller" : "Garder cette image"}</button>
+            </div>
           </li>)}
         </ul> : <p className="mt-4 text-sm text-neutral-600">Aucun problème relevé pour le moment.</p>}
       </section>

@@ -3,7 +3,7 @@ import { hashBytes } from "../remote-image";
 import { buildBrief, buildImagePrompt, type ArticleInput, type Brief, type SourceExcerpt } from "./brief";
 import { AI_MENTION, GEMINI_ILLUSTRATION_KIND, GEMINI_ILLUSTRATION_PROVIDER, MAX_ATTEMPTS, MIN_SCORE, geminiIllustrationsEnabled, type IllustrationEnv } from "./config";
 import { EngineUnavailableError, geminiImage } from "./gemini-client";
-import { SECOND_REVIEW_MODEL, scoreImage, secondOpinion } from "./quality";
+import { SECOND_REVIEW_MODEL, scoreImage, secondOpinion, secondReviewAvailable } from "./quality";
 import { formatDefect, reviewCopy, storeVariants } from "./render";
 import { ensureIllustrationSchema, isHeldForFactCheck } from "./store";
 
@@ -156,6 +156,7 @@ async function run(env: IllustrationEnv, table: ArticleTable, id: string | numbe
       if (!object) { await reject(db, row.id, "RAW_MISSING", null); continue; }
       raw = await object.arrayBuffer();
     } else {
+      if (!(await secondReviewAvailable(env))) return { status: "unavailable", reason: "SECOND_REVIEW_UNAVAILABLE" };
       const prompt = buildImagePrompt(article, brief, feedback);
       const generated = await geminiImage(env, prompt, call);
       attempt++;
@@ -214,7 +215,7 @@ export const IMAGE_FIELDS = ["image_url", "featured_image_url", "featured_image_
 export const savePrevious = (db: D1Database, id: number, row: Record<string, unknown>, newUrl: string) => db.prepare(`INSERT INTO image_audits (article_id, image_url, verdict, reasons, action, previous_json, repaired_at) VALUES (?, ?, '{}', '', 'replaced', ?, CURRENT_TIMESTAMP)
   ON CONFLICT(article_id) DO UPDATE SET image_url = excluded.image_url, action = 'replaced',
     previous_json = CASE WHEN ? THEN COALESCE(image_audits.previous_json, excluded.previous_json) ELSE excluded.previous_json END, repaired_at = CURRENT_TIMESTAMP`)
-  .bind(id, newUrl, JSON.stringify(Object.fromEntries(IMAGE_FIELDS.map((field) => [field, row[field] ?? null]))), row.image_kind === "editorial" ? 1 : 0); // le visuel générique ne fait pas oublier la photo d'origine
+  .bind(id, newUrl, JSON.stringify(Object.fromEntries(IMAGE_FIELDS.map((field) => [field, row[field] ?? null]))), ["editorial", "generated"].includes(String(row.image_kind)) ? 1 : 0); // un visuel maison ne fait pas oublier la photo d'origine
 
 /** Texte alternatif fidèle : ce que l'image montre n'est jamais présenté comme l'événement. */
 const altText = (article: ArticleInput) => `Illustration générée par intelligence artificielle pour l'article « ${article.title} »`.slice(0, 250);

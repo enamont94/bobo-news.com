@@ -12,7 +12,10 @@ import { ensureIllustrationSchema } from "./store";
 /** Audit des images déjà publiées, puis remplacement de celles qui posent problème. */
 export const AUDITS_PER_RUN = 4;
 export const REPAIRS_PER_RUN = 3;
-const MAX_REPAIR_RUNS = 3;
+/** Trois échecs propres à l'article, ou vingt-quatre pannes générales. Budget, pause ou quota : rien n'est compté. */
+const FAILURE = 8;
+const MAX_FAILURES = 3 * FAILURE;
+const failureWeight = (reason: string) => /BUDGET|PAUSED|SECOND_REVIEW_UNAVAILABLE/.test(reason) ? 0 : /GEMINI_(HTTP_(5\d\d|408|429)|NETWORK|BODY)|REVIEWER_ERROR|TIME_BUDGET/.test(reason) ? 1 : FAILURE;
 
 export type PublishedImage = {
   id: number; title: string; image_url: string | null; image_kind: string | null; image_credit: string | null; image_source: string | null; featured_image_locked: number | null;
@@ -111,7 +114,7 @@ export async function auditBatch(env: IllustrationEnv, limit = AUDITS_PER_RUN) {
 export async function nextRepairs(db: D1Database, limit = REPAIRS_PER_RUN): Promise<number[]> {
   const rank = `CASE ${REASON_PRIORITY.map((reason, index) => `WHEN instr(i.reasons, '${reason}') > 0 THEN ${index}`).join(" ")} ELSE 99 END`;
   const rows = await db.prepare(`SELECT i.article_id FROM image_audits i JOIN article_drafts a ON a.id = i.article_id WHERE i.action = 'repair' AND a.status = 'published'
-    ORDER BY ${rank}, a.published_at DESC LIMIT ?`).bind(limit).all<{ article_id: number }>();
+    ORDER BY i.attempts / ${FAILURE}, ${rank}, i.attempts, a.published_at DESC LIMIT ?`).bind(limit).all<{ article_id: number }>();
   return (rows.results ?? []).map((row) => row.article_id);
 }
 
@@ -133,10 +136,11 @@ export async function repairArticle(env: IllustrationEnv, id: number): Promise<s
   const trace: string[] = [];
   try {
     // Compté avant de commencer : une exécution interrompue ne peut pas recommencer sans fin.
-    await env.DB.prepare("UPDATE image_audits SET attempts = attempts + 1 WHERE article_id = ?").bind(id).run();
+    await env.DB.prepare("UPDATE image_audits SET attempts = attempts + ? WHERE article_id = ?").bind(FAILURE, id).run();
     // Trois pannes sur cet article, exécutions interrompues comprises : on conclut sans nouvel appel.
-    const result: IllustrationResult = audit.attempts >= MAX_REPAIR_RUNS ? { status: "unavailable", reason: "TOO_MANY_FAILURES" } : await illustrateArticle(env, "article_drafts", id, trace, { backfill: true, renewLock: () => extendLock(env.DB, lock) });
+    const result: IllustrationResult = audit.attempts >= MAX_FAILURES ? { status: "unavailable", reason: "TOO_MANY_FAILURES" } : await illustrateArticle(env, "article_drafts", id, trace, { backfill: true, renewLock: () => extendLock(env.DB, lock) });
     let action = "repair";
+    const attempts = audit.attempts + (result.status === "unavailable" ? failureWeight(result.reason) : 0);
     if (result.status === "accepted") action = "replaced"; // fiche et image précédente déjà enregistrées avec la publication
     else {
       const harmful = HARMFUL.test(audit.reasons);
@@ -144,15 +148,25 @@ export async function repairArticle(env: IllustrationEnv, id: number): Promise<s
       // Trois refus : une image trompeuse, hors sujet ou mal attribuée ne reste pas en ligne pour autant.
       else if (result.status === "exhausted") action = harmful ? "generic" : "kept";
       else if (result.status === "unavailable" && result.reason === "IMAGE_LOCKED") action = "locked";
-      else if (audit.attempts + 1 >= MAX_REPAIR_RUNS && !(result.status === "unavailable" && /BUDGET|PAUSED/.test(result.reason))) action = harmful ? "generic" : "unreviewed";
+      else if (attempts >= MAX_FAILURES) action = harmful ? "generic" : "unreviewed";
       if (action !== "repair" && action !== "locked" && harmful) await useGeneric(env, id, row, action);
       else await env.DB.prepare("UPDATE image_audits SET action = ? WHERE article_id = ?").bind(action, id).run();
-      // Budget ou pause du moteur : l'essai n'est pas compté.
-      if (result.status === "unavailable" && /BUDGET|PAUSED/.test(result.reason)) await env.DB.prepare("UPDATE image_audits SET attempts = MAX(0, attempts - 1) WHERE article_id = ?").bind(id).run();
+      await env.DB.prepare("UPDATE image_audits SET attempts = ? WHERE article_id = ?").bind(attempts, id).run();
     }
     console.log(JSON.stringify({ event: "ILLUSTRATION_REPAIR", id, action, result: result.status, trace: trace.join(" | ").slice(0, 500) }));
     return action;
   } finally { await releaseLock(env.DB, lock); }
+}
+
+/** Verrou de la rédaction : aucune étape automatique ne remplace plus l'image. `false` : article introuvable. */
+export async function setImageLock(db: D1Database, id: number, locked: boolean): Promise<boolean> {
+  await ensureIllustrationSchema(db);
+  const result = await db.prepare("UPDATE article_drafts SET featured_image_locked = ? WHERE id = ?").bind(locked ? 1 : 0, id).run();
+  if (!result.meta.changes) return false;
+  // Déverrouillée, l'image repasse par l'audit.
+  await (locked ? db.prepare("UPDATE image_audits SET action = 'locked' WHERE article_id = ? AND action IN ('repair', 'retry')") : db.prepare("DELETE FROM image_audits WHERE article_id = ? AND action = 'locked' AND previous_json IS NULL")).bind(id).run();
+  if (!locked) await db.prepare("UPDATE image_audits SET action = 'retry', attempts = 0 WHERE article_id = ? AND action = 'locked'").bind(id).run();
+  return true;
 }
 
 export async function rollbackArticle(db: D1Database, id: number): Promise<boolean> {

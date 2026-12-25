@@ -788,7 +788,7 @@ export async function findReplacement(env: RetrofitEnv, article: RetrofitArticle
 async function backupAndWrite(env: RetrofitEnv, article: RetrofitArticle, fields: Record<string, unknown>) {
   const sets = Object.keys(fields).map((key) => `${key} = ?`).join(", ");
   // updated_at, published_at, slug, title et content ne sont jamais modifiés.
-  const result = await env.DB.prepare(`UPDATE article_drafts SET ${sets} WHERE id = ? AND status = 'published'`).bind(...Object.values(fields), article.id).run();
+  const result = await env.DB.prepare(`UPDATE article_drafts SET ${sets} WHERE id = ? AND status = 'published' AND COALESCE(featured_image_locked, 0) = 0`).bind(...Object.values(fields), article.id).run();
   if ((result.meta.changes ?? 0) < 1) throw new Error("ARTICLE_NON_MIS_A_JOUR");
 }
 

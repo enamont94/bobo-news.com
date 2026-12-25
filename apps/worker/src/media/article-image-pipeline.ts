@@ -449,6 +449,8 @@ async function resolveAndPersistArticleImageInner(env: PipelineEnv, article: Art
   try {
     const current = await env.DB.prepare(`SELECT image_url, image_kind, featured_image_url, featured_image_media_id, featured_image_locked, image_search_completed, image_search_locked, status FROM ${table} WHERE id = ?`).bind(id).first<any>();
     if (!force && (current?.featured_image_locked || current?.image_search_locked)) return { status: "search_already_completed" };
+    // Même demandé explicitement, un remplacement exige de déverrouiller d'abord.
+    if (current?.featured_image_locked) return { status: "locked", imageUrl: current.image_url as string | null };
     let currentRejected = false;
     const asset = current?.featured_image_media_id ? await env.DB.prepare("SELECT rights_status, width, height, copyright_notice, original_provider FROM media_assets WHERE id = ?").bind(current.featured_image_media_id).first<{ rights_status: string; width: number; height: number; copyright_notice: string; original_provider: string }>() : null;
     // Unknown rights must start a licensed replacement search, not get stuck

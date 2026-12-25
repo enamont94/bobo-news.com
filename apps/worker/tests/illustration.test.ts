@@ -311,7 +311,7 @@ test("réparation interrompue : l'essai est compté, la file avance", async () =
   t.sqlite.exec("INSERT INTO image_audits (article_id, image_url, verdict, reasons, action) VALUES (1, 'https://media.example/media/1.webp', '{}', 'UNRELATED', 'repair')");
   const g = geminiFetch({ image: () => new Response("{}", { status: 500 }) });
   t.env.MEDIA_BUCKET = { ...(t.env.MEDIA_BUCKET as object), put: async () => { throw new Error("R2"); } };
-  try { await repairArticle(t.env, 1).catch(() => undefined); assert.equal(t.one("SELECT attempts FROM image_audits").attempts, 1); } finally { g.restore(); }
+  try { await repairArticle(t.env, 1).catch(() => undefined); assert.ok(t.one("SELECT attempts FROM image_audits").attempts >= 1); } finally { g.restore(); }
 });
 
 test("article dépublié pour sa photo : remis en ligne avec l'illustration", async () => {
@@ -469,4 +469,37 @@ test("audit : une image illisible seule dans la file finit par être confiée à
   const t = setup({ ai: secondAi(new Error("panne")) }); addArticle(t.sqlite, 1, photo(1)); file(t, 1);
   const g = geminiFetch({});
   try { for (let i = 0; i < 30; i++) await auditBatch(t.env); assert.equal(t.one("SELECT action FROM image_audits").action, "unreviewed"); } finally { g.restore(); }
+});
+
+// Constats du troisième audit.
+test("panne générale : aucun article sain ne quitte la file, aucune image payée pour rien", async () => {
+  const run = async (options: any, script: any, hours: number) => {
+    const t = setup(options); await ensureIllustrationSchema(t.db);
+    for (let id = 1; id <= 9; id++) { addArticle(t.sqlite, id, photo(id)); t.sqlite.exec(`INSERT INTO image_audits (article_id, image_url, verdict, reasons, action) VALUES (${id}, 'https://media.example/media/${id}.webp', '{}', 'UNRELATED', 'repair')`); }
+    const g = geminiFetch(script);
+    try { for (let h = 0; h < hours; h++) for (const id of await nextRepairs(t.db)) await repairArticle(t.env, id); } finally { g.restore(); }
+    return { left: t.one("SELECT COUNT(*) AS n FROM image_audits WHERE action = 'repair'").n, images: g.calls.image.length };
+  };
+  assert.deepEqual(await run({ env: { WORKERS_AI_DAILY_NEURONS: "1" } }, {}, 12), { left: 9, images: 0 });
+  assert.equal((await run({}, { image: () => new Response("{}", { status: 503 }) }, 24)).left, 9);
+});
+
+test("verrou posé depuis l'administration : respecté partout, même en recherche forcée", async () => {
+  const t = setup(); addArticle(t.sqlite, 1, photo(1)); file(t, 1);
+  assert.equal((await illustrationAdmin.act(t.env, "lock", { articleId: 1 }, async () => undefined)).status, 200);
+  assert.equal((await illustrationAdmin.act(t.env, "lock", { articleId: 99 }, async () => undefined)).status, 404);
+  const g = geminiFetch({});
+  try {
+    assert.equal((await resolveAndPersistArticleImage(t.env, { ...t.one("SELECT * FROM article_drafts"), id: "1" }, "article_drafts", { forceSearch: true })).status, "locked");
+    assert.deepEqual({ ...t.one("SELECT status, image_url FROM article_drafts") }, { status: "published", image_url: "https://media.example/media/1.webp" });
+    assert.equal((await illustrationAdmin.act(t.env, "regenerate", { articleId: 1 }, async () => undefined)).status, 409);
+    await illustrationAdmin.act(t.env, "unlock", { articleId: 1 }, async () => undefined);
+    assert.equal((await illustrationAdmin.act(t.env, "regenerate", { articleId: 1 }, async () => undefined)).status, 202);
+    // Deux générations de suite : la photo d'origine reste récupérable.
+    assert.equal(await repairArticle(t.env, 1), "replaced");
+    await illustrationAdmin.act(t.env, "regenerate", { articleId: 1 }, async () => undefined);
+    assert.equal(await repairArticle(t.env, 1), "replaced");
+    await rollbackArticle(t.db, 1);
+    assert.equal(t.one("SELECT image_url FROM article_drafts").image_url, "https://media.example/media/1.webp");
+  } finally { g.restore(); }
 });
