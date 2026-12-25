@@ -13,7 +13,7 @@ CREATE TABLE IF NOT EXISTS image_generations (
 CREATE INDEX IF NOT EXISTS idx_image_generations_article ON image_generations(article_key, input_hash);
 CREATE INDEX IF NOT EXISTS idx_image_generations_created ON image_generations(created_at);
 CREATE TABLE IF NOT EXISTS image_generation_budget (
-  day TEXT PRIMARY KEY, spent_usd REAL NOT NULL DEFAULT 0, backfill_usd REAL NOT NULL DEFAULT 0, calls INTEGER NOT NULL DEFAULT 0
+  day TEXT PRIMARY KEY, spent_usd REAL NOT NULL DEFAULT 0, backfill_usd REAL NOT NULL DEFAULT 0, batch_usd REAL NOT NULL DEFAULT 0, calls INTEGER NOT NULL DEFAULT 0
 );
 CREATE TABLE IF NOT EXISTS image_engine_state (key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
 CREATE TABLE IF NOT EXISTS image_audits (

@@ -75,7 +75,9 @@ Le contrôleur ne reconnaît pas les visages : c'est l'origine de la plupart des
 
 Page « Illustrations IA », section « Brouillons en attente ». « Essayer sur 5 articles », puis « Tout publier » (brouillons de moins de 7 jours, 30 $ d'images au plus). Code : `apps/worker/src/ops/backlog.ts`.
 
-- Un article à la fois : doublon ou sujet sensible écarté sans dépense, faits, image, contrôles de publication, relecture, mise en ligne.
-- Seuls changent la limite d'âge des sources, le nombre d'articles par jour et le budget d'images, pour ce lot uniquement. Cette dépense compte dans le total du jour : les autres articles peuvent attendre le lendemain.
+- Un article à la fois : sujet sensible, doublon ou source trop ancienne écarté sans dépense, faits, même événement déjà publié ou annonce dépassée, relecture, image, contrôles de publication, mise en ligne.
+- Tri des sujets sensibles plus large que celui du flux quotidien (`isDelicate`, puis lecture du texte entier) : dans le doute, l'article reste en brouillon.
+- Seuls changent la limite d'âge des sources, le nombre d'articles par jour et le budget d'images, pour ce lot uniquement. Ni ce budget ni ces articles n'entament ceux du jour ; seul le plafond mensuel est commun.
 - Le visuel générique ne suffit pas : sans image validée, l'article reste en brouillon.
-- Panne ou quota épuisé : pause, puis reprise au passage horaire. « Arrêter » prend effet après l'article en cours.
+- Trois incidents techniques d'affilée : retour au premier article touché, pause, reprise au passage horaire ; arrêt après douze pauses. Un incident isolé laisse l'article en brouillon (« erreur technique ») : relancer le lot le reprend.
+- « Arrêter » vaut aussi pour l'article en cours.

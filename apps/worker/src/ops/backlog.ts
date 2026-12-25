@@ -3,145 +3,184 @@ import { ensureIllustrationSchema } from "../media/illustration/store";
 
 /**
  * Publication d'un lot de brouillons en attente, décidée par la rédaction.
- * Un article à la fois : image, faits, relecture, puis mise en ligne. Rien n'est
- * publié sans passer les contrôles habituels ; seule la limite d'âge des sources
- * et le nombre d'articles par jour changent.
+ * Un article à la fois, contrôles gratuits d'abord, image en dernier. Rien n'est
+ * publié sans passer les contrôles habituels ; seuls changent la limite d'âge des
+ * sources et le nombre d'articles par jour.
+ *
+ * Chaque étape prend un bail : un message répété, une relance horaire ou un ancien
+ * lot arrêté ne peuvent ni publier ni écraser l'état du lot en cours.
  */
 export type BacklogState = {
   id: string; status: "running" | "done" | "stopped"; days: number; since: string; limit: number; budgetUsd: number;
-  startDay: string; spentBefore: number; cursor: number; tries: number; processed: number; published: number;
-  skipped: Record<string, number>; note: string | null; updatedAt: string;
+  startDay: string; spentBefore: number; cursor: number; processed: number; published: number; skipped: Record<string, number>;
+  /** Numéro d'étape attendu ; bail de l'étape en cours. */
+  seq: number; lease: string | null; leaseUntil: number;
+  /** Incidents techniques d'affilée, position avant le premier, et pauses d'affilée. */
+  failures: number; retryFrom: number; pauses: number;
+  note: string | null; updatedAt: string;
 };
 export type BacklogDraft = { id: number; title?: string | null; image_kind?: string | null } & Record<string, unknown>;
 export type BacklogDeps = {
   db: D1Database;
   enqueue: (task: { type: string } & Record<string, unknown>) => Promise<unknown>;
-  /** Sujet sensible ou doublon : écarté avant toute dépense. */
+  enabled: () => boolean;
+  /** Gratuit : sujet sensible, doublon, rubrique, source absente ou trop ancienne. */
   guard: (draft: BacklogDraft, state: BacklogState) => Promise<string | null>;
-  factHold: (draft: BacklogDraft, state: BacklogState) => Promise<string | null>;
-  illustrate: (draft: BacklogDraft, state: BacklogState) => Promise<unknown>;
-  validate: (draft: BacklogDraft, state: BacklogState) => Promise<string | null>;
+  /** Faits, sujet sensible repéré à la lecture, même événement déjà publié. */
+  facts: (draft: BacklogDraft, state: BacklogState) => Promise<string | null>;
   review: (draft: BacklogDraft) => Promise<"approved" | "rejected" | "unavailable">;
+  illustrate: (draft: BacklogDraft, state: BacklogState) => Promise<{ status?: string }>;
+  validate: (draft: BacklogDraft, state: BacklogState) => Promise<string | null>;
   published: () => void;
 };
 
 const KEY = "publication_backlog";
 const TASK = "publish_backlog";
-const MAX_TRIES = 5;
-/** Sans avancée depuis ce délai, le passage horaire relance le lot (panne, budget du jour atteint). */
+/** Plus long qu'une exécution de file (15 min), plus court que la relance. */
+const LEASE_MS = 16 * 60_000;
 const STALE_MS = 40 * 60_000;
-/** Moteur d'images en pause, et non image refusée. */
-const PAUSED = /GEMINI_BUDGET|GEMINI_PAUSED|GEMINI_HTTP_(5\d\d|408|429)|GEMINI_NETWORK|SECOND_REVIEW_UNAVAILABLE/;
+/** Incidents d'affilée avant pause : une panne générale ne consomme pas le lot. */
+const MAX_FAILURES = 3;
+const MAX_PAUSES = 12;
+/** Indisponibilité ou réponse illisible : l'article n'est pas en cause. */
+export const TECHNICAL = "TECHNICAL";
 
 export async function readBacklog(db: D1Database): Promise<BacklogState | null> {
   await ensureIllustrationSchema(db);
   const row = await db.prepare("SELECT value FROM image_engine_state WHERE key = ?").bind(KEY).first<{ value: string }>();
   return row ? JSON.parse(row.value) as BacklogState : null;
 }
-async function save(db: D1Database, state: BacklogState) {
-  state.updatedAt = new Date().toISOString();
-  await db.prepare("INSERT INTO image_engine_state (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = CURRENT_TIMESTAMP").bind(KEY, JSON.stringify(state)).run();
-}
+/** Dépense du lot seul : celle des autres articles n'y entre pas. */
 async function spentSince(db: D1Database, day: string) {
-  return (await db.prepare("SELECT COALESCE(SUM(spent_usd), 0) AS usd FROM image_generation_budget WHERE day >= ?").bind(day).first<{ usd: number }>())?.usd ?? 0;
+  return (await db.prepare("SELECT COALESCE(SUM(batch_usd), 0) AS usd FROM image_generation_budget WHERE day >= ?").bind(day).first<{ usd: number }>())?.usd ?? 0;
 }
+const message = (state: BacklogState) => ({ type: TASK, run: state.id, seq: state.seq });
 
 export async function startBacklog(db: D1Database, enqueue: BacklogDeps["enqueue"], input: { days?: unknown; limit?: unknown; budgetUsd?: unknown }): Promise<BacklogState | null> {
-  if ((await readBacklog(db))?.status === "running") return null;
+  await ensureIllustrationSchema(db);
   const bounded = (value: unknown, fallback: number, max: number) => { const n = Number(value ?? fallback); return Number.isFinite(n) && n > 0 ? Math.min(n, max) : fallback; };
   const days = bounded(input.days, 7, 7); const startDay = new Date().toISOString().slice(0, 10);
   const state: BacklogState = {
     id: crypto.randomUUID(), status: "running", days, since: new Date(Date.now() - days * 86_400_000).toISOString().slice(0, 19).replace("T", " "),
     limit: Math.floor(bounded(input.limit, 5, 500)) || 1, budgetUsd: bounded(input.budgetUsd, 3, 30), startDay, spentBefore: await spentSince(db, startDay),
-    cursor: Number.MAX_SAFE_INTEGER, tries: 0, processed: 0, published: 0, skipped: {}, note: null, updatedAt: "",
+    cursor: Number.MAX_SAFE_INTEGER, processed: 0, published: 0, skipped: {}, seq: 0, lease: null, leaseUntil: 0,
+    failures: 0, retryFrom: 0, pauses: 0, note: null, updatedAt: new Date().toISOString(),
   };
-  await save(db, state);
-  await enqueue({ type: TASK, run: state.id, cursor: state.cursor });
+  const created = await db.prepare(`INSERT INTO image_engine_state (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = CURRENT_TIMESTAMP
+    WHERE json_extract(image_engine_state.value, '$.status') <> 'running'`).bind(KEY, JSON.stringify(state)).run();
+  if (!created.meta.changes) return null;
+  await enqueue(message(state));
   return state;
 }
 
 export async function stopBacklog(db: D1Database) {
-  const state = await readBacklog(db);
-  if (state?.status !== "running") return false;
-  await save(db, { ...state, status: "stopped", note: "Arrêté par la rédaction" });
-  return true;
+  await ensureIllustrationSchema(db);
+  const result = await db.prepare("UPDATE image_engine_state SET value = json_set(value, '$.status', 'stopped', '$.note', 'Arrêté par la rédaction') WHERE key = ? AND json_extract(value, '$.status') = 'running'").bind(KEY).run();
+  return Boolean(result.meta.changes);
 }
 
 /** Passage horaire : relance un lot resté sans avancée. */
 export async function resumeBacklog(db: D1Database, enqueue: BacklogDeps["enqueue"], now = Date.now()) {
   const state = await readBacklog(db);
   if (state?.status !== "running" || now - Date.parse(state.updatedAt) < STALE_MS) return false;
-  await enqueue({ type: TASK, run: state.id, cursor: state.cursor });
+  await enqueue(message(state));
   return true;
 }
 
-export async function backlogStep(deps: BacklogDeps, job: { run?: unknown; cursor?: unknown }): Promise<string> {
+/** Enregistre l'étape si elle détient encore le bail. `false` : lot arrêté ou remplacé. */
+async function release(db: D1Database, state: BacklogState, lease: string) {
+  const write = (value: BacklogState, status: string) => db.prepare("UPDATE image_engine_state SET value = ?, updated_at = CURRENT_TIMESTAMP WHERE key = ? AND json_extract(value, '$.lease') = ? AND json_extract(value, '$.status') = ?")
+    .bind(JSON.stringify({ ...value, lease: null, leaseUntil: 0, updatedAt: new Date().toISOString() }), KEY, lease, status).run();
+  if ((await write(state, "running")).meta.changes) return true;
+  await write({ ...state, status: "stopped", note: "Arrêté par la rédaction" }, "stopped"); // garde les compteurs
+  return false;
+}
+
+export async function backlogStep(deps: BacklogDeps, job: { run?: unknown; seq?: unknown }, now = Date.now()): Promise<string> {
   const { db } = deps;
   const state = await readBacklog(db);
-  // Message d'un autre lot, d'un lot arrêté ou déjà traité.
-  if (!state || state.status !== "running" || state.id !== job.run || state.cursor !== job.cursor) return "ignored";
-  const finish = async (note: string) => { await save(db, { ...state, status: "done", note }); return "done"; };
+  // Message d'un autre lot, d'un lot arrêté ou d'une étape déjà prise.
+  if (!state || state.status !== "running" || state.id !== job.run || state.seq !== job.seq || state.leaseUntil > now) return "ignored";
+  const lease = crypto.randomUUID();
+  const expected = state.seq;
+  Object.assign(state, { lease, leaseUntil: now + LEASE_MS, seq: expected + 1, updatedAt: new Date(now).toISOString() });
+  const taken = await db.prepare("UPDATE image_engine_state SET value = ? WHERE key = ? AND json_extract(value, '$.id') = ? AND json_extract(value, '$.status') = 'running' AND json_extract(value, '$.seq') = ?")
+    .bind(JSON.stringify(state), KEY, state.id, expected).run();
+  if (!taken.meta.changes) return "ignored";
+
+  const finish = async (note: string, status: "done" | "stopped" = "done") => { await release(db, { ...state, status, note }, lease); return status; };
+  if (!deps.enabled()) return finish("Générateur désactivé", "stopped");
   if (state.published >= state.limit) return finish("Nombre d'articles demandé atteint");
-  if (await spentSince(db, state.startDay) - state.spentBefore >= state.budgetUsd - 0.1) return finish("Budget du lot atteint");
+  const remaining = state.budgetUsd - (await spentSince(db, state.startDay) - state.spentBefore);
+  if (remaining < 0.1) return finish("Budget du lot atteint");
   const draft = await db.prepare(`SELECT * FROM article_drafts WHERE status = 'draft' AND id < ? AND created_at >= ? AND published_at IS NULL AND length(trim(content)) >= 5000 ORDER BY id DESC LIMIT 1`)
     .bind(state.cursor, state.since).first<BacklogDraft>();
   if (!draft) return finish("Tous les brouillons de la période ont été examinés");
 
-  state.tries++;
-  await save(db, state);
   let outcome: string;
-  if (state.tries > MAX_TRIES) outcome = "ERROR";
-  else {
-    try { outcome = await publishOne(deps, draft, state); }
-    catch (error) {
-      console.error(JSON.stringify({ event: "BACKLOG_ERROR", id: draft.id, reason: String((error as Error)?.message ?? error).slice(0, 200) }));
-      outcome = "RETRY";
+  try { outcome = await publishOne(deps, draft, state, lease); }
+  catch (error) {
+    console.error(JSON.stringify({ event: "BACKLOG_ERROR", id: draft.id, reason: String((error as Error)?.message ?? error).slice(0, 200) }));
+    outcome = TECHNICAL;
+  }
+  console.log(JSON.stringify({ event: "BACKLOG", id: draft.id, outcome, published: state.published, processed: state.processed }));
+  if (outcome === "STOPPED") { await release(db, state, lease); return "stopped"; }
+
+  if (outcome === TECHNICAL) {
+    if (state.failures === 0) state.retryFrom = state.cursor;
+    if (++state.failures >= MAX_FAILURES) {
+      // Panne générale : retour au premier article touché, reprise au prochain passage horaire.
+      state.cursor = state.retryFrom; state.processed -= MAX_FAILURES - 1; state.skipped.ERROR -= MAX_FAILURES - 1;
+      if (!state.skipped.ERROR) delete state.skipped.ERROR;
+      state.failures = 0;
+      if (++state.pauses >= MAX_PAUSES) return finish("Générateur ou relecteur indisponible trop longtemps", "stopped");
+      state.note = "En pause : générateur ou relecteur indisponible, reprise automatique";
+      await release(db, state, lease);
+      return "paused";
     }
-  }
-  // Un arrêt demandé pendant le traitement est respecté.
-  const current = await readBacklog(db);
-  const stopped = current?.id === state.id && current.status === "stopped";
-  if (outcome === "WAIT" || outcome === "RETRY") {
-    // « WAIT » : budget, quota ou panne. Le passage horaire reprendra sur le même article.
-    if (outcome === "WAIT") { state.tries--; state.note = "En pause : générateur ou contrôle indisponible"; }
-    if (stopped) { state.status = "stopped"; state.note = current!.note; }
-    await save(db, state);
-    return outcome.toLowerCase();
-  }
-  state.processed++; state.tries = 0; state.cursor = Number(draft.id); state.note = null;
+    outcome = "ERROR";
+  } else { state.failures = 0; state.pauses = 0; }
+  state.processed++; state.cursor = Number(draft.id); state.note = null;
   if (outcome === "PUBLISHED") state.published++;
   else state.skipped[outcome] = (state.skipped[outcome] ?? 0) + 1;
-  if (stopped) { state.status = "stopped"; state.note = current!.note; }
-  await save(db, state);
-  console.log(JSON.stringify({ event: "BACKLOG", id: draft.id, outcome, published: state.published, processed: state.processed }));
-  if (!stopped) await deps.enqueue({ type: TASK, run: state.id, cursor: state.cursor });
+  if (await release(db, state, lease)) await deps.enqueue(message(state));
   return outcome;
 }
 
-async function publishOne(deps: BacklogDeps, draft: BacklogDraft, state: BacklogState): Promise<string> {
+async function publishOne(deps: BacklogDeps, draft: BacklogDraft, state: BacklogState, lease: string): Promise<string> {
   const { db } = deps;
   const block = async (reason: string) => {
-    await db.prepare("UPDATE article_drafts SET publication_blocked_reason = ? WHERE id = ? AND status <> 'published'").bind(reason, draft.id).run();
+    if (reason !== TECHNICAL) await db.prepare("UPDATE article_drafts SET publication_blocked_reason = ? WHERE id = ? AND status <> 'published'").bind(reason, draft.id).run();
     return reason;
   };
-  const guarded = await deps.guard(draft, state);
-  if (guarded) return block(guarded);
-  const facts = await deps.factHold(draft, state);
-  if (facts === "FACT_CHECK_PENDING") return "WAIT";
-  if (facts) return block(facts);
-  await deps.illustrate(draft, state);
+  const refused = await deps.guard(draft, state) ?? await deps.facts(draft, state);
+  if (refused) return block(refused);
+  const review = await deps.review(draft);
+  if (review === "unavailable") return TECHNICAL;
+  if (review === "rejected") return "REVIEW_REJECTED";
+
+  const image = await deps.illustrate(draft, state);
   const fresh = await db.prepare("SELECT * FROM article_drafts WHERE id = ?").bind(draft.id).first<BacklogDraft>();
   if (!fresh || fresh.status !== "draft") return "ALREADY_HANDLED";
-  // Le lot promet une vraie image : le visuel générique ne suffit pas.
-  if (!fresh.image_url || fresh.image_kind === "editorial") return PAUSED.test(String(fresh.image_search_trace ?? "")) ? "WAIT" : block("PHOTO_NO_VALID_IMAGE");
+  if (image.status !== "generated" && image.status !== "locked") {
+    // Photo libre vérifiée : seulement après trois illustrations refusées, jamais à cause d'une panne.
+    if (!(await illustrationRefused(db, draft.id))) return TECHNICAL;
+    if (!fresh.image_url || fresh.image_kind === "editorial") return block("PHOTO_NO_VALID_IMAGE");
+  }
   const invalid = await deps.validate(fresh, state);
-  if (invalid === "FACT_CHECK_PENDING") return "WAIT";
   if (invalid) return block(invalid);
-  const review = await deps.review(fresh);
-  if (review === "unavailable") return "RETRY";
-  if (review === "rejected") return "REVIEW_REJECTED";
-  const update = await db.prepare("UPDATE article_drafts SET status = 'published', published_at = CURRENT_TIMESTAMP, publication_blocked_reason = NULL WHERE id = ? AND status = 'draft'").bind(draft.id).run();
-  if (!update.meta.changes) return "ALREADY_HANDLED";
+  // Un arrêt demandé entre-temps vaut aussi pour cet article.
+  const update = await db.prepare(`UPDATE article_drafts SET status = 'published', published_at = CURRENT_TIMESTAMP, publication_blocked_reason = NULL, publication_batch = ?
+    WHERE id = ? AND status = 'draft' AND EXISTS (SELECT 1 FROM image_engine_state WHERE key = ? AND json_extract(value, '$.lease') = ? AND json_extract(value, '$.status') = 'running')`)
+    .bind(state.id, draft.id, KEY, lease).run();
+  if (!update.meta.changes) return "STOPPED";
   deps.published();
   return "PUBLISHED";
+}
+
+async function illustrationRefused(db: D1Database, id: number) {
+  const row = await db.prepare(`SELECT COUNT(*) AS n, SUM(CASE WHEN status = 'rejected' THEN 1 ELSE 0 END) AS rejected FROM image_generations
+    WHERE article_key = ? AND input_hash = (SELECT input_hash FROM image_generations WHERE article_key = ? ORDER BY created_at DESC, rowid DESC LIMIT 1)`)
+    .bind(`draft:${id}`, `draft:${id}`).first<{ n: number; rejected: number | null }>();
+  return Number(row?.n ?? 0) >= 3 && row?.n === row?.rejected;
 }

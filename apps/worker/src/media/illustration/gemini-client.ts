@@ -55,7 +55,7 @@ async function call(env: IllustrationEnv, models: string[], costOf: (model: stri
         try { return await post(env.GEMINI_API_KEY!, model, body, timeoutMs); }
         catch (error) {
           // Sans réponse HTTP (délai dépassé), Google a pu facturer : la réservation est gardée.
-          if (typeof (error as GeminiError).status === "number") await adjustSpend(env.DB, -cost, backfill);
+          if (typeof (error as GeminiError).status === "number") await adjustSpend(env.DB, -cost, backfill, Boolean(env.GEMINI_BATCH_CAP));
           throw error;
         }
       }, { attempts, baseMs: 2000, statusOf: (error) => error instanceof EngineUnavailableError ? 400 : (error as GeminiError).status, sleep });
@@ -99,7 +99,7 @@ export async function geminiImage(env: IllustrationEnv, prompt: string, options:
   // Les modèles à raisonnement renvoient des ébauches (thought) avant l'image finale.
   const image = (data.candidates?.[0]?.content?.parts ?? []).filter((part) => part.inlineData?.data && !part.thought).pop()?.inlineData;
   if (!image) {
-    await adjustSpend(env.DB, -cost, options.backfill); // aucune image livrée, aucune image facturée
+    await adjustSpend(env.DB, -cost, options.backfill, Boolean(env.GEMINI_BATCH_CAP)); // aucune image livrée, aucune image facturée
     return { bytes: null, mimeType: "", model, cost: 0, refusal: `NO_IMAGE_${data.promptFeedback?.blockReason ?? data.candidates?.[0]?.finishReason ?? "UNKNOWN"}` };
   }
   return { bytes: fromBase64(image.data), mimeType: image.mimeType, model, cost, refusal: null };

@@ -6,7 +6,7 @@ type Backlog = { status: "running" | "done" | "stopped"; limit: number; budgetUs
 
 const SKIPPED: Record<string, string> = {
   SENSITIVE_REQUIRES_HUMAN: "sujet sensible, à valider par vous", DUPLICATE_RECENT: "sujet déjà publié", FACT_CHECK_REQUIRED: "faits à vérifier", PHOTO_NO_VALID_IMAGE: "aucune image validée",
-  REVIEW_REJECTED: "refusé à la relecture", ALREADY_HANDLED: "déjà traité", ERROR: "erreur technique", SOURCE_DATE_OR_NAME: "source trop ancienne",
+  REVIEW_REJECTED: "refusé à la relecture", ALREADY_HANDLED: "déjà traité", ERROR: "erreur technique", OUTDATED: "actualité dépassée", SOURCE_DATE_OR_NAME: "source trop ancienne",
 };
 const STATUS = { running: "En cours", done: "Terminé", stopped: "Arrêté" };
 const button = "min-h-11 rounded-md border border-neutral-300 px-4 text-sm font-medium text-neutral-950 hover:bg-neutral-50 disabled:opacity-50";
@@ -41,7 +41,7 @@ export function BacklogCard({ enabled }: { enabled: boolean }) {
   return (
     <section className="rounded-md border border-neutral-200 bg-white p-5">
       <h2 className="text-lg font-semibold text-neutral-950">Brouillons en attente</h2>
-      <p className="mt-1 text-sm text-neutral-600">Brouillons de moins de 7 jours, un par un : image, vérification des faits, relecture, puis publication. Doublons et sujets sensibles sont laissés de côté.</p>
+      <p className="mt-1 text-sm text-neutral-600">Brouillons de moins de 7 jours, un par un : image, vérification des faits, relecture, puis publication. Doublons, sujets sensibles et annonces dépassées sont laissés de côté.</p>
       <div className="mt-4 flex flex-wrap gap-2">
         {running
           ? <button type="button" className={button} disabled={busy} onClick={() => void act({ action: "stop" }, "Arrêt demandé.")}>Arrêter</button>

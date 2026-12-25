@@ -21,6 +21,8 @@ export type IllustrationEnv = {
   GEMINI_IMAGE_DAILY_USD?: string;
   GEMINI_IMAGE_MONTHLY_USD?: string;
   GEMINI_BACKFILL_DAILY_USD?: string;
+  /** Budget d'un lot de publication, à part du plafond quotidien : « jour de départ|total autorisé depuis ce jour ». */
+  GEMINI_BATCH_CAP?: string;
 };
 
 export const list = (value: string | undefined, fallback: string[]) => {
@@ -44,6 +46,7 @@ export const limits = (env: IllustrationEnv) => ({
   daily: amount(env.GEMINI_IMAGE_DAILY_USD, 3),
   monthly: amount(env.GEMINI_IMAGE_MONTHLY_USD, 60),
   backfill: amount(env.GEMINI_BACKFILL_DAILY_USD, 1.5),
+  ...(env.GEMINI_BATCH_CAP ? { batch: { since: env.GEMINI_BATCH_CAP.split("|")[0], total: amount(env.GEMINI_BATCH_CAP.split("|")[1], 0) } } : {}),
 });
 
 export function geminiIllustrationsEnabled(env: IllustrationEnv) {

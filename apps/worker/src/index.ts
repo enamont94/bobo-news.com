@@ -6,11 +6,12 @@ import { remainingDailyGenerations } from "./content/daily-target";
 import { articleIdentifierFromUnknown } from "./article-id";
 import { emitStudioWebhook } from "./studio-webhook";
 import { hasPublicationPhoto } from "./media/publication-photo";
-import type { IllustrationEnv } from "./media/illustration/config";
+import { geminiIllustrationsEnabled, type IllustrationEnv } from "./media/illustration/config";
 import { isHeldForFactCheck } from "./media/illustration/store";
 import { publicationFactHold } from "./media/illustration/orchestrator";
 import { illustrationAdmin, illustrationSweep, repairArticle, setImageLock } from "./media/illustration/admin";
-import { backlogStep, readBacklog, resumeBacklog, startBacklog, stopBacklog, type BacklogState } from "./ops/backlog";
+import { TECHNICAL, backlogStep, readBacklog, resumeBacklog, startBacklog, stopBacklog, type BacklogState } from "./ops/backlog";
+import { freshnessIssue, isDelicate } from "./ops/same-story";
 import { isEditorialPublicationHour } from "./content/publication-window";
 import { PHOTO_DUE_WHERE, PHOTO_STRATEGY_COUNTS_SQL, PHOTO_STRATEGY_RECENT_SQL } from "./media/photo-automation";
 import { retrofitStatus, rollbackRetrofit } from "./media/photo-retrofit";
@@ -142,6 +143,9 @@ type QueueJob = {
   chain?: boolean;
   /** Niveau du budget D1 transmis à la file sociale. */
   level?: string;
+  /** Lot de publication : identifiant et numéro d'étape. */
+  run?: string;
+  seq?: number;
 };
 
 type ClusterDraftRow = {
@@ -1754,7 +1758,7 @@ async function processQueueJob(env: Env, job: QueueJob) {
     }
     case "publish_backlog": {
       await ensureEditorialMediaSchema(env);
-      await backlogStep(backlogDeps(env), job as never);
+      await backlogStep(backlogDeps(env), job);
       return;
     }
     case "illustration_sweep": {
@@ -1851,29 +1855,52 @@ async function illustrateRow(env: Env, table: "articles" | "article_drafts", row
 }
 
 function backlogDeps(env: Env): Parameters<typeof backlogStep>[0] {
-  // Budget du lot, sans toucher au plafond quotidien habituel des autres articles.
-  const funded = (state: BacklogState): Env => ({ ...env, GEMINI_IMAGE_DAILY_USD: String(state.budgetUsd) });
-  const window = (state: BacklogState) => (state.days + 3) * 24;
+  // Budget propre au lot : celui des articles du jour reste intact.
+  const funded = (state: BacklogState): Env => ({ ...env, GEMINI_BATCH_CAP: `${state.startDay}|${state.spentBefore + state.budgetUsd}` });
+  const duplicateHours = (state: BacklogState) => (state.days + 3) * 24;
+  const approved = async (id: number) => Boolean((await env.DB.prepare("SELECT human_approved_at FROM article_drafts WHERE id = ?").bind(id).first<{ human_approved_at: string | null }>())?.human_approved_at);
   return {
     db: env.DB,
     enqueue: (task) => enqueue(env, task),
-    guard: (draft, state) => editorialGuard(env, draft as unknown as ClusterDraftRow, window(state)),
-    factHold: (draft, state) => publicationFactHold(funded(state), draft.id),
-    illustrate: (draft, state) => illustrateRow(funded(state), "article_drafts", draft),
-    validate: async (draft, state) => {
-      const result = await validateDraftForPublication(funded(state), draft as unknown as ClusterDraftRow, { sourceDays: state.days + 1, duplicateHours: window(state) });
-      return result.ok ? null : result.reason ?? "validation";
+    enabled: () => geminiIllustrationsEnabled(env),
+    guard: async (draft, state) => {
+      await ensureEditorialGuardColumns(env);
+      if (!draft.category || !isAllowedCategory(String(draft.category))) return "invalid_category";
+      if (draft.cluster_id && !(await getClusterSourceItems(env, Number(draft.cluster_id))).some((item) => item.source_name?.trim() && sourceWithin(item.published_at, state.days + 1))) return "SOURCE_DATE_OR_NAME";
+      if (isDelicate(draft.title, draft.excerpt as string | null) && !(await approved(draft.id))) return "SENSITIVE_REQUIRES_HUMAN";
+      return editorialGuard(env, draft as unknown as ClusterDraftRow, duplicateHours(state));
+    },
+    facts: async (draft, state) => {
+      const hold = await publicationFactHold(funded(state), draft.id);
+      if (hold) return hold === "FACT_CHECK_PENDING" ? TECHNICAL : hold;
+      // Drame, justice, santé ou élection repéré à la lecture du texte entier.
+      const brief = await env.DB.prepare("SELECT json_extract(brief_json, '$.sensitive') AS sensitive FROM image_briefs WHERE article_key = ? ORDER BY created_at DESC, rowid DESC LIMIT 1").bind(`draft:${draft.id}`).first<{ sensitive: number | null }>();
+      if (brief?.sensitive !== 0 && !(await approved(draft.id))) return "SENSITIVE_REQUIRES_HUMAN";
+      const recent = await env.DB.prepare("SELECT title FROM article_drafts WHERE status = 'published' AND id <> ? AND published_at >= datetime('now', ?) ORDER BY published_at DESC LIMIT 600").bind(draft.id, `-${duplicateHours(state)} hours`).all<{ title: string | null }>();
+      const issue = await freshnessIssue(funded(state), { title: String(draft.title ?? ""), excerpt: String(draft.excerpt ?? ""), content: String(draft.content ?? "").replace(/<[^>]*>/g, " "), writtenAt: String(draft.created_at ?? "").slice(0, 10) }, (recent.results ?? []).map((row) => row.title ?? "").filter(Boolean));
+      return issue === "unknown" ? TECHNICAL : issue === "duplicate" ? "DUPLICATE_RECENT" : issue === "outdated" ? "OUTDATED" : null;
     },
     review: async (draft) => (await reviewDraftBeforePublication(env, draft as unknown as ClusterDraftRow)).status,
+    illustrate: (draft, state) => illustrateRow(funded(state), "article_drafts", draft),
+    validate: async (draft, state) => {
+      const result = await validateDraftForPublication(funded(state), draft as unknown as ClusterDraftRow, { sourceDays: state.days + 1, duplicateHours: duplicateHours(state) });
+      return result.ok ? null : result.reason === "FACT_CHECK_PENDING" ? TECHNICAL : result.reason ?? "validation";
+    },
     published: publicationCommitted,
   };
+}
+
+/** Source datée, ni future (une heure de tolérance) ni plus ancienne que `days`. */
+function sourceWithin(publishedAt: string | null | undefined, days: number) {
+  const age = Date.now() - Date.parse(publishedAt ?? "");
+  return age >= -3_600_000 && age <= days * 86_400_000;
 }
 
 async function backlogHandler(context: RouteContext): Promise<Response> {
   if (!requireAdmin(context.request, context.env)) return json({ ok: false, error: "Unauthorized" }, 401);
   if (context.params.action === "stop") return await stopBacklog(context.env.DB) ? json({ ok: true }) : json({ ok: false, error: "Aucun lot en cours" }, 404);
   if (context.params.action !== "start") return json({ ok: false, error: "Action inconnue" }, 404);
-  if (!context.env.GEMINI_API_KEY) return json({ ok: false, error: "Générateur inactif : ajoutez le secret GEMINI_API_KEY au Worker" }, 409);
+  if (!geminiIllustrationsEnabled(context.env)) return json({ ok: false, error: "Générateur inactif : ajoutez le secret GEMINI_API_KEY au Worker" }, 409);
   const body = await context.request.json().catch(() => ({})) as Record<string, unknown>;
   const state = await startBacklog(context.env.DB, (task) => enqueue(context.env, task), body);
   return state ? json({ ok: true, backlog: state }, 202) : json({ ok: false, error: "Un lot est déjà en cours" }, 409);
@@ -4105,7 +4132,7 @@ async function validateDraftForPublication(env: Env, draft: ClusterDraftRow, opt
   if (draft.id === undefined || !(await hasPublicationPhoto(env.DB, "article_drafts", draft.id))) return { ok: false, reason: "PHOTO_RIGHTS_OR_HD_UNVERIFIED", contentLength };
   if (draft.cluster_id) {
     const sources = await getClusterSourceItems(env, Number(draft.cluster_id));
-    if (!sources.some(item => item.source_name?.trim() && (options.sourceDays ? Date.now() - Date.parse(item.published_at ?? "") <= options.sourceDays * 86_400_000 : recentSource(item.published_at)))) return { ok:false, reason:"SOURCE_DATE_OR_NAME", contentLength };
+    if (!sources.some(item => item.source_name?.trim() && (options.sourceDays ? sourceWithin(item.published_at, options.sourceDays) : recentSource(item.published_at)))) return { ok:false, reason:"SOURCE_DATE_OR_NAME", contentLength };
     const credit = await env.DB.prepare("SELECT image_credit FROM article_drafts WHERE id=?").bind(draft.id).first<{image_credit:string|null}>();
     if (!credit?.image_credit?.trim() || draft.image_kind === "fallback") return { ok:false, reason:"PHOTO_OR_CREDIT_REQUIRED", contentLength };
   }
@@ -4123,6 +4150,7 @@ async function ensureEditorialGuardColumns(env: Env) {
   await ensureColumn(env, "article_drafts", columns, "image_strategy", "TEXT");
   await ensureColumn(env, "article_drafts", columns, "sensitive_topic", "INTEGER NOT NULL DEFAULT 0");
   await ensureColumn(env, "article_drafts", columns, "human_approved_at", "TEXT");
+  await ensureColumn(env, "article_drafts", columns, "publication_batch", "TEXT");
 }
 
 /**
@@ -5090,6 +5118,8 @@ function normalizeQueueJob(body: unknown): QueueJob {
     limit: typeof candidate.limit === "number" ? candidate.limit : undefined,
     chain: typeof candidate.chain === "boolean" ? candidate.chain : undefined,
     level: typeof candidate.level === "string" ? candidate.level : undefined,
+    run: typeof candidate.run === "string" ? candidate.run : undefined,
+    seq: typeof candidate.seq === "number" ? candidate.seq : undefined,
   };
 }
 
@@ -9262,10 +9292,12 @@ async function getMissingEditorialTargets(env: Env, targetDateStr: string, targe
   `).bind(windowStart, windowEnd).all<ArticleQueryRow>();
   const articles = articlesRes.results ?? [];
 
+  // Les articles d'un lot de rattrapage ne prennent pas la place des actualités du jour.
+  await ensureEditorialGuardColumns(env);
   const draftsRes = await env.DB.prepare(`
     SELECT title, slug, content, category, image_url, image_kind, published_at, status
     FROM article_drafts
-    WHERE status = 'published' AND published_at >= ? AND published_at < ?
+    WHERE publication_batch IS NULL AND status = 'published' AND published_at >= ? AND published_at < ?
   `).bind(windowStart, windowEnd).all<ArticleQueryRow>();
   const drafts = draftsRes.results ?? [];
 

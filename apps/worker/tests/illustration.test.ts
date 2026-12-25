@@ -116,7 +116,7 @@ test("plafond de dépenses : réservation atomique, backfill séparé, mois comp
   const caps = { daily: 0.3, monthly: 0.5, backfill: 0.1 };
   const wins = (await Promise.all(Array.from({ length: 10 }, () => reserveSpend(t.db, 0.1, caps, false, "2026-12-25")))).filter(Boolean).length;
   assert.equal(wins, 3);
-  await adjustSpend(t.db, -0.1, false, "2026-12-25");
+  await adjustSpend(t.db, -0.1, false, false, "2026-12-25");
   assert.equal(await reserveSpend(t.db, 0.1, caps, true, "2026-12-25"), true);
   assert.equal(await reserveSpend(t.db, 0.1, caps, true, "2026-12-26"), true);
   assert.equal(await reserveSpend(t.db, 0.1, caps, true, "2026-12-26"), false, "part du catalogue épuisée");
