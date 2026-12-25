@@ -2,12 +2,12 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { buildImagePrompt, parseBrief } from "../src/media/illustration/brief";
 import { AI_MENTION } from "../src/media/illustration/config";
-import { illustrateArticle } from "../src/media/illustration/orchestrator";
+import { illustrateArticle, publicationFactHold } from "../src/media/illustration/orchestrator";
 import { parseSecondOpinion, parseVerdict } from "../src/media/illustration/quality";
 import { VARIANTS } from "../src/media/illustration/render";
 import { adjustSpend, ensureIllustrationSchema, isHeldForFactCheck, reserveSpend, resetIllustrationSchemaForTests } from "../src/media/illustration/store";
 import { auditBatch, nextRepairs, recordDefects, repairArticle, rollbackArticle } from "../src/media/illustration/audit";
-import { illustrationAdmin } from "../src/media/illustration/admin";
+import { illustrationAdmin, illustrationSweep } from "../src/media/illustration/admin";
 import { hasPublicationPhoto } from "../src/media/publication-photo";
 import { resolveAndPersistArticleImage } from "../src/media/article-image-pipeline";
 import { BODY, BRIEF, GOOD, addArticle, fakeMedia, geminiFetch, memoryD1, secondAi } from "./helpers-illustration";
@@ -46,7 +46,7 @@ test("article validé : 6 déclinaisons, mention IA, provenance complète, publi
 
 test("formats demandés, et chaque déclinaison porte la mention", () => {
   const size = Object.fromEntries(VARIANTS.map((item) => [item.file, `${item.width}x${item.height}`]));
-  assert.deepEqual(size, { "article.webp": "1200x675", "og.jpg": "1200x630", "instagram.jpg": "1080x1350", "story.jpg": "1080x1920", "thumb-800.webp": "800x450", "thumb-480.webp": "480x270" });
+  assert.deepEqual(size, { "article.webp": "1200x675", "og.jpg": "1200x630", "instagram.jpg": "1080x1350", "story.jpg": "1080x1920", "studio.jpg": "1600x900", "thumb-800.webp": "800x450", "thumb-480.webp": "480x270" });
   for (const variant of VARIANTS) assert.ok(variant.label.png.length > 100 && (variant.labelWidth ?? variant.label.width) < variant.width);
 });
 
@@ -234,8 +234,8 @@ test("audit : relecteur indisponible → aucun verdict enregistré", async () =>
   (t.media.files as Map<string, any>).set("a.webp", { bytes: new Uint8Array(2000).fill(1).buffer, options: {} });
   const g = geminiFetch({});
   try {
-    assert.deepEqual(await auditBatch(t.env), { audited: 0, stopped: "REVIEWER_UNAVAILABLE" });
-    assert.equal(t.one("SELECT COUNT(*) AS n FROM image_audits").n, 0);
+    for (let i = 0; i < 5; i++) assert.deepEqual(await auditBatch(t.env), { audited: 0, failed: 1 });
+    assert.equal(t.one("SELECT action FROM image_audits").action, "retry", "une panne générale ne condamne aucun article");
   } finally { g.restore(); }
 });
 
@@ -276,4 +276,118 @@ test("brief : sans source ou avec une personne, traitement conceptuel ; prompt c
   assert.equal(parseBrief({ ...BRIEF, people: ["Jean Dupont"] }, true)!.treatment, "conceptual");
   const prompt = buildImagePrompt({ title: "T1", summary: "S1", content: BODY, category: "Sport", publishedAt: null }, parseBrief(BRIEF, true)!);
   for (const part of ["senior editorial visual director working for Bobo News", "ARTICLE TITLE: T1", "ARTICLE SUMMARY: S1", "VERIFIED FACTS:", "VISUAL SUBJECT: A French rural", "exact sport", "No typography", "16:9 aspect ratio"]) assert.ok(prompt.includes(part), part);
+});
+
+// Constats de l'audit indépendant.
+const photo = (id: number, extra: Record<string, unknown> = {}) => ({ status: "published", published_at: "2026-12-0" + id, image_url: `https://media.example/media/${id}.webp`, image_kind: "specific", ...extra });
+const file = (t: ReturnType<typeof setup>, ...ids: number[]) => ids.forEach((id) => (t.media.files as Map<string, any>).set(`${id}.webp`, { bytes: new Uint8Array(2000).fill(id).buffer, options: {} }));
+
+test("audit : une image qui fait échouer le contrôleur ne bloque pas les autres", async () => {
+  let calls = 0;
+  const t = setup({ ai: { run: async (_: string, body: any) => { calls++; if (JSON.stringify(body).includes("Article piège")) throw new Error("400"); return { response: JSON.stringify({ observed: "x", related: true, misleading: false, lettering: false, reason: "" }) }; } } });
+  addArticle(t.sqlite, 9, photo(9, { title: "Article piège" })); for (const id of [1, 2, 3, 4, 5, 6, 7, 8]) addArticle(t.sqlite, id, photo(id)); file(t, 1, 2, 3, 4, 5, 6, 7, 8, 9);
+  const g = geminiFetch({});
+  try {
+    for (let i = 0; i < 6; i++) await auditBatch(t.env);
+    assert.equal(t.one("SELECT COUNT(*) n FROM image_audits WHERE action NOT IN ('retry')").n >= 8, true);
+    assert.ok(t.one("SELECT attempts FROM image_audits WHERE article_id = 9").attempts >= 1);
+  } finally { g.restore(); }
+});
+
+test("réparation : images verrouillées ou changées quittent la file", async () => {
+  const t = setup(); await ensureIllustrationSchema(t.db);
+  const queue = (id: number, url = `https://media.example/media/${id}.webp`) => t.sqlite.prepare("INSERT INTO image_audits (article_id, image_url, verdict, reasons, action) VALUES (?, ?, '{}', 'UNRELATED', 'repair')").run(id, url);
+  for (const id of [6, 7, 8]) { addArticle(t.sqlite, id, photo(id, id === 8 ? {} : { featured_image_locked: 1 })); queue(id, id === 8 ? "autre" : undefined); }
+  addArticle(t.sqlite, 1, photo(1)); queue(1);
+  assert.deepEqual(await nextRepairs(t.db), [8, 7, 6]);
+  for (const id of await nextRepairs(t.db)) assert.equal(await repairArticle(t.env, id), "skipped");
+  assert.deepEqual(await nextRepairs(t.db), [1]);
+  assert.equal((await illustrationAdmin.act(t.env, "regenerate", { articleId: 7 }, async () => undefined)).status, 409);
+});
+
+test("réparation interrompue : l'essai est compté, la file avance", async () => {
+  const t = setup(); await ensureIllustrationSchema(t.db); addArticle(t.sqlite, 1, photo(1));
+  t.sqlite.exec("INSERT INTO image_audits (article_id, image_url, verdict, reasons, action) VALUES (1, 'https://media.example/media/1.webp', '{}', 'UNRELATED', 'repair')");
+  const g = geminiFetch({ image: () => new Response("{}", { status: 500 }) });
+  t.env.MEDIA_BUCKET = { ...(t.env.MEDIA_BUCKET as object), put: async () => { throw new Error("R2"); } };
+  try { await repairArticle(t.env, 1).catch(() => undefined); assert.equal(t.one("SELECT attempts FROM image_audits").attempts, 1); } finally { g.restore(); }
+});
+
+test("article dépublié pour sa photo : remis en ligne avec l'illustration", async () => {
+  const t = setup(); addArticle(t.sqlite, 1, { published_at: "2026-12-20", publication_blocked_reason: "PHOTO_REJECTED" });
+  const g = geminiFetch({});
+  try {
+    const row = t.one("SELECT * FROM article_drafts");
+    assert.equal((await resolveAndPersistArticleImage(t.env, { ...row, id: "1" }, "article_drafts", {})).status, "generated");
+    const after = t.one("SELECT status, publication_blocked_reason AS reason FROM article_drafts");
+    assert.deepEqual({ ...after }, { status: "published", reason: null });
+  } finally { g.restore(); }
+});
+
+test("budget : chaque envoi compte, y compris après un délai dépassé", async () => {
+  const t = setup(); addArticle(t.sqlite, 1);
+  const g = geminiFetch({ image: (n) => { if (n === 1) throw new Error("timeout"); return null; } });
+  try {
+    assert.equal((await illustrateArticle(t.env, "article_drafts", 1, [])).status, "accepted");
+    assert.equal(g.calls.image.length, 2);
+    assert.ok(Math.abs(t.one("SELECT spent_usd FROM image_generation_budget").spent_usd - (2 * 0.0504 + 2 * 0.005)) < 1e-6);
+  } finally { g.restore(); }
+});
+
+test("image verrouillée pendant la génération : jamais écrasée", async () => {
+  const t = setup(); addArticle(t.sqlite, 1, photo(1));
+  const g = geminiFetch({ image: () => { t.sqlite.exec("UPDATE article_drafts SET image_url = 'choix-humain', featured_image_locked = 1"); return null; } });
+  try {
+    assert.equal((await illustrateArticle(t.env, "article_drafts", 1, [])).reason, "IMAGE_LOCKED");
+    assert.equal(t.one("SELECT image_url FROM article_drafts").image_url, "choix-humain");
+    const calls = g.calls.image.length;
+    assert.equal((await illustrateArticle(t.env, "article_drafts", 1, [])).reason, "IMAGE_LOCKED");
+    assert.equal(g.calls.image.length, calls, "aucune dépense pour une image verrouillée");
+  } finally { g.restore(); }
+});
+
+test("faits à vérifier : l'image trompeuse est retirée tout de suite, et récupérable", async () => {
+  const t = setup({ ai: secondAi({ observed: "x", related: false, misleading: true, lettering: false, reason: "wrong" }) });
+  addArticle(t.sqlite, 1, photo(1)); file(t, 1);
+  const g = geminiFetch({ brief: [{ ...BRIEF, fact_status: "unverified", verified_facts: [], unverified_claims: ["c"] }] });
+  try {
+    await auditBatch(t.env);
+    assert.equal(t.one("SELECT action FROM image_audits").action, "fact_check");
+    assert.equal(t.one("SELECT image_kind FROM article_drafts").image_kind, "editorial");
+    assert.equal(await rollbackArticle(t.db, 1), true);
+    assert.equal(t.one("SELECT image_url FROM article_drafts").image_url, "https://media.example/media/1.webp");
+  } finally { g.restore(); }
+});
+
+test("publication automatique : faits vérifiés obligatoires, relais si Gemini est à court de budget", async () => {
+  const none = setup({ env: { GEMINI_IMAGE_DAILY_USD: "0" } }); addArticle(none.sqlite, 1);
+  const g = geminiFetch({});
+  try {
+    assert.equal(await publicationFactHold(none.env, 1), "FACT_CHECK_PENDING", "aucun moteur ne répond correctement : pas de publication");
+    const relay = setup({ env: { GEMINI_IMAGE_DAILY_USD: "0" }, ai: secondAi(BRIEF) }); addArticle(relay.sqlite, 1);
+    assert.equal(await publicationFactHold(relay.env, 1), null);
+    const doubt = setup({ env: { GEMINI_IMAGE_DAILY_USD: "0" }, ai: secondAi({ ...BRIEF, fact_status: "unverified" }) }); addArticle(doubt.sqlite, 1);
+    assert.equal(await publicationFactHold(doubt.env, 1), "FACT_CHECK_REQUIRED");
+    const bare = setup({ env: { GEMINI_IMAGE_DAILY_USD: "0" }, ai: secondAi(BRIEF) }); addArticle(bare.sqlite, 1, { cluster_id: null, publication_blocked_reason: "FACT_CHECK_REQUIRED" });
+    assert.equal(await publicationFactHold(bare.env, 1), "FACT_CHECK_REQUIRED", "aucune source");
+    assert.equal((await illustrationAdmin.act(bare.env, "approve-facts", { articleId: 1 }, async () => undefined)).status, 200);
+    assert.equal(await publicationFactHold(bare.env, 1), null, "approuvé par une personne");
+    const off = setup({ env: { GEMINI_API_KEY: "" } }); addArticle(off.sqlite, 1);
+    assert.equal(await publicationFactHold(off.env, 1), null, "sans clé, la publication existante continue");
+    assert.equal(g.calls.text.length + g.calls.image.length, 0);
+  } finally { g.restore(); }
+});
+
+test("article publié sans image : repéré par l'audit, puis illustré", async () => {
+  const t = setup(); addArticle(t.sqlite, 1, { status: "published", published_at: "2026-12-20", image_url: null });
+  const g = geminiFetch({});
+  try {
+    const queued: any[] = [];
+    await illustrationSweep(t.env, async (task) => { queued.push(task); });
+    assert.deepEqual(queued.map((task) => [task.type, task.article_id]), [["illustration_repair", 1]]);
+    assert.equal(await repairArticle(t.env, 1), "replaced");
+    const row = t.one("SELECT image_url, image_kind, image_credit, status FROM article_drafts");
+    assert.match(row.image_url, /\/gen-[0-9a-f]{16}\/article\.webp$/);
+    assert.deepEqual([row.image_kind, row.image_credit, row.status], ["generated", "Illustration générée par intelligence artificielle — Bobo News", "published"]);
+  } finally { g.restore(); }
 });

@@ -4,7 +4,7 @@ import { assignEditorialVisual } from "../editorial-visual";
 import { downloadImage } from "../remote-image";
 import { readStoredPhoto } from "../stored-photo";
 import { GEMINI_ILLUSTRATION_PROVIDER, geminiIllustrationsEnabled, type IllustrationEnv } from "./config";
-import { factStatusOf, illustrateArticle, loadArticle } from "./orchestrator";
+import { IMAGE_FIELDS, factStatusOf, illustrateArticle, loadArticle, savePrevious } from "./orchestrator";
 import { secondOpinion, type SecondOpinion } from "./quality";
 import { reviewCopy } from "./render";
 import { ensureIllustrationSchema } from "./store";
@@ -44,7 +44,7 @@ const PUBLISHED_SQL = `SELECT a.id, a.title, a.image_url, a.image_kind, a.image_
   (SELECT MIN(b.id) FROM article_drafts b WHERE b.featured_image_media_id = a.featured_image_media_id AND b.status = 'published' AND b.id < a.id) AS duplicate_of
   FROM article_drafts a LEFT JOIN media_assets m ON m.id = a.featured_image_media_id`;
 
-/** `false` : contrôle visuel indisponible, l'article sera repris (aucun verdict inventé). */
+/** `false` : quota du contrôleur épuisé, l'article sera repris (aucun verdict inventé). */
 export async function auditArticle(env: IllustrationEnv, row: PublishedImage): Promise<boolean> {
   const loaded = await loadArticle(env.DB, "article_drafts", row.id);
   if (!loaded) return true;
@@ -62,26 +62,50 @@ export async function auditArticle(env: IllustrationEnv, row: PublishedImage): P
       if (opinion !== "unusable") for (const reason of visualDefects(opinion)) reasons.add(reason);
     }
   }
-  const facts = await factStatusOf(env, "article_drafts", row.id);
+  const facts = await factStatusOf(env, "article_drafts", row.id, true);
   const held = facts?.status === "unverified" && !facts.approved;
   const action = held ? "fact_check" : !reasons.size ? (opinion === "unusable" ? "unreviewed" : "ok") : row.featured_image_locked ? "locked" : "repair";
   await env.DB.prepare(`INSERT INTO image_audits (article_id, image_url, verdict, reasons, action) VALUES (?, ?, ?, ?, ?)
     ON CONFLICT(article_id) DO UPDATE SET image_url = excluded.image_url, verdict = excluded.verdict, reasons = excluded.reasons, action = excluded.action, attempts = 0, checked_at = CURRENT_TIMESTAMP`)
     .bind(row.id, row.image_url, JSON.stringify({ opinion, facts: facts?.status ?? null }), [...reasons].join(","), action).run();
+  // Faits à vérifier par la rédaction : une image trompeuse ne reste pas en ligne pendant ce temps.
+  if (held && !row.featured_image_locked && HARMFUL.test([...reasons].join())) await useGeneric(env, row.id, loaded.row, "fact_check");
   return true;
+}
+
+const HARMFUL = /MISLEADING|UNRELATED|FALSE_ATTRIBUTION|NO_IMAGE|UNREADABLE/;
+/** Visuel générique maison, l'ancienne image restant récupérable. */
+async function useGeneric(env: IllustrationEnv, id: number, row: Record<string, unknown>, action: string) {
+  await assignEditorialVisual(env, "article_drafts", id, { title: String(row.title), category: row.category as string | null, excerpt: row.excerpt as string | null, tags: row.tags as string | null }, { touchUpdatedAt: false });
+  const current = await env.DB.prepare("SELECT image_url FROM article_drafts WHERE id = ?").bind(id).first<{ image_url: string }>();
+  await env.DB.batch([savePrevious(env.DB, id, row, current!.image_url), env.DB.prepare("UPDATE image_audits SET action = ? WHERE article_id = ?").bind(action, id)]);
 }
 
 export async function auditBatch(env: IllustrationEnv, limit = AUDITS_PER_RUN) {
   await ensureIllustrationSchema(env.DB);
   const rows = (await env.DB.prepare(`${PUBLISHED_SQL} LEFT JOIN image_audits i ON i.article_id = a.id
-    WHERE a.status = 'published' AND (i.article_id IS NULL OR i.image_url IS NOT a.image_url) AND COALESCE(m.original_provider, '') != '${GEMINI_ILLUSTRATION_PROVIDER}'
-    ORDER BY a.published_at DESC LIMIT ?`).bind(limit).all<PublishedImage>()).results ?? [];
-  let audited = 0;
+    WHERE a.status = 'published' AND (i.article_id IS NULL OR i.image_url IS NOT a.image_url OR i.action = 'retry') AND COALESCE(m.original_provider, '') != '${GEMINI_ILLUSTRATION_PROVIDER}'
+    ORDER BY CASE WHEN i.action = 'retry' THEN i.checked_at ELSE '' END, a.published_at DESC LIMIT ?`).bind(limit).all<PublishedImage>()).results ?? [];
+  let audited = 0; let stopped: string | null = null;
+  const failed: PublishedImage[] = [];
   for (const row of rows) {
-    if (!(await auditArticle(env, row))) return { audited, stopped: "REVIEWER_UNAVAILABLE" };
-    audited++;
+    try {
+      if (!(await auditArticle(env, row))) { stopped = "REVIEWER_QUOTA"; break; }
+      audited++;
+    } catch (error) {
+      console.error(JSON.stringify({ event: "IMAGE_AUDIT_ERROR", id: row.id, reason: String((error as Error)?.message ?? error).slice(0, 160) }));
+      failed.push(row);
+    }
   }
-  return { audited };
+  // L'article en échec passe en fin de file. Il n'est abandonné (contrôle humain) qu'après trois
+  // échecs pendant que d'autres réussissent : une panne générale ne condamne personne.
+  for (const row of failed) {
+    await env.DB.prepare(`INSERT INTO image_audits (article_id, image_url, verdict, reasons, action, attempts) VALUES (?, ?, '{}', '', 'retry', ?)
+      ON CONFLICT(article_id) DO UPDATE SET image_url = excluded.image_url, attempts = CASE WHEN image_audits.action = 'retry' THEN image_audits.attempts ELSE 0 END + excluded.attempts,
+        action = CASE WHEN image_audits.action = 'retry' AND image_audits.attempts + excluded.attempts >= 3 THEN 'unreviewed' ELSE 'retry' END, checked_at = strftime('%Y-%m-%d %H:%M:%f', 'now')`)
+      .bind(row.id, row.image_url, audited ? 1 : 0).run();
+  }
+  return { audited, ...(failed.length ? { failed: failed.length } : {}), ...(stopped ? { stopped } : {}) };
 }
 
 export async function nextRepairs(db: D1Database, limit = REPAIRS_PER_RUN): Promise<number[]> {
@@ -91,34 +115,38 @@ export async function nextRepairs(db: D1Database, limit = REPAIRS_PER_RUN): Prom
   return (rows.results ?? []).map((row) => row.article_id);
 }
 
-export const IMAGE_FIELDS = ["image_url", "featured_image_url", "featured_image_media_id", "image_alt", "image_credit", "image_source", "image_kind", "image_source_url", "image_source_page", "image_strategy", "image_status", "image_search_provider"] as const;
-
 /** Remplace l'image d'un article publié. L'ancienne fiche est conservée pour un retour arrière. */
 export async function repairArticle(env: IllustrationEnv, id: number): Promise<string> {
   await ensureIllustrationSchema(env.DB);
   if (!geminiIllustrationsEnabled(env)) return "disabled";
   const row = await env.DB.prepare(`SELECT title, category, excerpt, tags, status, featured_image_locked, ${IMAGE_FIELDS.join(", ")} FROM article_drafts WHERE id = ?`).bind(id).first<Record<string, unknown>>();
   const audit = await env.DB.prepare("SELECT reasons, action, image_url FROM image_audits WHERE article_id = ?").bind(id).first<{ reasons: string; action: string; image_url: string | null }>();
-  if (!row || row.status !== "published" || audit?.action !== "repair" || row.featured_image_locked || audit.image_url !== row.image_url) return "skipped";
+  if (!row || row.status !== "published" || audit?.action !== "repair") return "skipped";
+  // Image verrouillée ou changée entre-temps : l'article quitte la file au lieu de la bloquer.
+  // Une image changée sera auditée de nouveau (son adresse diffère de celle de la fiche).
+  if (row.featured_image_locked || audit.image_url !== row.image_url) {
+    await env.DB.prepare("UPDATE image_audits SET action = ? WHERE article_id = ?").bind(row.featured_image_locked ? "locked" : "ok", id).run();
+    return "skipped";
+  }
   const lock = `draft:${id}`;
   if (!(await acquireLock(env.DB, lock))) return "in_progress";
   const trace: string[] = [];
   try {
+    // Compté avant de commencer : une exécution interrompue ne peut pas recommencer sans fin.
+    await env.DB.prepare("UPDATE image_audits SET attempts = attempts + 1 WHERE article_id = ?").bind(id).run();
     const result = await illustrateArticle(env, "article_drafts", id, trace, { backfill: true, renewLock: () => extendLock(env.DB, lock) });
     let action = "repair";
-    if (result.status === "accepted") action = "replaced";
-    else if (result.status === "fact-check") action = "fact_check";
-    else if (result.status === "exhausted") {
+    if (result.status === "accepted") action = "replaced"; // fiche et image précédente déjà enregistrées avec la publication
+    else {
+      const harmful = HARMFUL.test(audit.reasons);
+      if (result.status === "fact-check") action = "fact_check";
       // Trois refus : une image trompeuse, hors sujet ou mal attribuée ne reste pas en ligne pour autant.
-      if (/MISLEADING|UNRELATED|FALSE_ATTRIBUTION|NO_IMAGE|UNREADABLE/.test(audit.reasons)) {
-        await assignEditorialVisual(env, "article_drafts", id, { title: String(row.title), category: row.category as string | null, excerpt: row.excerpt as string | null, tags: row.tags as string | null }, { touchUpdatedAt: false });
-        action = "generic";
-      } else action = "kept";
+      else if (result.status === "exhausted") action = harmful ? "generic" : "kept";
+      if (action !== "repair" && harmful) await useGeneric(env, id, row, action);
+      else await env.DB.prepare("UPDATE image_audits SET action = ? WHERE article_id = ?").bind(action, id).run();
+      // Budget ou pause du moteur : l'essai n'est pas compté.
+      if (result.status === "unavailable" && /BUDGET|PAUSED/.test(result.reason)) await env.DB.prepare("UPDATE image_audits SET attempts = MAX(0, attempts - 1) WHERE article_id = ?").bind(id).run();
     }
-    const changed = action === "replaced" || action === "generic";
-    await env.DB.prepare(`UPDATE image_audits SET action = ?, attempts = attempts + ?, previous_json = CASE WHEN ? THEN ? ELSE previous_json END, repaired_at = CASE WHEN ? THEN CURRENT_TIMESTAMP ELSE repaired_at END,
-      image_url = (SELECT image_url FROM article_drafts WHERE id = ?) WHERE article_id = ?`)
-      .bind(action, result.status === "unavailable" && !/BUDGET|PAUSED|TIME/.test(result.reason) ? 1 : 0, changed ? 1 : 0, JSON.stringify(Object.fromEntries(IMAGE_FIELDS.map((field) => [field, row[field] ?? null]))), changed ? 1 : 0, id, id).run();
     console.log(JSON.stringify({ event: "ILLUSTRATION_REPAIR", id, action, result: result.status, trace: trace.join(" | ").slice(0, 500) }));
     return action;
   } finally { await releaseLock(env.DB, lock); }

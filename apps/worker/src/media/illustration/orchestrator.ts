@@ -5,7 +5,7 @@ import { AI_MENTION, GEMINI_ILLUSTRATION_KIND, GEMINI_ILLUSTRATION_PROVIDER, MAX
 import { EngineUnavailableError, geminiImage } from "./gemini-client";
 import { SECOND_REVIEW_MODEL, scoreImage, secondOpinion } from "./quality";
 import { formatDefect, reviewCopy, storeVariants } from "./render";
-import { ensureIllustrationSchema } from "./store";
+import { ensureIllustrationSchema, isHeldForFactCheck } from "./store";
 
 export type ArticleTable = "articles" | "article_drafts";
 export type IllustrationResult =
@@ -22,7 +22,7 @@ export const articleKey = (table: ArticleTable, id: string | number) => table ==
 const plain = (html: unknown) => String(html ?? "").replace(/<[^>]*>/g, " ").replace(/&nbsp;/g, " ").replace(/\s+/g, " ").trim();
 
 /** Article complet lu en base : l'appelant n'en transmet parfois que le titre. */
-export async function loadArticle(db: D1Database, table: ArticleTable, id: string | number): Promise<{ article: ArticleInput; sources: SourceExcerpt[] } | null> {
+export async function loadArticle(db: D1Database, table: ArticleTable, id: string | number): Promise<{ article: ArticleInput; sources: SourceExcerpt[]; row: Record<string, unknown> } | null> {
   const row = await db.prepare(`SELECT * FROM ${table} WHERE id = ?`).bind(id).first<Record<string, unknown>>();
   if (!row) return null;
   const article: ArticleInput = {
@@ -35,7 +35,7 @@ export async function loadArticle(db: D1Database, table: ArticleTable, id: strin
       WHERE ci.cluster_id = ? ORDER BY r.published_at DESC LIMIT 6`).bind(row.cluster_id).all<{ title: string; description: string | null; url: string; name: string | null }>();
     sources = (rows.results ?? []).map((item) => ({ publisher: item.name || hostOf(item.url), title: plain(item.title), text: plain(item.description).slice(0, 1500) }));
   }
-  return { article, sources };
+  return { article, sources, row };
 }
 const hostOf = (url: string) => { try { return new URL(url).hostname; } catch { return "source"; } };
 
@@ -50,6 +50,20 @@ async function readBrief(db: D1Database, key: string, hash: string): Promise<Sto
   return row ? { brief: JSON.parse(row.brief_json) as Brief, approved: Boolean(row.approved_at) } : null;
 }
 
+/**
+ * Contrôle exigé avant toute publication automatique. Aucune vérification possible = pas de
+ * publication (« PENDING », reprise au passage suivant). Générateur coupé : contrôle inactif.
+ */
+export async function publicationFactHold(env: IllustrationEnv, id: number): Promise<"FACT_CHECK_REQUIRED" | "FACT_CHECK_PENDING" | null> {
+  const key = articleKey("article_drafts", id);
+  if (await isHeldForFactCheck(env.DB, key)) return "FACT_CHECK_REQUIRED";
+  if (!geminiIllustrationsEnabled(env)) return null;
+  const facts = await factStatusOf(env, "article_drafts", id);
+  if (!facts) return "FACT_CHECK_PENDING";
+  // Sans aucune source, rien n'est vérifiable : la machine ne publie pas, une personne peut le décider.
+  return ["unverified", "unsourced"].includes(facts.status) && !facts.approved ? "FACT_CHECK_REQUIRED" : null;
+}
+
 /** Vérification des faits et brief visuel, réutilisés tant que le texte ne change pas. */
 async function ensureBrief(env: IllustrationEnv, key: string, hash: string, article: ArticleInput, sources: SourceExcerpt[], call: { backfill: boolean }): Promise<StoredBrief | null> {
   const known = await readBrief(env.DB, key, hash);
@@ -61,13 +75,13 @@ async function ensureBrief(env: IllustrationEnv, key: string, hash: string, arti
 }
 
 /** Vérification des faits seule (audit du catalogue). `null` : moteur indisponible. */
-export async function factStatusOf(env: IllustrationEnv, table: ArticleTable, id: string | number): Promise<{ status: string; approved: boolean } | null> {
+export async function factStatusOf(env: IllustrationEnv, table: ArticleTable, id: string | number, backfill = false): Promise<{ status: string; approved: boolean } | null> {
   if (!geminiIllustrationsEnabled(env)) return null;
   await ensureIllustrationSchema(env.DB);
   const loaded = await loadArticle(env.DB, table, id);
   if (!loaded) return null;
   try {
-    const stored = await ensureBrief(env, articleKey(table, id), await inputHash(loaded.article), loaded.article, loaded.sources, { backfill: true });
+    const stored = await ensureBrief(env, articleKey(table, id), await inputHash(loaded.article), loaded.article, loaded.sources, { backfill });
     return stored ? { status: stored.brief.factStatus, approved: stored.approved } : null;
   } catch (error) {
     if (error instanceof EngineUnavailableError) return null;
@@ -80,7 +94,7 @@ type GenerationRow = { id: string; attempt: number; status: string; prompt: stri
 export type IllustrateOptions = { backfill?: boolean; now?: () => number; renewLock?: () => Promise<unknown> };
 
 /** Au-delà, la file reprend l'article plus tard : une exécution reste bornée. */
-const TIME_BUDGET_MS = 8 * 60_000;
+const TIME_BUDGET_MS = 5 * 60_000;
 
 /**
  * Un article → une illustration validée, rangée et assignée.
@@ -107,6 +121,7 @@ async function run(env: IllustrationEnv, table: ArticleTable, id: string | numbe
   const loaded = await loadArticle(db, table, id);
   if (!loaded || !loaded.article.title || loaded.article.content.length < 200) return { status: "unavailable", reason: "ARTICLE_CONTENT_MISSING" };
   const { article, sources } = loaded;
+  if (loaded.row.featured_image_locked) return { status: "unavailable", reason: "IMAGE_LOCKED" };
   const key = articleKey(table, id); const hash = await inputHash(article);
 
   // 1-4. Vérification des faits, analyse et sujet visuel (une seule fois par version du texte).
@@ -186,6 +201,11 @@ async function reject(db: D1Database, id: string, reason: string, qa: unknown, s
   await db.prepare("UPDATE image_generations SET status = 'rejected', reject_reason = ?, qa_json = ?, score = ? WHERE id = ?").bind(reason, qa ? JSON.stringify(qa) : null, score, id).run();
 }
 
+export const IMAGE_FIELDS = ["image_url", "featured_image_url", "featured_image_media_id", "image_alt", "image_credit", "image_source", "image_kind", "image_source_url", "image_source_page", "image_strategy", "image_status", "image_search_provider"] as const;
+export const savePrevious = (db: D1Database, id: number, row: Record<string, unknown>, newUrl: string) => db.prepare(`INSERT INTO image_audits (article_id, image_url, verdict, reasons, action, previous_json, repaired_at) VALUES (?, ?, '{}', '', 'replaced', ?, CURRENT_TIMESTAMP)
+  ON CONFLICT(article_id) DO UPDATE SET image_url = excluded.image_url, action = 'replaced', previous_json = excluded.previous_json, repaired_at = CURRENT_TIMESTAMP`)
+  .bind(id, newUrl, JSON.stringify(Object.fromEntries(IMAGE_FIELDS.map((field) => [field, row[field] ?? null]))));
+
 /** Texte alternatif fidèle : ce que l'image montre n'est jamais présenté comme l'événement. */
 const altText = (article: ArticleInput) => `Illustration générée par intelligence artificielle pour l'article « ${article.title} »`.slice(0, 250);
 
@@ -197,19 +217,23 @@ async function publish(env: IllustrationEnv, table: ArticleTable, id: string | n
   // Le texte a pu changer pendant la génération : l'image d'une ancienne version n'est pas publiée.
   const fresh = await loadArticle(env.DB, table, id);
   if (!fresh || await inputHash(fresh.article) !== hash) throw new Error("ARTICLE_CHANGED_DURING_GENERATION");
+  if (fresh.row.featured_image_locked) throw new Error("IMAGE_LOCKED");
   const mediaId = `media_${crypto.randomUUID()}`;
   const alt = altText(article);
   const mainHash = await hashBytes(main);
-  await env.DB.batch([
+  const results = await env.DB.batch([
     env.DB.prepare(`INSERT INTO media_assets (id, original_source_url, original_source_domain, original_provider, original_result_id, storage_provider, storage_key_original, storage_key_article, storage_key_card, storage_key_thumbnail, public_url_article, mime_type, extension, width, height, aspect_ratio, size_bytes, sha256_hash, title, alt_text, caption, credit, copyright_notice, search_query, normalized_search_query, category, quality_score, relevance_score, rights_status, validation_status, status)
       VALUES (?, ?, 'bobo-news.com', ?, ?, 'r2', ?, ?, ?, ?, ?, 'image/webp', 'webp', 1200, 675, ?, ?, ?, ?, ?, ?, ?, ?, '', '', ?, ?, ?, 'authorized', 'validated', 'active')`)
       .bind(mediaId, publicUrl, GEMINI_ILLUSTRATION_PROVIDER, row.id, row.raw_key, `${prefix}/article.webp`, `${prefix}/thumb-800.webp`, `${prefix}/thumb-480.webp`, publicUrl, 1200 / 675, main.byteLength, mainHash, article.title, alt, AI_MENTION, AI_MENTION,
         `Création Bobo News — image générée par ${row.model ?? "Google Gemini"} (Google), sans valeur documentaire`, article.category, qa.verdict.score, qa.verdict.score),
     env.DB.prepare(`UPDATE ${table} SET image_url = ?, featured_image_url = ?, featured_image_media_id = ?, image_alt = ?, image_credit = ?, image_source = 'Bobo News (IA)', image_kind = '${GEMINI_ILLUSTRATION_KIND}',
         image_source_url = NULL, image_source_page = NULL, image_search_provider = '${GEMINI_ILLUSTRATION_PROVIDER}', image_strategy = 'v4', image_status = 'ready', image_search_status = 'ready', image_search_completed = 1, image_query = ?,
-        publication_blocked_reason = CASE WHEN publication_blocked_reason LIKE 'PHOTO_%' OR publication_blocked_reason = 'FACT_CHECK_REQUIRED' THEN NULL ELSE publication_blocked_reason END WHERE id = ?`)
+        publication_blocked_reason = CASE WHEN publication_blocked_reason IN ('FACT_CHECK_REQUIRED', 'FACT_CHECK_PENDING') THEN NULL ELSE publication_blocked_reason END WHERE id = ? AND COALESCE(featured_image_locked, 0) = 0`)
       .bind(publicUrl, publicUrl, mediaId, alt, AI_MENTION, brief.visualSubject.slice(0, 200), id),
     env.DB.prepare("UPDATE image_generations SET status = 'accepted', score = ?, qa_json = ?, media_id = ? WHERE id = ?").bind(qa.verdict.score, JSON.stringify(qa), mediaId, row.id),
+    // Article déjà en ligne : l'image remplacée reste récupérable depuis l'administration.
+    ...(table === "article_drafts" && fresh.row.status === "published" ? [savePrevious(env.DB, Number(id), fresh.row, publicUrl)] : []),
   ]);
+  if (!results[1].meta.changes) throw new Error("IMAGE_LOCKED");
   return { mediaId, publicUrl };
 }

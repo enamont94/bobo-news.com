@@ -72,10 +72,13 @@ export function parseSecondOpinion(output: unknown): SecondOpinion | null {
   } catch { return null; }
 }
 
+/** Appel échoué : panne générale ou image que le contrôleur ne supporte pas. */
+export class ReviewerError extends Error {}
+
 /**
  * Second avis d'un modèle d'un autre éditeur (Mistral sur Workers AI) : un droit
  * de veto, pas une note. Sert aussi à l'audit des images déjà publiées.
- * `null` : contrôleur indisponible ; `"unusable"` : réponse illisible. Jamais de validation dans ces deux cas.
+ * `null` : quota épuisé ; `ReviewerError` : appel échoué ; `"unusable"` : réponse illisible. Jamais de validation dans ces cas.
  */
 export async function secondOpinion(env: IllustrationEnv, image: ReviewImage, article: ArticleInput, tier: "review" | "assist" = "review"): Promise<SecondOpinion | "unusable" | null> {
   if (!env.AI) return null;
@@ -98,5 +101,5 @@ export async function secondOpinion(env: IllustrationEnv, image: ReviewImage, ar
       new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error("TIMEOUT")), 30_000); }),
     ]);
     return parseSecondOpinion(output) ?? "unusable";
-  } catch { return null; } finally { if (timer) clearTimeout(timer); }
+  } catch (error) { throw new ReviewerError(String((error as Error)?.message ?? error).slice(0, 160)); } finally { if (timer) clearTimeout(timer); }
 }

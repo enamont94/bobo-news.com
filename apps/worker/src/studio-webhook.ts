@@ -116,26 +116,30 @@ export function isSiteCover(url: string | null | undefined): boolean {
 export function toStudioArticle(row: Record<string, unknown>, env: StudioWebhookEnv, prov: PhotoProvenance = {}) {
   const site = (env.PUBLIC_SITE_URL || "https://bobo-news.com").replace(/\/$/, "");
   const media = (env.MEDIA_PUBLIC_URL || site).replace(/\/$/, "");
-  const kinds = (env.STUDIO_PHOTO_KINDS || "specific,wikimedia,openverse").split(",").map((s) => s.trim()).filter(Boolean);
+  const kinds = (env.STUDIO_PHOTO_KINDS || "specific,wikimedia,openverse,generated").split(",").map((s) => s.trim()).filter(Boolean);
   const imageUrl = absolute(row.image_url, `${media}/`);
   const kind = String(row.image_kind ?? "");
   const legacy = parseLegacyCredit(row.image_credit);
   const pick = <K extends keyof PhotoProvenance>(k: K) => prov[k] ?? legacy[k] ?? undefined;
   const httpsOrUndef = (v: unknown) => (typeof v === "string" && /^https:\/\//.test(v) ? v.slice(0, 600) : undefined);
-  const original = isSiteCover(prov.original) ? undefined : httpsOrUndef(prov.original);
-  const source = original ?? (isSiteCover(imageUrl) ? null : imageUrl);
+  // Illustration générée : copie sans logo mais avec la mention IA (le Studio pose sa signature).
+  // L'original du fournisseur, sans mention, n'est jamais transmis.
+  const generated = kind === "generated";
+  const clean = generated && imageUrl && /\/gen-[0-9a-f]{16}\/article\.webp$/.test(imageUrl) ? imageUrl.replace(/article\.webp$/, "studio.jpg") : undefined;
+  const original = generated ? clean : isSiteCover(prov.original) ? undefined : httpsOrUndef(prov.original);
+  const source = original ?? (generated || isSiteCover(imageUrl) ? null : imageUrl);
   const image = source && kinds.includes(kind)
     ? {
         url: source,
         // Photo brute non signée : le Studio y pose sa propre signature (jamais deux logos).
         original,
         credit: row.image_credit ? String(row.image_credit).slice(0, 200) : undefined,
-        license: (pick("license") ?? `origine ${kind}${row.image_source ? ` — ${String(row.image_source).slice(0, 80)}` : ""}`).slice(0, 120),
+        license: (generated ? "Création Bobo News (IA)" : pick("license") ?? `origine ${kind}${row.image_source ? ` — ${String(row.image_source).slice(0, 80)}` : ""}`).slice(0, 120),
         author: pick("author") ? String(pick("author")).slice(0, 120) : undefined,
         licenseUrl: httpsOrUndef(pick("licenseUrl")),
         sourcePage: httpsOrUndef(pick("sourcePage")),
         takenAt: pick("takenAt") ? String(pick("takenAt")).slice(0, 40) : undefined,
-        label: pick("label") ? String(pick("label")).slice(0, 60) : undefined,
+        label: generated ? "Illustration générée par IA" : pick("label") ? String(pick("label")).slice(0, 60) : undefined,
         score: typeof prov.score === "number" ? prov.score : undefined,
         alt: row.image_alt ? String(row.image_alt).slice(0, 400) : undefined,
         source: row.image_source ? String(row.image_source).slice(0, 300) : undefined,

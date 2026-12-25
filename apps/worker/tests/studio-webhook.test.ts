@@ -133,3 +133,12 @@ test("Studio reçoit la photo brute ou aucune composition", () => {
     assert.equal(toStudioArticle(row, env, { original: row.image_url })?.image, null);
   }
 });
+
+test("illustration générée : copie avec mention IA transmise, jamais l'original du fournisseur", () => {
+  const url = "https://m.example/media/articles/1/gen-0123456789abcdef/article.webp";
+  const { image } = toStudioArticle({ slug: "a", title: "A", image_url: url, image_kind: "generated", image_credit: "Illustration générée par intelligence artificielle — Bobo News" }, { MEDIA_PUBLIC_URL: "https://m.example/media" } as never, { original: "https://m.example/media/originals/draft-1/gen_x.png" });
+  assert.equal(image?.url, url.replace("article.webp", "studio.jpg"));
+  assert.equal(image?.original, image?.url);
+  assert.equal(image?.label, "Illustration générée par IA");
+  assert.match(image?.credit ?? "", /intelligence artificielle/);
+});

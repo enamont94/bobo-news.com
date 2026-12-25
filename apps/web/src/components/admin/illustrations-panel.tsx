@@ -10,7 +10,7 @@ type Status = {
   breaker: { state: string; lastError: string | null };
   limits: { daily: number; monthly: number; backfill: number };
   spend: { usd: number; backfillUsd: number; calls: number; monthUsd: number };
-  week: Row[]; rejections: Row[]; audits: Row[]; publishedTotal: number;
+  week: Row[]; rejections: Row[]; audits: Row[]; publishedTotal: number; notAudited?: number;
   held: Array<Row & { claims: string[] }>; recent: Row[]; repairs: Row[];
 };
 
@@ -19,7 +19,7 @@ const REASONS: Record<string, string> = {
   THIRD_PARTY_MARK: "logo ou texte d’un tiers", DUPLICATE: "déjà utilisée", RIGHTS_UNVERIFIED: "droits non vérifiés", GENERIC_VISUAL: "visuel générique", EDITOR_REQUEST: "demande de la rédaction",
 };
 const ACTIONS: Record<string, string> = {
-  repair: "à remplacer", unreviewed: "à contrôler par la rédaction", replaced: "remplacée", generic: "visuel générique posé", kept: "conservée après 3 refus", locked: "verrouillée par la rédaction", fact_check: "faits à vérifier", rolled_back: "ancienne image rétablie",
+  repair: "à remplacer", retry: "contrôle à refaire", unreviewed: "à contrôler par la rédaction", replaced: "remplacée", generic: "visuel générique posé", kept: "conservée après 3 refus", locked: "verrouillée par la rédaction", fact_check: "faits à vérifier", rolled_back: "ancienne image rétablie",
 };
 const GENERATION: Record<string, string> = { accepted: "publiée", rejected: "refusée", pending_review: "contrôle en attente" };
 const usd = (value: number) => `${value.toFixed(2).replace(".", ",")} $`;
@@ -79,6 +79,7 @@ export function IllustrationsPanel() {
           <Stat label="Articles audités" value={`${audited} / ${status.publishedTotal}`} />
           <Stat label="Images à remplacer" value={count(status.audits, "action", "repair")} />
         </dl>
+        {status.notAudited ? <p className="mt-4 text-xs text-neutral-600">{status.notAudited} article(s) publié(s) à la main ne sont pas couverts par l’audit automatique.</p> : null}
         {status.rejections.length ? <p className="mt-4 text-xs text-neutral-600">Motifs de refus : {status.rejections.map((row) => `${row.reason} (${row.n})`).join(", ")}</p> : null}
       </section>
 

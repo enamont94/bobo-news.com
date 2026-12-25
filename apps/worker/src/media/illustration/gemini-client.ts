@@ -40,23 +40,30 @@ async function post(apiKey: string, model: string, body: unknown, timeoutMs: num
 }
 
 /** Budget réservé, disjoncteur, retries exponentiels et repli de modèle, communs à tous les appels. */
-async function call(env: IllustrationEnv, models: string[], costOf: (model: string) => number, body: unknown, timeoutMs: number, backfill: boolean, sleep?: (ms: number) => Promise<void>) {
+async function call(env: IllustrationEnv, models: string[], costOf: (model: string) => number, body: unknown, timeoutMs: number, attempts: number, backfill: boolean, sleep?: (ms: number) => Promise<void>) {
   const breaker = await readEngineBreaker(env.DB);
   if (!canCall(breaker)) throw new EngineUnavailableError(`GEMINI_PAUSED ${breaker.lastError ?? ""}`.trim());
   let lastError: unknown;
   for (const model of models) {
     const cost = costOf(model);
-    if (!(await reserveSpend(env.DB, cost, limits(env), backfill))) throw new EngineUnavailableError("GEMINI_BUDGET_REACHED");
     try {
-      const data = await withBackoff(() => post(env.GEMINI_API_KEY!, model, body, timeoutMs), { attempts: 3, baseMs: 2000, statusOf: (error) => (error as GeminiError).status, sleep });
+      const data = await withBackoff(async () => {
+        // Chaque envoi est réservé : une relance après un délai dépassé peut être facturée deux fois.
+        if (!(await reserveSpend(env.DB, cost, limits(env), backfill))) throw new EngineUnavailableError("GEMINI_BUDGET_REACHED");
+        try { return await post(env.GEMINI_API_KEY!, model, body, timeoutMs); }
+        catch (error) {
+          // Sans réponse HTTP (délai dépassé), Google a pu facturer : la réservation est gardée.
+          if ((error as GeminiError).status !== null) await adjustSpend(env.DB, -cost, backfill);
+          throw error;
+        }
+      }, { attempts, baseMs: 2000, statusOf: (error) => error instanceof EngineUnavailableError ? 400 : (error as GeminiError).status, sleep });
       if (breaker.failures || breaker.state !== "closed") await saveEngineBreaker(env.DB, nextState(breaker, { ok: true }));
       return { data, model, cost };
     } catch (error) {
+      if (error instanceof EngineUnavailableError) throw error;
       lastError = error;
       const status = (error as GeminiError).status;
-      // Sans réponse HTTP (délai dépassé), Google a pu facturer : la réservation est gardée.
-      if (status !== null) await adjustSpend(env.DB, -cost, backfill);
-      if (status === 404) continue; // modèle retiré ou absent du compte : suivant
+      if ((status === 404 || status === 400) && model !== models[models.length - 1]) continue; // modèle retiré, ou réglage qu'il refuse : suivant
       await saveEngineBreaker(env.DB, nextState(breaker, { ok: false, status, error: String((error as Error).message), retryAfterMs: (error as GeminiError).retryAfterMs }));
       throw new EngineUnavailableError(String((error as Error).message));
     }
@@ -74,7 +81,7 @@ export async function geminiJson(env: IllustrationEnv, input: { system: string; 
     systemInstruction: { parts: [{ text: input.system }] },
     contents: [{ role: "user", parts }],
     generationConfig: { temperature: 0, maxOutputTokens: 8192, responseMimeType: "application/json", responseSchema: input.schema },
-  }, 60_000, options.backfill, options.sleep);
+  }, 60_000, 3, options.backfill, options.sleep);
   const text = (data.candidates?.[0]?.content?.parts ?? []).filter((part) => !part.thought).map((part) => part.text ?? "").join("").trim();
   let value: unknown = null;
   try { value = JSON.parse(text.replace(/^```(?:json)?\s*|\s*```$/g, "")); } catch { /* inexploitable */ }
@@ -86,7 +93,7 @@ export async function geminiImage(env: IllustrationEnv, prompt: string, options:
   const { data, model, cost } = await call(env, imageModels(env), imageCost, {
     contents: [{ role: "user", parts: [{ text: prompt }] }],
     generationConfig: { responseModalities: ["IMAGE"], imageConfig: { aspectRatio: "16:9", imageSize: "2K" } },
-  }, 120_000, options.backfill, options.sleep);
+  }, 120_000, 2, options.backfill, options.sleep);
   // Les modèles à raisonnement renvoient des ébauches (thought) avant l'image finale.
   const image = (data.candidates?.[0]?.content?.parts ?? []).filter((part) => part.inlineData?.data && !part.thought).pop()?.inlineData;
   if (!image) {

@@ -1,5 +1,6 @@
 import { resolveCategory, type CategoryId } from "@bobo/categories";
-import { geminiJson } from "./gemini-client";
+import { canSpendNeurons, neuronsUsedToday, recordNeurons, responseText } from "../../content/workers-ai";
+import { EngineUnavailableError, geminiJson } from "./gemini-client";
 import type { IllustrationEnv } from "./config";
 
 export type ArticleInput = { title: string; summary: string; content: string; category: string | null; publishedAt: string | null };
@@ -53,12 +54,36 @@ export function parseBrief(value: unknown, hasSources: boolean): Brief | null {
   };
 }
 
+/** Relais quand Gemini est en panne ou son budget épuisé : la vérification des faits continue. */
+const BACKUP_MODEL = "@cf/mistralai/mistral-small-3.1-24b-instruct";
+const BACKUP_NEURONS = 600;
+async function backupJson(env: IllustrationEnv, text: string): Promise<unknown> {
+  const budget = await neuronsUsedToday(env.DB);
+  if (!env.AI || budget.exhausted || !canSpendNeurons(budget.used, BACKUP_NEURONS, "review", Number(env.WORKERS_AI_DAILY_NEURONS) || 10_000)) return null;
+  await recordNeurons(env.DB, "illustration_facts", BACKUP_NEURONS, true);
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    const output = await Promise.race([
+      env.AI.run(BACKUP_MODEL, { messages: [{ role: "system", content: `${SYSTEM}\nReply with one JSON object matching this schema, nothing else: ${JSON.stringify(SCHEMA)}` }, { role: "user", content: text }], max_tokens: 1500, temperature: 0, stream: false }),
+      new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error("TIMEOUT")), 60_000); }),
+    ]);
+    const reply = responseText(output);
+    return JSON.parse(reply.slice(reply.indexOf("{"), reply.lastIndexOf("}") + 1));
+  } catch { return null; } finally { if (timer) clearTimeout(timer); }
+}
+
 export async function buildBrief(env: IllustrationEnv, article: ArticleInput, sources: SourceExcerpt[], options: { backfill: boolean }) {
-  const { value, model } = await geminiJson(env, {
-    system: SYSTEM, schema: SCHEMA,
-    text: JSON.stringify({ article: { ...article, content: article.content.slice(0, 16_000) }, sources: sources.length ? sources : "NONE AVAILABLE" }),
-  }, options);
-  return { brief: parseBrief(value, sources.length > 0), model };
+  const text = JSON.stringify({ article: { ...article, content: article.content.slice(0, 16_000) }, sources: sources.length ? sources : "NONE AVAILABLE" });
+  try {
+    const { value, model } = await geminiJson(env, { system: SYSTEM, schema: SCHEMA, text }, options);
+    return { brief: parseBrief(value, sources.length > 0), model };
+  } catch (error) {
+    // Anciens articles : rien ne presse, on attend Gemini.
+    if (!(error instanceof EngineUnavailableError) || options.backfill) throw error;
+    const brief = parseBrief(await backupJson(env, text), sources.length > 0);
+    if (!brief) throw error;
+    return { brief, model: BACKUP_MODEL };
+  }
 }
 
 const DEFAULT_DIRECTION = "Everyday settings and objects precisely tied to the story.";

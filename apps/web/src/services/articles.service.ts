@@ -680,7 +680,7 @@ async function enrichArticleImage(article: Article): Promise<Article> {
       imageAlt: "Drapeaux du Maroc et d’Israël sur deux mâts de table",
       imageKind: "generated",
       imageSource: "Bobo News (IA)",
-      imageCredit: "Illustration générée par IA · Bobo News",
+      imageCredit: "Illustration générée par intelligence artificielle — Bobo News",
     };
   }
   // Le rendu public ne doit jamais relancer une recherche distante. Une image

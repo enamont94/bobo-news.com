@@ -498,6 +498,8 @@ async function resolveAndPersistArticleImageInner(env: PipelineEnv, article: Art
       if (illustration.status === "accepted") {
         await setImageStrategy(env.DB, table, id, "v4", trace.join(" | "));
         await restorePublished(env.DB, table, id);
+        // Le motif « photo » est levé après : c'est lui qui désigne les articles à remettre en ligne.
+        await env.DB.prepare(`UPDATE ${table} SET publication_blocked_reason = NULL WHERE id = ? AND publication_blocked_reason LIKE 'PHOTO_%'`).bind(id).run();
         log("complete", { articleId: id, provider: GEMINI_ILLUSTRATION_PROVIDER, score: illustration.score, stored: illustration.publicUrl, durationMs: Date.now() - start, status: "generated" });
         return { status: "generated", mediaId: illustration.mediaId, imageUrl: illustration.publicUrl, provider: GEMINI_ILLUSTRATION_PROVIDER };
       }

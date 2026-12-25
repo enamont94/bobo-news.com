@@ -24,6 +24,7 @@ export const VARIANTS: Variant[] = [
   { file: "og.jpg", width: 1200, height: 630, format: "image/jpeg", quality: 86, brand: HEADER, label: AI_MENTION_LINE, labelBottom: 14 },
   { file: "instagram.jpg", width: 1080, height: 1350, format: "image/jpeg", quality: 88, brand: { left: 36, right: 36, logoTop: 40, categoryTop: 47 }, label: AI_MENTION_BLOCK, labelBottom: 40 },
   { file: "story.jpg", width: 1080, height: 1920, format: "image/jpeg", quality: 88, brand: { left: 44, right: 44, logoTop: 270, categoryTop: 277 }, label: AI_MENTION_BLOCK, labelBottom: 400 },
+  { file: "studio.jpg", width: 1600, height: 900, format: "image/jpeg", quality: 88, label: AI_MENTION_LINE, labelBottom: 18 },
   { file: "thumb-800.webp", width: 800, height: 450, format: "image/webp", quality: 80, label: AI_LABEL_BADGE, labelBottom: 6 },
   { file: "thumb-480.webp", width: 480, height: 270, format: "image/webp", quality: 78, label: AI_LABEL_BADGE, labelBottom: 2, labelWidth: 200 },
 ];
