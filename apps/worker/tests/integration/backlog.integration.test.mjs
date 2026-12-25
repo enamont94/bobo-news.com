@@ -22,7 +22,7 @@ async function outboundService(request) {
     const bytes = await sharp({ create: { width: 2752, height: 1536, channels: 3, background: { r: calls.image * 9, g: 90, b: 120 } } }).png().toBuffer();
     return reply({ inlineData: { mimeType: "image/png", data: bytes.toString("base64") } });
   }
-  if (body.contents[0].parts.some((part) => part.inlineData)) return reply({ text: JSON.stringify({ observed: "d", relevance: 30, context: 24, visual: 14, honesty: 20, identity: 10, unrelated: false, misleading_event: false, wrong_context: false, real_person: false, text_or_watermark: false, logo: false, graphic_content: false, issues: [] }) });
+  if (body.contents[0].parts.some((part) => part.inlineData)) return reply({ text: JSON.stringify({ observed: "d", unrelated: false, misleading_event: false, wrong_context: false, real_person: false, text_or_watermark: false, logo: false, graphic_content: false, defects: [] }) });
   if (text.includes("CANDIDATE:")) return reply({ text: JSON.stringify({ same_event: /CANDIDATE: Le PSG/.test(body.contents[0].parts[0].text) && /club parisien/.test(text), match: 1, outdated: /CANDIDATE: Programme TV/.test(text) }) });
   const unverified = text.includes("NONCONFIRME");
   return reply({ text: JSON.stringify({ fact_status: unverified ? "unverified" : "verified", verified_facts: unverified ? [] : ["a fact here"], unverified_claims: ["c"], people: [], places: [], organizations: [], events: [], themes: [], visual_subject: "A French town hall desk with a sober folder.", must_show: [], must_avoid: [], sensitive: text.includes("GRAVE"), treatment: "conceptual" }) });

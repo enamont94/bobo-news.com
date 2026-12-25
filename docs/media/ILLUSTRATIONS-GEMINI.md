@@ -25,6 +25,7 @@ Code : `apps/worker/src/media/illustration/`. Supervision : page « Illustration
 Règles :
 
 - Publication à partir de 95/100, trois essais au plus. Un défaut majeur entraîne un refus, quelle que soit la note.
+- Le contrôleur liste les défauts visibles, il ne donne pas de note. Le site retire 2 points par défaut mineur et 8 par défaut net ; un défaut grave entraîne un refus immédiat. Deux défauts mineurs passent (96), trois non (94).
 - Fait central non confirmé par les sources : le brouillon est isolé (`FACT_CHECK_REQUIRED`) jusqu'à l'approbation d'une personne. Publier et « forcer la publication » sont refusés tant qu'il n'est pas approuvé. Un article déjà en ligne est signalé, pas dépublié ; son image trompeuse est remplacée par le visuel générique.
 - Générateur actif : aucune publication automatique sans vérification des faits. Si Gemini est en panne ou son budget épuisé, Mistral (Workers AI) prend le relais ; sinon le brouillon attend (`FACT_CHECK_PENDING`). Dans ce dernier cas, une personne peut forcer la publication, avec son motif enregistré. Sans aucune source, ou après trois réponses illisibles, l'article attend l'approbation d'une personne.
 - L'approbation vaut pour le texte approuvé : s'il change, il est vérifié de nouveau.

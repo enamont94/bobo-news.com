@@ -53,7 +53,7 @@ test("formats demandés, et chaque déclinaison porte la mention", () => {
 
 test("94/100 refusé, défauts renvoyés au générateur, puis accepté", async () => {
   const t = setup(); addArticle(t.sqlite, 1);
-  const g = geminiFetch({ verdicts: [{ ...GOOD, relevance: 26, issues: ["The sash has the wrong colours."] }, GOOD] });
+  const g = geminiFetch({ verdicts: [{ ...GOOD, defects: [{ criterion: "context", severity: "minor", what: "The sash has the wrong colours." }, { criterion: "visual", severity: "minor", what: "Flat light." }, { criterion: "identity", severity: "minor", what: "Slightly artificial." }] }, GOOD] });
   try {
     assert.equal((await illustrateArticle(t.env, "article_drafts", 1, [])).status, "accepted");
     assert.deepEqual(t.many("SELECT attempt, status, score, reject_reason FROM image_generations ORDER BY attempt").map((row) => ({ ...row })), [{ attempt: 1, status: "rejected", score: 94, reject_reason: "SCORE_94" }, { attempt: 2, status: "accepted", score: 98, reject_reason: null }]);
@@ -268,10 +268,18 @@ test("contrôles déterministes : agences de presse et image IA sans mention", (
 });
 
 test("réponses incomplètes ou hors barème : jamais une validation", () => {
-  assert.equal(parseVerdict({ ...GOOD, relevance: 31 }), null);
-  assert.equal(parseVerdict({ ...GOOD, honesty: "20" }), null);
+  const defect = (criterion: string, severity: string, what = "x") => ({ criterion, severity, what });
+  assert.equal(parseVerdict({ ...GOOD, defects: undefined }), null);
+  assert.equal(parseVerdict({ ...GOOD, defects: [defect("style", "minor")] }), null);
+  assert.equal(parseVerdict({ ...GOOD, defects: [defect("visual", "toString")] }), null);
+  assert.equal(parseVerdict({ ...GOOD, defects: [defect("visual", "minor", " ")] }), null);
+  assert.equal(parseVerdict({ ...GOOD, defects: [] })!.score, 100);
   assert.equal(parseVerdict({ ...GOOD, logo: undefined }), null);
-  assert.equal(parseVerdict({ ...GOOD, relevance: 26.9 })!.accepted, false, "94,9 n'est pas arrondi à 95");
+  assert.equal(parseVerdict({ ...GOOD, defects: [defect("visual", "minor"), defect("relevance", "minor")] })!.score, 96);
+  assert.equal(parseVerdict({ ...GOOD, defects: [defect("visual", "minor"), defect("relevance", "minor"), defect("identity", "minor")] })!.accepted, false, "trois défauts mineurs : 94, refusée");
+  assert.equal(parseVerdict({ ...GOOD, defects: [defect("identity", "clear")] })!.accepted, false, "un défaut net suffit");
+  assert.equal(parseVerdict({ ...GOOD, defects: [defect("identity", "serious")] })!.reason, "SERIOUS_DEFECT");
+  assert.equal(parseVerdict({ ...GOOD, text_or_watermark: true, defects: [] })!.accepted, false, "rejet immédiat même sans autre défaut");
   assert.equal(parseSecondOpinion({ response: '{"related":true}' }), null);
   assert.equal(parseBrief({ ...BRIEF, visual_subject: "" }, true), null);
 });

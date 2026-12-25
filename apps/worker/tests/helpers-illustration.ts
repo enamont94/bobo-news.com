@@ -65,7 +65,7 @@ export const BRIEF = {
   fact_status: "verified", verified_facts: ["Several rural mayors refuse the bonus."], unverified_claims: [], people: [], places: ["France"], organizations: [], events: [], themes: ["local politics"],
   visual_subject: "A French rural town hall desk with a tricolour sash beside an unopened official envelope.", must_show: ["tricolour mayor sash"], must_avoid: ["protest"], sensitive: false, treatment: "photographic",
 };
-export const GOOD = { observed: "A mayor's sash on a desk.", relevance: 30, context: 24, visual: 14, honesty: 20, identity: 10, unrelated: false, misleading_event: false, wrong_context: false, real_person: false, text_or_watermark: false, logo: false, graphic_content: false, issues: [] };
+export const GOOD = { observed: "A mayor's sash on a desk.", unrelated: false, misleading_event: false, wrong_context: false, real_person: false, text_or_watermark: false, logo: false, graphic_content: false, defects: [{ criterion: "visual", severity: "minor", what: "Slightly flat light." }] };
 
 type Script = { brief?: unknown[]; verdicts?: unknown[]; image?: (n: number, model: string) => Response | null };
 /** Remplace fetch : seules les adresses Gemini répondent, tout autre appel échoue. */

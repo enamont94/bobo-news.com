@@ -30,7 +30,7 @@ FACT CHECK. Compare the article with the source excerpts only; do not use your o
 - verified_facts: 3 to 8 short English facts, each supported by a source (by the article itself when no source is given). unverified_claims: the unsupported ones.
 PICTURE. visual_subject: ONE concrete English sentence describing the scene that makes a reader understand THIS precise story, not its category and not a keyword taken out of context. Pick the right sense of ambiguous words. A city or country name alone is never the subject.
 - Never plan a likeness of a real person, a victim, a suspect, a specific match action or the event itself as if photographed. Represent people through setting, objects, institutions, or anonymous figures seen from behind when needed.
-- must_show: 1 to 4 elements that make the topic identifiable. must_avoid: elements that would mislead for this story.
+- must_show: 1 to 4 elements that make the topic identifiable. At least one must belong to this story and not to its whole theme (the organ or disease concerned, the exact object, building, product or place). must_avoid: elements that would mislead for this story.
 - sensitive: true for death, violence, crime, war, illness, minors, accusations or elections. treatment: "conceptual" when sensitive or when real people are central, otherwise "photographic".`;
 
 const lines = (value: unknown, max: number) => (Array.isArray(value) ? value : []).filter((item): item is string => typeof item === "string" && Boolean(item.trim())).map((item) => item.trim().slice(0, 300)).slice(0, max);
@@ -135,17 +135,17 @@ Create a visually compelling, contextually accurate editorial image.
 The illustration must immediately communicate the actual topic of the article.
 
 TREATMENT: ${brief.treatment === "conceptual"
-    ? "clearly conceptual editorial illustration: refined still life, symbolic composition or stylised realism that no reader could mistake for a news photograph of the event."
+    ? "clearly conceptual editorial illustration: a refined studio still life or symbolic arrangement of real objects, photorealistic materials and light, obviously staged so that no reader could mistake it for a news photograph of the event. No people unless seen from behind."
     : "editorial photography style, generic scene that does not claim to document the event."}
 ${(id && DIRECTION[id]) || DEFAULT_DIRECTION}
 
-Use professional composition, natural lighting, realistic textures, balanced colors and a strong visual focal point. Discreet cinematic rendering, never cartoonish, no excessive effects.
+Use professional composition, natural lighting, realistic textures, balanced colors and a strong visual focal point. Discreet cinematic rendering, never cartoonish, no excessive effects. No drawn outlines, comic, watercolour or painted look, no paper border.
 
 Do not invent events, public appearances, quotes, injuries, confrontations, locations or documentary evidence.
 
 When covering real people or sensitive events, prefer a clearly conceptual editorial illustration rather than a fabricated photograph of an actual event. Never depict an identifiable real person.
 
-No typography, letters, numbers or signage, no watermark, no logo, no unrelated subjects, no fabricated news agency branding.
+No typography, letters, numbers or signage: labels, cards, screens, equipment and documents are blank, no watermark, no logo, no unrelated subjects, no fabricated news agency branding.
 
 Landscape composition, 16:9 aspect ratio, high resolution, mobile-friendly framing: keep the focal subject in the central third so that vertical crops still work, and leave the top corners and bottom edge visually calm.${feedback.length ? `\n\nA PREVIOUS VERSION WAS REJECTED. Fix these defects with a new composition:\n${bullets(feedback)}` : ""}`;
 }
