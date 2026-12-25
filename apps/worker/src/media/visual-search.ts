@@ -14,7 +14,17 @@ import { isUsablePhoto } from "./article-image-pipeline";
 import { normalizeWords } from "./photo-retrofit";
 import { NOT_A_PHOTO, photoYearOf, searchCommons, searchOpenverse, type Fetcher, type PhotoCandidate, type PhotoQuery, type PhotoScore } from "./photo-engine";
 
-export type PhotoPlan = { subjects: string[]; scenes: string[] };
+/** `people` : personnes nommées dans le titre ; cherchées seulement si elles ont une page Wikipédia (jamais un anonyme). */
+export type PhotoPlan = { people?: string[]; subjects: string[]; scenes: string[] };
+
+/** Une personnalité nommée dans le titre passe avant tout autre sujet, quoi que propose le modèle. */
+export function planFromBrief(title: string, brief: { people: string[]; photoSubjects?: string[]; photoScenes?: string[] }): PhotoPlan {
+  const headline = ` ${normalizeWords(title)} `;
+  const position = (name: string) => { const surname = normalizeWords(name).split(" ").at(-1) ?? ""; return surname.length > 2 ? headline.indexOf(` ${surname} `) : -1; };
+  const people = brief.people.map((name) => name.replace(/\s*[(,–].*$/, "").trim()).filter((name) => name.includes(" ") && position(name) >= 0).sort((a, b) => position(a) - position(b)).slice(0, 2);
+  const known = new Set(people.map((name) => normalizeWords(name)));
+  return { people, subjects: (brief.photoSubjects ?? []).filter((name) => !known.has(normalizeWords(name))), scenes: brief.photoScenes ?? [] };
+}
 export type FoundPhoto = { candidate: PhotoCandidate; score: PhotoScore; level: "event" | "archive" | "context"; subject: string };
 
 const EVENT_DAYS = 3;
@@ -40,6 +50,9 @@ export async function resolveSubjects(names: string[], fetcher: Fetcher): Promis
   });
 }
 
+/** Titre citant plusieurs personnes (« X & Y », « X et Y », « X with Y ») : un portrait seul passe devant. */
+const SHARED = /\s(?:&|et|and|with|avec|mit|y|e)\s/i;
+
 function rate(candidate: PhotoCandidate, level: FoundPhoto["level"], articleDate: string): PhotoScore {
   const year = photoYearOf(candidate); const now = Number(articleDate.slice(0, 4));
   const age = year === null ? null : Math.max(0, now - year);
@@ -48,6 +61,7 @@ function rate(candidate: PhotoCandidate, level: FoundPhoto["level"], articleDate
     freshness: level === "event" ? 20 : age === null ? 8 : Math.max(6, 18 - age),
     quality: candidate.width >= 2400 ? 10 : candidate.width >= 1600 ? 8 : 6, source: candidate.provider === "wikimedia-commons" ? 9 : 7,
     framing: candidate.width / candidate.height >= 1.3 && candidate.width / candidate.height <= 1.9 ? 5 : 2,
+    solo: level !== "context" && SHARED.test(candidate.title) ? -8 : 0,
   };
   const label = level === "event" ? `Photo prise le ${candidate.takenAt!.slice(0, 10).split("-").reverse().join("/")}` : level === "context" ? "Photo d'illustration" : year ? `Photo d'archive (${year})` : "Photo d'archive";
   return { eligible: true, total: Object.values(breakdown).reduce((sum, value) => sum + value, 0), breakdown, reasons: [level], archive: level !== "event", label, photoYear: year };
@@ -84,8 +98,9 @@ export async function searchPhotos(article: { publishedAt?: string | null }, pla
   const query = (text: string, tier: PhotoQuery["tier"], depicts?: string): PhotoQuery => ({ query: text, lang: "mul", tier, depicts });
   try {
     let subjects: Awaited<ReturnType<typeof resolveSubjects>> = [];
-    try { subjects = await resolveSubjects(plan.subjects.slice(0, 3), fetcher); }
-    catch (error) { if (/BUDGET/.test(String(error))) throw error; technical = true; subjects = plan.subjects.slice(0, 3).map((name) => ({ name, title: name, qid: null })); trace.push("wikipédia : panne"); }
+    const people = plan.people ?? []; const names = [...people, ...plan.subjects].slice(0, 4);
+    try { subjects = (await resolveSubjects(names, fetcher)).filter((item) => item.qid || !people.includes(item.name)); }
+    catch (error) { if (/BUDGET/.test(String(error))) throw error; technical = true; subjects = names.filter((name) => !people.includes(name)).map((name) => ({ name, title: name, qid: null })); trace.push("wikipédia : panne"); }
     for (const subject of subjects.slice(0, 2)) {
       if (photos.length >= enough) break;
       if (subject.qid) await ask(`commons « représente ${subject.title} »`, () => searchCommons(query(`haswbstatement:P180=${subject.qid}`, "entity", subject.qid!), fetcher, { newest: true, limit: 24 }), subject.title, "subject");

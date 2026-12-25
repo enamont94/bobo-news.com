@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { fetchCatalogue } from "../src/media/photo-engine";
-import { resolveSubjects, searchPhotos } from "../src/media/visual-search";
+import { planFromBrief, resolveSubjects, searchPhotos } from "../src/media/visual-search";
 import { reviewPhoto } from "../src/media/photo-review";
 import { findPlannedPhoto } from "../src/media/photo-retrofit";
 import { addArticle, fakeMedia, memoryD1 } from "./helpers-illustration";
@@ -99,4 +99,17 @@ test("photo trouvée : contrôlée sans notre logo, recherche plafonnée, contr�
 test("même jour mais sujet non nommé : archive, jamais « photo de l'événement »", async () => {
   const { fetcher } = catalogue([[/titles=/, wiki("Jour de l'an", "Q196627")], [/P180=Q196627/, pages(page(1, "Moscow bridge decorations", { DateTimeOriginal: "2026-12-24" }))]]);
   assert.deepEqual((await searchPhotos(article, { subjects: ["Jour de l'an"], scenes: [] }, fetcher)).photos.map((item) => item.level), ["archive"]);
+});
+
+test("personnalité du titre cherchée en premier ; une personne sans page Wikipédia ne l'est jamais", async () => {
+  const plan = planFromBrief("François Hollande publie une vidéo de vœux futuristes", { people: ["Emmanuel Macron", "François Hollande"], photoSubjects: ["Retour vers le futur"], photoScenes: ["film set"] });
+  assert.deepEqual(plan, { people: ["François Hollande"], subjects: ["Retour vers le futur"], scenes: ["film set"] });
+  const { fetcher, asked } = catalogue([]);
+  await searchPhotos(article, { people: ["Jean Inconnu"], subjects: [], scenes: [] }, fetcher);
+  assert.equal(asked.length, 1, "seule la page Wikipédia est vérifiée, aucune photo cherchée");
+});
+
+test("un portrait seul passe devant une photo à deux", async () => {
+  const { fetcher } = catalogue([[/titles=/, wiki("François Hollande", "Q157")], [/P180=Q157/, pages(page(1, "François Hollande & Enrico Letta", { DateTimeOriginal: "2024-01-01" }), page(2, "François Hollande", { DateTimeOriginal: "2024-01-01" }))]]);
+  assert.equal((await searchPhotos(article, { people: ["François Hollande"], subjects: [], scenes: [] }, fetcher)).photos[0].candidate.title, "François Hollande");
 });

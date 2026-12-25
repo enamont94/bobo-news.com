@@ -1,3 +1,4 @@
+import { planFromBrief, type PhotoPlan } from "../visual-search";
 import type { D1Database } from "@cloudflare/workers-types";
 import { hashBytes } from "../remote-image";
 import { buildBrief, buildImagePrompt, type ArticleInput, type Brief, type SourceExcerpt } from "./brief";
@@ -40,7 +41,7 @@ export async function loadArticle(db: D1Database, table: ArticleTable, id: strin
 const hostOf = (url: string) => { try { return new URL(url).hostname; } catch { return "source"; } };
 
 /** À augmenter quand la direction artistique change : les articles restés sans image retrouvent trois essais. */
-const DIRECTION_VERSION = "photo-3";
+const DIRECTION_VERSION = "photo-4";
 
 export async function inputHash(article: ArticleInput) {
   const text = JSON.stringify([DIRECTION_VERSION, article.title, article.summary, article.content, article.category]);
@@ -109,7 +110,7 @@ export async function factStatusOf(env: IllustrationEnv, table: ArticleTable, id
 }
 
 /** Que chercher comme vraie photo, d'après la lecture de l'article. `null` : lecture impossible ou faits à vérifier. */
-export async function photoPlanOf(env: IllustrationEnv, table: ArticleTable, id: string | number, backfill: boolean): Promise<{ subjects: string[]; scenes: string[] } | null> {
+export async function photoPlanOf(env: IllustrationEnv, table: ArticleTable, id: string | number, backfill: boolean): Promise<PhotoPlan | null> {
   if (!geminiIllustrationsEnabled(env)) return null;
   await ensureIllustrationSchema(env.DB);
   const loaded = await loadArticle(env.DB, table, id);
@@ -117,7 +118,7 @@ export async function photoPlanOf(env: IllustrationEnv, table: ArticleTable, id:
   try {
     const stored = await ensureBrief(env, articleKey(table, id), await inputHash(loaded.article), loaded.article, loaded.sources, { backfill });
     if (!stored || (stored.brief.factStatus === "unverified" && !stored.approved)) return null;
-    return { subjects: stored.brief.photoSubjects ?? [], scenes: stored.brief.photoScenes ?? [] };
+    return planFromBrief(loaded.article.title, stored.brief);
   } catch (error) { if (error instanceof EngineUnavailableError) return null; throw error; }
 }
 
