@@ -13,7 +13,7 @@ import { EDITORIAL_VISUAL_PROVIDER, assignEditorialVisual } from "./editorial-vi
 import { AI_ILLUSTRATION_PROVIDER, diplomaticScene, assignAiIllustration } from "./ai-illustration";
 import type { AiBinding } from "../content/workers-ai";
 import { GEMINI_ILLUSTRATION_PROVIDER, type IllustrationEnv } from "./illustration/config";
-import { illustrateArticle, illustrationMatchesText } from "./illustration/orchestrator";
+import { illustrateArticle, photoPlanOf, illustrationMatchesText } from "./illustration/orchestrator";
 import type { ImageCandidate } from "./media-types";
 
 type PipelineEnv = IllustrationEnv & {
@@ -499,9 +499,31 @@ async function resolveAndPersistArticleImageInner(env: PipelineEnv, article: Art
       }
     }
     if (!force && (current?.featured_image_url || current?.featured_image_media_id || (current?.image_url?.startsWith("/media/") && !["fallback", "stock", "placeholder"].includes(current?.image_kind)))) { await mark(env.DB, table, id, "ready"); return { status: "already-stored", imageUrl: current?.featured_image_url ?? current?.image_url }; }
-    // Étape principale : illustration propre à l'article (Gemini), notée ≥ 95/100 par un
-    // contrôle indépendant. Les photos libres ne sont plus qu'un repli.
     const trace: string[] = [];
+    let photoSearched = false;
+    // 1. Vraie photo libre de droits (événement, archive, contexte), choisie d'après la lecture de l'article.
+    if (table === "article_drafts" && !options.requireApify && env.IMAGES && env.MEDIA_BUCKET && env.MEDIA_PUBLIC_URL) {
+      try {
+        const plan = await photoPlanOf(env, table, id, current?.status === "published");
+        if (plan) {
+          photoSearched = true;
+          const engine = await import("./photo-retrofit");
+          const { found } = await engine.findPlannedPhoto(env as any, { id, title: article.title, excerpt: article.excerpt ?? article.summary ?? null, category: article.category ?? null, published_at: article.published_at ?? null }, plan, trace);
+          await extendLock(env.DB, lockId);
+          if (found) {
+            const stored = await engine.storeFoundPhoto(env as any, id, article.category, found);
+            const fields = engine.photoFields(found.candidate, stored);
+            const saved = await env.DB.prepare(`UPDATE ${table} SET ${Object.keys(fields).map((key) => `${key} = ?`).join(", ")} WHERE id = ? AND COALESCE(featured_image_locked, 0) = 0`).bind(...Object.values(fields), id).run();
+            if (saved.meta?.changes === 0) return { status: "locked" };
+            await photoSettled(env.DB, table, id);
+            await setImageStrategy(env.DB, table, id, "v4", trace.join(" | "));
+            log("complete", { articleId: id, provider: found.candidate.provider, tier: found.candidate.tier, stored: stored.publicUrl, durationMs: Date.now() - start, status: "ready" });
+            return { status: "external", mediaId: stored.mediaId, imageUrl: stored.publicUrl, provider: found.candidate.provider };
+          }
+        }
+      } catch (error) { trace.push(`photo libre : ${String((error as Error)?.message ?? error).slice(0, 80)}`); }
+    }
+    // 2. À défaut, illustration propre à l'article (Gemini), notée ≥ 95/100 par un contrôle indépendant.
     if (options.provider !== "openverse" && !options.requireApify) {
       const illustration = await illustrateArticle(env, table, id, trace, { backfill: current?.status === "published", renewLock: () => extendLock(env.DB, lockId) });
       if (illustration.status === "accepted") {
@@ -690,7 +712,8 @@ async function resolveAndPersistArticleImageInner(env: PipelineEnv, article: Art
     }
     // Moteur photo Bobo News : personnalité ou organisation citée comme nom propre,
     // sélection nationale (sport). Plus de photo « de contexte » (lieu, mot-clé secondaire).
-    if (!selected && env.IMAGES && env.MEDIA_BUCKET && env.MEDIA_PUBLIC_URL) {
+    // Inutile si la recherche guidée a déjà eu lieu (quota de requêtes) ; elle est relancée toutes les 2 h.
+    if (!selected && !photoSearched && env.IMAGES && env.MEDIA_BUCKET && env.MEDIA_PUBLIC_URL) {
       try {
         const engine = await import("./photo-retrofit");
         const engineArticle = { id: Number(id), slug: "", title: article.title, excerpt: article.excerpt ?? article.summary ?? null, tags: (article.tags ?? []).join(","), category: article.category ?? null, content: article.content ?? null, published_at: article.published_at ?? null };
@@ -804,7 +827,8 @@ export function isUsablePhoto(candidate: Pick<ImageCandidate, "imageUrl" | "sour
   const url = candidate.imageUrl.toLowerCase();
   if ([candidate.sourceDomain, hostOf(candidate.sourcePageUrl), hostOf(candidate.imageUrl)].some(host => host && (isPressDomain(host) || isFromBlockedDomain(`https://${host}/`)))) return false;
   if (!/^https:\/\//.test(url) || /\.(svg|gif|ico)(?:$|[?#])/.test(url) || /\.(svg|png|pdf|tiff?)$/i.test(candidate.title ?? "")) return false;
-  if (/logo|favicon|icon|avatar|sprite|badge|placeholder|default[-_]?image|banner|infographi|carte[-_]|map[-_]|blason|coat[-_]of[-_]arms|flag[-_]of|drapeau|diagram|chart|graph|schema|clipart|vector|illustration|cartoon|dessin|meme/.test(`${url} ${normalizeText(candidate.title ?? "")}`)) return false;
+  // Mots entiers : « Photographie de… » contient « graph », « Silicon Valley » contient « icon ».
+  if (/(?<![a-z])(?:logos?|favicon|icons?|avatar|sprite|badge|placeholder|default[-_]?image|banner|infographi\w*|carte[-_]|map[-_]|blason|coat[-_]of[-_]arms|flag[-_]of|drapeau|diagram\w*|chart|graph|schema|clipart|vector|illustration|cartoon|dessin|meme)(?![a-z])/.test(`${url} ${normalizeText(candidate.title ?? "")}`)) return false;
   if (/watermark|screenshot|screencap|video[-_ ]?thumbnail|overlay|miniature|vignette|publicsenat|rmcsport/i.test(`${url} ${candidate.sourcePageUrl} ${candidate.title}`)) return false;
   if (isStockOrSocialDomain(candidate.sourceDomain) || isStockOrSocialDomain(hostOf(candidate.sourcePageUrl)) || isStockOrSocialDomain(hostOf(candidate.imageUrl))) return false;
   if (candidate.width < 1200) return false;

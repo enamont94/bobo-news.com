@@ -40,7 +40,7 @@ export async function loadArticle(db: D1Database, table: ArticleTable, id: strin
 const hostOf = (url: string) => { try { return new URL(url).hostname; } catch { return "source"; } };
 
 /** À augmenter quand la direction artistique change : les articles restés sans image retrouvent trois essais. */
-const DIRECTION_VERSION = "photo-2";
+const DIRECTION_VERSION = "photo-3";
 
 export async function inputHash(article: ArticleInput) {
   const text = JSON.stringify([DIRECTION_VERSION, article.title, article.summary, article.content, article.category]);
@@ -106,6 +106,19 @@ export async function factStatusOf(env: IllustrationEnv, table: ArticleTable, id
     if (error instanceof EngineUnavailableError) return null;
     throw error;
   }
+}
+
+/** Que chercher comme vraie photo, d'après la lecture de l'article. `null` : lecture impossible ou faits à vérifier. */
+export async function photoPlanOf(env: IllustrationEnv, table: ArticleTable, id: string | number, backfill: boolean): Promise<{ subjects: string[]; scenes: string[] } | null> {
+  if (!geminiIllustrationsEnabled(env)) return null;
+  await ensureIllustrationSchema(env.DB);
+  const loaded = await loadArticle(env.DB, table, id);
+  if (!loaded) return null;
+  try {
+    const stored = await ensureBrief(env, articleKey(table, id), await inputHash(loaded.article), loaded.article, loaded.sources, { backfill });
+    if (!stored || (stored.brief.factStatus === "unverified" && !stored.approved)) return null;
+    return { subjects: stored.brief.photoSubjects ?? [], scenes: stored.brief.photoScenes ?? [] };
+  } catch (error) { if (error instanceof EngineUnavailableError) return null; throw error; }
 }
 
 type GenerationRow = { id: string; attempt: number; status: string; prompt: string; model: string | null; raw_key: string | null; reject_reason: string | null; qa_json: string | null };

@@ -32,7 +32,8 @@ import { brandingStatus, registerBrandedPhoto } from "./photo-branding";
 import { BRAND_CATEGORY_BADGES, BRAND_LOGO_BADGE } from "./brand-assets.generated";
 import { BRAND_HEIGHT, BRAND_LAYOUT, BRAND_WIDTH, brandCategorySlug } from "./brand-layout";
 import { contextualPages, isContextualPhotoFile, nationalTeamPages, rotationIndex } from "./contextual-photo";
-import { PHOTO_ENGINE_VERSION, findScoredPhotos, type PhotoScore } from "./photo-engine";
+import { searchPhotos, type PhotoPlan } from "./visual-search";
+import { PHOTO_ENGINE_VERSION, fetchCatalogue, findScoredPhotos, type PhotoScore } from "./photo-engine";
 
 export type RetrofitEnv = {
   DB: D1Database; MEDIA_BUCKET?: R2Bucket; IMAGES?: ImagesBinding; MEDIA_PUBLIC_URL?: string; PUBLIC_SITE_URL?: string;
@@ -53,7 +54,6 @@ const EXTERNAL_FETCH_STOP = 34;
 export function isTransientError(message: string) { return /HTTP_429|Too many subrequests|SUBREQUEST|^QUOTA_|Too many API requests/i.test(message); }
 const OPENVERSE_DAILY_LIMIT = 150;
 const MAX_ATTEMPTS = 3;
-const USER_AGENT = "BoboNewsPhotoRetrofit/1.0 (https://bobo-news.com; photo libre de droits)";
 
 /* ------------------------------------------------------------------ */
 /* Fonctions pures (testées)                                            */
@@ -312,10 +312,7 @@ type ScoredCandidate = ImageCandidate & { relevance: number; entityMatch: boolea
   v5?: { score: PhotoScore; takenAt?: string | null; entities: string[]; query?: string; description?: string } };
 
 async function getJson<T>(url: URL | string, counter: Counter): Promise<T> {
-  spendFetch(counter);
-  const response = await fetch(url, { headers: { accept: "application/json", "user-agent": USER_AGENT }, signal: AbortSignal.timeout(12_000) });
-  if (!response.ok) throw new Error(`HTTP_${response.status}:${new URL(String(url)).hostname}`);
-  return response.json() as Promise<T>;
+  return await fetchCatalogue(String(url), () => spendFetch(counter)) as T;
 }
 
 function stripHtml(value?: string) {
@@ -630,6 +627,12 @@ function decodeBase64(text: string) {
  * gauche, rubrique en haut à droite) en une seule transformation Cloudflare
  * Images (quota gratuit), WebP 1200×675.
  */
+/** Même cadrage, sans notre signature : le contrôleur refuse tout logo de média, y compris le nôtre. */
+export async function renderReviewCrop(images: ImagesBinding, image: DownloadedImage): Promise<{ bytes: ArrayBuffer; mimeType: string }> {
+  const output = await images.input(new Response(image.bytes).body!).transform({ width: 1200, height: 675, fit: "cover", gravity: "auto" }).output({ format: "image/jpeg", quality: 82 });
+  return { bytes: await output.response().arrayBuffer(), mimeType: "image/jpeg" };
+}
+
 export async function renderBrandedCrop(images: ImagesBinding, image: DownloadedImage, category: string | null | undefined): Promise<DownloadedImage> {
   const info = await images.info(new Response(image.bytes).body!);
   if (!("width" in info) || info.width < 1200 || info.height < 675) throw new Error("PHOTO_ORIGINAL_NOT_HD");
@@ -763,7 +766,7 @@ export async function findReplacement(env: RetrofitEnv, article: RetrofitArticle
         if (visualChecks < 3 && !reviewPaused) {
           visualChecks++;
           spendFetch(counter, 3); // catalogue des modèles gratuits + 2 essais
-          const review = await reviewPhoto(env as any, optimized, { title: article.title, excerpt: article.excerpt });
+          const review = await reviewPhoto(env as any, await renderReviewCrop(env.IMAGES!, original), { title: article.title, excerpt: article.excerpt });
           if (review.unavailable) await setState(env.DB, "review:paused_until", new Date(Date.now() + 20 * 60_000).toISOString());
           if (!review.accepted) throw new Error(review.unavailable ? `REVUE_VISUELLE_INDISPONIBLE:${review.reason}` : review.reason);
           trace.push("revue OK");
@@ -848,6 +851,46 @@ export async function processArticle(env: RetrofitEnv, articleId: number, batchN
   await env.DB.prepare(`UPDATE photo_retrofit_items SET state = 'no_photo', score_after = ?, has_photo_after = ?, trace = ?, error = NULL, processed_at = CURRENT_TIMESTAMP WHERE article_id = ?`)
     .bind(audit.score, audit.hasPhoto ? 1 : 0, `Aucune photo libre trouvée (nouvel essai programmé) | ${trace.join(" | ")}`.slice(0, 900), article.id).run();
   return "no_photo";
+}
+
+/**
+ * Photo libre choisie d'après la lecture de l'article (visual-search.ts) : droits,
+ * réutilisation limitée, cadrage HD et contrôle des pixels obligatoire.
+ */
+export async function findPlannedPhoto(env: RetrofitEnv, article: { id: number | string; title: string; excerpt?: string | null; category?: string | null; published_at?: string | null }, plan: PhotoPlan, trace: string[]): Promise<{ found: Found | null; technical: boolean }> {
+  // 24 requêtes au plus : 16 de recherche, le reste pour télécharger ; la suite du traitement garde sa part du quota.
+  const counter: Counter = { n: 0, ext: EXTERNAL_FETCH_BUDGET - 24 };
+  const search = await searchPhotos({ publishedAt: article.published_at }, plan, (url) => {
+    if (counter.ext >= EXTERNAL_FETCH_BUDGET - 8) throw new Error("SEARCH_BUDGET");
+    return getJson<unknown>(url, counter);
+  });
+  trace.push(...search.trace.map((line) => line.slice(0, 110)));
+  let technical = search.technical; let checks = 0; let tried = 0;
+  for (const { candidate: photo, score, level, subject } of search.photos) {
+    if (checks >= 3 || tried >= 6) break;
+    tried++;
+    try {
+      const uses = (await env.DB.prepare(`SELECT COUNT(*) AS n FROM article_drafts a JOIN media_assets m ON m.id = a.featured_image_media_id
+        WHERE a.status = 'published' AND a.id != ? AND m.original_source_url = ?`).bind(Number(article.id), photo.imageUrl).first<{ n: number }>())?.n ?? 0;
+      if (uses >= (level === "context" ? 1 : 3)) throw new Error(`PHOTO_DEJA_UTILISEE_${uses}`);
+      spendFetch(counter, 2);
+      const original = await downloadImage(photo.imageUrl);
+      const optimized = await renderBrandedCrop(env.IMAGES!, original, article.category);
+      checks++;
+      const review = await reviewPhoto(env as any, await renderReviewCrop(env.IMAGES!, original), article, { title: photo.title, description: photo.description, date: photo.takenAt, use: level === "context" ? "context" : "archive" });
+      if (review.unavailable) { technical = true; trace.push(`contrôle visuel indisponible : ${review.reason}`); break; }
+      if (!review.accepted) throw new Error(review.reason);
+      const existing = await findDuplicateMedia(env.DB, optimized.sha256, photo.imageUrl);
+      const candidate: ScoredCandidate = {
+        ...photo, relevance: 3, entityMatch: level !== "context", tier: level === "context" ? "C" : "A", label: subject,
+        caption: `${score.label ?? "Photo"} · ${subject}`.slice(0, 200), alt: `${score.label ? `${score.label} : ` : ""}${(photo.description || photo.title).replace(/\s+/g, " ").slice(0, 160)}`.slice(0, 250),
+        v5: { score, takenAt: photo.takenAt, entities: [subject], query: photo.query, description: photo.description },
+      };
+      trace.push(`photo retenue (${level}) : ${photo.title.slice(0, 60)}`);
+      return { found: { candidate, optimized, original, score: score.total, duplicate: existing?.sha256_hash === optimized.sha256 ? existing : null }, technical };
+    } catch (error) { trace.push(`rejet ${photo.title.slice(0, 40)} : ${String((error as Error)?.message ?? error).slice(0, 50)}`); }
+  }
+  return { found: null, technical };
 }
 
 type Found = NonNullable<Awaited<ReturnType<typeof findReplacement>>>;
