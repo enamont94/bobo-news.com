@@ -56,10 +56,9 @@ async function readBrief(db: D1Database, key: string, hash: string): Promise<Sto
  */
 export async function publicationFactHold(env: IllustrationEnv, id: number): Promise<"FACT_CHECK_REQUIRED" | "FACT_CHECK_PENDING" | null> {
   const key = articleKey("article_drafts", id);
-  if (await isHeldForFactCheck(env.DB, key)) return "FACT_CHECK_REQUIRED";
-  if (!geminiIllustrationsEnabled(env)) return null;
+  // Un texte corrigé est vérifié de nouveau ; à défaut, le dernier verdict connu s'applique.
   const facts = await factStatusOf(env, "article_drafts", id);
-  if (!facts) return "FACT_CHECK_PENDING";
+  if (!facts) return await isHeldForFactCheck(env.DB, key) ? "FACT_CHECK_REQUIRED" : geminiIllustrationsEnabled(env) ? "FACT_CHECK_PENDING" : null;
   // Sans aucune source, rien n'est vérifiable : la machine ne publie pas, une personne peut le décider.
   return ["unverified", "unsourced"].includes(facts.status) && !facts.approved ? "FACT_CHECK_REQUIRED" : null;
 }
@@ -69,7 +68,17 @@ async function ensureBrief(env: IllustrationEnv, key: string, hash: string, arti
   const known = await readBrief(env.DB, key, hash);
   if (known) return known;
   const { brief, model } = await buildBrief(env, article, sources, call);
-  if (!brief) return null;
+  if (!brief) {
+    // Trois réponses illisibles pour ce texte : une personne tranche, on ne paie pas sans fin.
+    const failure = await env.DB.prepare(`INSERT INTO image_engine_state (key, value) VALUES (?, '1') ON CONFLICT(key) DO UPDATE SET value = CAST(value AS INTEGER) + 1, updated_at = CURRENT_TIMESTAMP RETURNING value`).bind(`brief:${key}:${hash}`).first<{ value: string }>();
+    if (Number(failure?.value) < 3) return null;
+    const manual: Brief = {
+      factStatus: "unverified", verifiedFacts: [], unverifiedClaims: ["Vérification automatique impossible : réponses illisibles."], people: [], places: [], organizations: [], events: [], themes: [],
+      visualSubject: `A sober symbolic composition about this story: ${article.title}`.slice(0, 500), mustShow: [], mustAvoid: [], sensitive: true, treatment: "conceptual",
+    };
+    await env.DB.prepare("INSERT OR REPLACE INTO image_briefs (article_key, input_hash, brief_json, fact_status, model) VALUES (?, ?, ?, 'unverified', 'manual')").bind(key, hash, JSON.stringify(manual)).run();
+    return { brief: manual, approved: false };
+  }
   await env.DB.prepare("INSERT OR REPLACE INTO image_briefs (article_key, input_hash, brief_json, fact_status, model) VALUES (?, ?, ?, ?, ?)").bind(key, hash, JSON.stringify(brief), brief.factStatus, model).run();
   return { brief, approved: false };
 }
@@ -203,8 +212,9 @@ async function reject(db: D1Database, id: string, reason: string, qa: unknown, s
 
 export const IMAGE_FIELDS = ["image_url", "featured_image_url", "featured_image_media_id", "image_alt", "image_credit", "image_source", "image_kind", "image_source_url", "image_source_page", "image_strategy", "image_status", "image_search_provider"] as const;
 export const savePrevious = (db: D1Database, id: number, row: Record<string, unknown>, newUrl: string) => db.prepare(`INSERT INTO image_audits (article_id, image_url, verdict, reasons, action, previous_json, repaired_at) VALUES (?, ?, '{}', '', 'replaced', ?, CURRENT_TIMESTAMP)
-  ON CONFLICT(article_id) DO UPDATE SET image_url = excluded.image_url, action = 'replaced', previous_json = excluded.previous_json, repaired_at = CURRENT_TIMESTAMP`)
-  .bind(id, newUrl, JSON.stringify(Object.fromEntries(IMAGE_FIELDS.map((field) => [field, row[field] ?? null]))));
+  ON CONFLICT(article_id) DO UPDATE SET image_url = excluded.image_url, action = 'replaced',
+    previous_json = CASE WHEN ? THEN COALESCE(image_audits.previous_json, excluded.previous_json) ELSE excluded.previous_json END, repaired_at = CURRENT_TIMESTAMP`)
+  .bind(id, newUrl, JSON.stringify(Object.fromEntries(IMAGE_FIELDS.map((field) => [field, row[field] ?? null]))), row.image_kind === "editorial" ? 1 : 0); // le visuel générique ne fait pas oublier la photo d'origine
 
 /** Texte alternatif fidèle : ce que l'image montre n'est jamais présenté comme l'événement. */
 const altText = (article: ArticleInput) => `Illustration générée par intelligence artificielle pour l'article « ${article.title} »`.slice(0, 250);

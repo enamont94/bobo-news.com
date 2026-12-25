@@ -45,7 +45,7 @@ export async function createMediaAsset(db: D1Database, storage: MediaStorage, im
 
 export async function assignMediaToArticle(db: D1Database, table: "articles" | "article_drafts", articleId: string, mediaId: string, publicUrl: string, altText: string, sourceName: string, query: string, locked = false, credit?: string) {
   const existing = await db.prepare(`SELECT featured_image_media_id, featured_image_locked FROM ${table} WHERE id = ?`).bind(articleId).first<any>();
-  if (existing?.featured_image_locked && existing.featured_image_media_id) return { changed: false, reason: "IMAGE_LOCKED" };
+  if (existing?.featured_image_locked) return { changed: false, reason: "IMAGE_LOCKED" };
   const associationKey = table === "articles" ? articleId : `draft:${articleId}`;
   const associationId = id("article_media");
   const results = await db.batch([

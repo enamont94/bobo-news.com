@@ -76,7 +76,8 @@ export async function buildBrief(env: IllustrationEnv, article: ArticleInput, so
   const text = JSON.stringify({ article: { ...article, content: article.content.slice(0, 16_000) }, sources: sources.length ? sources : "NONE AVAILABLE" });
   try {
     const { value, model } = await geminiJson(env, { system: SYSTEM, schema: SCHEMA, text }, options);
-    return { brief: parseBrief(value, sources.length > 0), model };
+    const brief = parseBrief(value, sources.length > 0) ?? parseBrief(await backupJson(env, text), sources.length > 0);
+    return { brief, model };
   } catch (error) {
     // Anciens articles : rien ne presse, on attend Gemini.
     if (!(error instanceof EngineUnavailableError) || options.backfill) throw error;

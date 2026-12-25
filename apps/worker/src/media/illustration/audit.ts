@@ -4,7 +4,7 @@ import { assignEditorialVisual } from "../editorial-visual";
 import { downloadImage } from "../remote-image";
 import { readStoredPhoto } from "../stored-photo";
 import { GEMINI_ILLUSTRATION_PROVIDER, geminiIllustrationsEnabled, type IllustrationEnv } from "./config";
-import { IMAGE_FIELDS, factStatusOf, illustrateArticle, loadArticle, savePrevious } from "./orchestrator";
+import { IMAGE_FIELDS, factStatusOf, illustrateArticle, loadArticle, savePrevious, type IllustrationResult } from "./orchestrator";
 import { secondOpinion, type SecondOpinion } from "./quality";
 import { reviewCopy } from "./render";
 import { ensureIllustrationSchema } from "./store";
@@ -98,19 +98,19 @@ export async function auditBatch(env: IllustrationEnv, limit = AUDITS_PER_RUN) {
     }
   }
   // L'article en échec passe en fin de file. Il n'est abandonné (contrôle humain) qu'après trois
-  // échecs pendant que d'autres réussissent : une panne générale ne condamne personne.
+  // échecs pendant que d'autres réussissent, ou vingt-quatre en tout : une panne passagère ne condamne personne.
   for (const row of failed) {
     await env.DB.prepare(`INSERT INTO image_audits (article_id, image_url, verdict, reasons, action, attempts) VALUES (?, ?, '{}', '', 'retry', ?)
       ON CONFLICT(article_id) DO UPDATE SET image_url = excluded.image_url, attempts = CASE WHEN image_audits.action = 'retry' THEN image_audits.attempts ELSE 0 END + excluded.attempts,
-        action = CASE WHEN image_audits.action = 'retry' AND image_audits.attempts + excluded.attempts >= 3 THEN 'unreviewed' ELSE 'retry' END, checked_at = strftime('%Y-%m-%d %H:%M:%f', 'now')`)
-      .bind(row.id, row.image_url, audited ? 1 : 0).run();
+        action = CASE WHEN image_audits.action = 'retry' AND image_audits.attempts + excluded.attempts >= 24 THEN 'unreviewed' ELSE 'retry' END, checked_at = strftime('%Y-%m-%d %H:%M:%f', 'now')`)
+      .bind(row.id, row.image_url, audited ? 8 : 1).run();
   }
   return { audited, ...(failed.length ? { failed: failed.length } : {}), ...(stopped ? { stopped } : {}) };
 }
 
 export async function nextRepairs(db: D1Database, limit = REPAIRS_PER_RUN): Promise<number[]> {
   const rank = `CASE ${REASON_PRIORITY.map((reason, index) => `WHEN instr(i.reasons, '${reason}') > 0 THEN ${index}`).join(" ")} ELSE 99 END`;
-  const rows = await db.prepare(`SELECT i.article_id FROM image_audits i JOIN article_drafts a ON a.id = i.article_id WHERE i.action = 'repair' AND i.attempts < ${MAX_REPAIR_RUNS} AND a.status = 'published'
+  const rows = await db.prepare(`SELECT i.article_id FROM image_audits i JOIN article_drafts a ON a.id = i.article_id WHERE i.action = 'repair' AND a.status = 'published'
     ORDER BY ${rank}, a.published_at DESC LIMIT ?`).bind(limit).all<{ article_id: number }>();
   return (rows.results ?? []).map((row) => row.article_id);
 }
@@ -120,7 +120,7 @@ export async function repairArticle(env: IllustrationEnv, id: number): Promise<s
   await ensureIllustrationSchema(env.DB);
   if (!geminiIllustrationsEnabled(env)) return "disabled";
   const row = await env.DB.prepare(`SELECT title, category, excerpt, tags, status, featured_image_locked, ${IMAGE_FIELDS.join(", ")} FROM article_drafts WHERE id = ?`).bind(id).first<Record<string, unknown>>();
-  const audit = await env.DB.prepare("SELECT reasons, action, image_url FROM image_audits WHERE article_id = ?").bind(id).first<{ reasons: string; action: string; image_url: string | null }>();
+  const audit = await env.DB.prepare("SELECT reasons, action, image_url, attempts FROM image_audits WHERE article_id = ?").bind(id).first<{ attempts: number; reasons: string; action: string; image_url: string | null }>();
   if (!row || row.status !== "published" || audit?.action !== "repair") return "skipped";
   // Image verrouillée ou changée entre-temps : l'article quitte la file au lieu de la bloquer.
   // Une image changée sera auditée de nouveau (son adresse diffère de celle de la fiche).
@@ -134,7 +134,8 @@ export async function repairArticle(env: IllustrationEnv, id: number): Promise<s
   try {
     // Compté avant de commencer : une exécution interrompue ne peut pas recommencer sans fin.
     await env.DB.prepare("UPDATE image_audits SET attempts = attempts + 1 WHERE article_id = ?").bind(id).run();
-    const result = await illustrateArticle(env, "article_drafts", id, trace, { backfill: true, renewLock: () => extendLock(env.DB, lock) });
+    // Trois pannes sur cet article, exécutions interrompues comprises : on conclut sans nouvel appel.
+    const result: IllustrationResult = audit.attempts >= MAX_REPAIR_RUNS ? { status: "unavailable", reason: "TOO_MANY_FAILURES" } : await illustrateArticle(env, "article_drafts", id, trace, { backfill: true, renewLock: () => extendLock(env.DB, lock) });
     let action = "repair";
     if (result.status === "accepted") action = "replaced"; // fiche et image précédente déjà enregistrées avec la publication
     else {
@@ -142,7 +143,9 @@ export async function repairArticle(env: IllustrationEnv, id: number): Promise<s
       if (result.status === "fact-check") action = "fact_check";
       // Trois refus : une image trompeuse, hors sujet ou mal attribuée ne reste pas en ligne pour autant.
       else if (result.status === "exhausted") action = harmful ? "generic" : "kept";
-      if (action !== "repair" && harmful) await useGeneric(env, id, row, action);
+      else if (result.status === "unavailable" && result.reason === "IMAGE_LOCKED") action = "locked";
+      else if (audit.attempts + 1 >= MAX_REPAIR_RUNS && !(result.status === "unavailable" && /BUDGET|PAUSED/.test(result.reason))) action = harmful ? "generic" : "unreviewed";
+      if (action !== "repair" && action !== "locked" && harmful) await useGeneric(env, id, row, action);
       else await env.DB.prepare("UPDATE image_audits SET action = ? WHERE article_id = ?").bind(action, id).run();
       // Budget ou pause du moteur : l'essai n'est pas compté.
       if (result.status === "unavailable" && /BUDGET|PAUSED/.test(result.reason)) await env.DB.prepare("UPDATE image_audits SET attempts = MAX(0, attempts - 1) WHERE article_id = ?").bind(id).run();

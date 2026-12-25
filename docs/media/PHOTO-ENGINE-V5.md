@@ -35,7 +35,7 @@ Quand aucune photo n'atteint 75 avec des droits vérifiés :
 |---|---|---|
 | `PHOTO_ENGINE` | (v5) | `legacy` rétablit les anciens fournisseurs (Wikipédia, Commons texte, Openverse, Pexels, contexte). |
 | `PHOTO_EDITORIAL_FALLBACK` | `on` | Visuel générique de marque quand ni illustration ni photo ne convient. `off` : l'article reste en IMAGE_PENDING. |
-| `STUDIO_PHOTO_KINDS` | `specific,wikimedia,openverse` | Origines de photo transmises au Studio. |
+| `STUDIO_PHOTO_KINDS` | `specific,wikimedia,openverse,generated` | Origines de photo transmises au Studio. |
 
 Pour revenir au code précédent : `git revert` des commits du moteur v5, puis déploiement. La migration 0017
 ne fait qu'ajouter une table : aucune donnée existante n'est modifiée.

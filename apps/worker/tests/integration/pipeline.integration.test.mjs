@@ -244,8 +244,8 @@ test("fait central non confirmé : isolé, puis publié seulement après approba
   assert.deepEqual({ ...held }, { status: "draft", publication_blocked_reason: "FACT_CHECK_REQUIRED" });
   // Aucun bouton de l'administration ne contourne l'isolement.
   for (const path of ["publish", "force-publish"]) assert.equal((await mf.dispatchFetch(`http://localhost/articles/5/${path}`, { method: "POST", headers: { ...auth, "content-type": "application/json" }, body: "{}" })).status, 409, path);
-  await mf.dispatchFetch("http://localhost/articles/5", { method: "PATCH", headers: { ...auth, "content-type": "application/json" }, body: JSON.stringify({ status: "published" }) });
-  assert.equal((await db.prepare("SELECT status FROM article_drafts WHERE id=5").first()).status, "draft");
+  assert.equal((await mf.dispatchFetch("http://localhost/articles/5", { method: "PATCH", headers: { ...auth, "content-type": "application/json" }, body: JSON.stringify({ status: "published" }) })).status, 409);
+  assert.deepEqual({ ...await db.prepare("SELECT status, publication_blocked_reason AS reason FROM article_drafts WHERE id=5").first() }, { status: "draft", reason: "FACT_CHECK_REQUIRED" });
   const approved = await mf.dispatchFetch("http://localhost/admin/illustrations/approve-facts", { method: "POST", headers: { ...auth, "content-type": "application/json" }, body: JSON.stringify({ articleId: 5 }) });
   assert.equal(approved.status, 200, await approved.text());
   await submit();

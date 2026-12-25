@@ -36,7 +36,9 @@ async function post(apiKey: string, model: string, body: unknown, timeoutMs: num
     try { message = (JSON.parse(text) as { error?: { message?: string } }).error?.message ?? text; } catch { /* texte brut */ }
     throw new GeminiError(`GEMINI_HTTP_${response.status} ${model} ${message}`.slice(0, 300), response.status, parseRetryAfter(response.headers.get("retry-after")));
   }
-  return response.json() as Promise<GeminiResponse>;
+  // Réponse 200 coupée ou illisible : générée, donc sans doute facturée.
+  try { return await response.json() as GeminiResponse; }
+  catch (error) { throw new GeminiError(`GEMINI_BODY ${String(error).slice(0, 120)}`, null); }
 }
 
 /** Budget réservé, disjoncteur, retries exponentiels et repli de modèle, communs à tous les appels. */
@@ -53,7 +55,7 @@ async function call(env: IllustrationEnv, models: string[], costOf: (model: stri
         try { return await post(env.GEMINI_API_KEY!, model, body, timeoutMs); }
         catch (error) {
           // Sans réponse HTTP (délai dépassé), Google a pu facturer : la réservation est gardée.
-          if ((error as GeminiError).status !== null) await adjustSpend(env.DB, -cost, backfill);
+          if (typeof (error as GeminiError).status === "number") await adjustSpend(env.DB, -cost, backfill);
           throw error;
         }
       }, { attempts, baseMs: 2000, statusOf: (error) => error instanceof EngineUnavailableError ? 400 : (error as GeminiError).status, sleep });

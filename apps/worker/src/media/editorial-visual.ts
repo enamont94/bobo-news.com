@@ -202,8 +202,9 @@ export async function assignEditorialVisual(env: { DB: D1Database; MEDIA_BUCKET?
   if (!existing) await env.DB.prepare(`INSERT INTO media_assets (id, original_source_url, original_source_domain, original_provider, original_result_id, storage_provider, storage_key_article, public_url_article, mime_type, extension, width, height, aspect_ratio, size_bytes, sha256_hash, title, alt_text, credit, copyright_notice, search_query, normalized_search_query, category, rights_status, validation_status)
     VALUES (?, ?, 'bobo-news.com', ?, 'generated', 'r2', ?, ?, 'image/svg+xml', 'svg', ?, ?, ?, ?, ?, ?, ?, ?, ?, '', '', ?, 'authorized', 'validated')`)
     .bind(mediaId, publicUrl, EDITORIAL_VISUAL_PROVIDER, key, publicUrl, WIDTH, HEIGHT, WIDTH / HEIGHT, bytes, hash, article.title, `Illustration éditoriale : ${article.title}`, EDITORIAL_VISUAL_CREDIT, "Création Bobo News — usage libre sur bobo-news.com", article.category ?? null).run();
-  await env.DB.prepare(`UPDATE ${table} SET image_url = ?, featured_image_url = ?, featured_image_media_id = ?, image_alt = ?, image_credit = ?, image_source = 'Bobo News',
-      image_kind = '${EDITORIAL_VISUAL_KIND}', image_strategy = 'v4', image_status = 'ready', image_search_status = 'ready'${options.touchUpdatedAt === false ? "" : ", updated_at = CURRENT_TIMESTAMP"} WHERE id = ?`)
+  const saved = await env.DB.prepare(`UPDATE ${table} SET image_url = ?, featured_image_url = ?, featured_image_media_id = ?, image_alt = ?, image_credit = ?, image_source = 'Bobo News',
+      image_kind = '${EDITORIAL_VISUAL_KIND}', image_strategy = 'v4', image_status = 'ready', image_search_status = 'ready'${options.touchUpdatedAt === false ? "" : ", updated_at = CURRENT_TIMESTAMP"} WHERE id = ? AND COALESCE(featured_image_locked, 0) = 0`)
     .bind(publicUrl, publicUrl, mediaId, `Illustration éditoriale : ${article.title}`, EDITORIAL_VISUAL_CREDIT, articleId).run();
+  if (saved.meta?.changes === 0) throw new Error("IMAGE_LOCKED");
   return { mediaId, publicUrl };
 }

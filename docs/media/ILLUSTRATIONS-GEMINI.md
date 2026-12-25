@@ -26,7 +26,8 @@ Règles :
 
 - Publication à partir de 95/100, trois essais au plus. Un défaut majeur entraîne un refus, quelle que soit la note.
 - Fait central non confirmé par les sources : le brouillon est isolé (`FACT_CHECK_REQUIRED`) jusqu'à l'approbation d'une personne. Publier et « forcer la publication » sont refusés tant qu'il n'est pas approuvé. Un article déjà en ligne est signalé, pas dépublié ; son image trompeuse est remplacée par le visuel générique.
-- Générateur actif : aucune publication automatique sans vérification des faits. Si Gemini est en panne ou son budget épuisé, Mistral (Workers AI) prend le relais ; sinon le brouillon attend (`FACT_CHECK_PENDING`). Sans aucune source, seule une personne peut publier.
+- Générateur actif : aucune publication automatique sans vérification des faits. Si Gemini est en panne ou son budget épuisé, Mistral (Workers AI) prend le relais ; sinon le brouillon attend (`FACT_CHECK_PENDING`). Dans ce dernier cas, une personne peut forcer la publication, avec son motif enregistré. Sans aucune source, ou après trois réponses illisibles, l'article attend l'approbation d'une personne.
+- L'approbation vaut pour le texte approuvé : s'il change, il est vérifié de nouveau.
 - Article sans image : illustré avant publication s'il est en brouillon, repéré par l'audit horaire s'il est en ligne.
 - Image verrouillée par la rédaction : jamais remplacée. Toute autre image remplacée sur un article en ligne peut être rétablie.
 - Personne réelle ou sujet sensible : illustration conceptuelle, jamais une fausse photo de l'événement.
@@ -37,7 +38,7 @@ Règles :
 ## Limites connues
 
 - L'audit couvre `article_drafts` (tous les articles en ligne au 25 décembre 2026). Les articles saisis à la main (`articles`) n'y sont pas ; le tableau de bord les compte.
-- Pour ces articles saisis à la main, aucune source n'est enregistrée sous forme de texte : leurs faits ne sont pas vérifiés et la responsabilité reste à la personne qui publie.
+- Pour ces articles saisis à la main, y compris programmés, aucune source n'est enregistrée sous forme de texte : leurs faits ne sont pas vérifiés et la responsabilité reste à la personne qui publie.
 - L'audit du catalogue consomme environ 19 000 neurons Workers AI par jour, même sans clé Gemini.
 - Sans clé Gemini, les brouillons qui attendaient une photo sont publiés avec le visuel générique (`PHOTO_EDITORIAL_FALLBACK=off` pour revenir à l'attente).
 

@@ -50,6 +50,11 @@ export async function acquireLock(db: D1Database, articleId: string) {
 async function restorePublished(db: D1Database, table: ArticleTable, id: string) {
   await db.prepare(`UPDATE ${table} SET status = 'published', publication_blocked_reason = NULL, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND status = 'draft' AND published_at IS NOT NULL AND image_url IS NOT NULL AND (publication_blocked_reason LIKE 'PHOTO_%') AND length(trim(content)) >= 5000`).bind(id).run();
 }
+/** Image trouvée : l'article dépublié pour sa photo revient en ligne, puis le motif est levé. Dans cet ordre : c'est le motif qui le désigne. */
+async function photoSettled(db: D1Database, table: ArticleTable, id: string) {
+  await restorePublished(db, table, id);
+  await db.prepare(`UPDATE ${table} SET publication_blocked_reason = NULL WHERE id = ? AND publication_blocked_reason LIKE 'PHOTO_%'`).bind(id).run();
+}
 export async function extendLock(db: D1Database, articleId: string) {
   await db.prepare("UPDATE image_processing_locks SET expires_at = ? WHERE article_id = ?").bind(new Date(Date.now() + 10 * 60_000).toISOString(), articleId).run();
 }
@@ -497,9 +502,7 @@ async function resolveAndPersistArticleImageInner(env: PipelineEnv, article: Art
       const illustration = await illustrateArticle(env, table, id, trace, { backfill: current?.status === "published", renewLock: () => extendLock(env.DB, lockId) });
       if (illustration.status === "accepted") {
         await setImageStrategy(env.DB, table, id, "v4", trace.join(" | "));
-        await restorePublished(env.DB, table, id);
-        // Le motif « photo » est levé après : c'est lui qui désigne les articles à remettre en ligne.
-        await env.DB.prepare(`UPDATE ${table} SET publication_blocked_reason = NULL WHERE id = ? AND publication_blocked_reason LIKE 'PHOTO_%'`).bind(id).run();
+        await photoSettled(env.DB, table, id);
         log("complete", { articleId: id, provider: GEMINI_ILLUSTRATION_PROVIDER, score: illustration.score, stored: illustration.publicUrl, durationMs: Date.now() - start, status: "generated" });
         return { status: "generated", mediaId: illustration.mediaId, imageUrl: illustration.publicUrl, provider: GEMINI_ILLUSTRATION_PROVIDER };
       }
@@ -510,6 +513,8 @@ async function resolveAndPersistArticleImageInner(env: PipelineEnv, article: Art
         await mark(env.DB, table, id, "fact-check-required", true);
         return { status: "fact-check-required", imageUrl: currentRejected ? null : (current?.image_url as string | null) ?? null, provider: GEMINI_ILLUSTRATION_PROVIDER, errorCode: "FACT_CHECK_REQUIRED" };
       }
+      // Image choisie et verrouillée par la rédaction pendant le traitement : on s'arrête là.
+      if (illustration.status !== "disabled" && illustration.reason === "IMAGE_LOCKED") return { status: "locked" };
       if (illustration.status !== "disabled") trace.push(`gemini ${illustration.status}: ${illustration.reason.slice(0, 80)}`);
     }
     const hasGoogleCse = Boolean(env.GOOGLE_IMAGE_SEARCH_API_KEY && env.GOOGLE_IMAGE_SEARCH_CX);
@@ -559,12 +564,13 @@ async function resolveAndPersistArticleImageInner(env: PipelineEnv, article: Art
         const generated = await assignAiIllustration(env, table, id, { title: article.title, category: article.category ?? null, excerpt: article.excerpt ?? article.summary ?? null, content: article.content ?? null, tags: article.tags ?? [] }, trace);
         if (generated) {
           await setImageStrategy(env.DB, table, id, "v4", `Illustration générée par IA (visuel éditorial) : ${trace.join(" | ")}`.slice(0, 900));
-          await env.DB.prepare(`UPDATE ${table} SET publication_blocked_reason = CASE WHEN publication_blocked_reason LIKE 'PHOTO_%' THEN NULL ELSE publication_blocked_reason END WHERE id = ?`).bind(id).run();
+          await photoSettled(env.DB, table, id);
           await mark(env.DB, table, id, "ready", true);
           log("complete", { articleId: id, provider: AI_ILLUSTRATION_PROVIDER, stored: generated.publicUrl, durationMs: Date.now() - start, status: "ai-illustration" });
           return { status: "ai-illustration" as const, mediaId: generated.mediaId, imageUrl: generated.publicUrl, provider: AI_ILLUSTRATION_PROVIDER };
         }
       } catch (error) {
+        if ((error as Error)?.message === "IMAGE_LOCKED") return { status: "locked" as const };
         trace.push(`illustration IA KO: ${error instanceof Error ? error.message : String(error)}`.slice(0, 120));
       }
       return null;
@@ -692,8 +698,10 @@ async function resolveAndPersistArticleImageInner(env: PipelineEnv, article: Art
         if (found) {
           const stored = await engine.storeFoundPhoto(env as any, id, article.category, found, { registerBranding: table === "article_drafts" });
           const fields = engine.photoFields(found.candidate, stored);
-          await env.DB.prepare(`UPDATE ${table} SET ${Object.keys(fields).map((key) => `${key} = ?`).join(", ")}, publication_blocked_reason = CASE WHEN publication_blocked_reason LIKE 'PHOTO_%' THEN NULL ELSE publication_blocked_reason END WHERE id = ?`)
+          const saved = await env.DB.prepare(`UPDATE ${table} SET ${Object.keys(fields).map((key) => `${key} = ?`).join(", ")} WHERE id = ? AND COALESCE(featured_image_locked, 0) = 0`)
             .bind(...Object.values(fields), id).run();
+          if (saved.meta?.changes === 0) return { status: "locked" };
+          await photoSettled(env.DB, table, id);
           await setImageStrategy(env.DB, table, id, "v4", trace.join(" | ").slice(0, 900));
           log("complete", { articleId: id, provider: found.candidate.provider, tier: found.candidate.tier, stored: stored.publicUrl, durationMs: Date.now() - start, status: "ready" });
           return { status: "external", mediaId: stored.mediaId, imageUrl: stored.publicUrl, provider: found.candidate.provider };
@@ -707,6 +715,7 @@ async function resolveAndPersistArticleImageInner(env: PipelineEnv, article: Art
       // Aucune meilleure photo : le visuel éditorial déjà en place reste valide.
       if (isEditorialVisual && current?.image_url) {
         await setImageStrategy(env.DB, table, id, "v4", `Visuel éditorial conservé : ${trace.join(" | ")}`.slice(0, 900));
+        await photoSettled(env.DB, table, id);
         await mark(env.DB, table, id, "ready", true);
         return { status: "kept", imageUrl: current.image_url as string, provider: EDITORIAL_VISUAL_PROVIDER };
       }
@@ -742,11 +751,12 @@ async function resolveAndPersistArticleImageInner(env: PipelineEnv, article: Art
         try {
           const visual = await assignEditorialVisual(env, table, id, { title: article.title, category: article.category ?? null, excerpt: article.excerpt ?? article.summary ?? null, tags: article.tags ?? [] });
           await setImageStrategy(env.DB, table, id, "v4", `Illustration éditoriale (aucune photo pertinente) : ${trace.join(" | ")}`.slice(0, 900));
-          await env.DB.prepare(`UPDATE ${table} SET publication_blocked_reason = CASE WHEN publication_blocked_reason LIKE 'PHOTO_%' THEN NULL ELSE publication_blocked_reason END WHERE id = ?`).bind(id).run();
+          await photoSettled(env.DB, table, id);
           await mark(env.DB, table, id, "ready", true);
           log("complete", { articleId: id, provider: EDITORIAL_VISUAL_PROVIDER, stored: visual.publicUrl, durationMs: Date.now() - start, status: "editorial" });
           return { status: "editorial", mediaId: visual.mediaId, imageUrl: visual.publicUrl, provider: EDITORIAL_VISUAL_PROVIDER };
         } catch (error) {
+          if ((error as Error)?.message === "IMAGE_LOCKED") return { status: "locked" };
           trace.push(`illustration KO: ${error instanceof Error ? error.message : String(error)}`.slice(0, 120));
         }
       }

@@ -1656,10 +1656,10 @@ async function autoPublishConformantDrafts(env: Env, limit = 100, options: { cat
   for (const draft of (drafts.results ?? [])) {
     const category = normalizeCategorySlug(draft.category).toLowerCase();
     if (remainingToday <= 0 || (remainingByCategory.get(category) ?? 0) <= 0) continue;
+    if (reviewsLeft <= 0) break; // avant la vérification des faits, payante elle aussi
     const validation = await validateDraftForPublication(env, draft);
     if (validation.ok) {
       // Chaque relecture coute un appel externe : on les borne par execution.
-      if (reviewsLeft <= 0) continue;
       reviewsLeft--;
       const review = await reviewDraftBeforePublication(env, draft);
       if (review.status !== "approved") {
@@ -6699,9 +6699,9 @@ async function updateArticleHandler(context: RouteContext): Promise<Response> {
     const slug = strValue(body.slug) ?? draft.slug ?? articleSlugify(title);
     const category = normalizeCategorySlug(strValue(body.category) ?? draft.category);
     const report = buildArticlePublicationReport({ title, slug, excerpt, category, content, imageUrl, imageKind, score });
-    const factHold = status === "published" && draft.status !== "published" && await isHeldForFactCheck(context.env.DB, `draft:${draft.id}`);
-    if (factHold) report.reasons.push("FACT_CHECK_REQUIRED");
-    const finalStatus = status === "published" && (!report.valid || factHold) ? "draft" : status;
+    // Première publication : le nouveau texte est enregistré en brouillon, vérifié, puis publié.
+    const firstPublication = status === "published" && draft.status !== "published" && report.valid;
+    const finalStatus = status === "published" && (!report.valid || firstPublication) ? "draft" : status;
 
     await context.env.DB.prepare(`
       UPDATE article_drafts
@@ -6729,6 +6729,11 @@ async function updateArticleHandler(context: RouteContext): Promise<Response> {
       finalStatus,
       Number(draft.id),
     ).run();
+    if (firstPublication) {
+      const held = await factCheckRefusal(context.env, null, draft);
+      if (held) return held;
+      await context.env.DB.prepare("UPDATE article_drafts SET status = 'published', published_at = COALESCE(published_at, CURRENT_TIMESTAMP), publication_blocked_reason = NULL, updated_at = CURRENT_TIMESTAMP WHERE id = ?").bind(Number(draft.id)).run();
+    }
 
     const updated = await getDraftRowById(context.env, context.params.id);
     return json({ ok: true, article: updated ? mapDraftRowToPublicArticle(updated) : { id: draft.id } });
@@ -6869,9 +6874,16 @@ async function importArticlesHandler(context: RouteContext): Promise<Response> {
 }
 
 /** Fait central non confirmé : aucun bouton ne publie l'article avant une approbation explicite. */
-async function factCheckRefusal(env: Env, existing?: { id: string; status?: string | null } | null, draft?: { id?: number | string; status?: string | null } | null): Promise<Response | null> {
+async function factCheckRefusal(env: Env, existing?: { id: string; status?: string | null } | null, draft?: { id?: number | string; status?: string | null } | null, forced = false): Promise<Response | null> {
   if ((existing ?? draft)?.status === "published") return null;
-  if (!await isHeldForFactCheck(env.DB, existing ? String(existing.id) : `draft:${draft?.id}`)) return null;
+  const hold = existing ? await isHeldForFactCheck(env.DB, String(existing.id)) ? "FACT_CHECK_REQUIRED" : null : await publicationFactHold(env, Number(draft?.id));
+  if (!hold) return null;
+  if (hold === "FACT_CHECK_PENDING") {
+    // Contrôle en panne : « forcer la publication » reste possible, avec son motif enregistré.
+    if (forced) return null;
+    return json({ ok: false, error: hold, message: "La vérification des faits est momentanément indisponible. Réessayez dans quelques minutes, ou forcez la publication sous votre responsabilité." }, 409);
+  }
+  if (draft) await env.DB.prepare("UPDATE article_drafts SET publication_blocked_reason = ? WHERE id = ? AND status <> 'published'").bind(hold, Number(draft.id)).run();
   return json({ ok: false, error: "FACT_CHECK_REQUIRED", message: "Publication impossible : le fait central n’est confirmé par aucune source. Vérifiez-le, puis approuvez l’article dans « Illustrations IA »." }, 409);
 }
 
@@ -6912,7 +6924,7 @@ async function forcePublishArticleHandler(context: RouteContext): Promise<Respon
   if (!draft) {
     return json({ ok: false, error: "Article introuvable" }, 404);
   }
-  const held = await factCheckRefusal(context.env, null, draft);
+  const held = await factCheckRefusal(context.env, null, draft, true);
   if (held) return held;
 
   await context.env.DB.prepare(`

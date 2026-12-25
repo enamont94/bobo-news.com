@@ -176,9 +176,10 @@ export async function assignAiIllustration(env: Env, table: "articles" | "articl
     VALUES (?, ?, 'bobo-news.com', ?, 'generated', 'r2', ?, ?, 'image/webp', 'webp', ?, ?, ?, ?, ?, ?, ?, ?, ?, '', '', ?, 'authorized', 'validated')`)
     .bind(mediaId, publicUrl, AI_ILLUSTRATION_PROVIDER, key, publicUrl, BRAND_WIDTH, BRAND_HEIGHT, BRAND_WIDTH / BRAND_HEIGHT, bytes.byteLength, hash, article.title, alt, AI_ILLUSTRATION_CREDIT,
       "Création Bobo News — illustration générée par IA (Workers AI, FLUX.1 schnell), aucune personne réelle", article.category ?? null).run();
-  await env.DB.prepare(`UPDATE ${table} SET image_url = ?, featured_image_url = ?, featured_image_media_id = ?, image_alt = ?, image_credit = ?, image_source = 'Bobo News (IA)',
-      image_kind = '${AI_ILLUSTRATION_KIND}', image_strategy = 'v4', image_status = 'ready', image_search_status = 'ready', updated_at = CURRENT_TIMESTAMP WHERE id = ?`)
+  const saved = await env.DB.prepare(`UPDATE ${table} SET image_url = ?, featured_image_url = ?, featured_image_media_id = ?, image_alt = ?, image_credit = ?, image_source = 'Bobo News (IA)',
+      image_kind = '${AI_ILLUSTRATION_KIND}', image_strategy = 'v4', image_status = 'ready', image_search_status = 'ready', updated_at = CURRENT_TIMESTAMP WHERE id = ? AND COALESCE(featured_image_locked, 0) = 0`)
     .bind(publicUrl, publicUrl, mediaId, alt, AI_ILLUSTRATION_CREDIT, articleId).run();
+  if (saved.meta?.changes === 0) throw new Error("IMAGE_LOCKED");
   trace.push("illustration IA générée (illustration éditoriale)");
   return { mediaId, publicUrl };
 }
