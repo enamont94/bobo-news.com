@@ -69,6 +69,7 @@ type ApiArticle = {
   status?: string;
   source_table?: "articles" | "article_drafts";
   publication_blocked_reason?: string;
+  sensitive_approval?: "required" | "approved";
   forced_publication?: boolean | number;
   forced_publication_reason?: string;
   generation_model?: string;
@@ -428,8 +429,13 @@ function mergeWithLocalArticles(apiArticles?: Article[]) {
   });
 }
 
-async function fetchAdminApiArticles() {
-  const payload = await fetchAdminJson<ApiArticle[] | { value?: ApiArticle[]; articles?: ApiArticle[]; data?: ApiArticle[] }>("/articles/admin");
+/** Brouillons sensibles des 7 derniers jours qui attendent une validation. */
+export async function getSensitiveDrafts() {
+  return (await fetchAdminApiArticles("?sensitive=1")) ?? [];
+}
+
+async function fetchAdminApiArticles(query = "") {
+  const payload = await fetchAdminJson<ApiArticle[] | { value?: ApiArticle[]; articles?: ApiArticle[]; data?: ApiArticle[] }>(`/articles/admin${query}`);
 
   if (!payload) {
     return undefined;
@@ -626,6 +632,7 @@ function mapApiArticle(item: ApiArticle): Article {
     status,
     sourceTable: item.source_table,
     publicationBlockedReason: item.publication_blocked_reason,
+    sensitiveApproval: item.sensitive_approval,
     forcedPublication: Boolean(item.forced_publication),
     forcedPublicationReason: item.forced_publication_reason,
     generationModel: item.generation_model,

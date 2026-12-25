@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useMemo, useRef, useState } from "react";
-import { Archive, LoaderCircle, Eye, Lock, LockOpen, Pencil, RefreshCw, RotateCcw, ShieldAlert, UploadCloud, Wrench } from "lucide-react";
+import { Archive, LoaderCircle, Eye, Lock, LockOpen, Pencil, RefreshCw, RotateCcw, ShieldAlert, ShieldCheck, UploadCloud, Wrench } from "lucide-react";
 import { getArticleCompliance } from "@/lib/editorial-rules";
 import type { Article } from "@/lib/types";
 
@@ -103,6 +103,12 @@ export function AdminArticleActions({ article, compact = false }: { article: Art
     void runAction("force", `/api/admin/articles/${encodeURIComponent(article.id)}/force-publish`, { reason });
   }
 
+  function approveSensitive() {
+    const confirmed = window.confirm(`Valider ce sujet sensible ?\n\n« ${article.title} »\n\nConfirmez que vous avez relu l'article. Il pourra ensuite être publié automatiquement s'il passe les autres contrôles : faits, doublons, relecture et image.`);
+    if (!confirmed) return;
+    void runAction("approve-sensitive", `/api/admin/drafts/${encodeURIComponent(article.id)}/approve-sensitive`);
+  }
+
   const buttonBase = compact
     ? "inline-flex min-h-11 items-center gap-1 rounded-lg border border-neutral-300 px-2 text-xs font-semibold text-neutral-700 hover:border-neutral-950 disabled:opacity-50"
     : "inline-flex min-h-11 items-center gap-1.5 rounded-lg border border-neutral-300 px-3 text-sm font-semibold text-neutral-700 hover:border-neutral-950 disabled:opacity-50";
@@ -126,7 +132,13 @@ export function AdminArticleActions({ article, compact = false }: { article: Art
             <UploadCloud className={iconClassName} /> Publier
           </button>
         )}
-
+        {article.sensitiveApproval === "required" ? (
+          <button type="button" disabled={Boolean(pendingAction)} onClick={approveSensitive} className={`${buttonBase} border-amber-400 bg-amber-50 text-amber-900 hover:border-amber-700`}>
+            <ShieldCheck className={iconClassName} /> Valider ce sujet sensible
+          </button>
+        ) : article.sensitiveApproval === "approved" ? (
+          <span className="inline-flex min-h-11 items-center gap-1 text-xs font-semibold text-emerald-700"><ShieldCheck className={iconClassName} /> Sujet sensible validé</span>
+        ) : null}
       </div>
       <details className="rounded-lg border border-neutral-200 p-2">
         <summary className="min-h-11 cursor-pointer text-xs font-semibold text-neutral-700">Autres actions</summary>
@@ -173,6 +185,7 @@ const actionSuccessLabels: Record<string, string> = {
   archive: "Article archive avec succes.",
   lock: "Image verrouillée : elle ne sera plus remplacée.",
   unlock: "Image déverrouillée.",
+  "approve-sensitive": "Sujet sensible validé. L’article passera les autres contrôles avant d’être publié.",
 };
 
 const actionPendingLabels: Record<string, string> = {
@@ -182,4 +195,5 @@ const actionPendingLabels: Record<string, string> = {
   recalculate: "Vérification de la qualité en cours…",
   archive: "Archivage en cours…",
   force: "Publication forcée en cours…",
+  "approve-sensitive": "Validation du sujet sensible en cours…",
 };

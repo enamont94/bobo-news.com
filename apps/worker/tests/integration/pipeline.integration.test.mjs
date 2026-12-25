@@ -188,8 +188,14 @@ test("sujet sensible : bloqué sans validation humaine, publiable après validat
   const blocked = await db.prepare("SELECT status, publication_blocked_reason FROM article_drafts WHERE id = 2").first();
   assert.equal(blocked.status, "draft");
   assert.equal(blocked.publication_blocked_reason, "SENSITIVE_REQUIRES_HUMAN");
+  const approval = async () => (await (await mf.dispatchFetch("http://localhost/articles/admin?limit=100", { headers: auth })).json()).find((item) => String(item.id) === "2")?.sensitive_approval;
+  assert.equal(await approval(), "required");
+  const pending = async () => (await (await mf.dispatchFetch("http://localhost/articles/admin?sensitive=1", { headers: auth })).json()).map((item) => String(item.id));
+  assert.ok((await pending()).includes("2"));
   const approve = await mf.dispatchFetch("http://localhost/admin/drafts/2/approve-sensitive", { method: "POST", headers: auth });
   assert.equal(approve.status, 200);
+  assert.equal(await approval(), "approved");
+  assert.ok(!(await pending()).includes("2"));
 });
 
 test("doublon : un brouillon identique à un article publié est bloqué", async () => {

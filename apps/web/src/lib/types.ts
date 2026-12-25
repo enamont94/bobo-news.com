@@ -78,6 +78,8 @@ export type Article = {
   status: ArticleStatus;
   sourceTable?: "articles" | "article_drafts";
   publicationBlockedReason?: string;
+  /** Sujet sensible : validation d'une personne attendue ou déjà donnée. */
+  sensitiveApproval?: "required" | "approved";
   forcedPublication?: boolean;
   forcedPublicationReason?: string;
   generationModel?: string;

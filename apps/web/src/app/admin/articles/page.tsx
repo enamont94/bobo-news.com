@@ -4,7 +4,7 @@ import { ArticleFilters } from "@/components/admin/article-filters";
 import { ArticlesBulkActions } from "@/components/admin/articles-bulk-actions";
 import { ArticlesTable } from "@/components/admin/articles-table";
 import { getArticleCompliance } from "@/lib/editorial-rules";
-import { getAdminArticles } from "@/services/articles.service";
+import { getAdminArticles, getSensitiveDrafts } from "@/services/articles.service";
 import type { Article } from "@/lib/types";
 import { adminMetadata } from "@/lib/admin-pages";
 
@@ -16,7 +16,7 @@ export default async function AdminArticlesPage({
   searchParams: Promise<{ q?: string; category?: string; status?: string; conformity?: string }>;
 }) {
   const filters = await searchParams;
-  const articles = await getAdminArticles();
+  const articles = filters.conformity === "sensitive" ? await getSensitiveDrafts() : await getAdminArticles();
   const filteredArticles = filterArticles(articles, filters);
 
   return (
@@ -33,7 +33,9 @@ export default async function AdminArticlesPage({
       <div className="space-y-4 sm:space-y-5">
         <div className="flex flex-wrap items-center justify-between gap-2 border border-blue-200 bg-blue-50 px-4 py-3 text-sm text-blue-950">
           <span><strong>{filteredArticles.length}</strong> article(s) affiché(s) dans le catalogue admin.</span>
-          <span className="text-xs text-blue-800">Articles du site et de la rédaction</span>
+          {filters.conformity === "sensitive"
+            ? <span className="text-xs text-blue-800">Brouillons sensibles des 7 derniers jours</span>
+            : <Link href="/admin/articles?conformity=sensitive" className="inline-flex min-h-11 items-center font-semibold underline">Sujets sensibles à valider</Link>}
         </div>
         <ArticlesBulkActions />
         <ArticleFilters defaults={filters} />
@@ -63,6 +65,8 @@ function filterArticles(articles: Article[], filters: { q?: string; category?: s
     if (filters.conformity === "conform" && !compliance.isConform) return false;
     if (filters.conformity === "too-short" && !compliance.issues.includes("content_too_short")) return false;
     if (filters.conformity === "missing-image" && !compliance.issues.some((issue) => ["missing_image", "fallback_image", "stock_image", "invalid_image_kind"].includes(issue))) return false;
+
+    if (filters.conformity === "sensitive" && article.sensitiveApproval !== "required") return false;
 
     return true;
   });

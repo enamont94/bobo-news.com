@@ -52,6 +52,7 @@ export function ArticleFilters({
           <option value="conform">Articles conformes</option>
           <option value="too-short">Contenu trop court</option>
           <option value="missing-image">Sans image</option>
+          <option value="sensitive">Sujets sensibles à valider</option>
         </select>
       </label>
       <div className="flex items-end gap-2">

@@ -6533,10 +6533,13 @@ async function adminArticlesList(context: RouteContext): Promise<Response> {
   await ensureEditorialMediaSchema(env);
   await ensureArticlesSchema(env);
   await ensureGenerationTrackingColumns(env);
+  await ensureEditorialGuardColumns(env);
 
   const category = url.searchParams.get("category");
   const status = url.searchParams.get("status"); // ex: 'published', 'draft', ou null pour tout
-  const limit = limitFromUrl(url, 50);
+  // Vue « sujets sensibles à valider » : tous les brouillons concernés des 7 derniers jours.
+  const sensitiveOnly = url.searchParams.get("sensitive") === "1";
+  const limit = limitFromUrl(url, sensitiveOnly ? 1000 : 50);
 
   // --- Table articles ---
   const articleParams: Array<string | number> = [];
@@ -6551,7 +6554,7 @@ async function adminArticlesList(context: RouteContext): Promise<Response> {
   }
   articleQuery += " ORDER BY COALESCE(published_at, created_at) DESC LIMIT ?";
   articleParams.push(limit);
-  const articleRows = (await env.DB.prepare(articleQuery).bind(...articleParams).all<ArticleRow>()).results ?? [];
+  const articleRows = sensitiveOnly ? [] : (await env.DB.prepare(articleQuery).bind(...articleParams).all<ArticleRow>()).results ?? [];
 
   // --- Table article_drafts ---
   const draftParams: Array<string | number> = [];
@@ -6559,7 +6562,8 @@ async function adminArticlesList(context: RouteContext): Promise<Response> {
     SELECT id, title, slug, excerpt, tags, category, quality_score, status, created_at, published_at,
            image_url, image_alt, image_credit, image_source, image_query, image_prompt, image_kind,
            content_length, publication_blocked_reason, generation_model, generation_attempts,
-           failure_reason, last_generation_error, forced_publication, forced_publication_reason
+           failure_reason, last_generation_error, forced_publication, forced_publication_reason,
+           sensitive_topic, human_approved_at
     FROM article_drafts WHERE 1 = 1
   `;
   if (category) {
@@ -6570,6 +6574,7 @@ async function adminArticlesList(context: RouteContext): Promise<Response> {
     draftQuery += " AND status = ?";
     draftParams.push(status);
   }
+  if (sensitiveOnly) draftQuery += " AND status = 'draft' AND created_at >= datetime('now', '-7 days')";
   draftQuery += " ORDER BY COALESCE(published_at, created_at) DESC LIMIT ?";
   draftParams.push(limit);
   const draftRows = (await env.DB.prepare(draftQuery).bind(...draftParams).all<ClusterDraftRow>()).results ?? [];
@@ -6581,7 +6586,8 @@ async function adminArticlesList(context: RouteContext): Promise<Response> {
     bySlug.set(article.slug, article);
   }
   for (const row of draftRows) {
-    const article = mapDraftRowToPublicArticle(row);
+    const article = { ...mapDraftRowToPublicArticle(row), sensitive_approval: sensitiveApproval(row) };
+    if (sensitiveOnly && article.sensitive_approval !== "required") continue;
     if (article.slug && !bySlug.has(article.slug)) {
       bySlug.set(article.slug, article);
     }
@@ -6592,6 +6598,14 @@ async function adminArticlesList(context: RouteContext): Promise<Response> {
     .slice(0, limit);
 
   return json(articles);
+}
+
+/** Mêmes critères que les garde-fous de publication ; absent si l'article n'est pas concerné. */
+function sensitiveApproval(row: ClusterDraftRow): "required" | "approved" | undefined {
+  const extra = row as ClusterDraftRow & { sensitive_topic?: number | null; human_approved_at?: string | null };
+  if (row.status === "published") return undefined;
+  if (extra.human_approved_at) return "approved";
+  return extra.sensitive_topic || row.publication_blocked_reason === "SENSITIVE_REQUIRES_HUMAN" || isSensitive(row.title ?? "") || isDelicate(row.title, row.excerpt) ? "required" : undefined;
 }
 
 async function adminArticleById(context: RouteContext): Promise<Response> {
@@ -10189,8 +10203,7 @@ async function approveSensitiveDraftHandler({ request, env, params }: RouteConte
   await ensureEditorialGuardColumns(env);
   const result = await env.DB.prepare("UPDATE article_drafts SET human_approved_at = CURRENT_TIMESTAMP, publication_blocked_reason = NULL WHERE id = ? AND status <> 'published'").bind(Number(params.id)).run();
   if (!(result.meta.changes ?? 0)) return json({ ok: false, error: "Brouillon introuvable ou déjà publié" }, 404);
-  // La validation humaine lève aussi l'isolement pour vérification des faits.
-  await env.DB.prepare("UPDATE image_briefs SET approved_at = CURRENT_TIMESTAMP WHERE article_key = ?").bind(`draft:${params.id}`).run().catch(() => undefined);
+  // Ne lève que le blocage « sujet sensible » : des faits non confirmés gardent leur propre validation.
   await logAgent(env, "publication", "info", `Sujet sensible validé par un humain (brouillon #${params.id})`);
   return json({ ok: true });
 }
