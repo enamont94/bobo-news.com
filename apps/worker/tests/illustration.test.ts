@@ -603,3 +603,12 @@ test("part IA atteinte : photo trompeuse retirée et article gardé dans la file
     assert.equal(g.calls.image.length, 0);
   } finally { g.restore(); }
 });
+
+test("3 images IA par jour au plus, même sans vraie photo", async () => {
+  const t = setup({ env: { AI_IMAGE_DAILY_SHARE: "0.2", AI_IMAGE_DAILY_MAX: "3" } }); const g = geminiFetch({});
+  try {
+    for (const id of [1, 2, 3]) { addArticle(t.sqlite, id); assert.equal((await illustrateArticle(t.env, "article_drafts", id, [])).status, "accepted"); }
+    addArticle(t.sqlite, 4); const fourth = await illustrateArticle(t.env, "article_drafts", 4, []);
+    assert.equal(fourth.status === "unavailable" && fourth.reason, "AI_SHARE_REACHED"); assert.equal(g.calls.image.length, 3);
+  } finally { g.restore(); }
+});

@@ -24,8 +24,16 @@ export function aiShare(env: Pick<IllustrationEnv, "AI_IMAGE_DAILY_SHARE">): num
   return env.AI_IMAGE_DAILY_SHARE && Number.isFinite(value) && value >= 0 && value <= 1 ? value : 1;
 }
 
+/** Nombre maximal d'images IA par jour ; absent ou illisible : `null`. */
+export function aiDailyMax(env: Pick<IllustrationEnv, "AI_IMAGE_DAILY_MAX">): number | null {
+  const value = Number(env.AI_IMAGE_DAILY_MAX);
+  return env.AI_IMAGE_DAILY_MAX && Number.isInteger(value) && value >= 0 ? value : null;
+}
+
 /** Une image IA de plus dépasserait-elle la part du jour ? À 20 %, il faut quatre vraies photos par image IA. */
-export async function aiShareReached(env: Pick<IllustrationEnv, "DB" | "AI_IMAGE_DAILY_SHARE">, now = new Date()): Promise<boolean> {
+export async function aiShareReached(env: Pick<IllustrationEnv, "DB" | "AI_IMAGE_DAILY_SHARE" | "AI_IMAGE_DAILY_MAX">, now = new Date()): Promise<boolean> {
+  const max = aiDailyMax(env);
+  if (max !== null) return (await imagesToday(env.DB, now)).ai >= max;
   const share = aiShare(env);
   if (share >= 1) return false;
   const { ai, real } = await imagesToday(env.DB, now);
