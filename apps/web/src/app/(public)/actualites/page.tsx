@@ -9,7 +9,6 @@ import { OFFICIAL_CATEGORIES } from "@/config/categories";
 import { getPublishedArticles } from "@/services/articles.service";
 import type { Article } from "@/lib/types";
 import { currentTimestamp } from "@/lib/date-utils";
-import { hasRealArticleImage } from "@/lib/article-image";
 
 export const dynamic = "force-dynamic";
 
@@ -18,8 +17,7 @@ export const metadata: Metadata = buildPageMetadata({ title: "Actualités des de
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 /**
- * Fil d'actualité de Bobo News (articles de la rédaction uniquement, avec leurs
- * images) : les dernières 24 heures sont mises en avant, puis l'historique.
+ * Fil d'actualité de Bobo News (articles de la rédaction uniquement) : les dernières 24 heures sont mises en avant, puis l'historique.
  */
 export default async function ActualitesPage({ searchParams }: { searchParams: Promise<{ rubrique?: string }> }) {
   const { rubrique } = await searchParams;
@@ -28,7 +26,6 @@ export default async function ActualitesPage({ searchParams }: { searchParams: P
 
   const all = (await getPublishedArticles())
     .filter((article) => !activeCategory || article.category === activeCategory)
-    .filter(hasRealArticleImage)
     .sort((a, b) => time(b) - time(a));
   const last24h = all.filter((article) => now - time(article) <= DAY_MS);
   const older = all.filter((article) => now - time(article) > DAY_MS).slice(0, 24);

@@ -20,7 +20,7 @@ export function ArticleCard({ article, compact = false, horizontal = false, clas
   if (horizontal) {
     return (
       <article className={cn("@container border-b border-neutral-200 py-3 last:border-b-0 sm:py-4", className)}>
-        <div className="grid grid-cols-[60px_minmax(0,1fr)] gap-2 @md:grid-cols-[88px_minmax(0,1fr)] @md:gap-3 @lg:grid-cols-[112px_minmax(0,1fr)] @lg:gap-4">
+        <div className="article-thumb-row grid grid-cols-[60px_minmax(0,1fr)] gap-2 @md:grid-cols-[88px_minmax(0,1fr)] @md:gap-3 @lg:grid-cols-[112px_minmax(0,1fr)] @lg:gap-4">
           <ArticleImage
             src={article.imageUrl}
             alt={article.imageAlt ?? article.title}

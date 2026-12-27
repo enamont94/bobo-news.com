@@ -12,6 +12,8 @@ test("illustration éditoriale : SVG 1200×675, sans titre affiché, aucune imag
   assert.doesNotMatch(svg, /#0b2f8a/);
   assert.doesNotMatch(svg, /<script|href="(?!data:image\/png;base64,)/);
   assert.match(svg, /Illustration éditoriale/);
+  // Aucun pictogramme : du texte, des aplats et la signature, rien de dessiné.
+  assert.doesNotMatch(svg.replace(/<pattern[\s\S]*?<\/pattern>/, ""), /<(path|circle|ellipse|polygon|line)\b/);
   // Signature : logo en haut à gauche, pastille de rubrique en haut à droite (images embarquées).
   assert.equal((svg.match(/<image /g) ?? []).length, 2);
   assert.match(svg, /<image x="26" y="30"/);
@@ -31,7 +33,7 @@ test("thème de l'illustration tiré du sujet, puis de la rubrique", () => {
   assert.equal(editorialTheme({ title: "Ebola : l'épidémie progresse en RDC", category: "international" }).id, "sante");
   assert.equal(editorialTheme({ title: "Canicule : un plan inédit activé", category: "france" }).id, "climat");
   assert.equal(editorialTheme({ title: "SK hynix lève 26 milliards pour ses puces d'IA", category: "tech" }).id, "ia");
-  // Aucun mot du thème : pictogramme de la rubrique.
+  // Aucun mot du thème : nom de la rubrique.
   assert.equal(editorialTheme({ title: "Portrait d'une figure méconnue", category: "culture" }).id, "culture");
   assert.equal(editorialTheme({ title: "Il a dit oui", category: null }).id, "actualite");
 });

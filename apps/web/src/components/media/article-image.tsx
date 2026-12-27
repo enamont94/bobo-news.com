@@ -6,7 +6,6 @@ import { isBrandedVisualUrl, isValidArticleImageUrl } from "@/lib/article-image"
 import { generatedSrcSet } from "@/lib/generated-image";
 import type { ArticleImageKind, CategorySlug } from "@/lib/types";
 import { cn } from "@/lib/utils";
-import { getCategoryLabel } from "@/config/categories";
 
 type ArticleImageProps = {
   src?: string;
@@ -30,7 +29,6 @@ type ArticleImageProps = {
 export function ArticleImage({
   src,
   alt,
-  category,
   imageCredit,
   ratio = "card",
   priority = false,
@@ -39,8 +37,9 @@ export function ArticleImage({
 }: ArticleImageProps) {
   const resolvedAlt = decodeHtmlEntities(alt);
   const [failedSrc, setFailedSrc] = useState<string | null>(null);
-  // Image absente ou illisible : emplacement neutre, jamais une photo de la rubrique.
+  // Image absente ou illisible : rien, jamais un pictogramme ni une photo de la rubrique.
   const displaySrc = normalizeDisplayImage(src !== failedSrc ? src : undefined);
+  if (!displaySrc) return null;
   const srcSet = generatedSrcSet(displaySrc);
   // Visuel signé : affiché en entier (logo et rubrique toujours visibles), les
   // marges éventuelles du cadre étant comblées par la même image floutée.
@@ -55,33 +54,25 @@ export function ArticleImage({
           className,
         )}
       >
-        {displaySrc && branded ? (
+        {branded ? (
           <img src={displaySrc} srcSet={srcSet} sizes={srcSet && "240px"} alt="" aria-hidden="true" decoding="async" loading={priority ? "eager" : "lazy"} className="absolute inset-0 h-full w-full scale-110 object-cover opacity-70 blur-xl" />
         ) : null}
-        {displaySrc ? (
-          <img
-            src={displaySrc}
-            srcSet={srcSet}
-            sizes={srcSet && ratioSizes[ratio]}
-            alt={resolvedAlt}
-            width={1200}
-            height={675}
-            decoding="async"
-            className={cn("absolute inset-0 h-full w-full", branded ? "object-contain" : "object-cover")}
-            loading={priority ? "eager" : "lazy"}
-            fetchPriority={priority ? "high" : "auto"}
-            onError={() => setFailedSrc(src ?? null)}
-          />
-        ) : (
-          <div className="flex h-full w-full flex-col justify-between border-y border-neutral-200 bg-neutral-50 p-5 text-neutral-950 sm:p-7" aria-label={`Article de la rubrique ${getCategoryLabel(category)}`}>
-            <span className="text-xs font-semibold uppercase tracking-[0.18em] text-neutral-500">{getCategoryLabel(category)}</span>
-            <span className="max-w-xs text-lg font-semibold leading-tight sm:text-2xl">{resolvedAlt}</span>
-            <span className="text-xs uppercase tracking-[0.14em] text-neutral-500">Visuel indisponible</span>
-          </div>
-        )}
+        <img
+          src={displaySrc}
+          srcSet={srcSet}
+          sizes={srcSet && ratioSizes[ratio]}
+          alt={resolvedAlt}
+          width={1200}
+          height={675}
+          decoding="async"
+          className={cn("absolute inset-0 h-full w-full", branded ? "object-contain" : "object-cover")}
+          loading={priority ? "eager" : "lazy"}
+          fetchPriority={priority ? "high" : "auto"}
+          onError={() => setFailedSrc(src ?? null)}
+        />
       </div>
 
-      {showCredit && displaySrc && imageCredit && (
+      {showCredit && imageCredit && (
         <figcaption className="mt-2 break-words text-xs leading-5 text-neutral-500">
           {imageCredit ? imageCredit.split(/(https?:\/\/[^\s]+)/g).map((part, index) => /^https?:\/\//.test(part) ? <a key={index} href={part} target="_blank" rel="noopener noreferrer" className="underline">{part.includes("creativecommons.org/") ? "Licence" : "Source"}</a> : part) : resolvedAlt}
         </figcaption>

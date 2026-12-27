@@ -212,6 +212,7 @@ textarea {
   margin-top: 3.2em;
   margin-bottom: 1.25em;
   font-size: clamp(1.45rem, 1.2rem + 1vw, 2rem);
+  font-style: italic;
   font-weight: 700;
   line-height: 1.4;
 }
@@ -221,7 +222,8 @@ textarea {
   margin-top: 2.6em;
   margin-bottom: 0.75em;
   font-size: clamp(1.15rem, 1.05rem + .35vw, 1.4rem);
-  font-weight: 600;
+  font-style: italic;
+  font-weight: 700;
   line-height: 1.4;
 }
 
@@ -370,7 +372,7 @@ div {
   min-width: 0;
 }
 
-.prose-news h4 { margin-top: 2em; margin-bottom: .6em; font-size: 1.05em; font-weight: 700; line-height: 1.4; }
+.prose-news h4 { margin-top: 2em; margin-bottom: .6em; font-size: 1.05em; font-style: italic; font-weight: 700; line-height: 1.4; }
 .prose-news strong { font-weight: 700; color: #171717; }
 .prose-news em { font-style: italic; }
 .prose-news > :first-child { margin-top: 0; }
@@ -2326,3 +2328,18 @@ p, li { text-wrap: pretty; }
   .instagram-iphone-card { transition: none; }
 }
 
+
+/* Sous-titres des encadrés d'article (L'essentiel, Chronologie) : gras italique, comme dans le texte. */
+.article-section-heading h2 { font-style: italic; font-weight: 700; }
+
+/* Article sans image : la carte se referme sur le texte, sans cadre vide. */
+.article-cover:not(:has(img)),
+.homepage-article-row__media:not(:has(img)),
+.homepage-hero-new__media:not(:has(img)),
+.home-story__compact-image:not(:has(img)),
+.trending-card__image:not(:has(img)),
+.homepage-essential-card > a:not(:has(img)) { display: none; }
+.homepage-article-row:not(:has(.homepage-article-row__media img)),
+.homepage-hero-new:not(:has(img)),
+.home-story--compact:not(:has(img)),
+.article-thumb-row:not(:has(img)) { grid-template-columns: minmax(0, 1fr) !important; }

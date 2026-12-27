@@ -2,7 +2,7 @@ import { CATEGORY_REGISTRY, resolveCategory } from "@bobo/categories";
 import { articlesMock } from "@/data/articles.mock";
 import { articleLongForm } from "@/data/articles-content";
 import { cleanEditorialMarkdown, frenchTitleCase } from "@/lib/editorial-text";
-import { getArticleImage, isValidArticleImageUrl, normalizeArticleImageKind, normalizeArticleImageUrl } from "@/lib/article-image";
+import { getArticleImage, hasRealArticleImage, isValidArticleImageUrl, normalizeArticleImageKind, normalizeArticleImageUrl } from "@/lib/article-image";
 import { isArticleLongEnough, isArticlePublishable, isArticleVisible } from "@/lib/editorial-rules";
 import {
   calculateReadingTime,
@@ -108,7 +108,9 @@ export async function getHomepageData() {
   const heroCandidates = recentCandidates.length
     ? recentCandidates
     : published.filter((article) => (article.score ?? 0) >= 70).sort(byScoreThenFreshness);
-  const hero = heroCandidates.find((article) => isArticleLongEnough(article.content)) ?? heroCandidates[0];
+  // À la une : de préférence un article illustré.
+  const hero = heroCandidates.find((article) => isArticleLongEnough(article.content) && hasRealArticleImage(article))
+    ?? heroCandidates.find((article) => isArticleLongEnough(article.content)) ?? heroCandidates.find(hasRealArticleImage) ?? heroCandidates[0];
   const featured = published.filter((article) => (article.score ?? 0) >= 70).sort(byScoreThenFreshness).slice(0, 10);
   const latest = [...published].sort(byFreshness).slice(0, 12);
   const trending = published
@@ -702,7 +704,7 @@ async function enrichArticleImage(article: Article): Promise<Article> {
     return article;
   }
 
-  // Image absente ou retirée : l'emplacement neutre est affiché (ArticleImage), jamais
+  // Image absente ou retirée : l'article s'affiche sans image (ArticleImage), jamais
   // une photo locale tirée de la rubrique, qui serait sans rapport avec le sujet.
   const resolved = getArticleImage(article);
   if (!resolved) return { ...article, imageUrl: undefined, imageCredit: undefined, imageSource: undefined };

@@ -45,10 +45,9 @@ export async function CategoryPageView({ category, articles }: CategoryPageViewP
   const remainingAfterHero = categoryArticles.filter((article) => article.id !== heroId);
   const selectionArticles = remainingAfterHero.slice(0, 4);
   // Toutes les publications restantes sont affichees, aucun article n'est tronque.
-  // « Dernières publications » : ordre chronologique strict, uniquement avec un vrai visuel.
+  // « Dernières publications » : ordre chronologique strict, avec ou sans image.
   const followArticles = remainingAfterHero
     .slice(selectionArticles.length)
-    .filter(hasRealArticleImage)
     .sort((a, b) => (Date.parse(b.publishedAt ?? "") || 0) - (Date.parse(a.publishedAt ?? "") || 0));
 
   return (
@@ -112,11 +111,9 @@ export async function CategoryPageView({ category, articles }: CategoryPageViewP
 }
 
 function pickHeroArticle(categorySlug: Category["slug"], articles: Article[]) {
-  if (categorySlug === "sport") {
-    return articles.find((article) => !article.isStale) ?? articles[0];
-  }
-
-  return articles[0];
+  // À la une : de préférence un article illustré parmi les premiers.
+  const pool = categorySlug === "sport" ? articles.filter((article) => !article.isStale) : articles;
+  return pool.slice(0, 5).find(hasRealArticleImage) ?? pool[0] ?? articles[0];
 }
 
 function rankCategoryArticles(articles: Article[]) {

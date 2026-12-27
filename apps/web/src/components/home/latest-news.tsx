@@ -16,7 +16,7 @@ export function LatestNews({ articles }: LatestNewsProps) {
       <SectionHeader title="À suivre" />
       <div className="divide-y divide-neutral-200 border-y border-neutral-200">
         {articles.map((article) => (
-          <article key={article.id} className="grid grid-cols-[56px_minmax(0,1fr)] gap-2 py-3 sm:grid-cols-[72px_minmax(0,1fr)] sm:gap-4 sm:py-4">
+          <article key={article.id} className="article-thumb-row grid grid-cols-[56px_minmax(0,1fr)] gap-2 py-3 sm:grid-cols-[72px_minmax(0,1fr)] sm:gap-4 sm:py-4">
             <ArticleImage
               src={article.imageUrl}
               alt={article.imageAlt ?? article.title}

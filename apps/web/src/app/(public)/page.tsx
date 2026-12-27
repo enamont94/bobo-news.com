@@ -8,7 +8,6 @@ import { Fragment } from "react";
 import { ArrowRight, Clock3, Search } from "lucide-react";
 import { AdSlot } from "@/components/ads/ad-slot";
 import { ArticleImage } from "@/components/media/article-image";
-import { hasRealArticleImage } from "@/lib/article-image";
 import { ArticleMeta } from "@/components/article/article-meta";
 import { CategoryBadge } from "@/components/article/category-badge";
 import { HomepageArticleRow } from "@/components/home/homepage-article-row";
@@ -62,10 +61,6 @@ function publicationTime(article: Article) {
 
 export default async function HomePage() {
   const [{ hero, featured, latest, trending, categoryResults }, recent24h, latestOverall] = await Promise.all([getHomepageData(), getRecentArticles(24), getLatestArticles(60)]);
-  // Fils « dernières publications » : ordre strictement chronologique, uniquement des articles avec un vrai visuel.
-  const latestWithImages = latestOverall.filter(hasRealArticleImage);
-  const recentWithImages = recent24h.filter(hasRealArticleImage);
-
   const secondary = featured.filter((article) => article.id !== hero?.id).slice(0, 2);
   const headlineSlugs = new Set([hero?.slug, ...secondary.map(({ slug }) => slug)]);
   const eligible = categoryResults.flatMap(([, items]) => items
@@ -96,7 +91,7 @@ export default async function HomePage() {
           <EphemerideCard />
           <OriginalReportages />
           <InstagramSection />
-          <Last24hStrip recent={recentWithImages} fallback={latestWithImages} />
+          <Last24hStrip recent={recent24h} fallback={latestOverall} />
           {selection}
           <p className="mt-6"><Link href={routes.actualites} className="font-semibold underline">Voir toute l’actualité</Link></p>
         </Container>
@@ -104,7 +99,7 @@ export default async function HomePage() {
     </>;
   }
 
-  const primaryArticles = latestWithImages
+  const primaryArticles = latestOverall
     .filter((article) => article.id !== hero.id)
     .sort((a, b) => publicationTime(b) - publicationTime(a))
     .slice(0, 6);
@@ -172,7 +167,7 @@ export default async function HomePage() {
 
         <OriginalReportages />
         <InstagramSection />
-        <Last24hStrip recent={recentWithImages} fallback={latestWithImages} />
+        <Last24hStrip recent={recent24h} fallback={latestOverall} />
 
         <AdSlot slot="homepage_top" pagePath="/" className="homepage-ad homepage-ad--top" />
 

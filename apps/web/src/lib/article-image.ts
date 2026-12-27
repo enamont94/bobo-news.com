@@ -88,7 +88,7 @@ export function getArticleImage(article: ArticleImageInput): ResolvedArticleImag
   const normalizedKind = normalizeArticleImageKind(article.imageKind, Boolean(article.imageUrl));
   const imageUrl = normalizeArticleImageUrl(article.imageUrl);
 
-  const isArticleSpecificImage = Boolean(imageUrl) && ["specific", "source", "opengraph", "wikimedia", "openverse", "pexels", "unsplash", "google-cse", "google-playwright", "generated", "stock", "editorial"].includes(normalizedKind);
+  const isArticleSpecificImage = Boolean(imageUrl) && ["specific", "source", "opengraph", "wikimedia", "openverse", "pexels", "unsplash", "google-cse", "google-playwright", "generated", "stock"].includes(normalizedKind);
   if (isArticleSpecificImage && imageUrl) {
     return {
       src: imageUrl,
@@ -127,12 +127,12 @@ export function normalizeArticleImageKind(value?: string, hasImage = false): Art
 
 /**
  * Visuel portant la signature Bobo News (logo en haut à gauche, rubrique en
- * haut à droite) : photo marquée par le Worker, illustration générée ou visuel éditorial. Il doit
+ * haut à droite) : photo marquée par le Worker, ou illustration générée. Il doit
  * être affiché en entier, jamais recadré, pour que les deux pastilles restent
  * visibles quel que soit le format du cadre.
  */
 export function isBrandedVisualUrl(src?: string | null) {
-  return Boolean(src && (isGeneratedImageUrl(src) || /\/branded-v\d+-[a-z]+-[0-9a-f]{16}\.webp(?:\?.*)?$/i.test(src) || /\/editorial-[0-9a-f]{16}\.svg(?:\?.*)?$/i.test(src)));
+  return Boolean(src && (isGeneratedImageUrl(src) || /\/branded-v\d+-[a-z]+-[0-9a-f]{16}\.webp(?:\?.*)?$/i.test(src)));
 }
 
 export function isValidArticleImageUrl(src?: string) {
@@ -145,6 +145,9 @@ export function normalizeArticleImageUrl(src?: string) {
   if (!trimmed) {
     return undefined;
   }
+
+  // Ancien visuel générique à pictogramme : l'article s'affiche sans image.
+  if (/\/editorial-[0-9a-f]{16}\.svg(?:\?.*)?$/i.test(trimmed)) return undefined;
 
   if (/\/(?:logo|favicon)(?:[._/-]|$)/i.test(trimmed) || /(?:^|[._/-])(?:pixel|tracking|spacer|blank)(?:[._/-]|$)/i.test(trimmed)) {
     return undefined;
@@ -205,8 +208,8 @@ function getImageCredit(imageKind: ArticleImageKind, imageCredit?: string) {
 }
 
 /**
- * Vrai visuel d'article (photo ou visuel éditorial résolu), à l'exclusion des
- * images de repli génériques par rubrique.
+ * Vrai visuel d'article (photo ou illustration IA signalée). Sert à choisir l'article
+ * mis en avant, jamais à masquer un article : sans image, il reste dans les listes.
  */
 export function hasRealArticleImage(article: Pick<Article, "imageUrl" | "imageKind" | "imageSource">) {
   if (!normalizeArticleImageUrl(article.imageUrl)) return false;

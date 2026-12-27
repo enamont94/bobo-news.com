@@ -12,8 +12,8 @@ type HeroArticleProps = {
 
 export function HeroArticle({ article }: HeroArticleProps) {
   return (
-    <article className="@container grid gap-4 sm:gap-6 lg:grid-cols-[minmax(0,1.05fr)_minmax(0,0.95fr)] lg:items-center">
-      <div className="relative overflow-hidden">
+    <article className="article-thumb-row @container grid gap-4 sm:gap-6 lg:grid-cols-[minmax(0,1.05fr)_minmax(0,0.95fr)] lg:items-center">
+      <div className="relative overflow-hidden empty:hidden">
         <ArticleImage
           src={article.imageUrl}
           alt={article.imageAlt ?? article.title}
