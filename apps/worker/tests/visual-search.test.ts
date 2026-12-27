@@ -74,7 +74,7 @@ test("contrôle visuel : reçoit la fiche du catalogue et l'interdiction de reco
 });
 
 const BLIND_OK = { subject: "a building", action: "none", setting: "street", objects: "columns", sport: "none", readable_text: "none", photograph: true, synthetic: false, added_mark: false, technique: "good", composition: "good" };
-const JUDGE_OK = { story_about: "x", photo_shows: "x", story_kind: "place", match: "exact", connection: "strong", contradiction: false, wrong_person: false, wrong_sport: false, wrong_place: false, wrong_version: false, mistaken_for_event: false, implicates_innocent: false, reason: "Sujet exact." };
+const JUDGE_OK = { type: "scene", story_about: "x", photo_shows: "x", story_kind: "place", match: "exact", connection: "strong", contradiction: false, wrong_person: false, wrong_sport: false, wrong_place: false, wrong_version: false, mistaken_for_event: false, implicates_innocent: false, reason: "Sujet exact." };
 
 test("photo trouvée : contrôlée sans notre logo, recherche plafonnée, contrôleur en panne = aucune publication", async () => {
   const { sqlite, db } = memoryD1(); addArticle(sqlite, 1); const media = fakeMedia(); const original = globalThis.fetch;
@@ -265,7 +265,7 @@ test("vues du lieu toutes refusées : le site cherche ensuite les scènes et le 
   const AI = { run: async (_: string, body: { messages: Array<{ content: unknown }> }) => {
     const user = body.messages[1].content;
     if (Array.isArray(user)) return { response: JSON.stringify(BLIND_OK) };
-    const chapel = String(user).includes("Chapelle"); rules.push(String(body.messages[0].content).includes("Extra rule"));
+    const chapel = String(user).includes("Chapelle"); if (String(user).includes("catalogue")) rules.push(String(body.messages[0].content).includes("Extra rule"));
     return { response: JSON.stringify({ ...JUDGE_OK, story_kind: "event", ...(chapel ? { match: "related", connection: "weak" } : {}) }) };
   } };
   try {
@@ -275,4 +275,15 @@ test("vues du lieu toutes refusées : le site cherche ensuite les scènes et le 
     assert.match(found!.candidate.v5!.score.label!, /illustration/i);
     assert.deepEqual(rules, [false, true], "la règle du service ne vaut que pour la photo de ce service");
   } finally { globalThis.fetch = original; }
+});
+
+test("non-régression : autocollant sur un poteau classé « gare de Shinjuku » → refusé malgré la fiche", async () => {
+  const db = { prepare: () => ({ bind() { return this; }, run: async () => ({ meta: {} }), first: async () => null, all: async () => ({ results: [] }) }), batch: async () => [] };
+  let asked = 0; let last = "";
+  const run = (type: string) => { asked = 0; return judgePhoto({ DB: db as never, WORKERS_AI_DAILY_NEURONS: "120000", AI: { run: async (_: string, body: any) => { asked++; last = JSON.stringify(body.messages); return { response: JSON.stringify(Array.isArray(body.messages[1].content) ? { ...BLIND_OK, subject: "a sticker" } : { ...JUDGE_OK, type }) }; } } as never },
+    { bytes: new ArrayBuffer(8), mimeType: "image/jpeg" }, { title: "Des sapins à la gare de Shinjuku" }, { title: "Shinjuku Station", use: "archive" }, { ageYears: 1, sameEvent: false, reused: 0, documented: true }); };
+  const detail = await run("detail"); assert.deepEqual([detail.accepted, detail.reason, asked], [false, "SIMPLE_DETAIL", 3]);
+  assert.doesNotMatch(last, /Shinjuku/, "cette question ne voit ni la fiche ni l'article");
+  assert.equal((await run("scene")).accepted, true);
+  const broken = await run("?"); assert.deepEqual([broken.accepted, broken.unavailable], [false, true], "réponse illisible : jamais une autorisation");
 });
