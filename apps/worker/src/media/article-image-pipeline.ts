@@ -13,7 +13,7 @@ import { EDITORIAL_VISUAL_PROVIDER, assignEditorialVisual } from "./editorial-vi
 import { AI_ILLUSTRATION_PROVIDER, diplomaticScene, assignAiIllustration } from "./ai-illustration";
 import type { AiBinding } from "../content/workers-ai";
 import { GEMINI_ILLUSTRATION_PROVIDER, type IllustrationEnv } from "./illustration/config";
-import { illustrateArticle, photoPlanOf, illustrationMatchesText } from "./illustration/orchestrator";
+import { illustrateArticle, photoPlanOf, savePrevious, illustrationMatchesText } from "./illustration/orchestrator";
 import type { ImageCandidate } from "./media-types";
 
 type PipelineEnv = IllustrationEnv & {
@@ -441,6 +441,8 @@ export async function resolveAndPersistArticleImage(env: PipelineEnv, article: A
   }
 }
 
+const imageLocked = async (db: D1Database, table: ArticleTable, id: string) => Boolean((await db.prepare(`SELECT featured_image_locked AS n FROM ${table} WHERE id = ?`).bind(id).first<{ n: number | null }>())?.n);
+
 async function resolveAndPersistArticleImageInner(env: PipelineEnv, article: ArticleInput, table: ArticleTable = "articles", options: { forceSearch?: boolean; requireApify?: boolean; provider?: "apify" | "openverse"; purpose?: ImageSearchPurpose } = {}) {
   const start = Date.now(); const id = String(article.id); const lockId = lockKey(table, id); const force = options.forceSearch === true;
   if (!force && (article.image_search_completed || article.image_url?.startsWith("/media/"))) return { status: "already-stored", imageUrl: article.image_url };
@@ -452,6 +454,8 @@ async function resolveAndPersistArticleImageInner(env: PipelineEnv, article: Art
     // Même demandé explicitement, un remplacement exige de déverrouiller d'abord.
     if (current?.featured_image_locked) return { status: "locked", imageUrl: current.image_url as string | null };
     let currentRejected = false;
+    // Image d'un article en ligne avant tout changement : toujours récupérable depuis l'administration.
+    const before = table === "article_drafts" && current?.status === "published" ? await env.DB.prepare("SELECT * FROM article_drafts WHERE id = ?").bind(id).first<Record<string, unknown>>() : null;
     const asset = current?.featured_image_media_id ? await env.DB.prepare("SELECT rights_status, width, height, copyright_notice, original_provider, original_result_id FROM media_assets WHERE id = ?").bind(current.featured_image_media_id).first<{ rights_status: string; width: number; height: number; copyright_notice: string; original_provider: string; original_result_id: string | null }>() : null;
     // Unknown rights must start a licensed replacement search, not get stuck
     // auditing a legacy file that cannot establish permission in the first place.
@@ -488,9 +492,10 @@ async function resolveAndPersistArticleImageInner(env: PipelineEnv, article: Art
           // A visual review cannot prove reuse rights or original resolution.
           await setImageStrategy(env.DB, table, id, "v4-retry", "PHOTO_RIGHTS_OR_HD_UNVERIFIED");
         } else {
-        currentRejected = true;
         // Quarantine a positively rejected image immediately. Preserve its media asset for audit.
-        await env.DB.prepare(`UPDATE ${table} SET image_url = NULL, featured_image_url = NULL, featured_image_media_id = NULL, image_kind = NULL, image_search_completed = 0, image_search_locked = 0, image_status = 'rejected', status = CASE WHEN status = 'published' THEN 'draft' ELSE status END, publication_blocked_reason = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?`).bind(review.reason, id).run();
+        const quarantined = await env.DB.prepare(`UPDATE ${table} SET image_url = NULL, featured_image_url = NULL, featured_image_media_id = NULL, image_kind = NULL, image_search_completed = 0, image_search_locked = 0, image_status = 'rejected', status = CASE WHEN status = 'published' THEN 'draft' ELSE status END, publication_blocked_reason = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND COALESCE(featured_image_locked, 0) = 0`).bind(review.reason, id).run();
+        if (quarantined.meta?.changes === 0) return { status: "locked", imageUrl: existing };
+        currentRejected = true;
         }
       } catch (error) {
         // A missing/unreadable old file must not prevent a replacement search.
@@ -508,13 +513,21 @@ async function resolveAndPersistArticleImageInner(env: PipelineEnv, article: Art
         if (plan) {
           photoSearched = true;
           const engine = await import("./photo-retrofit");
-          const { found } = await engine.findPlannedPhoto(env as any, { id, title: article.title, excerpt: article.excerpt ?? article.summary ?? null, content: article.content ?? null, category: article.category ?? null, published_at: article.published_at ?? null }, plan, trace);
+          const { found, technical } = await engine.findPlannedPhoto(env as any, { id, title: article.title, excerpt: article.excerpt ?? article.summary ?? null, content: article.content ?? null, category: article.category ?? null, published_at: article.published_at ?? null }, plan, trace);
           await extendLock(env.DB, lockId);
+          // Article en ligne et catalogues en panne : on garde son image et on revient, sans payer d'image IA.
+          if (!found && technical && before?.image_url && !currentRejected) {
+            await mark(env.DB, table, id, "ready", true);
+            await setImageStrategy(env.DB, table, id, "v4-retry", trace.join(" | "));
+            return { status: "kept", imageUrl: String(before.image_url), provider: "catalogue-indisponible" };
+          }
           if (found) {
+            if (await imageLocked(env.DB, table, id)) return { status: "locked" };
             const stored = await engine.storeFoundPhoto(env as any, id, article.category, found);
             const fields = engine.photoFields(found.candidate, stored);
             const saved = await env.DB.prepare(`UPDATE ${table} SET ${Object.keys(fields).map((key) => `${key} = ?`).join(", ")} WHERE id = ? AND COALESCE(featured_image_locked, 0) = 0`).bind(...Object.values(fields), id).run();
             if (saved.meta?.changes === 0) return { status: "locked" };
+            if (before?.image_url) await savePrevious(env.DB, Number(id), before, stored.publicUrl).run();
             await photoSettled(env.DB, table, id);
             await setImageStrategy(env.DB, table, id, "v4", trace.join(" | "));
             log("complete", { articleId: id, provider: found.candidate.provider, tier: found.candidate.tier, stored: stored.publicUrl, durationMs: Date.now() - start, status: "ready" });

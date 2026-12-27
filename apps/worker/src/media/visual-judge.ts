@@ -67,8 +67,9 @@ export function scorePair(view: BlindView, editorial: EditorialView, facts: Phot
     sujet: { exact: 30, related: 12, none: 0 }[editorial.subject],
     exactitude: blocking.length ? 0 : 20,
     angle: { strong: 15, acceptable: 11, weak: 4 }[editorial.angle],
-    qualite: { good: 10, fair: 7, poor: 2 }[view.technique],
-    composition: { good: 10, fair: 7, poor: 2 }[view.composition],
+    // « poor » vaut zéro : une photo floue ou coupée reste sous le seuil même si tout le reste est parfait.
+    qualite: { good: 10, fair: 7, poor: 0 }[view.technique],
+    composition: { good: 10, fair: 7, poor: 0 }[view.composition],
     actualite: facts.sameEvent ? 5 : facts.ageYears === null ? 2 : facts.ageYears <= 3 ? 4 : 3,
     diversite: facts.reused ? 2 : 5,
     source: facts.documented ? 5 : 2,

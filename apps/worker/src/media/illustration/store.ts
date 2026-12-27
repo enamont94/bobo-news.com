@@ -16,7 +16,7 @@ let ready: Promise<void> | null = null;
 export async function ensureIllustrationSchema(db: D1Database) {
   ready ??= (async () => {
     for (const sql of SCHEMA) await db.prepare(sql).run();
-    for (const [table, column] of [["image_generation_budget", "batch_usd REAL NOT NULL DEFAULT 0"], ["article_drafts", "publication_batch TEXT"]]) {
+    for (const [table, column] of [["image_generation_budget", "batch_usd REAL NOT NULL DEFAULT 0"], ["article_drafts", "publication_batch TEXT"], ["image_audits", "next_at TEXT"]]) {
       try { await db.prepare(`ALTER TABLE ${table} ADD COLUMN ${column}`).run(); }
       catch (error) { if (!/duplicate column|no such table/i.test(String(error))) throw error; }
     }

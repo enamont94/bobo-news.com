@@ -630,7 +630,10 @@ function decodeBase64(text: string) {
  */
 /** Même cadrage, sans notre signature : le contrôleur refuse tout logo de média, y compris le nôtre. */
 export async function renderReviewCrop(images: ImagesBinding, image: DownloadedImage): Promise<{ bytes: ArrayBuffer; mimeType: string }> {
-  const output = await images.input(new Response(image.bytes).body!).transform({ width: 1200, height: 675, fit: "cover", gravity: "auto" }).output({ format: "image/jpeg", quality: 82 });
+  // Même gravité que la version publiée : on contrôle ce que le lecteur verra.
+  const info = await images.info(new Response(image.bytes).body!);
+  const portrait = "width" in info && info.width / info.height < 1.4;
+  const output = await images.input(new Response(image.bytes).body!).transform({ width: 1200, height: 675, fit: "cover", gravity: portrait ? "face" : "auto" }).output({ format: "image/jpeg", quality: 82 });
   return { bytes: await output.response().arrayBuffer(), mimeType: "image/jpeg" };
 }
 
@@ -854,6 +857,12 @@ export async function processArticle(env: RetrofitEnv, articleId: number, batchN
   return "no_photo";
 }
 
+/** Photos déjà refusées pour cet article depuis sept jours : inutile de payer un nouveau contrôle. */
+async function rejectedRecently(db: D1Database, key: string): Promise<Set<string>> {
+  const rows = await db.prepare("SELECT image_url FROM photo_candidates WHERE article_key = ? AND accepted = 0 AND checked_at >= datetime('now', '-7 days')").bind(key).all<{ image_url: string }>().catch(() => null);
+  return new Set((rows?.results ?? []).map((row) => row.image_url));
+}
+
 /** Preuves de sélection : chaque candidat contrôlé, sa note et le motif, pour le tableau de bord. */
 async function recordCandidate(db: D1Database, key: string, photo: PhotoCandidate, verdict: Pick<PhotoVerdict, "total" | "breakdown" | "reason" | "accepted">) {
   await db.prepare("CREATE TABLE IF NOT EXISTS photo_candidates (article_key TEXT NOT NULL, source_page TEXT NOT NULL, title TEXT, image_url TEXT, score INTEGER, breakdown_json TEXT, accepted INTEGER NOT NULL, reason TEXT, checked_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, PRIMARY KEY (article_key, source_page))").run();
@@ -871,7 +880,7 @@ export async function findPlannedPhoto(env: RetrofitEnv, article: { id: number |
   const search = await searchPhotos({ publishedAt: article.published_at }, plan, (url) => {
     if (counter.ext >= EXTERNAL_FETCH_BUDGET - 8) throw new Error("SEARCH_BUDGET");
     return getJson<unknown>(url, counter);
-  });
+  }, { exclude: await rejectedRecently(env.DB, `draft:${article.id}`) });
   trace.push(...search.trace.map((line) => line.slice(0, 110)));
   let technical = search.technical; let checks = 0; let tried = 0;
   const year = Number(String(article.published_at ?? "").slice(0, 4)) || new Date().getUTCFullYear();

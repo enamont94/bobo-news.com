@@ -23,7 +23,7 @@ export type PublishedImage = {
   provider: string | null; rights_status: string | null; duplicate_of: number | null;
 };
 /** Motifs : les deux premiers trompent le lecteur, ils sont traités d'abord. */
-export const REASON_PRIORITY = ["MISLEADING", "UNRELATED", "FALSE_ATTRIBUTION", "NO_IMAGE", "UNREADABLE", "THIRD_PARTY_MARK", "DUPLICATE", "RIGHTS_UNVERIFIED", "GENERIC_VISUAL"] as const;
+export const REASON_PRIORITY = ["MISLEADING", "UNRELATED", "FALSE_ATTRIBUTION", "NO_IMAGE", "UNREADABLE", "LOOSE_SUBJECT", "THIRD_PARTY_MARK", "DUPLICATE", "RIGHTS_UNVERIFIED", "GENERIC_VISUAL"] as const;
 export type AuditReason = typeof REASON_PRIORITY[number];
 
 const AGENCIES = /\b(afp|agence france[- ]presse|reuters|getty|associated press|ap photo|epa|sipa|abaca|maxppp)\b/i;
@@ -37,7 +37,8 @@ export function recordDefects(row: PublishedImage): AuditReason[] {
   const generated = row.image_kind === "generated";
   if ((/wikimedia|commons/i.test(claim) && !/wikimedia|openverse/i.test(row.provider ?? "")) || AGENCIES.test(claim) || (generated && !/IA|intelligence artificielle/i.test(claim))) reasons.push("FALSE_ATTRIBUTION");
   if (row.rights_status !== "authorized") reasons.push("RIGHTS_UNVERIFIED");
-  if (row.duplicate_of) reasons.push("DUPLICATE");
+  // Un portrait d'archive peut servir plusieurs articles (trois au plus, vérifié à la sélection).
+  if (row.duplicate_of && !(row.image_kind === "specific" && row.rights_status === "authorized")) reasons.push("DUPLICATE");
   return reasons;
 }
 export function visualDefects(opinion: SecondOpinion): AuditReason[] {
@@ -61,25 +62,31 @@ async function judgePublishedPhoto(env: IllustrationEnv, id: number, article: { 
   const verdict = await judgePhoto(env, await reviewCopy(env.IMAGES!, await file.arrayBuffer()), { ...article, excerpt: article.summary },
     { title: media.title, description: (media.alt ?? "").replace(/^Photo[^:]{0,40} : /, ""), date: year ? String(year) : null, use: /^Photo d'illustration/.test(media.credit ?? "") ? "context" : "archive" },
     { ageYears: year ? Math.max(0, new Date().getUTCFullYear() - year) : null, sameEvent: false, reused: 0, documented: true });
-  if (verdict.unavailable) return verdict.reason === "EVALUATEUR_QUOTA" ? "unavailable" : null;
+  if (verdict.reason === "EVALUATEUR_QUOTA") return "unavailable";
+  // Panne ou réponse illisible : l'article sera repris, jamais déclaré bon sans la fiche du catalogue.
+  if (verdict.unavailable) throw new Error(`JUDGE_${verdict.reason}`);
   if (verdict.blocking.length) return ["MISLEADING"];
-  return verdict.editorial!.subject === "exact" ? [] : ["UNRELATED"];
+  // Seulement « lié » : on cherche mieux, sans jamais la remplacer par un pictogramme.
+  return verdict.editorial!.subject === "exact" ? [] : [verdict.editorial!.subject === "none" ? "UNRELATED" : "LOOSE_SUBJECT"];
 }
 
 /** Une vraie photo d'abord, choisie et contrôlée comme pour un nouvel article ; l'ancienne reste récupérable. */
-async function replaceWithPhoto(env: IllustrationEnv, id: number, row: Record<string, unknown>, trace: string[]): Promise<boolean> {
+async function replaceWithPhoto(env: IllustrationEnv, id: number, row: Record<string, unknown>, trace: string[]): Promise<"replaced" | "none" | "later"> {
   const plan = await photoPlanOf(env, "article_drafts", id, false);
-  if (!plan) return false;
+  if (!plan) return "none";
   const article = await env.DB.prepare("SELECT title, excerpt, content, category, published_at FROM article_drafts WHERE id = ?").bind(id).first<{ title: string; excerpt: string | null; content: string | null; category: string | null; published_at: string | null }>();
   const engine = await import("../photo-retrofit");
-  const { found } = await engine.findPlannedPhoto(env as never, { id, ...article! }, plan, trace);
-  if (!found) return false;
+  const { found, technical } = await engine.findPlannedPhoto(env as never, { id, ...article! }, plan, trace);
+  if (!found) return technical ? "later" : "none";
+  // Verrou posé ou image changée par la rédaction pendant la recherche : on ne touche à rien.
+  const current = await env.DB.prepare("SELECT image_url, featured_image_locked FROM article_drafts WHERE id = ?").bind(id).first<{ image_url: string | null; featured_image_locked: number | null }>();
+  if (current?.featured_image_locked || current?.image_url !== row.image_url) return "later";
   const stored = await engine.storeFoundPhoto(env as never, id, article!.category, found);
   const fields = engine.photoFields(found.candidate, stored);
-  const saved = await env.DB.prepare(`UPDATE article_drafts SET ${Object.keys(fields).map((key) => `${key} = ?`).join(", ")} WHERE id = ? AND COALESCE(featured_image_locked, 0) = 0`).bind(...Object.values(fields), id).run();
-  if (!saved.meta.changes) return false;
+  const saved = await env.DB.prepare(`UPDATE article_drafts SET ${Object.keys(fields).map((key) => `${key} = ?`).join(", ")} WHERE id = ? AND COALESCE(featured_image_locked, 0) = 0 AND image_url IS ?`).bind(...Object.values(fields), id, row.image_url ?? null).run();
+  if (!saved.meta.changes) return "later";
   await savePrevious(env.DB, id, row, stored.publicUrl).run();
-  return true;
+  return "replaced";
 }
 
 /** `false` : quota du contrôleur épuisé, l'article sera repris (aucun verdict inventé). */
@@ -125,7 +132,7 @@ async function useGeneric(env: IllustrationEnv, id: number, row: Record<string, 
 export async function auditBatch(env: IllustrationEnv, limit = AUDITS_PER_RUN) {
   await ensureIllustrationSchema(env.DB);
   const rows = (await env.DB.prepare(`${PUBLISHED_SQL} LEFT JOIN image_audits i ON i.article_id = a.id
-    WHERE a.status = 'published' AND (i.article_id IS NULL OR i.image_url IS NOT a.image_url OR i.action = 'retry') AND COALESCE(m.original_provider, '') != '${GEMINI_ILLUSTRATION_PROVIDER}'
+    WHERE a.status = 'published' AND (i.article_id IS NULL OR (i.image_url IS NOT a.image_url AND i.action != 'rolled_back') OR i.action = 'retry') AND COALESCE(m.original_provider, '') != '${GEMINI_ILLUSTRATION_PROVIDER}'
     ORDER BY CASE WHEN i.action = 'retry' THEN i.checked_at ELSE '' END, a.published_at DESC LIMIT ?`).bind(limit).all<PublishedImage>()).results ?? [];
   let audited = 0; let stopped: string | null = null;
   const failed: PublishedImage[] = [];
@@ -151,10 +158,20 @@ export async function auditBatch(env: IllustrationEnv, limit = AUDITS_PER_RUN) {
 
 export async function nextRepairs(db: D1Database, limit = REPAIRS_PER_RUN): Promise<number[]> {
   const rank = `CASE ${REASON_PRIORITY.map((reason, index) => `WHEN instr(i.reasons, '${reason}') > 0 THEN ${index}`).join(" ")} ELSE 99 END`;
-  const rows = await db.prepare(`SELECT i.article_id FROM image_audits i JOIN article_drafts a ON a.id = i.article_id WHERE i.action = 'repair' AND a.status = 'published'
+  const rows = await db.prepare(`SELECT i.article_id FROM image_audits i JOIN article_drafts a ON a.id = i.article_id WHERE i.action = 'repair' AND a.status = 'published' AND (i.next_at IS NULL OR i.next_at <= datetime('now'))
     ORDER BY i.attempts / ${FAILURE}, ${rank}, i.attempts, a.published_at DESC LIMIT ?`).bind(limit).all<{ article_id: number }>();
   return (rows.results ?? []).map((row) => row.article_id);
 }
+
+/** Image verrouillée ou changée par la rédaction depuis le début : l'article quitte la file, sa décision l'emporte. */
+async function editorChanged(db: D1Database, id: number, row: Record<string, unknown>): Promise<boolean> {
+  const now = await db.prepare("SELECT image_url, featured_image_locked FROM article_drafts WHERE id = ?").bind(id).first<{ image_url: string | null; featured_image_locked: number | null }>();
+  if (!now?.featured_image_locked && now?.image_url === row.image_url) return false;
+  await db.prepare("UPDATE image_audits SET action = ?, attempts = 0 WHERE article_id = ?").bind(now?.featured_image_locked ? "locked" : "ok", id).run();
+  return true;
+}
+
+const postpone = (db: D1Database, id: number, attempts: number, delay: "+2 hours" | "+6 hours") => db.prepare("UPDATE image_audits SET attempts = ?, next_at = datetime('now', ?) WHERE article_id = ?").bind(attempts, delay, id).run();
 
 /** Remplace l'image d'un article publié. L'ancienne fiche est conservée pour un retour arrière. */
 export async function repairArticle(env: IllustrationEnv, id: number): Promise<string> {
@@ -175,27 +192,42 @@ export async function repairArticle(env: IllustrationEnv, id: number): Promise<s
   try {
     // Compté avant de commencer : une exécution interrompue ne peut pas recommencer sans fin.
     await env.DB.prepare("UPDATE image_audits SET attempts = attempts + ? WHERE article_id = ?").bind(FAILURE, id).run();
-    if (await replaceWithPhoto(env, id, row, trace).catch((error) => { trace.push(`photo : ${String((error as Error)?.message ?? error).slice(0, 80)}`); return false; })) {
+    const harmful = HARMFUL.test(audit.reasons);
+    const photo = await replaceWithPhoto(env, id, row, trace).catch((error) => { trace.push(`photo : ${String((error as Error)?.message ?? error).slice(0, 80)}`); return "none" as const; });
+    if (photo === "replaced") {
       console.log(JSON.stringify({ event: "ILLUSTRATION_REPAIR", id, action: "replaced", result: "photo", trace: trace.join(" | ").slice(0, 500) }));
       return "replaced";
     }
+    // La rédaction a verrouillé ou changé l'image entre-temps : sa décision l'emporte.
+    if (await editorChanged(env.DB, id, row)) return "skipped";
+    // Catalogues en panne et image non trompeuse : on reviendra, plutôt que de payer une image IA évitable.
+    if (photo === "later" && !harmful) { await postpone(env.DB, id, audit.attempts, "+2 hours"); return "repair"; }
     // Trois pannes sur cet article, exécutions interrompues comprises : on conclut sans nouvel appel.
     const result: IllustrationResult = audit.attempts >= MAX_FAILURES ? { status: "unavailable", reason: "TOO_MANY_FAILURES" } : await illustrateArticle(env, "article_drafts", id, trace, { backfill: true, renewLock: () => extendLock(env.DB, lock) });
     let action = "repair";
     const attempts = audit.attempts + (result.status === "unavailable" ? failureWeight(result.reason) : 0);
+    if (result.status !== "accepted" && await editorChanged(env.DB, id, row)) return "skipped";
     if (result.status === "accepted") action = "replaced"; // fiche et image précédente déjà enregistrées avec la publication
     else {
-      const harmful = HARMFUL.test(audit.reasons);
+      const outOfBudget = result.status === "unavailable" && /BUDGET_REACHED|spending cap/i.test(result.reason);
+      // Budget épuisé (jour ou plafond Google), pas une simple panne : une photo trompeuse n'attend pas en ligne qu'il revienne.
+      // L'article reste dans la file pour retrouver une vraie image dès que possible.
+      if (harmful && outOfBudget) {
+        await useGeneric(env, id, row, "repair");
+        await env.DB.prepare("UPDATE image_audits SET reasons = 'GENERIC_VISUAL' WHERE article_id = ?").bind(id).run();
+        await postpone(env.DB, id, 0, "+6 hours");
+        return "generic";
+      }
       if (result.status === "fact-check") action = "fact_check";
       // Trois refus : une image trompeuse, hors sujet ou mal attribuée ne reste pas en ligne pour autant.
       else if (result.status === "exhausted") action = harmful ? "generic" : "kept";
       else if (result.status === "unavailable" && result.reason === "IMAGE_LOCKED") action = "locked";
-      // Budget épuisé (jour ou plafond Google), pas une simple panne : une photo trompeuse n'attend pas en ligne qu'il revienne.
-      else if (harmful && /BUDGET_REACHED|spending cap/i.test(result.status === "unavailable" ? result.reason : "")) action = "generic";
       else if (attempts >= MAX_FAILURES) action = harmful ? "generic" : "unreviewed";
       if (action !== "repair" && action !== "locked" && harmful) await useGeneric(env, id, row, action);
       else await env.DB.prepare("UPDATE image_audits SET action = ? WHERE article_id = ?").bind(action, id).run();
       await env.DB.prepare("UPDATE image_audits SET attempts = ? WHERE article_id = ?").bind(attempts, id).run();
+      // Rien n'est compté pour un budget ou un quota épuisé : l'article laisse la place aux autres.
+      if (action === "repair" && attempts === audit.attempts) await postpone(env.DB, id, attempts, "+6 hours");
     }
     console.log(JSON.stringify({ event: "ILLUSTRATION_REPAIR", id, action, result: result.status, trace: trace.join(" | ").slice(0, 500) }));
     return action;

@@ -17,7 +17,7 @@ type Status = {
 
 const REASONS: Record<string, string> = {
   MISLEADING: "trompeuse", UNRELATED: "hors sujet", FALSE_ATTRIBUTION: "attribution fausse", NO_IMAGE: "sans image", UNREADABLE: "illisible",
-  THIRD_PARTY_MARK: "logo ou texte d’un tiers", DUPLICATE: "déjà utilisée", RIGHTS_UNVERIFIED: "droits non vérifiés", GENERIC_VISUAL: "visuel générique", EDITOR_REQUEST: "demande de la rédaction",
+  THIRD_PARTY_MARK: "logo ou texte d’un tiers", DUPLICATE: "déjà utilisée", LOOSE_SUBJECT: "lien trop faible avec le sujet", RIGHTS_UNVERIFIED: "droits non vérifiés", GENERIC_VISUAL: "visuel générique", EDITOR_REQUEST: "demande de la rédaction",
 };
 const ACTIONS: Record<string, string> = {
   repair: "à remplacer", retry: "contrôle à refaire", unreviewed: "à contrôler par la rédaction", replaced: "remplacée", generic: "visuel générique posé", kept: "conservée après 3 refus", locked: "verrouillée par la rédaction", fact_check: "faits à vérifier", rolled_back: "ancienne image rétablie",

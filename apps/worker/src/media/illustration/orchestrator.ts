@@ -235,7 +235,7 @@ async function reject(db: D1Database, id: string, reason: string, qa: unknown, s
   await db.prepare("UPDATE image_generations SET status = 'rejected', reject_reason = ?, qa_json = ?, score = ? WHERE id = ?").bind(reason, qa ? JSON.stringify(qa) : null, score, id).run();
 }
 
-export const IMAGE_FIELDS = ["image_url", "featured_image_url", "featured_image_media_id", "image_alt", "image_credit", "image_source", "image_kind", "image_source_url", "image_source_page", "image_strategy", "image_status", "image_search_provider"] as const;
+export const IMAGE_FIELDS = ["image_url", "featured_image_url", "featured_image_media_id", "image_alt", "image_credit", "image_source", "image_kind", "image_source_url", "image_source_page", "image_strategy", "image_status", "image_search_provider", "image_query"] as const;
 export const savePrevious = (db: D1Database, id: number, row: Record<string, unknown>, newUrl: string) => db.prepare(`INSERT INTO image_audits (article_id, image_url, verdict, reasons, action, previous_json, repaired_at) VALUES (?, ?, '{}', '', 'replaced', ?, CURRENT_TIMESTAMP)
   ON CONFLICT(article_id) DO UPDATE SET image_url = excluded.image_url, action = 'replaced',
     previous_json = CASE WHEN ? THEN COALESCE(image_audits.previous_json, excluded.previous_json) ELSE excluded.previous_json END, repaired_at = CURRENT_TIMESTAMP`)

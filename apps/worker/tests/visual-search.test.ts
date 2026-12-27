@@ -5,7 +5,7 @@ import { judgePhoto, parseBlind, parseEditorial, scorePair } from "../src/media/
 import { planFromBrief, resolveSubjects, searchPhotos } from "../src/media/visual-search";
 import { parsePhotoReview, reviewPhoto } from "../src/media/photo-review";
 import { findPlannedPhoto } from "../src/media/photo-retrofit";
-import { auditBatch, repairArticle, rollbackArticle } from "../src/media/illustration/audit";
+import { auditBatch, nextRepairs, repairArticle, rollbackArticle } from "../src/media/illustration/audit";
 import { resetIllustrationSchemaForTests } from "../src/media/illustration/store";
 import { BRIEF, addArticle, fakeMedia, geminiFetch, memoryD1 } from "./helpers-illustration";
 
@@ -192,5 +192,42 @@ test("plafond Google atteint : la photo trompeuse quitte la page, et l'ancienne 
     assert.equal(t.row().kind, "editorial");
     assert.equal(await rollbackArticle(t.db, 1), true);
     assert.equal(t.row().url, "https://media.example/a.webp");
+  } finally { g.restore(); }
+});
+
+// Constats du contre-audit du 27/12/2026.
+test("budget épuisé : l'article reste dans la file mais laisse la place aux autres pendant six heures", async () => {
+  const cap = () => new Response(JSON.stringify({ error: { message: "Your project has exceeded its monthly spending cap." } }), { status: 429 });
+  const t = publishedPhoto({ ...JUDGE_OK, match: "none", wrong_sport: true }); const g = geminiFetch({ brief: [BRIEF], image: cap });
+  try {
+    await auditBatch(t.env); await repairArticle(t.env, 1);
+    assert.deepEqual([t.row().action, t.row().reasons], ["repair", "GENERIC_VISUAL"]);
+    assert.deepEqual(await nextRepairs(t.db), []);
+    t.sqlite.exec("UPDATE image_audits SET next_at = datetime('now', '-1 minute')");
+    assert.deepEqual(await nextRepairs(t.db), [1]);
+  } finally { g.restore(); }
+});
+
+test("image changée par la rédaction pendant la réparation, ou rétablie par elle : jamais écrasée", async () => {
+  const t = publishedPhoto({ ...JUDGE_OK, match: "none", wrong_sport: true }); const g = geminiFetch({ brief: [BRIEF] });
+  try {
+    await auditBatch(t.env);
+    const inner = globalThis.fetch; globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => { t.sqlite.exec("UPDATE article_drafts SET image_url = 'https://media.example/choix.webp'"); return inner(input, init); }) as typeof fetch;
+    assert.equal(await repairArticle(t.env, 1), "skipped");
+    assert.equal(t.row().url, "https://media.example/choix.webp");
+    globalThis.fetch = inner;
+    t.sqlite.exec("UPDATE image_audits SET action = 'rolled_back', image_url = 'https://media.example/autre.webp'");
+    assert.deepEqual(await auditBatch(t.env), { audited: 0 });
+  } finally { g.restore(); }
+});
+
+test("photo seulement « liée » : cherchée mieux, jamais remplacée par un pictogramme ; portrait réutilisé : pas un défaut", async () => {
+  const t = publishedPhoto({ ...JUDGE_OK, match: "related" }); const g = geminiFetch({ brief: [BRIEF], image: () => new Response("{}", { status: 503 }) });
+  try {
+    addArticle(t.sqlite, 2, { status: "published", image_url: "https://media.example/a.webp", featured_image_media_id: "m1", image_kind: "specific", image_query: "Portrait", image_credit: "Photo d'archive (2025) · X / Wikimedia Commons (CC BY 4.0)" });
+    await auditBatch(t.env);
+    assert.deepEqual(t.sqlite.prepare("SELECT reasons FROM image_audits ORDER BY article_id").all().map((row) => row.reasons), ["LOOSE_SUBJECT", "LOOSE_SUBJECT"]);
+    await repairArticle(t.env, 1);
+    assert.equal((t.sqlite.prepare("SELECT image_kind AS k FROM article_drafts WHERE id = 1").get() as { k: string }).k, "specific");
   } finally { g.restore(); }
 });
