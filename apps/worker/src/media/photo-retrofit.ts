@@ -32,8 +32,9 @@ import { brandingStatus, registerBrandedPhoto } from "./photo-branding";
 import { BRAND_CATEGORY_BADGES, BRAND_LOGO_BADGE } from "./brand-assets.generated";
 import { BRAND_HEIGHT, BRAND_LAYOUT, BRAND_WIDTH, brandCategorySlug } from "./brand-layout";
 import { contextualPages, isContextualPhotoFile, nationalTeamPages, rotationIndex } from "./contextual-photo";
+import { EXCELLENT_SCORE, judgePhoto, type PhotoVerdict } from "./visual-judge";
 import { searchPhotos, type PhotoPlan } from "./visual-search";
-import { PHOTO_ENGINE_VERSION, fetchCatalogue, findScoredPhotos, type PhotoScore } from "./photo-engine";
+import { PHOTO_ENGINE_VERSION, fetchCatalogue, findScoredPhotos, type PhotoCandidate, type PhotoScore } from "./photo-engine";
 
 export type RetrofitEnv = {
   DB: D1Database; MEDIA_BUCKET?: R2Bucket; IMAGES?: ImagesBinding; MEDIA_PUBLIC_URL?: string; PUBLIC_SITE_URL?: string;
@@ -853,11 +854,18 @@ export async function processArticle(env: RetrofitEnv, articleId: number, batchN
   return "no_photo";
 }
 
+/** Preuves de sélection : chaque candidat contrôlé, sa note et le motif, pour le tableau de bord. */
+async function recordCandidate(db: D1Database, key: string, photo: PhotoCandidate, verdict: Pick<PhotoVerdict, "total" | "breakdown" | "reason" | "accepted">) {
+  await db.prepare("CREATE TABLE IF NOT EXISTS photo_candidates (article_key TEXT NOT NULL, source_page TEXT NOT NULL, title TEXT, image_url TEXT, score INTEGER, breakdown_json TEXT, accepted INTEGER NOT NULL, reason TEXT, checked_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, PRIMARY KEY (article_key, source_page))").run();
+  await db.prepare("INSERT OR REPLACE INTO photo_candidates (article_key, source_page, title, image_url, score, breakdown_json, accepted, reason) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
+    .bind(key, photo.sourcePageUrl, photo.title.slice(0, 200), photo.imageUrl, verdict.total, JSON.stringify(verdict.breakdown), verdict.accepted ? 1 : 0, verdict.reason.slice(0, 300)).run();
+}
+
 /**
  * Photo libre choisie d'après la lecture de l'article (visual-search.ts) : droits,
  * réutilisation limitée, cadrage HD et contrôle des pixels obligatoire.
  */
-export async function findPlannedPhoto(env: RetrofitEnv, article: { id: number | string; title: string; excerpt?: string | null; category?: string | null; published_at?: string | null }, plan: PhotoPlan, trace: string[]): Promise<{ found: Found | null; technical: boolean }> {
+export async function findPlannedPhoto(env: RetrofitEnv, article: { id: number | string; title: string; excerpt?: string | null; content?: string | null; category?: string | null; published_at?: string | null }, plan: PhotoPlan, trace: string[]): Promise<{ found: Found | null; technical: boolean }> {
   // 24 requêtes au plus : 16 de recherche, le reste pour télécharger ; la suite du traitement garde sa part du quota.
   const counter: Counter = { n: 0, ext: EXTERNAL_FETCH_BUDGET - 24 };
   const search = await searchPhotos({ publishedAt: article.published_at }, plan, (url) => {
@@ -866,8 +874,11 @@ export async function findPlannedPhoto(env: RetrofitEnv, article: { id: number |
   });
   trace.push(...search.trace.map((line) => line.slice(0, 110)));
   let technical = search.technical; let checks = 0; let tried = 0;
+  const year = Number(String(article.published_at ?? "").slice(0, 4)) || new Date().getUTCFullYear();
+  let best: { photo: (typeof search.photos)[number]; original: DownloadedImage; verdict: PhotoVerdict } | null = null;
+  const log = async (photo: PhotoCandidate, verdict: Pick<PhotoVerdict, "total" | "breakdown" | "reason" | "accepted">) => { await recordCandidate(env.DB, `draft:${article.id}`, photo, verdict).catch(() => {}); };
   for (const { candidate: photo, score, level, subject } of search.photos) {
-    if (checks >= 3 || tried >= 6) break;
+    if (checks >= 5 || tried >= 8 || (best && best.verdict.total >= EXCELLENT_SCORE)) break;
     tried++;
     try {
       const uses = (await env.DB.prepare(`SELECT COUNT(*) AS n FROM article_drafts a JOIN media_assets m ON m.id = a.featured_image_media_id
@@ -875,20 +886,32 @@ export async function findPlannedPhoto(env: RetrofitEnv, article: { id: number |
       if (uses >= (level === "context" ? 1 : 3)) throw new Error(`PHOTO_DEJA_UTILISEE_${uses}`);
       spendFetch(counter, 2);
       const original = await downloadImage(photo.imageUrl);
-      const optimized = await renderBrandedCrop(env.IMAGES!, original, article.category);
       checks++;
-      const review = await reviewPhoto(env as any, await renderReviewCrop(env.IMAGES!, original), article, { title: photo.title, description: photo.description, date: photo.takenAt, use: level === "context" ? "context" : "archive" });
-      if (review.unavailable) { technical = true; trace.push(`contrôle visuel indisponible : ${review.reason}`); break; }
-      if (!review.accepted) throw new Error(review.reason);
+      const verdict = await judgePhoto(env as any, await renderReviewCrop(env.IMAGES!, original), article, { title: photo.title, description: photo.description, categories: photo.categories, date: photo.takenAt, use: level === "context" ? "context" : "archive" },
+        { ageYears: score.photoYear === null ? null : Math.max(0, year - score.photoYear), sameEvent: level === "event", reused: uses, documented: Boolean(photo.creator && (photo.takenAt || photo.description)) });
+      if (verdict.unavailable) { technical = true; trace.push(`contrôle visuel indisponible : ${verdict.reason}`); break; }
+      await log(photo, verdict);
+      if (!verdict.accepted) throw new Error(`${verdict.total}/100 ${verdict.reason}`);
+      if (!best || verdict.total > best.verdict.total) best = { photo: { candidate: photo, score, level, subject }, original, verdict };
+    } catch (error) {
+      if (isTransientError(String((error as Error)?.message ?? error))) technical = true;
+      trace.push(`rejet ${photo.title.slice(0, 40)} : ${String((error as Error)?.message ?? error).slice(0, 60)}`);
+    }
+  }
+  if (best) {
+    const { photo: { candidate: photo, score, level, subject }, original, verdict } = best;
+    try {
+      const optimized = await renderBrandedCrop(env.IMAGES!, original, article.category);
+      score.total = verdict.total; score.breakdown = verdict.breakdown; score.reasons = [verdict.reason];
       const existing = await findDuplicateMedia(env.DB, optimized.sha256, photo.imageUrl);
       const candidate: ScoredCandidate = {
         ...photo, relevance: 3, entityMatch: level !== "context", tier: level === "context" ? "C" : "A", label: subject,
         caption: `${score.label ?? "Photo"} · ${subject}`.slice(0, 200), alt: `${score.label ? `${score.label} : ` : ""}${(photo.description || photo.title).replace(/\s+/g, " ").slice(0, 160)}`.slice(0, 250),
         v5: { score, takenAt: photo.takenAt, entities: [subject], query: photo.query, description: photo.description },
       };
-      trace.push(`photo retenue (${level}) : ${photo.title.slice(0, 60)}`);
+      trace.push(`photo retenue (${level}, ${verdict.total}/100) : ${photo.title.slice(0, 60)}`);
       return { found: { candidate, optimized, original, score: score.total, duplicate: existing?.sha256_hash === optimized.sha256 ? existing : null }, technical };
-    } catch (error) { trace.push(`rejet ${photo.title.slice(0, 40)} : ${String((error as Error)?.message ?? error).slice(0, 50)}`); }
+    } catch (error) { technical = true; trace.push(`rendu impossible : ${String((error as Error)?.message ?? error).slice(0, 50)}`); }
   }
   return { found: null, technical };
 }

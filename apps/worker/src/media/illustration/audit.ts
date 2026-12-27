@@ -4,7 +4,8 @@ import { assignEditorialVisual } from "../editorial-visual";
 import { downloadImage } from "../remote-image";
 import { readStoredPhoto } from "../stored-photo";
 import { GEMINI_ILLUSTRATION_PROVIDER, geminiIllustrationsEnabled, type IllustrationEnv } from "./config";
-import { IMAGE_FIELDS, factStatusOf, illustrateArticle, loadArticle, savePrevious, type IllustrationResult } from "./orchestrator";
+import { judgePhoto } from "../visual-judge";
+import { IMAGE_FIELDS, factStatusOf, illustrateArticle, loadArticle, photoPlanOf, savePrevious, type IllustrationResult } from "./orchestrator";
 import { secondOpinion, type SecondOpinion } from "./quality";
 import { reviewCopy } from "./render";
 import { ensureIllustrationSchema } from "./store";
@@ -47,13 +48,50 @@ const PUBLISHED_SQL = `SELECT a.id, a.title, a.image_url, a.image_kind, a.image_
   (SELECT MIN(b.id) FROM article_drafts b WHERE b.featured_image_media_id = a.featured_image_media_id AND b.status = 'published' AND b.id < a.id) AS duplicate_of
   FROM article_drafts a LEFT JOIN media_assets m ON m.id = a.featured_image_media_id`;
 
+/**
+ * Photo de catalogue déjà en ligne : mêmes deux évaluateurs que pour un nouvel article, sur
+ * l'original sans notre signature. Une qualité moyenne ne suffit pas à la faire remplacer.
+ * `null` : pas d'original conservé, le contrôle visuel général prend le relais.
+ */
+async function judgePublishedPhoto(env: IllustrationEnv, id: number, article: { title: string; summary: string; content: string; category: string | null }): Promise<AuditReason[] | "unavailable" | null> {
+  const media = await env.DB.prepare("SELECT m.storage_key_original AS k, a.image_query AS title, a.image_alt AS alt, a.image_credit AS credit FROM article_drafts a JOIN media_assets m ON m.id = a.featured_image_media_id WHERE a.id = ?").bind(id).first<{ k: string | null; title: string | null; alt: string | null; credit: string | null }>().catch(() => null);
+  const file = media?.k && /\/original-/.test(media.k) ? await env.MEDIA_BUCKET!.get(media.k) : null;
+  if (!file || !media?.title) return null;
+  const year = Number(media.credit?.match(/\((\d{4})\)/)?.[1]) || null;
+  const verdict = await judgePhoto(env, await reviewCopy(env.IMAGES!, await file.arrayBuffer()), { ...article, excerpt: article.summary },
+    { title: media.title, description: (media.alt ?? "").replace(/^Photo[^:]{0,40} : /, ""), date: year ? String(year) : null, use: /^Photo d'illustration/.test(media.credit ?? "") ? "context" : "archive" },
+    { ageYears: year ? Math.max(0, new Date().getUTCFullYear() - year) : null, sameEvent: false, reused: 0, documented: true });
+  if (verdict.unavailable) return verdict.reason === "EVALUATEUR_QUOTA" ? "unavailable" : null;
+  if (verdict.blocking.length) return ["MISLEADING"];
+  return verdict.editorial!.subject === "exact" ? [] : ["UNRELATED"];
+}
+
+/** Une vraie photo d'abord, choisie et contrôlée comme pour un nouvel article ; l'ancienne reste récupérable. */
+async function replaceWithPhoto(env: IllustrationEnv, id: number, row: Record<string, unknown>, trace: string[]): Promise<boolean> {
+  const plan = await photoPlanOf(env, "article_drafts", id, false);
+  if (!plan) return false;
+  const article = await env.DB.prepare("SELECT title, excerpt, content, category, published_at FROM article_drafts WHERE id = ?").bind(id).first<{ title: string; excerpt: string | null; content: string | null; category: string | null; published_at: string | null }>();
+  const engine = await import("../photo-retrofit");
+  const { found } = await engine.findPlannedPhoto(env as never, { id, ...article! }, plan, trace);
+  if (!found) return false;
+  const stored = await engine.storeFoundPhoto(env as never, id, article!.category, found);
+  const fields = engine.photoFields(found.candidate, stored);
+  const saved = await env.DB.prepare(`UPDATE article_drafts SET ${Object.keys(fields).map((key) => `${key} = ?`).join(", ")} WHERE id = ? AND COALESCE(featured_image_locked, 0) = 0`).bind(...Object.values(fields), id).run();
+  if (!saved.meta.changes) return false;
+  await savePrevious(env.DB, id, row, stored.publicUrl).run();
+  return true;
+}
+
 /** `false` : quota du contrôleur épuisé, l'article sera repris (aucun verdict inventé). */
 export async function auditArticle(env: IllustrationEnv, row: PublishedImage): Promise<boolean> {
   const loaded = await loadArticle(env.DB, "article_drafts", row.id);
   if (!loaded) return true;
   const reasons = new Set(recordDefects(row));
   let opinion: SecondOpinion | "unusable" | null = null;
-  if (row.image_url && row.image_kind !== "editorial" && env.IMAGES) {
+  const catalogue = row.image_url && ["specific", "wikimedia"].includes(row.image_kind ?? "") && env.IMAGES ? await judgePublishedPhoto(env, row.id, loaded.article) : null;
+  if (catalogue === "unavailable") return false;
+  if (catalogue) catalogue.forEach((reason) => reasons.add(reason));
+  else if (row.image_url && row.image_kind !== "editorial" && env.IMAGES) {
     const url = row.image_url.startsWith("/") ? new URL(row.image_url, env.MEDIA_PUBLIC_URL).toString() : row.image_url;
     let copy: { bytes: ArrayBuffer; mimeType: string } | null = null;
     try { copy = await reviewCopy(env.IMAGES, (await readStoredPhoto(env.MEDIA_BUCKET, env.MEDIA_PUBLIC_URL, url) ?? await downloadImage(url)).bytes); }
@@ -137,6 +175,10 @@ export async function repairArticle(env: IllustrationEnv, id: number): Promise<s
   try {
     // Compté avant de commencer : une exécution interrompue ne peut pas recommencer sans fin.
     await env.DB.prepare("UPDATE image_audits SET attempts = attempts + ? WHERE article_id = ?").bind(FAILURE, id).run();
+    if (await replaceWithPhoto(env, id, row, trace).catch((error) => { trace.push(`photo : ${String((error as Error)?.message ?? error).slice(0, 80)}`); return false; })) {
+      console.log(JSON.stringify({ event: "ILLUSTRATION_REPAIR", id, action: "replaced", result: "photo", trace: trace.join(" | ").slice(0, 500) }));
+      return "replaced";
+    }
     // Trois pannes sur cet article, exécutions interrompues comprises : on conclut sans nouvel appel.
     const result: IllustrationResult = audit.attempts >= MAX_FAILURES ? { status: "unavailable", reason: "TOO_MANY_FAILURES" } : await illustrateArticle(env, "article_drafts", id, trace, { backfill: true, renewLock: () => extendLock(env.DB, lock) });
     let action = "repair";
@@ -148,6 +190,8 @@ export async function repairArticle(env: IllustrationEnv, id: number): Promise<s
       // Trois refus : une image trompeuse, hors sujet ou mal attribuée ne reste pas en ligne pour autant.
       else if (result.status === "exhausted") action = harmful ? "generic" : "kept";
       else if (result.status === "unavailable" && result.reason === "IMAGE_LOCKED") action = "locked";
+      // Budget épuisé (jour ou plafond Google), pas une simple panne : une photo trompeuse n'attend pas en ligne qu'il revienne.
+      else if (harmful && /BUDGET_REACHED|spending cap/i.test(result.status === "unavailable" ? result.reason : "")) action = "generic";
       else if (attempts >= MAX_FAILURES) action = harmful ? "generic" : "unreviewed";
       if (action !== "repair" && action !== "locked" && harmful) await useGeneric(env, id, row, action);
       else await env.DB.prepare("UPDATE image_audits SET action = ? WHERE article_id = ?").bind(action, id).run();

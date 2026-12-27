@@ -508,7 +508,7 @@ async function resolveAndPersistArticleImageInner(env: PipelineEnv, article: Art
         if (plan) {
           photoSearched = true;
           const engine = await import("./photo-retrofit");
-          const { found } = await engine.findPlannedPhoto(env as any, { id, title: article.title, excerpt: article.excerpt ?? article.summary ?? null, category: article.category ?? null, published_at: article.published_at ?? null }, plan, trace);
+          const { found } = await engine.findPlannedPhoto(env as any, { id, title: article.title, excerpt: article.excerpt ?? article.summary ?? null, content: article.content ?? null, category: article.category ?? null, published_at: article.published_at ?? null }, plan, trace);
           await extendLock(env.DB, lockId);
           if (found) {
             const stored = await engine.storeFoundPhoto(env as any, id, article.category, found);

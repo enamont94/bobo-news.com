@@ -12,7 +12,7 @@
 import { hasReusableLicense } from "./photo-rights";
 import { isUsablePhoto } from "./article-image-pipeline";
 import { normalizeWords } from "./photo-retrofit";
-import { NOT_A_PHOTO, photoYearOf, searchCommons, searchOpenverse, type Fetcher, type PhotoCandidate, type PhotoQuery, type PhotoScore } from "./photo-engine";
+import { NOT_A_PHOTO, commonsCategoryPhotos, photoYearOf, searchCommons, searchOpenverse, type Fetcher, type PhotoCandidate, type PhotoQuery, type PhotoScore } from "./photo-engine";
 
 /** `people` : personnes nommées dans le titre ; cherchées seulement si elles ont une page Wikipédia (jamais un anonyme). */
 export type PhotoPlan = { people?: string[]; subjects: string[]; scenes: string[] };
@@ -69,7 +69,7 @@ function rate(candidate: PhotoCandidate, level: FoundPhoto["level"], articleDate
 
 export async function searchPhotos(article: { publishedAt?: string | null }, plan: PhotoPlan, fetcher: Fetcher, options: { exclude?: Set<string>; enough?: number } = {}): Promise<{ photos: FoundPhoto[]; trace: string[]; technical: boolean }> {
   const trace: string[] = []; const photos: FoundPhoto[] = []; const seen = new Set<string>(options.exclude ?? []);
-  const enough = options.enough ?? 4; let technical = false;
+  const enough = options.enough ?? 5; let technical = false;
   const date = (article.publishedAt && !Number.isNaN(Date.parse(article.publishedAt.replace(" ", "T"))) ? new Date(article.publishedAt.replace(" ", "T")) : new Date()).toISOString().slice(0, 10);
   const keep = (candidates: PhotoCandidate[], subject: string, kind: "subject" | "context") => {
     let kept = 0;
@@ -103,7 +103,8 @@ export async function searchPhotos(article: { publishedAt?: string | null }, pla
     catch (error) { if (/BUDGET/.test(String(error))) throw error; technical = true; subjects = names.filter((name) => !people.includes(name)).map((name) => ({ name, title: name, qid: null })); trace.push("wikipédia : panne"); }
     for (const subject of subjects.slice(0, 2)) {
       if (photos.length >= enough) break;
-      if (subject.qid) await ask(`commons « représente ${subject.title} »`, () => searchCommons(query(`haswbstatement:P180=${subject.qid}`, "entity", subject.qid!), fetcher, { newest: true, limit: 24 }), subject.title, "subject");
+      if (subject.qid) await ask(`catégorie « ${subject.title} »`, () => commonsCategoryPhotos(subject.qid!, query(`category:${subject.qid}`, "entity", subject.qid!), fetcher), subject.title, "subject");
+      if (subject.qid && photos.length < enough) await ask(`commons « représente ${subject.title} »`, () => searchCommons(query(`haswbstatement:P180=${subject.qid}`, "entity", subject.qid!), fetcher, { newest: true, limit: 24 }), subject.title, "subject");
       if (photos.length < enough) await ask(`commons « ${subject.title} »`, () => searchCommons(query(`"${subject.title.replace(/\s*\([^)]*\)$/, "").replace(/"/g, "")}"`, "entity"), fetcher, { limit: 24 }), subject.title, "subject");
     }
     if (!photos.length && subjects[0]) await ask(`openverse « ${subjects[0].title} »`, () => searchOpenverse(query(subjects[0].title, "entity"), fetcher), subjects[0].title, "subject");

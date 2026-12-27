@@ -342,7 +342,7 @@ export type PhotoCandidate = ImageCandidate & {
 export type PhotoScore = {
   eligible: boolean;
   total: number;
-  breakdown: { entity: number; event: number; freshness: number; quality: number; source: number; framing: number };
+  breakdown: Record<string, number>;
   reasons: string[];
   rejected?: string;
   archive: boolean;
@@ -611,6 +611,25 @@ export async function searchCommons(query: PhotoQuery, fetcher: Fetcher, options
   const url = new URL("https://commons.wikimedia.org/w/api.php");
   url.search = new URLSearchParams({
     action: "query", generator: "search", gsrsearch: `${query.query} filetype:bitmap`, gsrnamespace: "6", gsrlimit: String(options.limit ?? 12), ...(options.newest ? { gsrsort: "create_timestamp_desc" } : {}),
+    prop: "imageinfo", iiprop: "url|size|mime|extmetadata", iiextmetadatafilter: "Artist|LicenseShortName|LicenseUrl|DateTimeOriginal|ImageDescription|Categories",
+    iiurlwidth: "2000", format: "json", origin: "*",
+  }).toString();
+  return commonsCandidates(await fetcher(url.toString()) as { query?: { pages?: Record<string, CommonsPage> } }, query);
+}
+
+/**
+ * Photos rangées dans la catégorie Commons d'une entité Wikidata (P373), plus récentes d'abord.
+ * Lecture directe de la base : fonctionne même quand le moteur de recherche de Commons est saturé.
+ */
+export async function commonsCategoryPhotos(qid: string, query: PhotoQuery, fetcher: Fetcher): Promise<PhotoCandidate[]> {
+  const claims = new URL("https://www.wikidata.org/w/api.php");
+  claims.search = new URLSearchParams({ action: "wbgetclaims", entity: qid, property: "P373", format: "json", origin: "*" }).toString();
+  const data = await fetcher(claims.toString()) as { claims?: { P373?: Array<{ mainsnak?: { datavalue?: { value?: string } } }> } };
+  const category = data.claims?.P373?.[0]?.mainsnak?.datavalue?.value;
+  if (!category) return [];
+  const url = new URL("https://commons.wikimedia.org/w/api.php");
+  url.search = new URLSearchParams({
+    action: "query", generator: "categorymembers", gcmtitle: `Category:${category}`, gcmtype: "file", gcmsort: "timestamp", gcmdir: "desc", gcmlimit: "30",
     prop: "imageinfo", iiprop: "url|size|mime|extmetadata", iiextmetadatafilter: "Artist|LicenseShortName|LicenseUrl|DateTimeOriginal|ImageDescription|Categories",
     iiurlwidth: "2000", format: "json", origin: "*",
   }).toString();
