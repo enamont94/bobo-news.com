@@ -4,7 +4,8 @@ import { fetchCatalogue } from "../src/media/photo-engine";
 import { judgePhoto, parseBlind, parseEditorial, scorePair } from "../src/media/visual-judge";
 import { planFromBrief, resolveSubjects, searchPhotos } from "../src/media/visual-search";
 import { parsePhotoReview, reviewPhoto } from "../src/media/photo-review";
-import { findPlannedPhoto } from "../src/media/photo-retrofit";
+import { featureOverBudget } from "../src/cache/d1-budget";
+import { findPlannedPhoto, isDownloadOutage } from "../src/media/photo-retrofit";
 import { auditBatch, nextRepairs, repairArticle, rollbackArticle } from "../src/media/illustration/audit";
 import { resetIllustrationSchemaForTests } from "../src/media/illustration/store";
 import { BRIEF, addArticle, fakeMedia, geminiFetch, memoryD1 } from "./helpers-illustration";
@@ -230,4 +231,11 @@ test("photo seulement « liée » : cherchée mieux, jamais remplacée par un pi
     await repairArticle(t.env, 1);
     assert.equal((t.sqlite.prepare("SELECT image_kind AS k FROM article_drafts WHERE id = 1").get() as { k: string }).k, "specific");
   } finally { g.restore(); }
+});
+
+test("coupure réseau : à réessayer, jamais comptée comme une photo refusée ; quota photo adapté à l'offre payante", () => {
+  for (const message of ["fetch failed", "Network connection lost.", "The operation was aborted due to timeout", "IMAGE_DOWNLOAD_HTTP_503", "IMAGE_DOWNLOAD_HTTP_429"]) assert.equal(isDownloadOutage(message), true, message);
+  for (const message of ["70/100 NOTE_70", "PHOTO_DEJA_UTILISEE_3", "IMAGE_DOWNLOAD_HTTP_404", "MAUVAISE_PERSONNE"]) assert.equal(isDownloadOutage(message), false, message);
+  assert.equal(featureOverBudget({ features: { photos: 242_349 } } as never, "photos"), false);
+  assert.equal(featureOverBudget({ features: { photos: 3_000_001 } } as never, "photos"), true);
 });

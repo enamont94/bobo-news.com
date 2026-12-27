@@ -53,6 +53,8 @@ const EXTERNAL_FETCH_BUDGET = 46;
 const EXTERNAL_FETCH_STOP = 34;
 /** Erreurs qui ne disent rien de l'article (quota, limite d'exécution) : on réessaie plus tard. */
 export function isTransientError(message: string) { return /HTTP_429|Too many subrequests|SUBREQUEST|^QUOTA_|Too many API requests/i.test(message); }
+/** Photo impossible à télécharger pour l'instant : à réessayer, jamais comptée comme refusée. */
+export const isDownloadOutage = (message: string) => isTransientError(message) || /HTTP_5\d\d|fetch failed|network connection|timed? ?out|aborted/i.test(message);
 const OPENVERSE_DAILY_LIMIT = 150;
 const MAX_ATTEMPTS = 3;
 
@@ -903,7 +905,7 @@ export async function findPlannedPhoto(env: RetrofitEnv, article: { id: number |
       if (!verdict.accepted) throw new Error(`${verdict.total}/100 ${verdict.reason}`);
       if (!best || verdict.total > best.verdict.total) best = { photo: { candidate: photo, score, level, subject }, original, verdict };
     } catch (error) {
-      if (isTransientError(String((error as Error)?.message ?? error))) technical = true;
+      if (isDownloadOutage(String((error as Error)?.message ?? error))) technical = true;
       trace.push(`rejet ${photo.title.slice(0, 40)} : ${String((error as Error)?.message ?? error).slice(0, 60)}`);
     }
   }

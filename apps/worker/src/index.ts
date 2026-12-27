@@ -792,6 +792,9 @@ export default {
       // Budget D1 entamé (≥ 1 M) ou budget photo du jour dépassé : les travaux photo en lot
       // sont abandonnés (aucun traitement rétroactif), le reste continue.
       if ((atLeast(budget.level, "suspend") || featureOverBudget(budget, "photos")) && ["photo_branding", "photo_retrofit", "image_backfill", "illustration_sweep", "illustration_repair"].includes(String(job.type))) {
+        // Jamais en silence : visible dans les journaux et Mission Control.
+        console.warn(JSON.stringify({ event: "PHOTO_JOB_SKIPPED", type: job.type, level: budget.level }));
+        if (job.type === "illustration_sweep") await logAgent(env, "publication", "warning", "Contrôle des images reporté : quota de lecture de la base atteint");
         message.ack();
         continue;
       }

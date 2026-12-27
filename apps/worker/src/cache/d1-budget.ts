@@ -46,7 +46,8 @@ export const D1_FEATURES: Array<{ key: string; label: string; budget: number; pa
   { key: "lists", label: "Listes publiques", budget: 60_000, pattern: /status = 'published' AND image_url IS NOT NULL[\s\S]*ORDER BY published_at DESC LIMIT/i },
   { key: "podcasts", label: "Podcasts", budget: 10_000, pattern: /podcast/i },
   { key: "audience", label: "Audience et publicité", budget: 30_000, pattern: /traffic_events|ad_events|ad_slots|analytics|search_logs/i },
-  { key: "photos", label: "Photos (recherche, signature)", budget: 100_000, pattern: /media_assets|image_api_usage|image_search|image_strategy|photo_branding|photo_retrofit|serper|google_image/i },
+  // 6 % du plafond quotidien (50 M). L'ancienne valeur, 100 000, datait de l'offre gratuite : elle arrêtait chaque nuit, sans alerte, la réparation des images.
+  { key: "photos", label: "Photos (recherche, signature)", budget: 3_000_000, pattern: /media_assets|image_api_usage|image_search|image_strategy|photo_branding|photo_retrofit|serper|google_image/i },
   { key: "ai", label: "IA (appels, modèles)", budget: 50_000, pattern: /llm_calls|llm_free_models|ai_usage|neurons/i },
   { key: "pipeline", label: "Pipeline éditorial", budget: 150_000, pattern: /raw_items|cluster|article_drafts|pipeline|publishing_slots|sources/i },
   { key: "articles", label: "Articles (autres)", budget: 30_000, pattern: /\barticles\b/i },
