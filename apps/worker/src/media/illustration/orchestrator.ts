@@ -3,6 +3,8 @@ import type { D1Database } from "@cloudflare/workers-types";
 import { hashBytes } from "../remote-image";
 import { buildBrief, buildImagePrompt, type ArticleInput, type Brief, type SourceExcerpt } from "./brief";
 import { AI_MENTION, GEMINI_ILLUSTRATION_KIND, GEMINI_ILLUSTRATION_PROVIDER, MAX_ATTEMPTS, MIN_SCORE, geminiIllustrationsEnabled, type IllustrationEnv } from "./config";
+import { aiShareReached } from "./ai-share";
+import { CLOUDFLARE_IMAGE_MODEL, buildShortPrompt, cloudflareImage, cloudflareImagesEnabled } from "./cloudflare-image";
 import { EngineUnavailableError, geminiImage } from "./gemini-client";
 import { SECOND_REVIEW_MODEL, scoreImage, secondOpinion, secondReviewAvailable } from "./quality";
 import { formatDefect, reviewCopy, storeVariants } from "./render";
@@ -164,6 +166,9 @@ async function run(env: IllustrationEnv, table: ArticleTable, id: string | numbe
   trace.push(`faits: ${brief.factStatus}`);
   if (brief.factStatus === "unverified" && !stored.approved) return { status: "fact-check", reason: brief.unverifiedClaims.join(" ; ").slice(0, 300) || "CENTRAL_CLAIM_UNSUPPORTED" };
 
+  // Part d'images IA du jour : contrôlée après les faits, dont la vérification reste nécessaire pour publier.
+  if (await aiShareReached(env)) return { status: "unavailable", reason: "AI_SHARE_REACHED" };
+
   // 5-9. Génération, double contrôle, nouvelle tentative avec les défauts relevés.
   const history = (await db.prepare("SELECT id, attempt, status, prompt, model, raw_key, reject_reason, qa_json FROM image_generations WHERE article_key = ? AND input_hash = ? ORDER BY attempt").bind(key, hash).all<GenerationRow>()).results ?? [];
   // Image déjà payée mais pas encore contrôlée (contrôleur en panne) : on la reprend.
@@ -181,8 +186,7 @@ async function run(env: IllustrationEnv, table: ArticleTable, id: string | numbe
       raw = await object.arrayBuffer();
     } else {
       if (!(await secondReviewAvailable(env))) return { status: "unavailable", reason: "SECOND_REVIEW_UNAVAILABLE" };
-      const prompt = buildImagePrompt(article, brief, feedback);
-      const generated = await geminiImage(env, prompt, call);
+      const { prompt, ...generated } = await generate(env, article, brief, feedback, attempt, call, trace);
       attempt++;
       row = { id: `gen_${crypto.randomUUID()}`, attempt, status: "pending_review", prompt, model: generated.model, raw_key: null, reject_reason: null, qa_json: null };
       if (!generated.bytes) {
@@ -193,7 +197,7 @@ async function run(env: IllustrationEnv, table: ArticleTable, id: string | numbe
       raw = generated.bytes;
       // Original intact (métadonnées de provenance du fournisseur comprises), hors du chemin public servi par le site.
       row.raw_key = `originals/${key.replace(":", "-")}/${row.id}.${generated.mimeType.includes("png") ? "png" : generated.mimeType.includes("webp") ? "webp" : "jpg"}`;
-      await bucket.put(row.raw_key, raw, { httpMetadata: { contentType: generated.mimeType }, customMetadata: { provider: "Google Gemini", model: generated.model, ai_generated: "true" } });
+      await bucket.put(row.raw_key, raw, { httpMetadata: { contentType: generated.mimeType }, customMetadata: { provider: generated.model === CLOUDFLARE_IMAGE_MODEL ? "Cloudflare Workers AI" : "Google Gemini", model: generated.model, ai_generated: "true" } });
       await insertGeneration(db, key, hash, row, generated.cost);
     }
 
@@ -220,6 +224,19 @@ async function run(env: IllustrationEnv, table: ArticleTable, id: string | numbe
     return { status: "accepted", ...saved, score: verdict.score };
   }
   return { status: "exhausted", reason: `${MAX_ATTEMPTS}_ATTEMPTS_REJECTED` };
+}
+
+/** Premier essai : FLUX.2 (Cloudflare) ; suivants : Gemini. L'un prend le relais si l'autre est indisponible. */
+async function generate(env: IllustrationEnv, article: ArticleInput, brief: Brief, feedback: string[], done: number, call: { backfill: boolean }, trace: string[]) {
+  const gemini = async () => { const prompt = buildImagePrompt(article, brief, feedback); return { prompt, ...await geminiImage(env, prompt, call) }; };
+  if (!cloudflareImagesEnabled(env)) return gemini();
+  const cloudflare = async () => { const prompt = buildShortPrompt(brief, feedback); return { prompt, ...await cloudflareImage(env, prompt, call) }; };
+  const [first, second] = done === 0 ? [cloudflare, gemini] : [gemini, cloudflare];
+  try { return await first(); } catch (error) {
+    if (!(error instanceof EngineUnavailableError)) throw error;
+    trace.push(`relais : ${error.message.slice(0, 80)}`);
+    return second();
+  }
 }
 
 function lastIssues(history: GenerationRow[]): string[] {
@@ -260,7 +277,7 @@ async function publish(env: IllustrationEnv, table: ArticleTable, id: string | n
     env.DB.prepare(`INSERT INTO media_assets (id, original_source_url, original_source_domain, original_provider, original_result_id, storage_provider, storage_key_original, storage_key_article, storage_key_card, storage_key_thumbnail, public_url_article, mime_type, extension, width, height, aspect_ratio, size_bytes, sha256_hash, title, alt_text, caption, credit, copyright_notice, search_query, normalized_search_query, category, quality_score, relevance_score, rights_status, validation_status, status)
       VALUES (?, ?, 'bobo-news.com', ?, ?, 'r2', ?, ?, ?, ?, ?, 'image/webp', 'webp', 1200, 675, ?, ?, ?, ?, ?, ?, ?, ?, '', '', ?, ?, ?, 'authorized', 'validated', 'active')`)
       .bind(mediaId, publicUrl, GEMINI_ILLUSTRATION_PROVIDER, row.id, row.raw_key, `${prefix}/article.webp`, `${prefix}/thumb-800.webp`, `${prefix}/thumb-480.webp`, publicUrl, 1200 / 675, main.byteLength, mainHash, article.title, alt, AI_MENTION, AI_MENTION,
-        `Création Bobo News — image générée par ${row.model ?? "Google Gemini"} (Google), sans valeur documentaire`, article.category, qa.verdict.score, qa.verdict.score),
+        `Création Bobo News — image générée par ${row.model === CLOUDFLARE_IMAGE_MODEL ? "FLUX.2 Klein (Black Forest Labs, Cloudflare Workers AI)" : `${row.model ?? "Google Gemini"} (Google)`}, sans valeur documentaire`, article.category, qa.verdict.score, qa.verdict.score),
     env.DB.prepare(`UPDATE ${table} SET image_url = ?, featured_image_url = ?, featured_image_media_id = ?, image_alt = ?, image_credit = ?, image_source = 'Bobo News (IA)', image_kind = '${GEMINI_ILLUSTRATION_KIND}',
         image_source_url = NULL, image_source_page = NULL, image_search_provider = '${GEMINI_ILLUSTRATION_PROVIDER}', image_strategy = 'v4', image_status = 'ready', image_search_status = 'ready', image_search_completed = 1, image_query = ?,
         publication_blocked_reason = CASE WHEN publication_blocked_reason IN ('FACT_CHECK_REQUIRED', 'FACT_CHECK_PENDING') THEN NULL ELSE publication_blocked_reason END WHERE id = ? AND COALESCE(featured_image_locked, 0) = 0`)

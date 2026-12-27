@@ -1,5 +1,6 @@
 import { auditBatch, nextRepairs, repairArticle, rollbackArticle, setImageLock } from "./audit";
 import { MIN_SCORE, geminiIllustrationsEnabled, imageModels, limits, visionModels, type IllustrationEnv } from "./config";
+import { aiShare, imagesToday } from "./ai-share";
 import { articleKey } from "./orchestrator";
 import { ensureIllustrationSchema, readEngineBreaker } from "./store";
 
@@ -37,7 +38,7 @@ async function status(env: IllustrationEnv): Promise<Response> {
   const repairs = await all("SELECT i.article_id, i.reasons, i.action, i.checked_at, i.repaired_at, a.title, a.slug, a.image_url, a.featured_image_locked AS locked FROM image_audits i JOIN article_drafts a ON a.id = i.article_id WHERE i.action != 'ok' ORDER BY COALESCE(i.repaired_at, i.checked_at) DESC LIMIT 40");
   return json({
     ok: true, enabled: geminiIllustrationsEnabled(env), keyConfigured: Boolean(env.GEMINI_API_KEY), threshold: MIN_SCORE, models: { image: imageModels(env), vision: visionModels(env) },
-    breaker: { state: breaker.state, lastError: breaker.lastError ?? null }, limits: limits(env),
+    breaker: { state: breaker.state, lastError: breaker.lastError ?? null }, limits: limits(env), share: { max: aiShare(env), ...await imagesToday(db) },
     spend: { day, usd: budget?.spent_usd ?? 0, backfillUsd: budget?.backfill_usd ?? 0, calls: budget?.calls ?? 0, monthUsd: month?.usd ?? 0, estimated: true },
     week: outcomes, rejections: reasons, audits, publishedTotal: published?.n ?? 0, notAudited: manual?.n ?? 0,
     held: held.map((row) => { const { brief_json, ...rest } = row as { brief_json: string }; return { ...rest, claims: (JSON.parse(brief_json) as { unverifiedClaims?: string[] }).unverifiedClaims ?? [] }; }),

@@ -17,6 +17,8 @@ Code : `apps/worker/src/media/illustration/`. Supervision : page « Illustration
 |---|---|---|
 | Vérification des faits, direction visuelle | `brief.ts` | Compare l'article aux sources enregistrées, extrait personnes, lieux et thèmes, choisit le sujet visuel |
 | Génération | `gemini-client.ts` | API Gemini côté Worker seulement, relances espacées, coupe-circuit, modèle suivant si le premier disparaît |
+| Premier essai | `cloudflare-image.ts` | FLUX.2 Klein sur Workers AI, environ 0,03 $ ; Gemini prend les essais suivants, chacun relaie l'autre en cas de panne |
+| Part d'images IA | `ai-share.ts` | 20 % au plus des images du jour (`AI_IMAGE_DAILY_SHARE`) : une image IA pour quatre vraies photos ; au-delà, article sans image, repris plus tard |
 | Contrôle qualité | `quality.ts` | Note sur 100 par Gemini, sans voir le prompt, puis droit de veto d'un modèle d'un autre éditeur (Mistral) |
 | Formats et signature | `render.ts` | Vrai logo, rubrique, mention IA, six formats |
 | Coûts et infrastructure | `store.ts`, `ops/queues.ts` | Plafonds réservés avant chaque appel, verrou, files |

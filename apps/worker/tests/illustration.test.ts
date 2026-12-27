@@ -536,3 +536,70 @@ test("verrou posé depuis l'administration : respecté partout, même en recherc
     assert.equal(t.one("SELECT image_url FROM article_drafts").image_url, "https://media.example/media/1.webp");
   } finally { g.restore(); }
 });
+
+const flux = (fail = false) => {
+  const calls: Array<{ model: string; input: any }> = []; const review = secondAi();
+  return { calls, async run(model: string, input: any) { calls.push({ model, input }); if (!model.includes("flux")) return review.run(); if (fail) throw new Error("flux down"); return { image: btoa("\xff\xd8flux") }; } };
+};
+const fluxCalls = (ai: ReturnType<typeof flux>) => ai.calls.filter((call) => call.model.includes("flux"));
+
+test("Cloudflare : premier essai, mêmes contrôles, provenance et dépense exactes ; Gemini ensuite", async () => {
+  const ai = flux(); const t = setup({ ai, env: { CLOUDFLARE_ILLUSTRATIONS: "on" } }); addArticle(t.sqlite, 1);
+  const g = geminiFetch({ verdicts: [{ ...GOOD, unrelated: true }, GOOD] });
+  try {
+    assert.equal((await illustrateArticle(t.env, "article_drafts", 1, [])).status, "accepted");
+    assert.equal(fluxCalls(ai).length, 1); assert.equal(g.calls.image.length, 1);
+    const sent = fluxCalls(ai)[0].input.multipart; assert.match(sent.contentType, /^multipart\/form-data; boundary=/);
+    const form = await new Response(sent.body, { headers: { "content-type": sent.contentType } }).formData();
+    assert.equal(form.get("width"), "1920"); assert.match(String(form.get("prompt")), /no letters/);
+    const rows = t.many("SELECT * FROM image_generations ORDER BY attempt");
+    assert.deepEqual(rows.map((row) => [row.model, row.status]), [["@cf/black-forest-labs/flux-2-klein-9b", "rejected"], ["gemini-nano-banana-3", "accepted"]]);
+    assert.ok(t.one("SELECT spent_usd AS n FROM image_generation_budget").n >= 0.085);
+  } finally { g.restore(); }
+});
+
+test("Cloudflare accepté : la fiche nomme le vrai modèle, jamais Google", async () => {
+  const t = setup({ ai: flux(), env: { CLOUDFLARE_ILLUSTRATIONS: "on" } }); addArticle(t.sqlite, 1); const g = geminiFetch({});
+  try {
+    assert.equal((await illustrateArticle(t.env, "article_drafts", 1, [])).status, "accepted");
+    assert.equal(g.calls.image.length, 0);
+    const notice = t.one("SELECT copyright_notice AS n FROM media_assets").n; assert.match(notice, /FLUX\.2 Klein/); assert.doesNotMatch(notice, /Google/);
+    assert.equal(t.one("SELECT image_credit AS n FROM article_drafts").n, AI_MENTION);
+  } finally { g.restore(); }
+});
+
+test("Cloudflare en panne : Gemini prend le relais, rien n'est facturé ni compté en trop", async () => {
+  const t = setup({ ai: flux(true), env: { CLOUDFLARE_ILLUSTRATIONS: "on" } }); addArticle(t.sqlite, 1); const g = geminiFetch({});
+  try {
+    assert.equal((await illustrateArticle(t.env, "article_drafts", 1, [])).status, "accepted");
+    assert.equal(g.calls.image.length, 1); assert.equal(t.one("SELECT COUNT(*) AS n FROM image_generations").n, 1);
+  } finally { g.restore(); }
+});
+
+test("20 % d'images IA au plus : une pour quatre vraies photos, visuels génériques et veille exclus", async () => {
+  const t = setup({ env: { AI_IMAGE_DAILY_SHARE: "0.2" } }); addArticle(t.sqlite, 1); addArticle(t.sqlite, 2); const g = geminiFetch({});
+  const now = new Date().toISOString();
+  const photo = (id: number, fields = {}) => addArticle(t.sqlite, id, { status: "published", published_at: now, image_url: `u${id}`, image_kind: "wikimedia", ...fields });
+  try {
+    for (const id of [10, 11, 12]) photo(id);
+    photo(20, { image_kind: "editorial" }); photo(21, { published_at: "2020-01-01 00:00:00" });
+    assert.deepEqual(await illustrateArticle(t.env, "article_drafts", 1, []), { status: "unavailable", reason: "AI_SHARE_REACHED" });
+    assert.equal(g.calls.image.length, 0);
+    assert.equal(t.one("SELECT COUNT(*) AS n FROM image_briefs").n, 1, "les faits restent vérifiés : l'article peut paraître");
+    photo(13);
+    assert.equal((await illustrateArticle(t.env, "article_drafts", 1, [])).status, "accepted");
+    const second = await illustrateArticle(t.env, "article_drafts", 2, []);
+    assert.equal(second.status === "unavailable" && second.reason, "AI_SHARE_REACHED");
+  } finally { g.restore(); }
+});
+
+test("part IA atteinte : photo trompeuse retirée et article gardé dans la file, sans essai perdu", async () => {
+  const t = setup({ env: { AI_IMAGE_DAILY_SHARE: "0.2" } }); const g = geminiFetch({});
+  addArticle(t.sqlite, 1, { status: "published", published_at: "2020-01-01", image_url: "https://x/1.jpg", image_kind: "wikimedia" });
+  await ensureIllustrationSchema(t.db); t.sqlite.exec("INSERT INTO image_audits (article_id, image_url, verdict, reasons, action, attempts) VALUES (1, 'https://x/1.jpg', '{}', 'UNRELATED', 'repair', 0)");
+  try {
+    assert.equal(await repairArticle(t.env, 1), "generic");
+    const audit = t.one("SELECT * FROM image_audits"); assert.equal(audit.action, "repair"); assert.equal(audit.attempts, 0); assert.ok(audit.next_at && audit.previous_json);
+    assert.equal(g.calls.image.length, 0);
+  } finally { g.restore(); }
+});

@@ -8,6 +8,7 @@ import { emitStudioWebhook } from "./studio-webhook";
 import { hasPublicationPhoto } from "./media/publication-photo";
 import { geminiIllustrationsEnabled, type IllustrationEnv } from "./media/illustration/config";
 import { ensureIllustrationSchema, isHeldForFactCheck } from "./media/illustration/store";
+import { aiShareReached } from "./media/illustration/ai-share";
 import { publicationFactHold } from "./media/illustration/orchestrator";
 import { illustrationAdmin, illustrationSweep, repairArticle, setImageLock } from "./media/illustration/admin";
 import { TECHNICAL, backlogStep, readBacklog, resumeBacklog, startBacklog, stopBacklog, type BacklogState } from "./ops/backlog";
@@ -1886,6 +1887,7 @@ function backlogDeps(env: Env): Parameters<typeof backlogStep>[0] {
       return issue === "unknown" ? TECHNICAL : issue === "duplicate" ? "DUPLICATE_RECENT" : issue === "outdated" ? "OUTDATED" : null;
     },
     review: async (draft) => (await reviewDraftBeforePublication(env, draft as unknown as ClusterDraftRow)).status,
+    aiShareReached: () => aiShareReached(env),
     illustrate: (draft, state) => illustrateRow(funded(state), "article_drafts", draft),
     validate: async (draft, state) => {
       const result = await validateDraftForPublication(funded(state), draft as unknown as ClusterDraftRow, { sourceDays: state.days + 1, duplicateHours: duplicateHours(state) });

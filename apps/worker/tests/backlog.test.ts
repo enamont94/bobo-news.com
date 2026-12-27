@@ -158,3 +158,14 @@ test("tri du lot : drames, justice, guerre, élections et santé reconnus, actua
   for (const title of ["Trois personnes tuées dans une fusillade", "Une fillette tuée dans une collision à Lyon", "Féminicide à Toulouse", "Viols de Mazan : le verdict attendu", "Accident mortel sur l'A7", "Bombardements à Gaza", "Cinq ans de prison pour l'ancien maire", "Présidentielle 2027 : les candidats en tête", "Un adolescent porté disparu", "Meurtre à Nice", "Épidémie de grippe", "Des frappes russes sur Kiev", "Un corps retrouvé dans la Seine", "Explosion dans une usine", "Un immeuble s'effondre", "Naufrage d'un bateau", "Saisie record de cocaïne", "Un ministre visé par des soupçons"]) assert.equal(isDelicate(title), true, title);
   for (const title of ["Rennes inaugure une ligne de tramway", "Le PSG s'impose à Marseille", "Apple dévoile son nouveau téléphone", "Le Louvre rouvre sa galerie", "La Bourse de Paris finit en hausse"]) assert.equal(isDelicate(title), false, title);
 });
+
+test("lot : vraie photo trouvée → publié ; part d'images IA atteinte → laissé de côté, sans panne", async () => {
+  const t = setup([1, 2], { aiShareReached: async () => true });
+  t.deps.illustrate = async (draft) => {
+    if (draft.id === 1) return { status: "editorial" };
+    t.sqlite.prepare("UPDATE article_drafts SET image_url = 'u', image_kind = 'wikimedia' WHERE id = ?").run(draft.id); return { status: "external" };
+  };
+  await startBacklog(t.db, t.deps.enqueue, { days: 7, limit: 10, budgetUsd: 5 }); await t.drain();
+  const state = await readBacklog(t.db);
+  assert.deepEqual(t.live(), [2]); assert.equal(state?.skipped.AI_SHARE_REACHED, 1); assert.equal(state?.status, "done");
+});

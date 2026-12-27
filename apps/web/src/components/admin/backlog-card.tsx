@@ -5,7 +5,7 @@ import { useCallback, useEffect, useState } from "react";
 type Backlog = { status: "running" | "done" | "stopped"; limit: number; budgetUsd: number; processed: number; published: number; skipped: Record<string, number>; note: string | null };
 
 const SKIPPED: Record<string, string> = {
-  SENSITIVE_REQUIRES_HUMAN: "sujet sensible, à valider par vous", DUPLICATE_RECENT: "sujet déjà publié", FACT_CHECK_REQUIRED: "faits à vérifier", PHOTO_NO_VALID_IMAGE: "aucune image validée",
+  SENSITIVE_REQUIRES_HUMAN: "sujet sensible, à valider par vous", DUPLICATE_RECENT: "sujet déjà publié", FACT_CHECK_REQUIRED: "faits à vérifier", AI_SHARE_REACHED: "part d’images IA du jour atteinte", PHOTO_NO_VALID_IMAGE: "aucune image validée",
   REVIEW_REJECTED: "refusé à la relecture", ALREADY_HANDLED: "déjà traité", ERROR: "erreur technique", OUTDATED: "actualité dépassée", SOURCE_DATE_OR_NAME: "source trop ancienne",
 };
 const STATUS = { running: "En cours", done: "Terminé", stopped: "Arrêté" };

@@ -10,6 +10,7 @@ type Status = {
   models: { image: string[]; vision: string[] };
   breaker: { state: string; lastError: string | null };
   limits: { daily: number; monthly: number; backfill: number };
+  share?: { max: number; ai: number; real: number };
   spend: { usd: number; backfillUsd: number; calls: number; monthUsd: number };
   week: Row[]; rejections: Row[]; audits: Row[]; publishedTotal: number; notAudited?: number;
   held: Array<Row & { claims: string[] }>; recent: Row[]; repairs: Row[];
@@ -74,6 +75,7 @@ export function IllustrationsPanel() {
           <Stat label="Dépense du jour (estimée)" value={`${usd(status.spend.usd)} / ${usd(status.limits.daily)}`} />
           <Stat label="Dont anciennes images" value={`${usd(status.spend.backfillUsd)} / ${usd(status.limits.backfill)}`} />
           <Stat label="Dépense du mois (estimée)" value={`${usd(status.spend.monthUsd)} / ${usd(status.limits.monthly)}`} />
+          {status.share ? <Stat label="Images IA du jour" value={`${status.share.ai} sur ${status.share.ai + status.share.real} (${Math.round(status.share.max * 100)} % au plus)`} /> : null}
           <Stat label="Appels du jour" value={status.spend.calls} />
           <Stat label="Publiées (7 jours)" value={count(status.week, "status", "accepted")} />
           <Stat label="Refusées (7 jours)" value={count(status.week, "status", "rejected")} />

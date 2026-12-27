@@ -32,6 +32,8 @@ export type BacklogDeps = {
   facts: (draft: BacklogDraft, state: BacklogState) => Promise<string | null>;
   review: (draft: BacklogDraft) => Promise<"approved" | "rejected" | "unavailable">;
   illustrate: (draft: BacklogDraft, state: BacklogState) => Promise<{ status?: string }>;
+  /** Part d'images IA du jour atteinte : le brouillon est laissé de côté, sans compter une panne. */
+  aiShareReached?: () => Promise<boolean>;
   validate: (draft: BacklogDraft, state: BacklogState) => Promise<string | null>;
   published: () => void;
 };
@@ -189,8 +191,9 @@ async function publishOne(deps: BacklogDeps, draft: BacklogDraft, state: Backlog
   const fresh = await db.prepare("SELECT * FROM article_drafts WHERE id = ?").bind(draft.id).first<BacklogDraft>();
   if (!fresh || fresh.status !== "draft") return "ALREADY_HANDLED";
   // « kept » : image déjà en place, revalidée par le moteur ; ses droits sont recontrôlés plus bas.
-  const settled = ["generated", "locked"].includes(String(image.status)) || image.status === "kept" && Boolean(fresh.image_url) && fresh.image_kind !== "editorial";
+  const settled = ["generated", "external", "locked"].includes(String(image.status)) || image.status === "kept" && Boolean(fresh.image_url) && fresh.image_kind !== "editorial";
   if (!settled) {
+    if (image.status !== "fact-check-required" && await deps.aiShareReached?.()) return "AI_SHARE_REACHED";
     // Photo libre vérifiée : seulement après trois illustrations refusées, jamais à cause d'une panne.
     if (!(await illustrationRefused(db, draft.id))) return TECHNICAL;
     if (!fresh.image_url || fresh.image_kind === "editorial") return block("PHOTO_NO_VALID_IMAGE");

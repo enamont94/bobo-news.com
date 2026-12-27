@@ -21,6 +21,10 @@ export type IllustrationEnv = {
   GEMINI_IMAGE_DAILY_USD?: string;
   GEMINI_IMAGE_MONTHLY_USD?: string;
   GEMINI_BACKFILL_DAILY_USD?: string;
+  /** Part maximale d'images IA parmi les images du jour ("0.2" = 20 %). */
+  AI_IMAGE_DAILY_SHARE?: string;
+  /** "on" : premier essai avec FLUX.2 sur Workers AI, essais suivants avec Gemini. */
+  CLOUDFLARE_ILLUSTRATIONS?: string;
   /** Budget d'un lot de publication, à part du plafond quotidien : « jour de départ|total autorisé depuis ce jour ». */
   GEMINI_BATCH_CAP?: string;
 };

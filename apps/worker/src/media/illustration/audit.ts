@@ -16,7 +16,7 @@ export const REPAIRS_PER_RUN = 3;
 /** Trois échecs propres à l'article, ou vingt-quatre pannes générales. Budget, pause, quota, clé ou modèle refusés : rien n'est compté. */
 const FAILURE = 8;
 const MAX_FAILURES = 3 * FAILURE;
-const failureWeight = (reason: string) => /BUDGET|PAUSED|NO_MODEL|SECOND_REVIEW_UNAVAILABLE|GEMINI_HTTP_40[134]|API.?key/i.test(reason) ? 0 : /GEMINI_(HTTP_(400|5\d\d|408|429)|NETWORK|BODY)|REVIEWER_ERROR|TIME_BUDGET/.test(reason) ? 1 : FAILURE;
+const failureWeight = (reason: string) => /BUDGET|AI_SHARE|CLOUDFLARE_IMAGE_QUOTA|PAUSED|NO_MODEL|SECOND_REVIEW_UNAVAILABLE|GEMINI_HTTP_40[134]|API.?key/i.test(reason) ? 0 : /GEMINI_(HTTP_(400|5\d\d|408|429)|NETWORK|BODY)|REVIEWER_ERROR|TIME_BUDGET/.test(reason) ? 1 : FAILURE;
 
 export type PublishedImage = {
   id: number; title: string; image_url: string | null; image_kind: string | null; image_credit: string | null; image_source: string | null; featured_image_locked: number | null;
@@ -209,8 +209,8 @@ export async function repairArticle(env: IllustrationEnv, id: number): Promise<s
     if (result.status !== "accepted" && await editorChanged(env.DB, id, row)) return "skipped";
     if (result.status === "accepted") action = "replaced"; // fiche et image précédente déjà enregistrées avec la publication
     else {
-      const outOfBudget = result.status === "unavailable" && /BUDGET_REACHED|spending cap/i.test(result.reason);
-      // Budget épuisé (jour ou plafond Google), pas une simple panne : une photo trompeuse n'attend pas en ligne qu'il revienne.
+      const outOfBudget = result.status === "unavailable" && /BUDGET_REACHED|AI_SHARE_REACHED|spending cap/i.test(result.reason);
+      // Budget ou part d'images IA épuisés (jour ou plafond Google), pas une simple panne : une photo trompeuse n'attend pas en ligne qu'il revienne.
       // L'article reste dans la file pour retrouver une vraie image dès que possible.
       if (harmful && outOfBudget) {
         await useGeneric(env, id, row, "repair");
