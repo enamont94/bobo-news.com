@@ -84,6 +84,8 @@ export async function searchPhotos(article: { publishedAt?: string | null }, pla
       if (kind === "subject" && !candidate.depicts?.length && !cites(candidate, subject)) continue;
       // La date seule ne prouve rien : une photo du même jour doit aussi nommer le sujet.
       const level = kind === "context" ? "context" : sameDays && cites(candidate, subject) ? "event" : "archive";
+      // Deux photos au plus par scène : cinq contrôles couvrent ainsi plusieurs idées.
+      if (kind === "context" && kept >= 2) break;
       photos.push({ candidate, score: rate(candidate, level, date), level, subject }); kept++;
     }
     return kept;
@@ -109,8 +111,9 @@ export async function searchPhotos(article: { publishedAt?: string | null }, pla
     }
     if (!photos.length && subjects[0]) await ask(`openverse « ${subjects[0].title} »`, () => searchOpenverse(query(subjects[0].title, "entity"), fetcher), subjects[0].title, "subject");
     // Photo de contexte seulement si aucun sujet nommé n'a donné de photo.
-    for (const scene of plan.scenes.slice(0, 3)) {
-      if (photos.length) break;
+    const named = photos.length;
+    for (const scene of plan.scenes.slice(0, 5)) {
+      if (named || photos.length >= enough) break;
       await ask(`commons « ${scene} »`, () => searchCommons(query(scene, "entity"), fetcher, { limit: 24 }), scene, "context");
     }
     if (!photos.length && plan.scenes[0]) await ask(`openverse « ${plan.scenes[0]} »`, () => searchOpenverse(query(plan.scenes[0], "entity"), fetcher), plan.scenes[0], "context");

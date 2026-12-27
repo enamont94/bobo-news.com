@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { fetchCatalogue } from "../src/media/photo-engine";
 import { judgePhoto, parseBlind, parseEditorial, scorePair } from "../src/media/visual-judge";
+import { serviceScenes, sharesService } from "../src/media/french-services";
 import { planFromBrief, resolveSubjects, searchPhotos } from "../src/media/visual-search";
 import { parsePhotoReview, reviewPhoto } from "../src/media/photo-review";
 import { featureOverBudget } from "../src/cache/d1-budget";
@@ -238,4 +239,40 @@ test("coupure réseau : à réessayer, jamais comptée comme une photo refusée 
   for (const message of ["70/100 NOTE_70", "PHOTO_DEJA_UTILISEE_3", "IMAGE_DOWNLOAD_HTTP_404", "MAUVAISE_PERSONNE"]) assert.equal(isDownloadOutage(message), false, message);
   assert.equal(featureOverBudget({ features: { photos: 242_349 } } as never, "photos"), false);
   assert.equal(featureOverBudget({ features: { photos: 3_000_001 } } as never, "photos"), true);
+});
+
+const SEARCH_STORY = { title: "Une battue pour retrouver une adolescente", excerpt: "Les gendarmes coordonnent les recherches.", content: "La gendarmerie mobilise des bénévoles.", category: "france" };
+
+test("service en intervention : seulement s'il figure dans l'article ET dans la fiche, en France", () => {
+  assert.deepEqual(serviceScenes(SEARCH_STORY), ["véhicule gendarmerie nationale"]);
+  assert.deepEqual(serviceScenes({ ...SEARCH_STORY, category: "international" }), []);
+  assert.equal(sharesService(SEARCH_STORY, { title: "Véhicule_de_la_Gendarmerie" }), true);
+  assert.equal(sharesService(SEARCH_STORY, { title: "French fireman", description: "Sapeur-pompier" }), false);
+  assert.equal(sharesService({ title: "Manifestation contre le racisme à Lisieux", category: "societe" }, { title: "Sapeur-pompier" }), false);
+});
+
+test("vues du lieu toutes refusées : le site cherche ensuite les scènes et le service (battue de Meurthe-et-Moselle)", async () => {
+  const { sqlite, db } = memoryD1(); addArticle(sqlite, 1); const media = fakeMedia(); const original = globalThis.fetch;
+  const jpeg = new Uint8Array(4000); jpeg.set([0xff, 0xd8, 0xff, 0xc0, 0x00, 0x11, 0x08, 0x07, 0xd0, 0x0b, 0xb8, 0x03]);
+  const rules: boolean[] = [];
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    const url = decodeURIComponent(String(input).replace(/\+/g, " "));
+    if (url.startsWith("https://upload.wikimedia.org/")) return new Response(jpeg, { headers: { "content-type": "image/jpeg", "content-length": "4000" } });
+    if (/titles=/.test(url)) return Response.json(wiki("Meurthe-et-Moselle", "Q12548"));
+    if (/P180=Q12548/.test(url)) return Response.json(pages(page(1, "Chapelle de Meurthe-et-Moselle", { DateTimeOriginal: "2023-05-01" })));
+    return Response.json(/véhicule gendarmerie/.test(url) ? pages(page(1, "Véhicule gendarmerie nationale", { DateTimeOriginal: "2024-05-01" })) : {});
+  }) as typeof fetch;
+  const AI = { run: async (_: string, body: { messages: Array<{ content: unknown }> }) => {
+    const user = body.messages[1].content;
+    if (Array.isArray(user)) return { response: JSON.stringify(BLIND_OK) };
+    const chapel = String(user).includes("Chapelle"); rules.push(String(body.messages[0].content).includes("Extra rule"));
+    return { response: JSON.stringify({ ...JUDGE_OK, story_kind: "event", ...(chapel ? { match: "related", connection: "weak" } : {}) }) };
+  } };
+  try {
+    const trace: string[] = [];
+    const { found } = await findPlannedPhoto({ DB: db, IMAGES: media.images, MEDIA_BUCKET: media.bucket, MEDIA_PUBLIC_URL: "https://media.example", AI } as never, { id: 1, published_at: "2026-12-27 03:37:55", ...SEARCH_STORY }, { subjects: ["Meurthe-et-Moselle"], scenes: ["search party volunteers field"] }, trace);
+    assert.match(found?.candidate.title ?? "", /gendarmerie/, trace.join(" | "));
+    assert.match(found!.candidate.v5!.score.label!, /illustration/i);
+    assert.deepEqual(rules, [false, true], "la règle du service ne vaut que pour la photo de ce service");
+  } finally { globalThis.fetch = original; }
 });

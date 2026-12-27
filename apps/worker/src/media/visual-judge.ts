@@ -5,6 +5,7 @@
  * Les modèles constatent, le code note : un défaut bloquant l'emporte sur tout score.
  */
 import type { D1Database } from "@cloudflare/workers-types";
+import { sharesService } from "./french-services";
 import { canSpendNeurons, neuronsUsedToday, recordNeurons, responseText, type AiBinding } from "../content/workers-ai";
 
 type Env = { AI?: AiBinding; DB: D1Database; WORKERS_AI_DAILY_NEURONS?: string };
@@ -35,6 +36,10 @@ The photo is published with a visible label giving its year ("archive") or sayin
 - mistaken_for_event: readers would believe the photo shows the very event reported although it does not, despite the label (another protest, accident, disaster, raid, match).
 - implicates_innocent: on a story about a crime, accident, illness, death or accusation, the photo shows an identifiable person, home, shop or company that is not the one concerned.
 Return one JSON object with exactly these keys, in this order: story_about (a few words naming what the story is about), photo_shows (a few words naming what the photo shows according to the catalogue entry), story_kind (one of the seven words), match ("exact", "related" or "none"), connection ("strong", "acceptable" or "weak"), contradiction, wrong_person, wrong_sport, wrong_place, wrong_version, mistaken_for_event, implicates_innocent (booleans), reason (one short French sentence).`;
+
+/** Ajoutée seulement si l'article et la fiche citent le même service français (vérifié par le code). */
+const SERVICE_RULE = `
+Extra rule, because the story and the catalogue entry both name the same French emergency or police service: when that service is acting in the story and the photo is a neutral view of it (vehicle, station, equipment, officers seen from behind or from afar), it counts as match "exact", connection "strong", and wrong_place is false. It stays "related" when the service is only mentioned in passing, or when the photo shows a ceremony, a parade, a protest, an arrest or a recognisable officer.`;
 
 const record = (output: unknown): Record<string, unknown> => { const text = responseText(output); const value = JSON.parse(text.slice(text.indexOf("{"), text.lastIndexOf("}") + 1)); if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("INVALID"); return value; };
 const text = (value: unknown) => (Array.isArray(value) ? value.join(", ") : String(value ?? "")).trim().slice(0, 300);
@@ -107,7 +112,7 @@ export type CatalogueEntry = { title: string; description?: string; categories?:
 export async function judgePhoto(env: Env, image: { bytes: ArrayBuffer; mimeType: string }, article: JudgedArticle, entry: CatalogueEntry, facts: PhotoFacts): Promise<PhotoVerdict> {
   try {
     const view = parseBlind(await ask(env, "photo_blind", [{ role: "system", content: BLIND }, { role: "user", content: [{ type: "text", text: "Picture to describe." }, { type: "image_url", image_url: { url: dataUri(image.bytes, image.mimeType) } }] }], 350));
-    const editorial = parseEditorial(await ask(env, "photo_editorial", [{ role: "system", content: EDITORIAL }, { role: "user", content: JSON.stringify({
+    const editorial = parseEditorial(await ask(env, "photo_editorial", [{ role: "system", content: entry.use === "context" && sharesService(article, entry) ? EDITORIAL + SERVICE_RULE : EDITORIAL }, { role: "user", content: JSON.stringify({
       story: { title: article.title.slice(0, 400), summary: (article.excerpt ?? "").slice(0, 700), category: article.category ?? null, text: (article.content ?? "").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").slice(0, 3000) },
       catalogue: { file: entry.title.slice(0, 200), description: (entry.description ?? "").slice(0, 400), categories: (entry.categories ?? []).slice(0, 12), date: entry.date ?? null, label: entry.use },
       blind_description: view,

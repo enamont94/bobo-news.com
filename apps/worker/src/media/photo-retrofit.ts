@@ -33,7 +33,8 @@ import { BRAND_CATEGORY_BADGES, BRAND_LOGO_BADGE } from "./brand-assets.generate
 import { BRAND_HEIGHT, BRAND_LAYOUT, BRAND_WIDTH, brandCategorySlug } from "./brand-layout";
 import { contextualPages, isContextualPhotoFile, nationalTeamPages, rotationIndex } from "./contextual-photo";
 import { EXCELLENT_SCORE, judgePhoto, type PhotoVerdict } from "./visual-judge";
-import { searchPhotos, type PhotoPlan } from "./visual-search";
+import { serviceScenes } from "./french-services";
+import { searchPhotos, type FoundPhoto, type PhotoPlan } from "./visual-search";
 import { PHOTO_ENGINE_VERSION, fetchCatalogue, findScoredPhotos, type PhotoCandidate, type PhotoScore } from "./photo-engine";
 
 export type RetrofitEnv = {
@@ -877,17 +878,20 @@ async function recordCandidate(db: D1Database, key: string, photo: PhotoCandidat
  * réutilisation limitée, cadrage HD et contrôle des pixels obligatoire.
  */
 export async function findPlannedPhoto(env: RetrofitEnv, article: { id: number | string; title: string; excerpt?: string | null; content?: string | null; category?: string | null; published_at?: string | null }, plan: PhotoPlan, trace: string[]): Promise<{ found: Found | null; technical: boolean }> {
-  // 24 requêtes au plus : 16 de recherche, le reste pour télécharger ; la suite du traitement garde sa part du quota.
-  const counter: Counter = { n: 0, ext: EXTERNAL_FETCH_BUDGET - 24 };
-  const search = await searchPhotos({ publishedAt: article.published_at }, plan, (url) => {
+  // 24 requêtes au plus par passe : 16 de recherche, le reste pour télécharger ; la suite du traitement garde sa part du quota.
+  const exclude = await rejectedRecently(env.DB, `draft:${article.id}`);
+  let technical = false; let best: { photo: FoundPhoto; original: DownloadedImage; verdict: PhotoVerdict } | null = null;
+  const year = Number(String(article.published_at ?? "").slice(0, 4)) || new Date().getUTCFullYear();
+  const log = async (photo: PhotoCandidate, verdict: Pick<PhotoVerdict, "total" | "breakdown" | "reason" | "accepted">) => { await recordCandidate(env.DB, `draft:${article.id}`, photo, verdict).catch(() => {}); };
+  /** Une passe de recherche et de contrôle. `usable` faux : contrôleur visuel indisponible, inutile de continuer. */
+  const pass = async (step: PhotoPlan): Promise<{ usable: boolean; context: boolean }> => {
+  const counter: Counter = { n: 0, ext: EXTERNAL_FETCH_BUDGET - 24 }; let checks = 0; let tried = 0; let usable = true;
+  const search = await searchPhotos({ publishedAt: article.published_at }, step, (url) => {
     if (counter.ext >= EXTERNAL_FETCH_BUDGET - 8) throw new Error("SEARCH_BUDGET");
     return getJson<unknown>(url, counter);
-  }, { exclude: await rejectedRecently(env.DB, `draft:${article.id}`) });
+  }, { exclude });
   trace.push(...search.trace.map((line) => line.slice(0, 110)));
-  let technical = search.technical; let checks = 0; let tried = 0;
-  const year = Number(String(article.published_at ?? "").slice(0, 4)) || new Date().getUTCFullYear();
-  let best: { photo: (typeof search.photos)[number]; original: DownloadedImage; verdict: PhotoVerdict } | null = null;
-  const log = async (photo: PhotoCandidate, verdict: Pick<PhotoVerdict, "total" | "breakdown" | "reason" | "accepted">) => { await recordCandidate(env.DB, `draft:${article.id}`, photo, verdict).catch(() => {}); };
+  technical ||= search.technical;
   for (const { candidate: photo, score, level, subject } of search.photos) {
     if (checks >= 5 || tried >= 8 || (best && best.verdict.total >= EXCELLENT_SCORE)) break;
     tried++;
@@ -900,7 +904,7 @@ export async function findPlannedPhoto(env: RetrofitEnv, article: { id: number |
       checks++;
       const verdict = await judgePhoto(env as any, await renderReviewCrop(env.IMAGES!, original), article, { title: photo.title, description: photo.description, categories: photo.categories, date: photo.takenAt, use: level === "context" ? "context" : "archive" },
         { ageYears: score.photoYear === null ? null : Math.max(0, year - score.photoYear), sameEvent: level === "event", reused: uses, documented: Boolean(photo.creator && (photo.takenAt || photo.description)) });
-      if (verdict.unavailable) { technical = true; trace.push(`contrôle visuel indisponible : ${verdict.reason}`); break; }
+      if (verdict.unavailable) { technical = true; usable = false; trace.push(`contrôle visuel indisponible : ${verdict.reason}`); break; }
       await log(photo, verdict);
       if (!verdict.accepted) throw new Error(`${verdict.total}/100 ${verdict.reason}`);
       if (!best || verdict.total > best.verdict.total) best = { photo: { candidate: photo, score, level, subject }, original, verdict };
@@ -909,8 +913,14 @@ export async function findPlannedPhoto(env: RetrofitEnv, article: { id: number |
       trace.push(`rejet ${photo.title.slice(0, 40)} : ${String((error as Error)?.message ?? error).slice(0, 60)}`);
     }
   }
+  return { usable, context: search.photos.some((item) => item.level === "context") };
+  };
+  const scenes = [...plan.scenes.slice(0, 1), ...serviceScenes(article), ...plan.scenes.slice(1, 3)];
+  const first = await pass({ ...plan, scenes });
+  // Photos du sujet nommé toutes refusées (souvent de simples vues du lieu) : on cherche alors les scènes de l'histoire.
+  if (!best && first.usable && !first.context && scenes.length) { trace.push("sujet sans photo valable : recherche des scènes"); await pass({ subjects: [], scenes }); }
   if (best) {
-    const { photo: { candidate: photo, score, level, subject }, original, verdict } = best;
+    const { photo: { candidate: photo, score, level, subject }, original, verdict } = best as { photo: FoundPhoto; original: DownloadedImage; verdict: PhotoVerdict };
     try {
       const optimized = await renderBrandedCrop(env.IMAGES!, original, article.category);
       score.total = verdict.total; score.breakdown = verdict.breakdown; score.reasons = [verdict.reason];
