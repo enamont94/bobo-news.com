@@ -287,3 +287,12 @@ test("non-régression : autocollant sur un poteau classé « gare de Shinjuku »
   assert.equal((await run("scene")).accepted, true);
   const broken = await run("?"); assert.deepEqual([broken.accepted, broken.unavailable], [false, true], "réponse illisible : jamais une autorisation");
 });
+
+test("non-régression : rue ou immeuble quand seule la ville correspond (Pantin, Trappes) → refusé", async () => {
+  const db = { prepare: () => ({ bind() { return this; }, run: async () => ({ meta: {} }), first: async () => null, all: async () => ({ results: [] }) }), batch: async () => [] };
+  const run = (content: string, site: string) => judgePhoto({ DB: db as never, WORKERS_AI_DAILY_NEURONS: "120000", AI: { run: async (_: string, body: any) => ({ response: JSON.stringify(Array.isArray(body.messages[1].content) ? BLIND_OK : { ...JUDGE_OK, type: "town", site }) }) } as never },
+    { bytes: new ArrayBuffer(8), mimeType: "image/jpeg" }, { title: "Pantin : un drame dans un immeuble", content }, { title: "Quartier de l'église de Pantin", use: "archive" }, { ageYears: 1, sameEvent: false, reused: 0, documented: true });
+  const refused = await run("Les faits se sont produits à Pantin.", "Quartier de l'église"); assert.deepEqual([refused.accepted, refused.reason], [false, "SEULE_LA_VILLE_CORRESPOND"]);
+  assert.equal((await run("Les faits se sont produits à Pantin.", "")).accepted, false, "lieu sans nom : refus");
+  assert.equal((await run("La rénovation du <b>quartier de l’Église</b> commence.", "Quartier de l'église")).accepted, true, "l'article cite ce lieu précis");
+});

@@ -13,7 +13,7 @@ import { publicationFactHold } from "./media/illustration/orchestrator";
 import { illustrationAdmin, illustrationSweep, repairArticle, setImageLock } from "./media/illustration/admin";
 import { TECHNICAL, backlogStep, readBacklog, resumeBacklog, startBacklog, stopBacklog, type BacklogState } from "./ops/backlog";
 import { freshnessIssue, isDelicate } from "./ops/same-story";
-import { isEditorialPublicationHour } from "./content/publication-window";
+import { allowedByNow, isEditorialPublicationHour } from "./content/publication-window";
 import { PHOTO_DUE_WHERE, PHOTO_STRATEGY_COUNTS_SQL, PHOTO_STRATEGY_RECENT_SQL } from "./media/photo-automation";
 import { retrofitStatus, rollbackRetrofit } from "./media/photo-retrofit";
 import { clearPublicMemoryCache, databaseDegraded, deleteSnapshot, hasSnapshot, publicCacheRule, servePublicCached, storeSnapshot } from "./cache/public-cache";
@@ -30,7 +30,7 @@ import { alreadyProcessed, configuredLanes, enqueue, enqueueBatch, laneOfQueue, 
 import { AllProvidersFailedError, countProviderCall, describeBreaker, failover, geminiChat, GeminiError, PROVIDER_ORDER, providerCallsToday, readBreakers, saveBreaker, withBackoff, type BreakerState, type ProviderName } from "./content/ai-providers";
 import { canSpendNeurons, DEFAULT_ASSIST_MODELS, DEFAULT_REVIEW_MODELS, DEFAULT_WRITE_MODELS, estimateTokens, FREE_DAILY_NEURONS, neuronCost, neuronsUsedToday, recordNeurons, runWorkersAi, tierForStage, usageSummary, WorkersAiError, type AiBinding } from "./content/workers-ai";
 import { hasMalformedStructuredContent } from "./content/structured-content";
-import { editorialPreflight, buildReviewPrompt, formatReviewNotes, parseReviewResponse, REVIEW_SYSTEM_PROMPT, type ReviewResult } from "./content/editorial-review";
+import { editorialPreflight, buildReviewPrompt, formatReviewNotes, longFrenchDate, parseReviewResponse, REVIEW_SYSTEM_PROMPT, type ReviewResult } from "./content/editorial-review";
 import {
   adminCreatePodcastEpisode,
   adminDeletePodcastEpisode,
@@ -1213,6 +1213,12 @@ async function runHourlyEditorialSlot(env: Env) {
   if (targets.publishedToday >= HOURLY_ARTICLES_PER_DAY) {
     return { published: 0, category: null as string | null, source: "daily_target_reached", tried: [] as string[], notes };
   }
+  const parisHour = Number(new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/Paris", hour: "2-digit", hourCycle: "h23" }).format(new Date()));
+  const allowed = allowedByNow(expectedByHour(parisHour), HOURLY_ARTICLES_PER_DAY);
+  if (targets.publishedToday >= allowed) {
+    notes.push(`rythme du jour : ${targets.publishedToday} article(s) publiés, ${allowed} permis à ${parisHour} h`);
+    return { published: 0, category: null as string | null, source: "paced", tried: [] as string[], notes };
+  }
 
   // 1. Rattrapage : un brouillon recent presque pret (trop court ou refuse pour
   //    une erreur corrigeable) est complete/corrige puis relu, avant toute
@@ -1366,7 +1372,7 @@ async function correctDraftFromReview(env: Env, draft: ClusterDraftRow, reviewNo
   try {
     const result = await openRouterChat(env, {
       systemPrompt: "Tu es secretaire de redaction. Tu corriges un article de presse a partir des remarques d'un relecteur. Tu supprimes ou reformules uniquement les passages fautifs (erreur de date, fonction attribuee a tort, fait ou chiffre non source, mention d'un autre media). Tu ne rajoutes aucun fait nouveau. Tu conserves la longueur, la structure en paragraphes et le ton. Reponds uniquement avec l'article corrige complet, en texte brut, sans titre, sans Markdown, sans commentaire.",
-      userPrompt: `Date du jour : ${getTodayParisDateStr()}. Tes connaissances generales peuvent etre perimees : en cas de doute sur qui occupe une fonction, formule sans nommer le titulaire (« le president americain », « le gouvernement »).\n\nRemarques du relecteur :\n${reviewNotes.slice(0, 1500)}\n\nTitre : ${draft.title}\n\nArticle a corriger :\n${original.slice(0, 16_000)}`,
+      userPrompt: `Date du jour : ${longFrenchDate(getTodayParisDateStr())}. Tes connaissances generales peuvent etre perimees : en cas de doute sur qui occupe une fonction, formule sans nommer le titulaire (« le president americain », « le gouvernement »).\n\nRemarques du relecteur :\n${reviewNotes.slice(0, 1500)}\n\nTitre : ${draft.title}\n\nArticle a corriger :\n${original.slice(0, 16_000)}`,
       temperature: 0.2,
       maxTokens: 8_000,
       timeoutMs: 180_000,
@@ -1604,6 +1610,7 @@ async function logHourlySlot(env: Env, slot: { published: number; category: stri
     }
     return;
   }
+  if (slot.source === "paced") return; // Normal : le quota est étalé sur la journée.
   if (slot.source === "daily_target_reached") {
     await logAgent(env, "publication", "info", "Objectif du jour atteint : pas de nouvelle publication", null, runId);
     return;
@@ -4535,7 +4542,7 @@ async function enrichDraftContent(env: Env, draft: ClusterDraftRow): Promise<{ o
   try {
     const result = await openRouterChat(env, {
       systemPrompt: "Tu es journaliste a Bobo News. Tu prolonges un article de presse sans repeter le debut, dans le meme ton : precis, sobre, agreable a lire. Chaque paragraphe apporte une information nouvelle (precedent, explication d'un mecanisme, consequence concrete) ; aucun remplissage. N'invente jamais de fait, de chiffre, de date, de nom ni de citation. Ne cite et ne nomme jamais un autre media. Respecte la chronologie : ne presente pas un evenement passe comme a venir. Texte en paragraphes, sans titre, sans intertitre ni Markdown. Tournures interdites : « En conclusion », « En somme », « En resume », « Il est important de noter », « Il convient de souligner », « Force est de constater », « joue un role crucial », « reste a voir », les questions rhetoriques.",
-      userPrompt: `Date du jour : ${getTodayParisDateStr()}. Tes connaissances generales peuvent etre perimees : n'affirme jamais qui occupe actuellement une fonction (president, ministre...) si l'article ne le dit pas deja.\n\nComplete cet article pour qu'il atteigne au moins ${MIN_PUBLISHED_ARTICLE_CHARACTERS} caracteres.\n\nTitre: ${draft.title}\n\nArticle actuel (${currentLength} caracteres):\n${draft.content}\n\nRetourne uniquement la suite de l'article (pas le debut), en texte brut, sans JSON.`,
+      userPrompt: `Date du jour : ${longFrenchDate(getTodayParisDateStr())}. Tes connaissances generales peuvent etre perimees : n'affirme jamais qui occupe actuellement une fonction (president, ministre...) si l'article ne le dit pas deja.\n\nComplete cet article pour qu'il atteigne au moins ${MIN_PUBLISHED_ARTICLE_CHARACTERS} caracteres.\n\nTitre: ${draft.title}\n\nArticle actuel (${currentLength} caracteres):\n${draft.content}\n\nRetourne uniquement la suite de l'article (pas le debut), en texte brut, sans JSON.`,
       temperature: 0.5,
       maxTokens: 6_000,
       // Les modeles gratuits mettent souvent plus d'une minute a repondre.
@@ -4569,7 +4576,7 @@ function buildDraftPrompt(input: { clusterId: number; category: string; clusterT
     })
     .join("\n\n");
 
-  return `Date du jour : ${getTodayParisDateStr()} (heure de Paris)
+  return `Date du jour : ${longFrenchDate(getTodayParisDateStr())} (heure de Paris)
 Cluster ID : ${input.clusterId}
 Categorie : ${input.category}
 Titre de travail : ${input.clusterTitle}
