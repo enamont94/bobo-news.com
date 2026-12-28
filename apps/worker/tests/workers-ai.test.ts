@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { DatabaseSync } from "node:sqlite";
-import { canSpendNeurons, editorialReserve, isQuotaError, neuronCost, neuronsUsedToday, recordNeurons, responseText, tierForStage } from "../src/content/workers-ai";
+import { canSpendNeurons, maintenanceAllowed, writingReserve, editorialReserve, isQuotaError, neuronCost, neuronsUsedToday, recordNeurons, responseText, tierForStage } from "../src/content/workers-ai";
 
 /** D1 minimal adossé à SQLite en mémoire (prepare/bind/run/first). */
 function sqliteD1(db: DatabaseSync) {
@@ -55,6 +55,20 @@ test("l'assistant laisse de quoi publier les articles restants du jour", () => {
   assert.equal(canSpendNeurons(3_200, 20, "assist", 10_000, morning), false);
   assert.equal(canSpendNeurons(500, 20, "assist", 10_000, morning), true);
   assert.equal(canSpendNeurons(8_000, 20, "assist", 10_000, night), true);
+});
+
+test("les images laissent toujours la part de la rédaction, et l'entretien suit le rythme du jour", () => {
+  const at = (hour: number) => new Date(Date.UTC(2026, 11, 28, hour));
+  assert.equal(writingReserve(100_000, at(0)), 18_000);
+  assert.equal(writingReserve(100_000, at(12)), 9_000);
+  assert.equal(writingReserve(10_000, at(0)), 3_000, "petit plafond : 30 % au plus");
+  // Situation du 28/12 à 6 h : les images s'arrêtent, la rédaction continue.
+  assert.equal(canSpendNeurons(90_000, 150, "image", 100_900, at(5)), false);
+  assert.equal(canSpendNeurons(90_000, 300, "write", 100_900, at(5)), true);
+  assert.equal(canSpendNeurons(60_000, 150, "image", 100_900, at(5)), true);
+  assert.equal(maintenanceAllowed(2_000, 100_900, at(0)), true);
+  assert.equal(maintenanceAllowed(40_000, 100_900, at(5)), false);
+  assert.equal(maintenanceAllowed(40_000, 100_900, at(16)), true);
 });
 
 test("niveau de modele selon l'etape", () => {

@@ -170,7 +170,7 @@ export class GeminiError extends Error {
   }
 }
 
-export const DEFAULT_GEMINI_MODEL = "gemini-2.5-flash";
+export const DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite";
 
 /**
  * Gemini API (Google AI Studio). Clé passée en en-tête x-goog-api-key, jamais dans l'URL.

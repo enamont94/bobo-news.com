@@ -65,7 +65,7 @@ const BACKUP_MODEL = "@cf/mistralai/mistral-small-3.1-24b-instruct";
 const BACKUP_NEURONS = 600;
 async function backupJson(env: IllustrationEnv, text: string): Promise<unknown> {
   const budget = await neuronsUsedToday(env.DB);
-  if (!env.AI || budget.exhausted || !canSpendNeurons(budget.used, BACKUP_NEURONS, "review", Number(env.WORKERS_AI_DAILY_NEURONS) || 10_000)) return null;
+  if (!env.AI || budget.exhausted || !canSpendNeurons(budget.used, BACKUP_NEURONS, "image", Number(env.WORKERS_AI_DAILY_NEURONS) || 10_000)) return null;
   await recordNeurons(env.DB, "illustration_facts", BACKUP_NEURONS, true);
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {

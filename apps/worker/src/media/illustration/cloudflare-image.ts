@@ -32,7 +32,7 @@ export async function cloudflareImage(env: IllustrationEnv, prompt: string, opti
   const breaker = await readEngineBreaker(env.DB);
   if (!canCall(breaker)) throw new EngineUnavailableError(`GEMINI_PAUSED ${breaker.lastError ?? ""}`.trim());
   const used = await neuronsUsedToday(env.DB);
-  if (used.exhausted || !canSpendNeurons(used.used, NEURONS, "review", Number(env.WORKERS_AI_DAILY_NEURONS) || 10_000)) throw new EngineUnavailableError("CLOUDFLARE_IMAGE_QUOTA");
+  if (used.exhausted || !canSpendNeurons(used.used, NEURONS, "image", Number(env.WORKERS_AI_DAILY_NEURONS) || 10_000)) throw new EngineUnavailableError("CLOUDFLARE_IMAGE_QUOTA");
   const caps = limits(env); caps.daily *= 0.9; caps.monthly *= 0.9; // le reste est gardé pour les contrôles
   if (!(await reserveSpend(env.DB, CLOUDFLARE_IMAGE_USD, caps, options.backfill))) throw new EngineUnavailableError("CLOUDFLARE_IMAGE_BUDGET_REACHED");
   let timer: ReturnType<typeof setTimeout> | undefined;

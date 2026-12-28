@@ -85,7 +85,7 @@ export function parseSecondOpinion(output: unknown): SecondOpinion | null {
 export async function secondReviewAvailable(env: IllustrationEnv): Promise<boolean> {
   if (!env.AI) return false;
   const budget = await neuronsUsedToday(env.DB);
-  return !budget.exhausted && canSpendNeurons(budget.used, SECOND_REVIEW_NEURONS, "review", Number(env.WORKERS_AI_DAILY_NEURONS) || 10_000);
+  return !budget.exhausted && canSpendNeurons(budget.used, SECOND_REVIEW_NEURONS, "image", Number(env.WORKERS_AI_DAILY_NEURONS) || 10_000);
 }
 
 /** Appel échoué : panne générale ou image que le contrôleur ne supporte pas. */
@@ -99,7 +99,7 @@ export class ReviewerError extends Error {}
 export async function secondOpinion(env: IllustrationEnv, image: ReviewImage, article: ArticleInput, tier: "review" | "assist" = "review"): Promise<SecondOpinion | "unusable" | null> {
   if (!env.AI) return null;
   const budget = await neuronsUsedToday(env.DB);
-  if (budget.exhausted || !canSpendNeurons(budget.used, SECOND_REVIEW_NEURONS, tier, Number(env.WORKERS_AI_DAILY_NEURONS) || 10_000)) return null;
+  if (budget.exhausted || !canSpendNeurons(budget.used, SECOND_REVIEW_NEURONS, tier === "review" ? "image" : tier, Number(env.WORKERS_AI_DAILY_NEURONS) || 10_000)) return null;
   await recordNeurons(env.DB, tier === "review" ? "illustration_review" : "catalogue_audit", SECOND_REVIEW_NEURONS, true);
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {

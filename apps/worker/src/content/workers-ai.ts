@@ -14,7 +14,8 @@ export type AiBinding = {
   run(model: string, inputs: Record<string, unknown>): Promise<unknown>;
 };
 
-export type AiTier = "write" | "review" | "assist";
+/** `image` : recherche, contrôle et création d'images ; ne touche jamais à la part de la rédaction. */
+export type AiTier = "write" | "review" | "assist" | "image";
 
 /** Allocation gratuite quotidienne de Workers AI (plan Free comme Paid). */
 export const FREE_DAILY_NEURONS = 10_000;
@@ -73,10 +74,29 @@ export function editorialReserve(now = new Date()) {
   return hoursLeft * NEURONS_PER_ARTICLE;
 }
 
+/** Coût réel d'un article sorti, brouillons refusés, corrections et relectures compris (12 400 neurones pour 18 articles le 28/12/2026), avec marge. */
+export const NEURONS_PER_PUBLISHED_ARTICLE = 1_000;
+/**
+ * Part gardée pour la rédaction jusqu'à la fin du jour UTC : 18 articles par jour, au plus 30 % du plafond.
+ * Le 28/12/2026, les images avaient pris 87 % du budget et plus aucun article ne pouvait être rédigé.
+ */
+export function writingReserve(limit: number, now = new Date()) {
+  return Math.round(Math.min(18 * NEURONS_PER_PUBLISHED_ARTICLE, limit * 0.3) * (24 - now.getUTCHours()) / 24);
+}
+
+/**
+ * Entretien des anciennes images : autorisé seulement si les images sont en dessous de leur rythme du jour,
+ * pour laisser de quoi contrôler les photos des articles du soir.
+ */
+export function maintenanceAllowed(used: number, limit: number, now = new Date()) {
+  return used <= (limit - SAFETY_MARGIN) * 0.7 * (now.getUTCHours() + 1) / 24;
+}
+
 /** Un appel estime a `estimate` neurones est-il permis, compte tenu de l'usage du jour ? */
 export function canSpendNeurons(used: number, estimate: number, tier: AiTier, limit = FREE_DAILY_NEURONS, now = new Date()) {
   const ceiling = limit - SAFETY_MARGIN;
   if (tier === "assist") return used + estimate + editorialReserve(now) <= ceiling;
+  if (tier === "image") return used + estimate + writingReserve(limit, now) <= ceiling;
   return used + estimate <= ceiling;
 }
 

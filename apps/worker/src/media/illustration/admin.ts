@@ -1,3 +1,4 @@
+import { maintenanceAllowed, neuronsUsedToday } from "../../content/workers-ai";
 import { auditBatch, nextRepairs, repairArticle, rollbackArticle, setImageLock } from "./audit";
 import { MIN_SCORE, geminiIllustrationsEnabled, imageModels, limits, visionModels, type IllustrationEnv } from "./config";
 import { aiDailyMax, aiShare, imagesToday } from "./ai-share";
@@ -10,6 +11,9 @@ const json = (body: unknown, status = 200) => new Response(JSON.stringify(body),
 
 /** Passage horaire : quelques audits, puis les remplacements les plus urgents (un message par article). */
 export async function illustrationSweep(env: IllustrationEnv, enqueue: Enqueue) {
+  // Les nouveaux articles passent d'abord : l'entretien du catalogue attend si les images vont plus vite que leur part du jour.
+  const { used } = await neuronsUsedToday(env.DB);
+  if (!maintenanceAllowed(used, Number(env.WORKERS_AI_DAILY_NEURONS) || 10_000)) return { audited: 0, repairs: 0, stopped: "BUDGET_PACED" };
   const audit = await auditBatch(env);
   const repairs = geminiIllustrationsEnabled(env) ? await nextRepairs(env.DB) : [];
   for (const id of repairs) await enqueue({ type: "illustration_repair", article_id: id, created_at: new Date().toISOString() });

@@ -159,8 +159,9 @@ AI_DAILY_USD = "1.00"
 AI_MONTHLY_USD = "25"
 # Secours : plafonds d'appels quotidiens (clés en secrets : OPENROUTER_API_KEY, GEMINI_API_KEY).
 OPENROUTER_DAILY_CALLS = "300"
-GEMINI_MODEL = "gemini-2.5-flash"
-GEMINI_DAILY_CALLS = "200"
+# gemini-2.5-flash a été retiré par Google (404). 10 appels par jour : 7 USD par mois au plus, pour rester sous 30 € avec les images.
+GEMINI_MODEL = "gemini-3.5-flash-lite"
+GEMINI_DAILY_CALLS = "10"
 APIFY_ACTOR_ID = "data_api/google-images-scraper-cheap"
 BRIGHT_DATA_ZONE = "bobo_news_images"
 BRIGHT_DATA_ENDPOINT = "https://api.brightdata.com/request"

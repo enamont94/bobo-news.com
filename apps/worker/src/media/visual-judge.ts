@@ -113,7 +113,7 @@ async function ask(env: Env, stage: string, messages: unknown[], maxTokens: numb
   if (!env.AI) throw new Error("EVALUATEUR_NON_CONFIGURE");
   const estimate = stage === "photo_blind" ? 150 : stage === "photo_visible" ? 40 : 100;
   const budget = await neuronsUsedToday(env.DB);
-  if (budget.exhausted || !canSpendNeurons(budget.used, estimate, "review", Number(env.WORKERS_AI_DAILY_NEURONS) || 10_000)) throw new Error("EVALUATEUR_QUOTA");
+  if (budget.exhausted || !canSpendNeurons(budget.used, estimate, "image", Number(env.WORKERS_AI_DAILY_NEURONS) || 10_000)) throw new Error("EVALUATEUR_QUOTA");
   await recordNeurons(env.DB, stage, estimate, true);
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
