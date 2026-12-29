@@ -296,3 +296,23 @@ test("non-régression : rue ou immeuble quand seule la ville correspond (Pantin,
   assert.equal((await run("Les faits se sont produits à Pantin.", "")).accepted, false, "lieu sans nom : refus");
   assert.equal((await run("La rénovation du <b>quartier de l’Église</b> commence.", "Quartier de l'église")).accepted, true, "l'article cite ce lieu précis");
 });
+
+test("réponse illisible du contrôleur : la photo suivante est quand même examinée (13 photos de Raphaël Glucksmann abandonnées)", async () => {
+  const { sqlite, db } = memoryD1(); addArticle(sqlite, 1); const media = fakeMedia(); const original = globalThis.fetch;
+  const jpeg = new Uint8Array(4000); jpeg.set([0xff, 0xd8, 0xff, 0xc0, 0x00, 0x11, 0x08, 0x07, 0xd0, 0x0b, 0xb8, 0x03]);
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    const url = decodeURIComponent(String(input).replace(/\+/g, " "));
+    if (url.startsWith("https://upload.wikimedia.org/")) return new Response(jpeg, { headers: { "content-type": "image/jpeg", "content-length": "4000" } });
+    if (/titles=/.test(url)) return Response.json(wiki("Raphaël Glucksmann", "Q3419265"));
+    return Response.json(/P180=Q3419265/.test(url) ? pages(page(1, "Raphaël Glucksmann un", { DateTimeOriginal: "2025-05-01" }), page(2, "Raphaël Glucksmann deux", { DateTimeOriginal: "2024-05-01" })) : {});
+  }) as typeof fetch;
+  let views = 0; const run = async (blind: () => string) => { views = 0; const trace: string[] = [];
+    const AI = { run: async (_: string, body: { messages: Array<{ content: unknown }> }) => ({ response: Array.isArray(body.messages[1].content) ? blind() : JSON.stringify(JUDGE_OK) }) };
+    return { ...await findPlannedPhoto({ DB: db, IMAGES: media.images, MEDIA_BUCKET: media.bucket, MEDIA_PUBLIC_URL: "https://media.example", AI } as never, { id: 1, title: "Raphaël Glucksmann franchit une étape", published_at: "2026-12-29 10:00:00" }, { people: ["Raphaël Glucksmann"], subjects: [], scenes: [] }, trace), trace: trace.join(" | ") }; };
+  try {
+    const one = await run(() => ++views === 1 ? '{"subject": "a man", "readable_text": "PLACE PUBL' : JSON.stringify(BLIND_OK));
+    assert.ok(one.found, one.trace); assert.match(one.trace, /réponse illisible, photo suivante/);
+    const none = await run(() => "illisible"); assert.deepEqual([none.found, none.technical], [null, true], "jamais une autorisation, et nouvelle tentative plus tard");
+    const down = await run(() => { views++; throw new Error("AI_DOWN"); }); assert.deepEqual([down.found, views], [null, 1], "vraie panne : inutile d'insister");
+  } finally { globalThis.fetch = original; }
+});

@@ -16,7 +16,7 @@ export type EditorialView = {
   storySubject: string; photoSubject: string; storyKind: (typeof KINDS)[number]; subject: "exact" | "related" | "none"; angle: "strong" | "acceptable" | "weak";
   contradiction: boolean; wrongPerson: boolean; wrongSport: boolean; wrongPlace: boolean; wrongVersion: boolean; mistakenForEvent: boolean; implicatesInnocent: boolean; reason: string;
 };
-export type PhotoVerdict = { accepted: boolean; total: number; breakdown: Record<string, number>; blocking: string[]; reason: string; view?: BlindView; editorial?: EditorialView; unavailable?: boolean };
+export type PhotoVerdict = { accepted: boolean; total: number; breakdown: Record<string, number>; blocking: string[]; reason: string; view?: BlindView; editorial?: EditorialView; unavailable?: boolean; /** Réponse illisible pour cette photo seulement : on passe à la suivante. */ unreadable?: boolean };
 
 /** Note minimale pour publier seule ; à partir de EXCELLENT, on arrête de chercher. */
 export const PUBLISH_SCORE = 90;
@@ -136,12 +136,12 @@ export type CatalogueEntry = { title: string; description?: string; categories?:
 /** Panne ou réponse illisible : `unavailable`, donc aucune publication et une nouvelle tentative plus tard. */
 export async function judgePhoto(env: Env, image: { bytes: ArrayBuffer; mimeType: string }, article: JudgedArticle, entry: CatalogueEntry, facts: PhotoFacts): Promise<PhotoVerdict> {
   try {
-    const view = parseBlind(await ask(env, "photo_blind", [{ role: "system", content: BLIND }, { role: "user", content: [{ type: "text", text: "Picture to describe." }, { type: "image_url", image_url: { url: dataUri(image.bytes, image.mimeType) } }] }], 350));
+    const view = parseBlind(await ask(env, "photo_blind", [{ role: "system", content: BLIND }, { role: "user", content: [{ type: "text", text: "Picture to describe." }, { type: "image_url", image_url: { url: dataUri(image.bytes, image.mimeType) } }] }], 700));
     const editorial = parseEditorial(await ask(env, "photo_editorial", [{ role: "system", content: entry.use === "context" && sharesService(article, entry) ? EDITORIAL + SERVICE_RULE : EDITORIAL }, { role: "user", content: JSON.stringify({
       story: { title: article.title.slice(0, 400), summary: (article.excerpt ?? "").slice(0, 700), category: article.category ?? null, text: (article.content ?? "").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").slice(0, 3000) },
       catalogue: { file: entry.title.slice(0, 200), description: (entry.description ?? "").slice(0, 400), categories: (entry.categories ?? []).slice(0, 12), date: entry.date ?? null, label: entry.use },
       blind_description: view,
-    }) }], 400));
+    }) }], 600));
     const verdict = scorePair(view, editorial, facts);
     if (!verdict.accepted) return verdict;
     const { subject, action, setting, objects, readableText } = view;
@@ -153,6 +153,9 @@ export async function judgePhoto(env: Env, image: { bytes: ArrayBuffer; mimeType
     const site = record(await ask(env, "photo_visible", [{ role: "system", content: SITE }, { role: "user", content: JSON.stringify({ file: entry.title.slice(0, 200), description: (entry.description ?? "").slice(0, 400) }) }], 60)).site;
     return storyNamesSite(article, typeof site === "string" ? site : "") ? verdict : refuse("SEULE_LA_VILLE_CORRESPOND");
   } catch (error) {
-    return { accepted: false, total: 0, breakdown: {}, blocking: [], reason: String((error as Error)?.message ?? error).slice(0, 80), unavailable: true };
+    const message = String((error as Error)?.message ?? error).slice(0, 80);
+    // Réponse coupée ou mal formée : seule cette photo est écartée. Le 29/12/2026, une seule avait fait abandonner 13 photos utilisables.
+    const unreadable = error instanceof SyntaxError || message === "INVALID";
+    return { accepted: false, total: 0, breakdown: {}, blocking: [], reason: unreadable ? "REPONSE_ILLISIBLE" : message, unavailable: true, unreadable };
   }
 }

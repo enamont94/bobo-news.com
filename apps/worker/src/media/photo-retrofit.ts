@@ -904,6 +904,7 @@ export async function findPlannedPhoto(env: RetrofitEnv, article: { id: number |
       checks++;
       const verdict = await judgePhoto(env as any, await renderReviewCrop(env.IMAGES!, original), article, { title: photo.title, description: photo.description, categories: photo.categories, date: photo.takenAt, use: level === "context" ? "context" : "archive" },
         { ageYears: score.photoYear === null ? null : Math.max(0, year - score.photoYear), sameEvent: level === "event", reused: uses, documented: Boolean(photo.creator && (photo.takenAt || photo.description)) });
+      if (verdict.unreadable) { technical = true; trace.push(`réponse illisible, photo suivante : ${photo.title.slice(0, 40)}`); continue; }
       if (verdict.unavailable) { technical = true; usable = false; trace.push(`contrôle visuel indisponible : ${verdict.reason}`); break; }
       await log(photo, verdict);
       if (!verdict.accepted) throw new Error(`${verdict.total}/100 ${verdict.reason}`);
