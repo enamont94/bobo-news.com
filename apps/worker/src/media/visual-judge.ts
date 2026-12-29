@@ -52,6 +52,7 @@ Name the main subject and choose its type:
 - "scene": a person, a group, an animal, an institution, shop, station or monument, a damaged or flooded place, a room, a natural landscape, a vehicle, a machine, a device, a product, a shop stand, an artwork, food, or any scene with people or activity.
 - "detail": the picture is filled by a small incidental thing without its surroundings: a sticker, a sign, a plaque, a label, a poster, a graffiti tag, a pole, a door handle, a piece of wall, ground or pavement.
 Housing is always "town": an apartment building, a block of flats, a house or a row of houses, even alone in the picture, unless it is damaged, burning or flooded. A plain building with no visible sign, flag or feature telling what institution, shop or monument it is, is "town" too.
+Medicines, tablets, food, tools or any object photographed for itself are "scene", even in close-up on a plain background.
 When a person, vehicle, product, shop or public building is the main subject and signs or logos are merely visible on it, the type is "scene".
 Return one JSON object: {"main_subject": a few words, "type": "scene", "town" or "detail"}.`;
 

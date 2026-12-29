@@ -18,3 +18,15 @@ test("requires explicit reusable rights, provenance and attribution", () => {
   assert.equal(hasReusableLicense({ ...licensed, provider: "google-cse" }), false);
   assert.equal(hasReusableLicense({ ...licensed, license: "cc0", creator: "", licenseUrl: "https://creativecommons.org/publicdomain/zero/1.0/" }), true);
 });
+
+test("domaine public déclaré par Commons sans adresse CC (photos de la Nasa) : accepté avec page et auteur, jamais sans", () => {
+  const nasa = { ...licensed, license: "public-domain", licenseUrl: "", creator: "NASA/Joel Kowsky" };
+  assert.equal(hasReusableLicense(nasa), true);
+  assert.equal(hasReusableLicense({ ...nasa, creator: "" }), false);
+  assert.equal(hasReusableLicense({ ...nasa, creator: "Official White House Photo by Daniel Torok" }), true);
+  for (const creator of ["Unknown author", "Jean Dupont", "Nasatya Rao", "White Houses Studio", "Kremlin.ru"]) assert.equal(hasReusableLicense({ ...nasa, creator }), false, creator);
+  assert.equal(hasReusableLicense({ ...nasa, provider: "openverse" }), false);
+  assert.equal(hasReusableLicense({ ...nasa, sourcePageUrl: "https://example.com/photo" }), false);
+  assert.equal(hasReusableLicense({ ...nasa, license: "cc-by-4.0" }), false, "une licence CC garde son adresse obligatoire");
+  assert.equal(hasReusableLicense({ ...nasa, licenseUrl: "https://example.com/licence" }), false);
+});

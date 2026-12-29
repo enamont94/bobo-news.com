@@ -960,7 +960,7 @@ export async function storeFoundPhoto(env: RetrofitEnv, articleId: number | stri
   if (!storage) throw new Error("MEDIA_NON_CONFIGURE");
   const { candidate, optimized, original, score, duplicate } = found;
   const nature = candidate.v5 ? (candidate.v5.score.label ?? "Photo") : candidate.tier === "C" ? "Photo d'illustration (lieu en lien avec le sujet)" : "Photo d'archives";
-  const credit = `${nature} · ${candidate.credit} · Recadrage et signature Bobo News · ${candidate.licenseUrl} · ${candidate.sourcePageUrl}`;
+  const credit = `${nature} · ${candidate.credit} · Recadrage et signature Bobo News · ${candidate.licenseUrl || "Domaine public"} · ${candidate.sourcePageUrl}`;
   const originalKey = `articles/${articleId}/original-${original.sha256.slice(0, 16)}.${original.extension || "jpg"}`;
   await env.MEDIA_BUCKET.put(originalKey, original.bytes, { httpMetadata: { contentType: original.mimeType, cacheControl: "public, max-age=31536000, immutable" }, customMetadata: { sourceUrl: candidate.imageUrl, license: candidate.license ?? "" } });
   const originalUrl = `${env.MEDIA_PUBLIC_URL.replace(/\/$/, "")}/${originalKey}`;

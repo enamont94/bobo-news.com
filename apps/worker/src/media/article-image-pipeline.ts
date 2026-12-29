@@ -649,7 +649,7 @@ async function resolveAndPersistArticleImageInner(env: PipelineEnv, article: Art
           if (duplicate && await isMediaAssignedToAnotherArticle(env.DB, duplicate.id, lockKey(table, id))) throw new Error("MEDIA_ALREADY_ASSIGNED_TO_ANOTHER_ARTICLE");
           const credit = googleOnly
             ? `Source : ${hostOf(candidate.sourcePageUrl || candidate.imageUrl).replace(/^www\./, "") || "Google Images"} (via Google Images) · Recadrage BoboNews · ${candidate.sourcePageUrl}`
-            : `${candidate.credit ?? photoCredit(candidate)} · Recadrage BoboNews · ${candidate.licenseUrl} · ${candidate.sourcePageUrl}`;
+            : `${candidate.credit ?? photoCredit(candidate)} · Recadrage BoboNews · ${candidate.licenseUrl || "Domaine public"} · ${candidate.sourcePageUrl}`;
           if (duplicate && duplicate.rights_status !== "authorized") {
             // The exact pixels have just passed HD, visual and licence checks.
             // Refresh their evidence instead of permanently rejecting legacy assets.
