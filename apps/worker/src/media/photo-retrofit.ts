@@ -912,7 +912,7 @@ export async function findPlannedPhoto(env: RetrofitEnv, article: { id: number |
       spendFetch(counter, 2);
       const original = await downloadImage(photo.imageUrl);
       checks++;
-      const verdict = await judgePhoto(env as any, await renderReviewCrop(env.IMAGES!, original), article, { title: photo.title, description: photo.description, categories: photo.categories, date: photo.takenAt, use: level === "context" ? "context" : "archive" },
+      const verdict = await judgePhoto(env as any, await renderReviewCrop(env.IMAGES!, original), article, { title: photo.title, description: photo.description, categories: photo.categories, date: photo.takenAt, use: level === "context" ? "context" : "archive", scene: level === "context" ? photo.query : null },
         { ageYears: score.photoYear === null ? null : Math.max(0, year - score.photoYear), sameEvent: level === "event", reused: uses, documented: Boolean(photo.creator && (photo.takenAt || photo.description)) });
       if (verdict.unreadable) { technical = true; trace.push(`réponse illisible, photo suivante : ${photo.title.slice(0, 40)}`); continue; }
       if (verdict.unavailable) { technical = true; usable = false; trace.push(`contrôle visuel indisponible : ${verdict.reason}`); break; }

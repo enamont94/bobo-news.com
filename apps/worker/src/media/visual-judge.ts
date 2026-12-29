@@ -134,7 +134,7 @@ function dataUri(bytes: ArrayBuffer, mimeType: string) {
 }
 
 export type JudgedArticle = { title: string; excerpt?: string | null; content?: string | null; category?: string | null };
-export type CatalogueEntry = { title: string; description?: string; categories?: string[]; date?: string | null; use: "archive" | "context" };
+export type CatalogueEntry = { title: string; description?: string; categories?: string[]; date?: string | null; scene?: string | null; use: "archive" | "context" };
 
 /** Panne ou réponse illisible : `unavailable`, donc aucune publication et une nouvelle tentative plus tard. */
 export async function judgePhoto(env: Env, image: { bytes: ArrayBuffer; mimeType: string }, article: JudgedArticle, entry: CatalogueEntry, facts: PhotoFacts): Promise<PhotoVerdict> {
@@ -154,7 +154,10 @@ export async function judgePhoto(env: Env, image: { bytes: ArrayBuffer; mimeType
     if (type === "scene") return verdict;
     if (type === "detail") return refuse("SIMPLE_DETAIL");
     const site = record(await ask(env, "photo_visible", [{ role: "system", content: SITE }, { role: "user", content: JSON.stringify({ file: entry.title.slice(0, 200), description: (entry.description ?? "").slice(0, 400) }) }], 60)).site;
-    return storyNamesSite(article, typeof site === "string" ? site : "") ? verdict : refuse("SEULE_LA_VILLE_CORRESPOND");
+    // Lieu cité par l'article, ou nommé par l'analyse de l'article (Palais Garnier pour l'Opéra de Paris).
+    // Deux mots au moins : un nom de ville seul (« Pantin ») ne suffit jamais.
+    const name = typeof site === "string" ? site : "";
+    return plain(name).includes(" ") && (storyNamesSite(article, name) || storyNamesSite({ title: entry.scene ?? "" }, name)) ? verdict : refuse("SEULE_LA_VILLE_CORRESPOND");
   } catch (error) {
     const message = String((error as Error)?.message ?? error).slice(0, 80);
     // Réponse coupée ou mal formée : seule cette photo est écartée. Le 29/12/2026, une seule avait fait abandonner 13 photos utilisables.
