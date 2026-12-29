@@ -146,6 +146,22 @@ export async function recordNeurons(db: D1Database, stage: string, neurons: numb
   }
 }
 
+/** Neurones réels de Mistral Small 3.1 d'après les jetons renvoyés (31 876 par million en entrée, 50 488 en sortie ; vérifié sur la mesure Cloudflare du 29/12/2026). */
+export function mistralNeurons(output: unknown): number | null {
+  const usage = (output as { usage?: { prompt_tokens?: unknown; completion_tokens?: unknown } } | null)?.usage;
+  const input = Number(usage?.prompt_tokens); const produced = Number(usage?.completion_tokens);
+  return Number.isFinite(input) && input > 0 && Number.isFinite(produced) && produced >= 0 ? input * 0.031876 + produced * 0.050488 : null;
+}
+
+/** Remplace l'estimation réservée avant l'appel par la consommation réelle. Sans mesure, l'estimation reste. */
+export async function settleNeurons(db: D1Database, stage: string, estimate: number, output: unknown) {
+  const real = mistralNeurons(output);
+  if (real === null) return;
+  try {
+    await db.prepare("UPDATE workers_ai_usage SET neurons = MAX(0, neurons + ?) WHERE day = ? AND stage = ?").bind(real - estimate, aiDay(), stage).run();
+  } catch { /* compteur facultatif */ }
+}
+
 export async function usageSummary(db: D1Database, days = 7) {
   await ensureSchema(db);
   const rows = await db.prepare("SELECT day, stage, ROUND(neurons) AS neurons, calls, failures, exhausted FROM workers_ai_usage WHERE day >= date('now', ?) ORDER BY day DESC, neurons DESC")

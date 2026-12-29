@@ -10,6 +10,8 @@ import { resolveCategory, type CategoryId } from "@bobo/categories";
 export const BRAND_VERSION = "v1";
 export const BRAND_WIDTH = 1200;
 export const BRAND_HEIGHT = 675;
+/** Photos : signature en bas, car les visages sont presque toujours dans la moitié haute (le logo cachait un réalisateur le 29/12/2026). */
+export const PHOTO_BRAND = { logoLeft: 26, logoBottom: 26, categoryRight: 26, categoryBottom: 33 } as const;
 export const BRAND_LAYOUT = { logoLeft: 26, logoTop: 30, categoryRight: 26, categoryTop: 37 } as const;
 
 /** Rubrique (libellé, slug ou alias hérité, casse et accents indifférents) → pastille officielle. */

@@ -6,7 +6,8 @@ import { serviceScenes, sharesService } from "../src/media/french-services";
 import { planFromBrief, resolveSubjects, searchPhotos } from "../src/media/visual-search";
 import { parsePhotoReview, reviewPhoto } from "../src/media/photo-review";
 import { featureOverBudget } from "../src/cache/d1-budget";
-import { findPlannedPhoto, isDownloadOutage } from "../src/media/photo-retrofit";
+import { cropGravities, findPlannedPhoto, isDownloadOutage } from "../src/media/photo-retrofit";
+import { mistralNeurons, recordNeurons, settleNeurons } from "../src/content/workers-ai";
 import { auditBatch, nextRepairs, repairArticle, rollbackArticle } from "../src/media/illustration/audit";
 import { resetIllustrationSchemaForTests } from "../src/media/illustration/store";
 import { BRIEF, addArticle, fakeMedia, geminiFetch, memoryD1 } from "./helpers-illustration";
@@ -315,4 +316,22 @@ test("réponse illisible du contrôleur : la photo suivante est quand même exam
     const none = await run(() => "illisible"); assert.deepEqual([none.found, none.technical], [null, true], "jamais une autorisation, et nouvelle tentative plus tard");
     const down = await run(() => { views++; throw new Error("AI_DOWN"); }); assert.deepEqual([down.found, views], [null, 1], "vraie panne : inutile d'insister");
   } finally { globalThis.fetch = original; }
+});
+
+test("recadrage : une photo 3:2 garde le haut de l'image (tête du réalisateur coupée), une photo haute suit le visage", () => {
+  const [wide] = cropGravities(3840, 2560) as [{ y: number }, unknown];
+  const removedAbove = (2560 - 3840 * 9 / 16) * wide.y / 2560;
+  assert.ok(removedAbove < 0.03, "moins de 3 % retirés en haut");
+  assert.equal(cropGravities(2852, 3600)[0], "face");
+  assert.equal(cropGravities(3840, 1600)[0], "auto");
+});
+
+test("budget IA : la consommation réelle remplace l'estimation, sans mesure l'estimation reste", async () => {
+  const { sqlite, db } = memoryD1();
+  assert.equal(Math.round(mistralNeurons({ usage: { prompt_tokens: 798756, completion_tokens: 163088 } })!), 33695, "mesure Cloudflare du 29/12/2026");
+  await recordNeurons(db, "illustration_facts", 600, true);
+  await settleNeurons(db, "illustration_facts", 600, { usage: { prompt_tokens: 5000, completion_tokens: 900 } });
+  const row = () => sqlite.prepare("SELECT ROUND(neurons) n, calls c FROM workers_ai_usage WHERE stage = 'illustration_facts'").get() as { n: number; c: number };
+  assert.deepEqual({ ...row() }, { n: 205, c: 1 });
+  await settleNeurons(db, "illustration_facts", 600, { response: "{}" }); assert.equal(row().n, 205);
 });

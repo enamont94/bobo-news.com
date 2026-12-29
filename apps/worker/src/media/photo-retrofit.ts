@@ -30,7 +30,7 @@ import { reviewPhoto } from "./photo-review";
 import { EDITORIAL_VISUAL_PROVIDER } from "./editorial-visual";
 import { brandingStatus, registerBrandedPhoto } from "./photo-branding";
 import { BRAND_CATEGORY_BADGES, BRAND_LOGO_BADGE } from "./brand-assets.generated";
-import { BRAND_HEIGHT, BRAND_LAYOUT, BRAND_WIDTH, brandCategorySlug } from "./brand-layout";
+import { BRAND_HEIGHT, BRAND_WIDTH, PHOTO_BRAND, brandCategorySlug } from "./brand-layout";
 import { contextualPages, isContextualPhotoFile, nationalTeamPages, rotationIndex } from "./contextual-photo";
 import { EXCELLENT_SCORE, judgePhoto, type PhotoVerdict } from "./visual-judge";
 import { serviceScenes } from "./french-services";
@@ -627,32 +627,42 @@ function decodeBase64(text: string) {
 }
 
 /**
- * Recadrage 16:9 centré sur le sujet + signature Bobo News (logo en haut à
- * gauche, rubrique en haut à droite) en une seule transformation Cloudflare
+ * Recadrage 16:9 centré sur le sujet + signature Bobo News (logo en bas à
+ * gauche, rubrique en bas à droite) en une seule transformation Cloudflare
  * Images (quota gratuit), WebP 1200×675.
  */
+type Gravity = NonNullable<ImageTransform["gravity"]>;
+/**
+ * Cadrage 16:9. Photo haute : autour du visage. Photo un peu plus haute que 16:9 (4:3, 3:2) : on retire surtout du bas,
+ * car le cadrage automatique coupait des têtes. Photo plus large que 16:9 : rien n'est retiré en hauteur, cadrage automatique.
+ */
+export function cropGravities(width: number, height: number): [Gravity, Gravity] {
+  const ratio = width / height;
+  if (ratio < 1.3) return ["face", { x: 0.5, y: 0.22, mode: "remainder" }];
+  return ratio < 16 / 9 ? [{ x: 0.5, y: 0.15, mode: "remainder" }, "center"] : ["auto", "center"];
+}
+
 /** Même cadrage, sans notre signature : le contrôleur refuse tout logo de média, y compris le nôtre. */
 export async function renderReviewCrop(images: ImagesBinding, image: DownloadedImage): Promise<{ bytes: ArrayBuffer; mimeType: string }> {
   // Même gravité que la version publiée : on contrôle ce que le lecteur verra.
   const info = await images.info(new Response(image.bytes).body!);
-  const portrait = "width" in info && info.width / info.height < 1.4;
-  const output = await images.input(new Response(image.bytes).body!).transform({ width: 1200, height: 675, fit: "cover", gravity: portrait ? "face" : "auto" }).output({ format: "image/jpeg", quality: 82 });
+  const gravity = "width" in info ? cropGravities(info.width, info.height)[0] : "auto";
+  const output = await images.input(new Response(image.bytes).body!).transform({ width: 1200, height: 675, fit: "cover", gravity }).output({ format: "image/jpeg", quality: 82 });
   return { bytes: await output.response().arrayBuffer(), mimeType: "image/jpeg" };
 }
 
 export async function renderBrandedCrop(images: ImagesBinding, image: DownloadedImage, category: string | null | undefined): Promise<DownloadedImage> {
   const info = await images.info(new Response(image.bytes).body!);
   if (!("width" in info) || info.width < 1200 || info.height < 675) throw new Error("PHOTO_ORIGINAL_NOT_HD");
-  const portrait = info.width / info.height < 1.4;
-  const gravities: Array<NonNullable<ImageTransform["gravity"]>> = portrait ? ["face", { x: 0.5, y: 0.22, mode: "remainder" }] : ["auto", "center"];
+  const gravities = cropGravities(info.width, info.height);
   const badge = BRAND_CATEGORY_BADGES[brandCategorySlug(category)];
   let bytes: ArrayBuffer | null = null;
   for (const gravity of gravities) {
     try {
       const transformed = await images.input(new Response(image.bytes).body!)
         .transform({ width: BRAND_WIDTH, height: BRAND_HEIGHT, fit: "cover", gravity })
-        .draw(new Response(decodeBase64(BRAND_LOGO_BADGE.png)).body!, { top: BRAND_LAYOUT.logoTop, left: BRAND_LAYOUT.logoLeft })
-        .draw(new Response(decodeBase64(badge.png)).body!, { top: BRAND_LAYOUT.categoryTop, right: BRAND_LAYOUT.categoryRight })
+        .draw(new Response(decodeBase64(BRAND_LOGO_BADGE.png)).body!, { bottom: PHOTO_BRAND.logoBottom, left: PHOTO_BRAND.logoLeft })
+        .draw(new Response(decodeBase64(badge.png)).body!, { bottom: PHOTO_BRAND.categoryBottom, right: PHOTO_BRAND.categoryRight })
         .output({ format: "image/webp", quality: 84 });
       bytes = await transformed.response().arrayBuffer();
       if (bytes.byteLength) break;
@@ -1001,7 +1011,7 @@ async function recordProvenance(db: D1Database, input: { mediaId: string; articl
     ON CONFLICT(media_id, article_key) DO UPDATE SET score = excluded.score, score_json = excluded.score_json, selection_reason = excluded.selection_reason, retrieved_at = excluded.retrieved_at`)
     .bind(input.mediaId, input.articleKey, candidate.imageUrl, candidate.sourcePageUrl, candidate.creator ?? null, candidate.license ?? "", candidate.licenseUrl ?? null,
       v5.takenAt ?? null, new Date().toISOString(), JSON.stringify(v5.entities), v5.score.total, JSON.stringify(v5.score.breakdown), v5.score.reasons.join(" ; ").slice(0, 400),
-      v5.score.label, v5.query ?? null, "Recadrage 16:9 (gravité visage/auto), logo Bobo News en haut à gauche, rubrique en haut à droite, WebP ; original conservé dans R2").run();
+      v5.score.label, v5.query ?? null, "Recadrage 16:9 (gravité visage/auto), logo Bobo News en bas à gauche, rubrique en bas à droite, WebP ; original conservé dans R2").run();
 }
 
 /* ------------------------------------------------------------------ */

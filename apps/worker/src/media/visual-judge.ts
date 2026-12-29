@@ -6,7 +6,7 @@
  */
 import type { D1Database } from "@cloudflare/workers-types";
 import { sharesService } from "./french-services";
-import { canSpendNeurons, neuronsUsedToday, recordNeurons, responseText, type AiBinding } from "../content/workers-ai";
+import { canSpendNeurons, neuronsUsedToday, recordNeurons, settleNeurons, responseText, type AiBinding } from "../content/workers-ai";
 
 type Env = { AI?: AiBinding; DB: D1Database; WORKERS_AI_DAILY_NEURONS?: string };
 type Grade = "good" | "fair" | "poor";
@@ -118,10 +118,12 @@ async function ask(env: Env, stage: string, messages: unknown[], maxTokens: numb
   await recordNeurons(env.DB, stage, estimate, true);
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
-    return await Promise.race([
+    const output = await Promise.race([
       env.AI.run(MODEL, { messages, max_tokens: maxTokens, temperature: 0, stream: false }),
       new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error("EVALUATEUR_TIMEOUT")), 25_000); }),
     ]);
+    await settleNeurons(env.DB, stage, estimate, output);
+    return output;
   } finally { if (timer) clearTimeout(timer); }
 }
 

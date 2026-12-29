@@ -1,5 +1,5 @@
 import { resolveCategory, type CategoryId } from "@bobo/categories";
-import { canSpendNeurons, neuronsUsedToday, recordNeurons, responseText } from "../../content/workers-ai";
+import { canSpendNeurons, neuronsUsedToday, recordNeurons, settleNeurons, responseText } from "../../content/workers-ai";
 import { EngineUnavailableError, geminiJson } from "./gemini-client";
 import type { IllustrationEnv } from "./config";
 
@@ -73,6 +73,7 @@ async function backupJson(env: IllustrationEnv, text: string): Promise<unknown> 
       env.AI.run(BACKUP_MODEL, { messages: [{ role: "system", content: `${BRIEF_SYSTEM}\nReply with one JSON object matching this schema, nothing else: ${JSON.stringify(BRIEF_SCHEMA)}` }, { role: "user", content: text }], max_tokens: 1500, temperature: 0, stream: false }),
       new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error("TIMEOUT")), 60_000); }),
     ]);
+    await settleNeurons(env.DB, "illustration_facts", BACKUP_NEURONS, output);
     const reply = responseText(output);
     return JSON.parse(reply.slice(reply.indexOf("{"), reply.lastIndexOf("}") + 1));
   } catch { return null; } finally { if (timer) clearTimeout(timer); }
