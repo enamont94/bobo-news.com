@@ -227,7 +227,8 @@ export async function repairArticle(env: IllustrationEnv, id: number): Promise<s
       else await env.DB.prepare("UPDATE image_audits SET action = ? WHERE article_id = ?").bind(action, id).run();
       await env.DB.prepare("UPDATE image_audits SET attempts = ? WHERE article_id = ?").bind(attempts, id).run();
       // Rien n'est compté pour un budget ou un quota épuisé : l'article laisse la place aux autres.
-      if (action === "repair" && attempts === audit.attempts) await postpone(env.DB, id, attempts, "+6 hours");
+      // Une panne sur un article sans image trompeuse aussi : le même article revenait toutes les heures.
+      if (action === "repair" && (attempts === audit.attempts || !harmful)) await postpone(env.DB, id, attempts, "+6 hours");
     }
     console.log(JSON.stringify({ event: "ILLUSTRATION_REPAIR", id, action, result: result.status, trace: trace.join(" | ").slice(0, 500) }));
     return action;

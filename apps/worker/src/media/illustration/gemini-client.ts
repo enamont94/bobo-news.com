@@ -46,7 +46,7 @@ async function call(env: IllustrationEnv, models: string[], costOf: (model: stri
   const breaker = await readEngineBreaker(env.DB);
   if (!canCall(breaker)) throw new EngineUnavailableError(`GEMINI_PAUSED ${breaker.lastError ?? ""}`.trim());
   // Les images s'arrêtent à 90 % des plafonds : la vérification des faits, sans laquelle rien ne paraît, garde le reste.
-  const caps = limits(env); const share = costOf === imageCost ? 0.9 : 1;
+  const caps = limits(env); const text = costOf !== imageCost; const share = text ? 1 : 0.9;
   caps.daily *= share; caps.monthly *= share;
   let lastError: unknown;
   for (const model of models) {
@@ -61,14 +61,21 @@ async function call(env: IllustrationEnv, models: string[], costOf: (model: stri
           if (typeof (error as GeminiError).status === "number") await adjustSpend(env.DB, -cost, backfill, Boolean(env.GEMINI_BATCH_CAP));
           throw error;
         }
-      }, { attempts, baseMs: 2000, statusOf: (error) => error instanceof EngineUnavailableError ? 400 : (error as GeminiError).status, sleep });
+      }, { attempts, baseMs: 2000, statusOf: (error) => {
+        const status = error instanceof EngineUnavailableError ? 400 : (error as GeminiError).status;
+        // Délai dépassé avec un autre modèle disponible : on passe au suivant au lieu d'attendre encore.
+        return status === null && text && model !== models[models.length - 1] ? 400 : status;
+      }, sleep });
       if (breaker.failures || breaker.state !== "closed") await saveEngineBreaker(env.DB, nextState(breaker, { ok: true }));
       return { data, model, cost };
     } catch (error) {
       if (error instanceof EngineUnavailableError) throw error;
       lastError = error;
       const status = (error as GeminiError).status;
-      if ((status === 404 || status === 400) && model !== models[models.length - 1]) continue; // modèle retiré, ou réglage qu'il refuse : suivant
+      // Modèle retiré, ou réglage qu'il refuse : suivant. Modèle texte saturé (503) ou muet : suivant aussi, il coûte autant.
+      // Pas pour les images : leurs modèles de repli coûtent deux fois plus cher.
+      const overloaded = text && (status === null || (typeof status === "number" && status >= 500));
+      if ((status === 404 || status === 400 || overloaded) && model !== models[models.length - 1]) continue;
       await saveEngineBreaker(env.DB, nextState(breaker, { ok: false, status, error: String((error as Error).message), retryAfterMs: (error as GeminiError).retryAfterMs }));
       throw new EngineUnavailableError(String((error as Error).message));
     }
@@ -86,7 +93,7 @@ export async function geminiJson(env: IllustrationEnv, input: { system: string; 
     systemInstruction: { parts: [{ text: input.system }] },
     contents: [{ role: "user", parts }],
     generationConfig: { temperature: 0, maxOutputTokens: 8192, responseMimeType: "application/json", responseSchema: input.schema },
-  }, 60_000, 3, options.backfill, options.sleep);
+  }, 45_000, 2, options.backfill, options.sleep);
   const text = (data.candidates?.[0]?.content?.parts ?? []).filter((part) => !part.thought).map((part) => part.text ?? "").join("").trim();
   let value: unknown = null;
   try { value = JSON.parse(text.replace(/^```(?:json)?\s*|\s*```$/g, "")); } catch { /* inexploitable */ }

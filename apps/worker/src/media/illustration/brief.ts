@@ -70,7 +70,7 @@ async function backupJson(env: IllustrationEnv, text: string): Promise<unknown> 
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     const output = await Promise.race([
-      env.AI.run(BACKUP_MODEL, { messages: [{ role: "system", content: `${BRIEF_SYSTEM}\nReply with one JSON object matching this schema, nothing else: ${JSON.stringify(BRIEF_SCHEMA)}` }, { role: "user", content: text }], max_tokens: 1500, temperature: 0, stream: false }),
+      env.AI.run(BACKUP_MODEL, { messages: [{ role: "system", content: `${BRIEF_SYSTEM}\nReply with one JSON object matching this schema, nothing else: ${JSON.stringify(BRIEF_SCHEMA)}` }, { role: "user", content: text }], max_tokens: 2500, temperature: 0, stream: false }),
       new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error("TIMEOUT")), 60_000); }),
     ]);
     await settleNeurons(env.DB, "illustration_facts", BACKUP_NEURONS, output);
@@ -88,7 +88,8 @@ export async function buildBrief(env: IllustrationEnv, article: ArticleInput, so
   } catch (error) {
     // Anciens articles : rien ne presse, on attend Gemini.
     if (!(error instanceof EngineUnavailableError) || options.backfill) throw error;
-    const brief = parseBrief(await backupJson(env, text), sources.length > 0);
+    // Une réponse coupée laissait l'article sans plan de recherche, donc sans photo (Monoprix, 30/12/2026) : un second essai.
+    const brief = parseBrief(await backupJson(env, text), sources.length > 0) ?? parseBrief(await backupJson(env, text), sources.length > 0);
     if (!brief) throw error;
     return { brief, model: BACKUP_MODEL };
   }

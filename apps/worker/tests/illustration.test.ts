@@ -612,3 +612,21 @@ test("3 images IA par jour au plus, même sans vraie photo", async () => {
     assert.equal(fourth.status === "unavailable" && fourth.reason, "AI_SHARE_REACHED"); assert.equal(g.calls.image.length, 3);
   } finally { g.restore(); }
 });
+
+test("contrôleur saturé (503) ou muet : le modèle Gemini suivant contrôle l'image ; les images gardent leur modèle", async () => {
+  for (const kind of ["503", "délai"]) {
+    const t = setup(); addArticle(t.sqlite, 1); const g = geminiFetch({}); const inner = globalThis.fetch; const asked: string[] = [];
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const model = String(input).match(/models\/([^:]+)/)?.[1] ?? ""; asked.push(model);
+      if (model === "gemini-3.8-flash") { if (kind === "délai") throw new Error("TimeoutError"); return new Response("{}", { status: 503 }); }
+      return inner(input, init);
+    }) as typeof fetch;
+    try {
+      const result = await illustrateArticle(t.env, "article_drafts", 1, []);
+      assert.equal(result.status, "accepted", `${kind} ${JSON.stringify(result)}`);
+      assert.ok(asked.includes("gemini-3.7-flash"));
+      assert.equal(new Set(asked.filter((model) => /image|banana/.test(model))).size, 1, "aucune image plus chère");
+      assert.equal(t.one("SELECT value FROM image_engine_state WHERE key = 'breaker'")?.value?.includes('"open"') ?? false, false, "un modèle saturé ne met pas tout en pause");
+    } finally { globalThis.fetch = inner; g.restore(); }
+  }
+});
