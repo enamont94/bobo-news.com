@@ -227,7 +227,7 @@ export function AdSlotsTable({ slots }: { slots: AdSlotConfig[] }) {
             <h2 className="text-lg font-semibold text-neutral-950">Configuration des emplacements</h2>
             <p className="max-w-3xl text-sm leading-6 text-neutral-600">
               Les modifications sont enregistrees cote serveur (Worker) et diffusees immediatement sur le site public.
-              Un emplacement inactif affiche un encart « Annoncez sur Bobo News » renvoyant vers la page /publicite.
+              Un emplacement inactif affiche une bannière animée Bobo Prod ou Je partage mon repas.
             </p>
           </div>
           <div className="grid grid-cols-2 gap-3 text-sm sm:w-fit">

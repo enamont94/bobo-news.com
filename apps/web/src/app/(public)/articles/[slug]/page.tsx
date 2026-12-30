@@ -115,7 +115,7 @@ export default async function ArticlePage({ params }: { params: Promise<{ slug: 
           ) : null}
           <div className="article-layout mt-10 sm:mt-14">
             <ArticleReadingRail title={article.title} slug={article.slug} excerpt={article.excerpt} readingTime={article.readingTime} sections={readingOutline} latestArticles={latest} trendingArticles={trending} />
-            <div className="article-column"><ArticleBody article={article} midContent={<AdSlot slot="article_middle" pagePath={`/articles/${article.slug}`} articleSlug={article.slug} fallback="partner" />} lateContent={<AdSlot slot="article_middle_2" pagePath={`/articles/${article.slug}`} articleSlug={article.slug} />} /></div>
+            <div className="article-column"><ArticleBody article={article} midContent={<AdSlot slot="article_middle" pagePath={`/articles/${article.slug}`} articleSlug={article.slug} />} lateContent={<AdSlot slot="article_middle_2" pagePath={`/articles/${article.slug}`} articleSlug={article.slug} />} /></div>
           </div>
           {article.updatedAt ? <p className="article-source-note text-xs text-neutral-500">Mis à jour le {new Date(article.updatedAt).toLocaleDateString("fr-FR")}</p> : null}
           <section className="article-share-end" aria-label="Partager et suivre Bobo News">

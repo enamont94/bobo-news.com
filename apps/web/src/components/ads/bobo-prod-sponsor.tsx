@@ -37,23 +37,3 @@ export function BoboProdSponsor({ placement = "pied-de-page", pagePath, articleS
     </aside>
   );
 }
-
-/** Version compacte insérée dans le corps de chaque article. */
-export function BoboProdInline({ placement = "article-milieu", pagePath, articleSlug }: BoboProdSponsorProps) {
-  return (
-    <aside className="sponsor-inline" aria-label="Publicité Bobo Prod">
-      <PartnerImpression slotId={`bobo-prod:${placement}`} articleSlug={articleSlug} />
-      <a href={partnerClickHref("bobo-prod", placement, pagePath, articleSlug)} target="_blank" rel="sponsored noopener noreferrer" className="sponsor-inline__card">
-        <span className="sponsor-inline__label">Publicité · Partenaire</span>
-        <span className="sponsor-inline__photo">
-          <Image src="/ads/bobo-prod/reportage.webp" alt="" fill sizes="(min-width: 768px) 220px, 40vw" />
-        </span>
-        <span className="sponsor-inline__body">
-          <Image className="sponsor-inline__logo" src="/ads/bobo-prod/logo.webp" alt="Bobo Productions" width={360} height={300} />
-          <span className="sponsor-inline__title">Votre émission, votre podcast ou votre vidéo, produits de A à Z.</span>
-          <span className="sponsor-inline__cta">Découvrir Bobo Prod</span>
-        </span>
-      </a>
-    </aside>
-  );
-}

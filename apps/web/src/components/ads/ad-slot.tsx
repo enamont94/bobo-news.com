@@ -1,8 +1,7 @@
-import Link from "next/link";
-import { Megaphone } from "lucide-react";
 import { AnalyticsBeacon } from "@/components/analytics/analytics-beacon";
 import { getPublicAdSlot } from "@/services/ads.service";
-import { BoboProdInline } from "@/components/ads/bobo-prod-sponsor";
+import { PartnerBanner } from "@/components/ads/partner-banner";
+import { SLOT_PARTNERS } from "@/lib/partners";
 import type { AdSlotFormat, AdSlotName } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
@@ -16,17 +15,7 @@ type AdSlotProps = {
   imageUrl?: string;
   linkUrl?: string;
   className?: string;
-  /**
-   * Que afficher si l'emplacement n'est pas vendu. Par défaut UNSOLD_AD_FALLBACK.
-   */
-  fallback?: "house" | "none" | "partner";
 };
-
-/**
- * Rendu des emplacements non vendus : « house » affiche l'encart « Votre marque
- * ici » (zones visibles et commercialisables), « none » les masque entièrement.
- */
-const UNSOLD_AD_FALLBACK: NonNullable<AdSlotProps["fallback"]> = "house";
 
 const formatClassName: Record<AdSlotFormat, string> = {
   leaderboard: "min-h-16",
@@ -39,7 +28,7 @@ const formatClassName: Record<AdSlotFormat, string> = {
   sidebar: "min-h-64",
 };
 
-export async function AdSlot({ slot, pagePath, articleSlug, format, label, active, imageUrl, linkUrl, className, fallback = UNSOLD_AD_FALLBACK }: AdSlotProps) {
+export async function AdSlot({ slot, pagePath, articleSlug, format, label, active, imageUrl, linkUrl, className }: AdSlotProps) {
   const config = await getPublicAdSlot(slot);
   const resolvedFormat = format ?? config.format;
   const resolvedLabel = label ?? config.label;
@@ -48,13 +37,10 @@ export async function AdSlot({ slot, pagePath, articleSlug, format, label, activ
   const isActive = (active ?? config.active) && Boolean(resolvedMediaUrl && resolvedTargetUrl);
   const isSidebar = slot.toLowerCase().includes("sidebar");
 
-  // Emplacement libre : on affiche une offre « Annoncez ici » plutôt qu'un vide,
-  // pour rendre les sections publicitaires visibles et commercialisables.
+  // Emplacement non vendu : bannière animée d'un partenaire, jamais de vide.
   if (!isActive) {
-    if (fallback === "none") return null;
-    // Emplacement non vendu : création du partenaire actuel (Bobo Prod).
-    if (fallback === "partner") return <div className={className}><BoboProdInline placement={slot.replace(/_/g, "-")} pagePath={pagePath} articleSlug={articleSlug} /></div>;
-    return <HouseAd slot={slot} compact={!isSidebar} tall={config.height > 300} className={className} />;
+    const shape = isSidebar ? (config.height > 300 ? "tall" : "box") : config.height > 100 ? "large" : "banner";
+    return <PartnerBanner partner={SLOT_PARTNERS[slot]} shape={shape} placement={slot.replace(/_/g, "-")} pagePath={pagePath} articleSlug={articleSlug} className={className} />;
   }
   const resolvedAlt = config.altText ?? resolvedLabel;
   const aspectRatio = config.aspectRatio?.replace(" / ", "/") ?? `${config.width}/${config.height}`;
@@ -129,20 +115,4 @@ function buildAdClickHref({
     url.searchParams.set("articleSlug", articleSlug);
   }
   return `${url.pathname}?${url.searchParams.toString()}`;
-}
-
-function HouseAd({ slot, compact, tall, className }: { slot: AdSlotName; compact: boolean; tall?: boolean; className?: string }) {
-  return (
-    <aside aria-label="Espace publicitaire disponible" className={cn("ad-house", compact ? "ad-house--banner" : "ad-house--box", tall && "ad-house--tall", className)}>
-      <span className="ad-house__tag">Publicité</span>
-      <Megaphone aria-hidden="true" className="ad-house__icon" />
-      <div className="ad-house__copy">
-        <p className="ad-house__title">Votre marque ici</p>
-        <p className="ad-house__text">Touchez les lecteurs de Bobo News avec un emplacement visible et mesuré.</p>
-      </div>
-      <Link href={`/publicite?emplacement=${slot}`} className="ad-house__cta">
-        Annoncer sur Bobo News
-      </Link>
-    </aside>
-  );
 }
