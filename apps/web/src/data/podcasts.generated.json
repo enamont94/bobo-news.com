@@ -2,6 +2,12 @@
  "UCJQGLjQx7vam5ssYN6MNbvw": {
   "videos": [
    {
+    "id": "sTmmNdu7YHI",
+    "t": "Poussé vers la sortie pour avoir défendu la laïcité ? N. Cadène, ancien haut fonctionnaire, raconte.",
+    "d": 2845,
+    "v": 423
+   },
+   {
     "id": "Lud3xI5CYgw",
     "t": "B.Stora a lu Sur la brèche, le roman Nadia H. Moulaï, qui redonne vie aux Algériens des années 20.",
     "d": 319,
@@ -23,7 +29,7 @@
     "id": "CUhqb8P36Q4",
     "t": "Une frange Maga questionne \"le soutien des États-Unis à Israël\", Robert Malley, diplomate américain",
     "d": 3318,
-    "v": 828
+    "v": 829
    },
    {
     "id": "D9CofeFmDXU",
@@ -69,6 +75,12 @@
    }
   ],
   "shorts": [
+   {
+    "id": "RYML8uisHGc",
+    "t": "Ancien haut-fonctionnaire, N.Cadène a-t-il « trop » défendu la laïcité? #interview",
+    "d": null,
+    "v": null
+   },
    {
     "id": "otQNOzIgOTo",
     "t": "« Ce roman est très rare. Il donne vie aux Algériens des années 20 », B.Stora.",
@@ -191,19 +203,19 @@
     "id": "fLmMVKkxMJI",
     "t": "Muhammad Lamin TOURÉ - Acteur et Réalisateur / ACTU CLAP",
     "d": 2675,
-    "v": 413
+    "v": 434
    },
    {
     "id": "JskHUibnT-A",
     "t": "Romane DE STABENRATH & Ambroise SABBAGH ( CLASSÉ LIBRE) / ACTU CLAP",
     "d": 3699,
-    "v": 113
+    "v": 115
    },
    {
     "id": "LYyTo_yxZ5o",
     "t": "Abdoulaye GAGO - Acteur (LA CAGE S2) / ACTU CLAP",
     "d": 2047,
-    "v": 390
+    "v": 398
    },
    {
     "id": "qI0NqUO1o5k",
@@ -227,7 +239,7 @@
     "id": "qQ2cF0YkaLs",
     "t": "ENTRE DEUX PLANS - Ep1 / ACTU CLAP ",
     "d": 4697,
-    "v": 179
+    "v": 180
    },
    {
     "id": "nmUExTAZfqs",
@@ -239,7 +251,7 @@
     "id": "KJQYZ-NOQdA",
     "t": "Rudy Keil - Réalisateur, Auteur et scénariste / ACTU CLAP",
     "d": 3133,
-    "v": 131
+    "v": 132
    },
    {
     "id": "1fXdLoj6Wjo",
@@ -257,19 +269,19 @@
     "id": "1YN-e6tFAyI",
     "t": "Ramzi BETTAHAR - Comédien / ACTU CLAP",
     "d": 995,
-    "v": 87
+    "v": 88
    },
    {
     "id": "prR6Z-QWEDg",
     "t": "THE OPERA - Rencontre avec Caterina Murino, Livermore et Cucco 🎭",
     "d": 1396,
-    "v": 132
+    "v": 133
    },
    {
     "id": "dySNeypgbVY",
     "t": "Caterina MURINO - Actrice / ACTU CLAP",
     "d": 2844,
-    "v": 601
+    "v": 608
    },
    {
     "id": "RThi_fogLEo",
@@ -329,19 +341,19 @@
     "id": "APY2x8HZIq0",
     "t": "Steve TIENTCHEU - Acteur / ACTU CLAP",
     "d": 3102,
-    "v": 630
+    "v": 639
    },
    {
     "id": "cuPjphTNKys",
     "t": "Bamar KANE - Acteur et Réalisateur / ACTU CLAP",
     "d": 3752,
-    "v": 241
+    "v": 243
    },
    {
     "id": "7G1YEGwJfAs",
     "t": "Rod PARADOT - Acteur  / ACTU CLAP",
     "d": 3569,
-    "v": 263
+    "v": 264
    },
    {
     "id": "WZEJwptvCpM",
@@ -395,7 +407,7 @@
     "id": "VZjyuy_yxQY",
     "t": "Raphaël TOLEDANO (Réalisateur) & Aaron ZENOU (Acteur) / ACTU CLAP",
     "d": 2332,
-    "v": 396
+    "v": 397
    },
    {
     "id": "yNw45UL3qNo",
@@ -521,7 +533,7 @@
     "id": "T2kPbEjmVi4",
     "t": "Le Silence des Autres - Tarik BEN SALAH /ACTU CLAP",
     "d": 227,
-    "v": 275
+    "v": 276
    },
    {
     "id": "vFkFw5PC3q0",
@@ -623,7 +635,7 @@
     "id": "gKkqeSexy2U",
     "t": "Juliette LAMBOLEY - Actrice /ACTU CLAP",
     "d": 2723,
-    "v": 706
+    "v": 707
    },
    {
     "id": "yndso3ObfuY",
@@ -695,7 +707,7 @@
     "id": "rOolazAVlOA",
     "t": "Le théâtre - Interview sur le parcours de Xavier Marcheschi",
     "d": 1532,
-    "v": 260
+    "v": 261
    },
    {
     "id": "QothTzE05Ns",
@@ -1475,7 +1487,7 @@
     "id": "UsZt8AlMnko",
     "t": "DIEUDONNÉ FACE AUX MÉDIAS ET AU POUVOIR : IL VIDE SON SAC ! | LE LONG FORMAT",
     "d": 5193,
-    "v": 149000
+    "v": 172000
    },
    {
     "id": "K4Q67SzecEo",
@@ -1511,7 +1523,7 @@
     "id": "rcfEMmRwh7c",
     "t": "TEASER : DEMAIN, OU RIEN — UNE JEUNESSE FACE AU POUVOIR ?",
     "d": 137,
-    "v": 668
+    "v": 674
    },
    {
     "id": "GR9ADPLJ3mA",
@@ -1553,7 +1565,7 @@
     "id": "1QnHPexRzpo",
     "t": "IMANE MAARIFI : « CE QUE J’AI VU À GAZA, JE NE PEUX PAS L’OUBLIER »",
     "d": 3720,
-    "v": 579
+    "v": 582
    },
    {
     "id": "tPGs1gdfg68",
@@ -1565,7 +1577,7 @@
     "id": "_QniTeBHoYc",
     "t": "RÉGIS LE SOMMIER : « VERS LA FIN DE L’HÉGÉMONIE AMÉRICAINE ? »",
     "d": 4641,
-    "v": 748
+    "v": 751
    },
    {
     "id": "K2TjG6vMBac",
@@ -1583,7 +1595,7 @@
     "id": "xv0CQdYp2AU",
     "t": "LUDOVIC FRANCESCHET : DE LA RUE AU SUCCÈS. IL PARLE CASH !",
     "d": 4448,
-    "v": 207
+    "v": 208
    },
    {
     "id": "bWhC__Zk1GI",
@@ -1595,7 +1607,7 @@
     "id": "Djf39Wukpp8",
     "t": "MICHEL FIZE : « INSOUMETTEZ-VOUS ! » — LE CRI D'ALARME SUR MACRON, L'EUROPE ET LA DÉMOCRATIE",
     "d": 2715,
-    "v": 332
+    "v": 333
    },
    {
     "id": "v06HoHVMZJM",
@@ -1607,7 +1619,7 @@
     "id": "yVnNd7DnR1Y",
     "t": "CHAI ROOS : «  CEUX QUI NE PARLENT PAS DE LA PALESTINE SONT SORTIS DE L’HUMANITÉ »",
     "d": 1033,
-    "v": 2200
+    "v": 2300
    },
    {
     "id": "wSjDEw3M450",
@@ -1643,7 +1655,7 @@
     "id": "B4kHKuxagX0",
     "t": "THOMAS BILAL SIBILLE : LES JUIFS ONT TOUJOURS TROUVÉ UN REFUGE EN TERRE D’ISLAM (PARTIE 2)",
     "d": 1494,
-    "v": 630
+    "v": 636
    },
    {
     "id": "8Lx7NjbrL5g",
@@ -1655,13 +1667,13 @@
     "id": "dn-d3Z97mUw",
     "t": "MAJID EDDAIKHANE : NOTRE SOCIÉTÉ EST COMPLÈTEMENT FOLLE",
     "d": 1756,
-    "v": 363
+    "v": 364
    },
    {
     "id": "lE3M19_8Xjs",
     "t": "MAJID EDDAIKHANE :  LIBERTÉ, POLITIQUE, IDENTITÉ : LA FRANCE EN CRISE ?",
     "d": 2002,
-    "v": 503
+    "v": 504
    },
    {
     "id": "_D5B7WjSnRk",
@@ -1691,7 +1703,7 @@
     "id": "P_Pi-f9Fyqw",
     "t": "ALEXANDRE LAIZET : BITCOIN, L'OR NUMERIQUE QUI CONCCURENCE L'EURO ET LE DOLLAR . PARTIE 1",
     "d": 2075,
-    "v": 618
+    "v": 619
    },
    {
     "id": "sEHTsM7zbCc",
@@ -1775,13 +1787,13 @@
     "id": "7uVqUSvH28k",
     "t": "JEAN-PIERRE COLOMBIES : « MACRON NE CONNAÎT PAS LA VIE. IL EST PASSÉ DE LA FAC À PRÉSIDENT. »",
     "d": 1438,
-    "v": 866
+    "v": 867
    },
    {
     "id": "NtTgJyHzTxQ",
     "t": "JEAN-PIERRE COLOMBIES : SARKOZY / DÉLINQUANCE / JUSTICE «IL A ÉTÉ LE MEILLEUR AMI DE LA DÉLINQUANCE»",
     "d": 2308,
-    "v": 670
+    "v": 671
    },
    {
     "id": "7BTAWNOHuU4",
@@ -1937,7 +1949,7 @@
     "id": "5MnbgzenWH8",
     "t": "JEAN-PIERRE COLOMBIES : \"NICOLAS SARKOZY A TRAHI LES FRANÇAIS.\" (PARTIE 1)",
     "d": 1881,
-    "v": 631
+    "v": 634
    },
    {
     "id": "2SEms7mPYjM",
@@ -1955,7 +1967,7 @@
     "id": "-oGtoy4sADI",
     "t": "ALEXANDRE ORLOV : \"LES VÉRITABLES ENNEMIS DES FRANÇAIS  SONT LES GLOBALISTES\" (PARTIE 2)",
     "d": 1209,
-    "v": 360
+    "v": 363
    },
    {
     "id": "TFukHf5skYk",
@@ -1973,10 +1985,16 @@
     "id": "jLjLCpzzx6s",
     "t": "JEAN-PIERRE COLOMBIES : \"IL Y A UNE INSTRUMENTALISATION DE LA VIOLENCE\" (PARTIE1)",
     "d": 2282,
-    "v": 669
+    "v": 670
    }
   ],
   "shorts": [
+   {
+    "id": "Mz9sDA4xR7M",
+    "t": "DIEUDONNÉ M’BALA M’BALA : « BEAUCOUP DE JEUNES VIENNENT ME VOIR. ILS ONT RAISON DE SE RÉVOLTER. »",
+    "d": null,
+    "v": null
+   },
    {
     "id": "xgqBIMsAtBo",
     "t": "DIEUDONNÉ M’BALA M’BALA : « J’AI COMPRIS QUE L’ANTIRACISME ÉTAIT UNE MANIPULATION DE LA GAUCHE. »",
@@ -5644,7 +5662,7 @@
     "id": "bRzpS6YZv10",
     "t": "LOPP - Interview avec Raquel Garrido",
     "d": 2972,
-    "v": 3
+    "v": 15
    },
    {
     "id": "mCrrGkePaj0",
@@ -5698,13 +5716,13 @@
     "id": "QuWtI9s6elk",
     "t": "Mendel Narboni : L'Influence pour l'Écologie.",
     "d": 2212,
-    "v": 197
+    "v": 198
    },
    {
     "id": "YPlDFNnYfps",
     "t": "BRUNO CLAVET ET LA PROPRETÉ",
     "d": 1980,
-    "v": 162
+    "v": 164
    },
    {
     "id": "mraONnxq5tI",
@@ -11188,13 +11206,13 @@
     "id": "tILxp5CtPVg",
     "t": "Rayan a subi 7 opérations pour devenir un homme ! En cie de Mehdi Fancy, contre la LGBTphobie !",
     "d": 3546,
-    "v": 388
+    "v": 390
    },
    {
     "id": "tt7uwwMiRzs",
     "t": "Le Pouvoir de la Prière & de l’Âme : Voyage au cœur de la spiritualité avec Muriel Morandi",
     "d": 2827,
-    "v": 763
+    "v": 764
    },
    {
     "id": "MMy0_uu7EO4",
@@ -11242,7 +11260,7 @@
     "id": "ojDh5OxOJJY",
     "t": "Il s’occupe des Stars du PAF, Benoit Dessaux nous révèle les coulisses ! ",
     "d": 3282,
-    "v": 214
+    "v": 215
    },
    {
     "id": "YdiE6V8Zrig",
@@ -11818,7 +11836,7 @@
     "id": "z5X5r08wxTU",
     "t": "VIRAMUNDO Gilberto GIL- Chronique Tudo Bom En Paris!!!! Rizlaine SELLIKA",
     "d": 169,
-    "v": 885
+    "v": 886
    },
    {
     "id": "CGk74PyoDSo",
@@ -12586,7 +12604,7 @@
     "id": "0UIKUH7bt6o",
     "t": "S2 Episode 3 : \"Il faut croquer la vie à pleines dent. Le deuil m'a appris à vivre sans attendre !\"",
     "d": 3842,
-    "v": 158
+    "v": 159
    },
    {
     "id": "1qJHa-kor-E",
@@ -13216,7 +13234,7 @@
     "id": "tILxp5CtPVg",
     "t": "Rayan a subi 7 opérations pour devenir un homme ! En cie de Mehdi Fancy, contre la LGBTphobie !",
     "d": 3546,
-    "v": 388
+    "v": 390
    },
    {
     "id": "MMy0_uu7EO4",
