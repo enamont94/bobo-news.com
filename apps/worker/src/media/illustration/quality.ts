@@ -28,7 +28,7 @@ House rules the image had to follow: it illustrates the topic, it never document
 First write "observed": describe only what the pixels show, before judging. Then compare with the article.
 Set a flag to true when it applies:
 - unrelated: a reader seeing the image alone would not connect it to THIS story (sharing only the category, a city or a keyword is not enough).
-- misleading_event: it looks like documentary evidence of the reported event, or shows an unverified claim.
+- misleading_event: it looks like documentary evidence of the reported event, or shows one of the article's unverified_claims. For a death, crime, accident or conflict, a realistic crowd, vigil, funeral, protest, arrest or rescue always counts, even when the article mentions one.
 - wrong_context: wrong sport, country, institution, era, equipment, flag or object.
 - real_person: a recognisable real person, or a face that readers would take for someone named in the article.
 - text_or_watermark: any lettering, pseudo-text, number, caption or watermark. logo: any brand, media or team logo.
@@ -61,10 +61,10 @@ export function parseVerdict(value: unknown): Verdict | null {
 
 type ReviewImage = { bytes: ArrayBuffer; mimeType: string };
 /** Le contrôleur reçoit l'article et les faits, jamais le prompt ni la scène demandée. */
-const context = (article: ArticleInput, facts: string[]) => JSON.stringify({ title: article.title, summary: article.summary.slice(0, 800), category: article.category, content: article.content.slice(0, 3000), verified_facts: facts });
+const context = (article: ArticleInput, facts: string[], unverified: string[]) => JSON.stringify({ title: article.title, summary: article.summary.slice(0, 800), category: article.category, content: article.content.slice(0, 3000), verified_facts: facts, unverified_claims: unverified });
 
 export async function scoreImage(env: IllustrationEnv, image: ReviewImage, article: ArticleInput, brief: Brief, options: { backfill: boolean }) {
-  const { value, model } = await geminiJson(env, { system: SYSTEM, text: context(article, brief.verifiedFacts), schema: SCHEMA, image }, options);
+  const { value, model } = await geminiJson(env, { system: SYSTEM, text: context(article, brief.verifiedFacts, brief.unverifiedClaims), schema: SCHEMA, image }, options);
   return { verdict: parseVerdict(value), model };
 }
 

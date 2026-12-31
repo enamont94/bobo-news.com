@@ -1,7 +1,7 @@
 import { planFromBrief, type PhotoPlan } from "../visual-search";
 import type { D1Database } from "@cloudflare/workers-types";
 import { hashBytes } from "../remote-image";
-import { buildBrief, buildImagePrompt, type ArticleInput, type Brief, type SourceExcerpt } from "./brief";
+import { buildBrief, buildImagePrompt, inventsPublicScene, withoutPublicScene, type ArticleInput, type Brief, type SourceExcerpt } from "./brief";
 import { AI_MENTION, GEMINI_ILLUSTRATION_KIND, GEMINI_ILLUSTRATION_PROVIDER, MAX_ATTEMPTS, MIN_SCORE, geminiIllustrationsEnabled, type IllustrationEnv } from "./config";
 import { aiShareReached } from "./ai-share";
 import { CLOUDFLARE_IMAGE_MODEL, buildShortPrompt, cloudflareImage, cloudflareImagesEnabled } from "./cloudflare-image";
@@ -162,7 +162,7 @@ async function run(env: IllustrationEnv, table: ArticleTable, id: string | numbe
   // 1-4. Vérification des faits, analyse et sujet visuel (une seule fois par version du texte).
   const stored = await ensureBrief(env, key, hash, article, sources, call);
   if (!stored) return { status: "unavailable", reason: "BRIEF_UNUSABLE" };
-  const { brief } = stored;
+  const brief = withoutPublicScene(stored.brief);
   trace.push(`faits: ${brief.factStatus}`);
   if (brief.factStatus === "unverified" && !stored.approved) return { status: "fact-check", reason: brief.unverifiedClaims.join(" ; ").slice(0, 300) || "CENTRAL_CLAIM_UNSUPPORTED" };
 
@@ -212,8 +212,11 @@ async function run(env: IllustrationEnv, table: ArticleTable, id: string | numbe
     // Réponse illisible sur cette image : essai perdu (borné à trois), jamais une validation.
     const veto = second === "unusable" ? "SECOND_REVIEW_UNUSABLE" : second && (!second.related || second.misleading || second.lettering) ? `VETO_${!second.related ? "UNRELATED" : second.misleading ? "MISLEADING" : "LETTERING"}` : null;
     const qa = { threshold: MIN_SCORE, reviewer, verdict, second_reviewer: second ? SECOND_REVIEW_MODEL : null, second, checked_at: new Date().toISOString() };
-    if (!verdict.accepted || veto) {
-      const reason = veto ?? verdict.reason;
+    // Les deux contrôleurs avaient validé une fausse veillée pour un décès (Santos, 31/12/2026) : la règle ne dépend plus d'eux.
+    const staged = inventsPublicScene(brief, verdict.observed, second && second !== "unusable" ? second.observed : null);
+    if (staged) verdict.issues.unshift("honesty (serious): shows a gathering or an intervention that would pass for news footage; show objects or an empty place, nobody");
+    if (!verdict.accepted || veto || staged) {
+      const reason = staged ? "INVENTED_PUBLIC_SCENE" : veto ?? verdict.reason;
       await reject(db, row.id, reason, qa, verdict.score);
       feedback = [...verdict.issues, ...(veto && second && second !== "unusable" ? [second.reason] : [])].filter(Boolean).slice(0, 6);
       trace.push(`essai ${row.attempt}: ${verdict.score}/100 ${reason}`);

@@ -32,6 +32,7 @@ FACT CHECK. Compare the article with the source excerpts only; do not use your o
 - verified_facts: 3 to 8 short English facts, each supported by a source (by the article itself when no source is given). unverified_claims: the unsupported ones.
 PICTURE. visual_subject: ONE concrete English sentence describing the scene that makes a reader understand THIS precise story, not its category and not a keyword taken out of context. Pick the right sense of ambiguous words. A city or country name alone is never the subject.
 - Never plan a likeness of a real person, a victim, a suspect, a specific match action or the event itself as if photographed. Represent people through setting, objects, institutions, or anonymous figures seen from behind when needed.
+- When the story is sensitive, never plan a gathering or an intervention (crowd, vigil, funeral, tribute, protest, ceremony, arrest, rescue), even if the article mentions one: a realistic picture of it would pass for news footage. Plan an empty place or a still life. Never build the scene on an unverified claim.
 - photo_prompt: 80 to 140 English words, written like a brief to a professional press photographer for the scene of visual_subject. State the main subject and its exact material details, the setting with accurate local details (country, institution, period), foreground and background, camera angle, lens (for example 35 mm or 85 mm), depth of field, natural light and time of day. It must read as a real photograph, never a drawing. Keep every rule of this section: no real person, no reported event re-enacted. Do not ask for any text, label, logo or number.
 - must_show: 1 to 4 elements that make the topic identifiable. At least one must belong to this story and not to its whole theme (the organ or disease concerned, the exact object, building, product or place). must_avoid: elements that would mislead for this story.
 ARCHIVE SEARCH. A real, freely licensed photograph is preferred to a generated picture; say what to look for in Wikimedia Commons. The likeness rule above concerns generated pictures only: an authentic archive photograph of a public figure is the best choice here.
@@ -93,6 +94,18 @@ export async function buildBrief(env: IllustrationEnv, article: ArticleInput, so
     if (!brief) throw error;
     return { brief, model: BACKUP_MODEL };
   }
+}
+
+/** Scène publique qu'un lecteur prendrait pour un reportage : jamais fabriquée sur un sujet sensible. */
+const PUBLIC_SCENE = /\b(crowds?|vigils?|mourners?|funerals?|processions?|protest(?:s|ers?|ing)?|demonstrat(?:ions?|ors?)|rall(?:y|ies)|marchers?|gather(?:ed|ing|ings)|riots?|ceremon(?:y|ies)|arrests?|rescuers?|rescue (?:team|crew|operation)s?|people holding (?:candles|signs|torches))\b/i;
+export const inventsPublicScene = (brief: Pick<Brief, "sensitive">, ...texts: Array<string | null | undefined>) => brief.sensitive && texts.some((text) => PUBLIC_SCENE.test(text ?? ""));
+
+/** Le plan demandait une telle scène : on ne garde que ses objets, en nature morte et sans personne. */
+export function withoutPublicScene(brief: Brief): Brief {
+  if (!inventsPublicScene(brief, brief.visualSubject, brief.photoPrompt, ...brief.mustShow)) return brief;
+  const objects = brief.mustShow.filter((item) => !inventsPublicScene(brief, item));
+  const setting = objects.join(", ") || `a quiet empty place${brief.places[0] ? ` in ${brief.places[0]}` : ""}`;
+  return { ...brief, visualSubject: `Quiet still life, nobody in the picture: ${setting}`.slice(0, 500), photoPrompt: "", mustShow: objects, mustAvoid: ["any person or group of people", ...brief.mustAvoid].slice(0, 6) };
 }
 
 const DEFAULT_DIRECTION = "Everyday settings and objects precisely tied to the story.";

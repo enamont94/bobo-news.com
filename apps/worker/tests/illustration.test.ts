@@ -630,3 +630,26 @@ test("contrôleur saturé (503) ou muet : le modèle Gemini suivant contrôle l'
     } finally { globalThis.fetch = inner; g.restore(); }
   }
 });
+
+test("sujet sensible : une veillée non confirmée n'est ni demandée ni publiée, même notée 100 par les deux contrôleurs", async () => {
+  const VIGIL = { ...BRIEF, sensitive: true, places: ["Santos"], unverified_claims: ["The club organized a vigil."], visual_subject: "A vigil in memory of a young football player in Santos, Brazil.", photo_prompt: "A large crowd of mourners holding candles on the beach.", must_show: ["Candles", "Flowers", "Mourners in a public square"] };
+  const t = setup({ ai: secondAi({ observed: "Candles and flowers on pavement, people holding candles at dusk.", related: true, misleading: false, lettering: false, reason: "ok" }) }); addArticle(t.sqlite, 1);
+  const g = geminiFetch({ brief: [VIGIL], verdicts: [{ ...GOOD, observed: "Candles, with a crowd of people gathered at dusk.", defects: [] }] });
+  try {
+    const result = await illustrateArticle(t.env, "article_drafts", 1, []);
+    assert.equal(result.status, "exhausted");
+    assert.equal(t.one("SELECT image_url FROM article_drafts").image_url, null);
+    assert.equal(t.one("SELECT COUNT(*) n FROM image_generations WHERE reject_reason = 'INVENTED_PUBLIC_SCENE'").n, 3);
+    const prompt = String(t.one("SELECT prompt FROM image_generations ORDER BY attempt LIMIT 1").prompt);
+    assert.match(prompt, /nobody in the picture: Candles, Flowers/);
+    assert.doesNotMatch(prompt.split("VISUAL SUBJECT:")[1].split("MUST NOT APPEAR")[0], /mourners|crowd|vigil/i);
+    assert.match(JSON.stringify(g.calls.text.at(-1).body.contents), /organized a vigil/, "le contrôleur connaît les points non confirmés");
+  } finally { g.restore(); }
+});
+
+test("sujet non sensible : une foule reste permise ; sujet sensible sans foule : inchangé", async () => {
+  for (const [brief, observed] of [[BRIEF, "A crowd at a village fair."], [{ ...BRIEF, sensitive: true }, "A mayor's sash on a desk."]] as const) {
+    const t = setup(); addArticle(t.sqlite, 1); const g = geminiFetch({ brief: [brief], verdicts: [{ ...GOOD, observed }] });
+    try { assert.equal((await illustrateArticle(t.env, "article_drafts", 1, [])).status, "accepted"); } finally { g.restore(); }
+  }
+});
