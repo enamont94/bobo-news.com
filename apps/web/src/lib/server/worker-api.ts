@@ -7,16 +7,8 @@ export type WorkerCallResult<T = unknown> = {
   message?: string;
 };
 
-const DEFAULT_API_URL = "https://bobonews-automation.nessimrami123.workers.dev";
+import { getApiBaseUrl } from "./worker-url";
 
-function getApiBaseUrl(): string {
-  return (
-    process.env.BOBONEWS_API_URL ??
-    process.env.NEXT_PUBLIC_BOBONEWS_API_URL ??
-    process.env.VITE_BOBONEWS_API_URL ??
-    DEFAULT_API_URL
-  ).replace(/\/$/, "");
-}
 
 function getSecret(): string | undefined {
   return process.env.ADMIN_SECRET;

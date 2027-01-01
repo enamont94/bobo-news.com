@@ -1,10 +1,7 @@
 import "server-only";
 
-const DEFAULT_API_URL = "https://bobonews-automation.nessimrami123.workers.dev";
+import { getApiBaseUrl } from "./server/worker-url";
 
-function getApiBaseUrl() {
-  return (process.env.BOBONEWS_API_URL ?? process.env.NEXT_PUBLIC_BOBONEWS_API_URL ?? process.env.VITE_BOBONEWS_API_URL ?? DEFAULT_API_URL).replace(/\/$/, "");
-}
 
 /** Appel administrateur au Worker (jeton ADMIN_SECRET, jamais exposé au navigateur). */
 export async function callWorkerAdmin<T>(path: string, init: RequestInit = {}, timeoutMs = 15000): Promise<{ ok: boolean; status: number; data: T & { error?: string } }> {
