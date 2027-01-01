@@ -32,7 +32,7 @@ type WorkerArticle = {
   slug?: string;
 };
 
-const DEFAULT_API_URL = "https://bobonews-automation.nessimrami123.workers.dev";
+import { getApiBaseUrl } from "./server/worker-url";
 
 export async function createAdminArticle(payload: AdminArticlePayload) {
   return callWorker("/articles", {
@@ -206,8 +206,4 @@ async function callWorker<T = WorkerArticle>(path: string, init: RequestInit): P
   }
 
   return (payload ?? {}) as T;
-}
-
-function getApiBaseUrl() {
-  return (process.env.BOBONEWS_API_URL ?? process.env.NEXT_PUBLIC_BOBONEWS_API_URL ?? process.env.VITE_BOBONEWS_API_URL ?? DEFAULT_API_URL).replace(/\/$/, "");
 }

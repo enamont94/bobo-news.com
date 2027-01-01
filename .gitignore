@@ -18,3 +18,19 @@ apps/worker/.dev.vars
 .env.local
 .env*.local
 apps/worker/.test-build/
+
+# Configuration locale, certificats et caches
+.env
+.env.*
+.dev.vars
+.dev.vars.*
+!.dev.vars.example
+.wrangler/
+*.pem
+*.key
+*.p8
+*.p12
+*.mobileprovision
+*.sqlite*
+*.tsbuildinfo
+*known_hosts

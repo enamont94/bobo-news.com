@@ -1,6 +1,5 @@
 import { buildPageMetadata } from "@/lib/page-metadata";
 import type { Metadata } from "next";
-import Link from "next/link";
 import { CookiePreferencesForm } from "@/components/consent/cookie-preferences-form";
 import { Container } from "@/components/ui/container";
 

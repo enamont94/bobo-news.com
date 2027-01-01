@@ -1,4 +1,4 @@
-const DEFAULT_API_URL = "https://bobonews-automation.nessimrami123.workers.dev";
+import { getApiBaseUrl } from "./server/worker-url";
 
 export type PipelineResult = {
   ok: boolean;
@@ -8,14 +8,6 @@ export type PipelineResult = {
   [key: string]: unknown;
 };
 
-function getApiBaseUrl() {
-  return (
-    process.env.BOBONEWS_API_URL ??
-    process.env.NEXT_PUBLIC_BOBONEWS_API_URL ??
-    process.env.VITE_BOBONEWS_API_URL ??
-    DEFAULT_API_URL
-  ).replace(/\/$/, "");
-}
 
 function getSecret() {
   return process.env.ADMIN_SECRET;

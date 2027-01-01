@@ -132,8 +132,8 @@ const paragraphTemplates = [
   "Au-delà de l'annonce, l'enjeu est celui de la continuité. Une politique efficace doit pouvoir survivre à un calendrier, à une alternance ou à un financement exceptionnel, en s'appuyant sur des règles et des pratiques partagées.",
 ];
 
-function buildContent(topic: GeneratedTopic, index: number) {
-  const paragraphs = paragraphTemplates.map((template, offset) =>
+function buildContent(topic: GeneratedTopic) {
+  const paragraphs = paragraphTemplates.map((template) =>
     `${template} Dans le cas de ${topic.focus}, cette étape prend une forme particulière : les décisions doivent rester lisibles et compatibles avec les réalités du terrain.`,
   );
   const conclusion = `Ce dossier ne constitue pas un bilan définitif. Il offre un point de situation sur ${topic.focus} et rappelle les questions qui resteront à suivre. La réussite dépendra de la qualité de la mise en œuvre, de la transparence des résultats et de la capacité à corriger les dispositifs lorsque les faits l'exigent. Pour les lecteurs, le repère essentiel est de distinguer les annonces, les décisions effectivement appliquées et les effets mesurables. Cette méthode permet de comprendre une actualité sans céder aux conclusions trop rapides.`;
@@ -148,7 +148,7 @@ function buildContent(topic: GeneratedTopic, index: number) {
 
 export const generatedArticles: Article[] = normalizedTopics.map((topic, index) => {
   const slug = `${topic.title.toLocaleLowerCase("fr-FR").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "")}-${index + 1}`;
-  const content = buildContent(topic, index);
+  const content = buildContent(topic);
   return {
     id: `generated-${String(index + 1).padStart(3, "0")}`,
     title: topic.title,

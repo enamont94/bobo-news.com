@@ -19,7 +19,7 @@
     "vercel-build": "npm --prefix apps/web run build"
   },
   "devDependencies": {
-    "next": "16.2.10"
+    "next": "16.5.3"
   },
   "engines": {
     "node": ">=20"

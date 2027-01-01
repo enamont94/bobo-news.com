@@ -21,7 +21,7 @@ export async function PATCH(request: Request, props: { params: Promise<{ id: str
     }
 
     return NextResponse.json({ success: true, url });
-  } catch (err) {
+  } catch {
     return NextResponse.json({ error: "Erreur serveur" }, { status: 500 });
   }
 }
