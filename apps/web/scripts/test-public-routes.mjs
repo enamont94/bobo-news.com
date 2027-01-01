@@ -44,9 +44,9 @@ test("category pagination and aliases are consistent", async () => {
     assert.equal(response.status, 200);
     assert.match(body, /Page 2 sur/);
   }
-  for (const [path, destination] of [["/categories/france", "/france"], ["/politique-confidentialite", "/privacy"]]) {
+  for (const [path, destination, status] of [["/categories/france", "/france", 301], ["/politique-confidentialite", "/privacy", 308]]) {
     const { response: alias } = await page(path);
-    assert.equal(alias.status, 308);
+    assert.equal(alias.status, status, path);
     assert.equal(new URL(alias.headers.get("location"), base).pathname, destination);
   }
 });
