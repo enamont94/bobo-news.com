@@ -1,0 +1,33 @@
+name: Qualité des changements
+on:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  quality:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+      - run: node scripts/check-config.mjs
+      - name: Détection locale des secrets dans les fichiers courants
+        run: docker run --rm -v "$GITHUB_WORKSPACE:/src:ro" zricethezav/gitleaks:v8.24.3 dir /src --redact=100 --no-banner
+      - run: npm ci --ignore-scripts --no-audit
+      - run: npm run typecheck
+      - run: npm run lint
+      - run: npm test
+      - run: npm --prefix apps/worker run test:integration
+      - working-directory: apps/web
+        run: node --import tsx --test scripts/test-{worker-url,editorial-text,share-metadata,content-nature,ephemeride}.ts
+      - run: npm run build
+        env:
+          NEXT_TELEMETRY_DISABLED: "1"
+          BOBONEWS_API_URL: http://127.0.0.1:8787
+          NEXT_PUBLIC_BOBONEWS_API_URL: http://127.0.0.1:8787
