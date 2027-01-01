@@ -128,25 +128,6 @@ function rankCategoryArticles(articles: Article[]) {
   });
 }
 
-function takeUnique(articles: Article[], limit: number) {
-  const seen = new Set<string>();
-  const output: Article[] = [];
-
-  for (const article of articles) {
-    if (seen.has(article.id)) {
-      continue;
-    }
-
-    seen.add(article.id);
-    output.push(article);
-
-    if (output.length >= limit) {
-      break;
-    }
-  }
-
-  return output;
-}
 
 function EmptyState({ title, description }: { title: string; description: string }) {
   return (

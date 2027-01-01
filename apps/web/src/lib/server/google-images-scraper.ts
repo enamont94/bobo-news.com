@@ -8,39 +8,11 @@ const USER_AGENTS = [
 
 export type ScrapedCandidate = { url: string; width: number; height: number; alt: string; sourcePage?: string; provider?: "bright-data" | "google-playwright" | "google-cse" };
 
-function brightDataCandidates(value: unknown, query: string, output: ScrapedCandidate[] = []): ScrapedCandidate[] {
-  if (typeof value === "string") {
-    const urls = value.replaceAll("\\/", "/").match(/https?:\/\/[^\s"'<>\\]+/gi) ?? [];
-    for (const url of urls.map((item) => item.replace(/[),.;]+$/, ""))) {
-      if (!/\.(?:jpe?g|png|webp|avif)(?:[?#]|$)/i.test(url) || /(google|gstatic|googleusercontent)\./i.test(url)) continue;
-      output.push({ url, width: 0, height: 0, alt: query, sourcePage: url, provider: "bright-data" });
-    }
-    return output;
-  }
-  if (Array.isArray(value)) { value.forEach((item) => brightDataCandidates(item, query, output)); return output; }
-  if (!value || typeof value !== "object") return output;
-  const item = value as Record<string, unknown>;
-  const url = [item.imageUrl, item.image_url, item.original, item.originalUrl, item.image].find((entry) => typeof entry === "string" && /^https:\/\//i.test(entry)) as string | undefined;
-  if (url && !/(google|gstatic|googleusercontent)\./i.test(url)) output.push({ url, width: Number(item.width ?? item.image_width ?? 0), height: Number(item.height ?? item.image_height ?? 0), alt: typeof item.title === "string" ? item.title : query, sourcePage: typeof item.contextLink === "string" ? item.contextLink : url, provider: "bright-data" });
-  Object.values(item).forEach((child) => brightDataCandidates(child, query, output));
-  return output;
-}
-
-async function scrapeBrightDataImages(query: string): Promise<ScrapedCandidate[]> {
-  const apiKey = process.env.BRIGHT_DATA_API_KEY;
-  if (!apiKey) throw new Error("BRIGHT_DATA_NOT_CONFIGURED");
-  const response = await fetch(process.env.BRIGHT_DATA_ENDPOINT ?? "https://api.brightdata.com/request", { method: "POST", headers: { authorization: `Bearer ${apiKey}`, "content-type": "application/json" }, body: JSON.stringify({ zone: process.env.BRIGHT_DATA_ZONE ?? "bobo_news_images", url: `https://www.google.com/search?tbm=isch&safe=active&q=${encodeURIComponent(query)}`, format: "json", data_format: "parsed" }), signal: AbortSignal.timeout(TIMEOUT_MS) });
-  if (!response.ok) throw new Error(`BRIGHT_DATA_HTTP_${response.status}`);
-  const data = await response.json().catch(async () => ({ body: await response.text() }));
-  return dedupe(brightDataCandidates(data, query)).slice(0, 12);
-}
-
 export function isGoogleBlockedPage(pageUrl: string, pageText: string): boolean {
   return /\/sorry(?:\/|$)/i.test(pageUrl) || /unusual traffic|trafic exceptionnel|nos systÃ¨mes ont dÃ©tectÃ©|captcha/i.test(pageText);
 }
 
 function randomItem<T>(items: T[]) { return items[Math.floor(Math.random() * items.length)]; }
-function sleep(ms: number) { return new Promise(resolve => setTimeout(resolve, ms)); }
 function looksLikeNoise(url: string, alt: string) {
   return /(logo|icon|favicon|emoji|sprite|avatar|screenshot|capture|pixel|banner|badge|placeholder|\.gif(?:$|\?)|\.svg(?:$|\?))/i.test(`${url} ${alt}`);
 }

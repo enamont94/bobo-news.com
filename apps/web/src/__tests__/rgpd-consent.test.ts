@@ -20,7 +20,7 @@
  * 10. Suppression des cookies au retrait du consentement
  */
 
-import { describe, it, expect, beforeEach, vi } from "vitest";
+import { describe, it, expect, beforeEach } from "vitest";
 
 // Mock DOM environment
 const localStorageMock: Record<string, string> = {};

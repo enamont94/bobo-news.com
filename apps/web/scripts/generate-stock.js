@@ -47,10 +47,6 @@ function grid(p, o = 0.04) {
   return s;
 }
 
-function rect(x, y, w, h, r) { return `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${r||0}"/>`; }
-function line(x1, y1, x2, y2, sw, o) { return `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke-width="${sw||2}" stroke-opacity="${o||1}"/>`; }
-function c(x, y, r, fill, o) { return `<circle cx="${x}" cy="${y}" r="${r}" fill="${fill}" fill-opacity="${o||1}"/>`; }
-function el(cx, cy, rx, ry, fill, o) { return `<ellipse cx="${cx}" cy="${cy}" rx="${rx}" ry="${ry}" fill="${fill}" fill-opacity="${o||1}"/>`; }
 function bars(x, y, heights, w, gap, p, o) {
   return heights.map((h, i) => `<rect x="${x + i*(w+gap)}" y="${y-h}" width="${w}" height="${h}" rx="3" fill="${i%2===0?p.accent:p.mid}" fill-opacity="${o||0.15}"/>`).join("");
 }
@@ -407,7 +403,7 @@ STOCK["athletics-competition"] = (p) => `<g>${grid(p)}
 </g>`;
 
 /* --- Assemble --- */
-function write(fullPath, palette, stockFn, alt) {
+function write(fullPath, palette, stockFn) {
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 720" preserveAspectRatio="xMidYMid slice">
 <defs>
 <linearGradient id="s" x1="0%" y1="0%" x2="100%" y2="100%"><stop offset="0%" stop-color="${palette.bg1}"/><stop offset="100%" stop-color="${palette.bg2}"/></linearGradient>

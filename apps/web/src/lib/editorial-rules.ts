@@ -101,7 +101,6 @@ export function getArticleCompliance(
 ): ArticleCompliance {
   const issues: ArticleComplianceIssue[] = [];
   const contentLength = getArticleContentLength(article.content);
-  const score = article.score ?? 0;
   const hasImage = isValidArticleImageUrl(article.imageUrl);
   const imageKind = article.imageKind;
 
